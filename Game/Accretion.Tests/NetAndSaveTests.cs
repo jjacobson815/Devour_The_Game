@@ -710,22 +710,4 @@ public class NetAndSaveTests
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
     }
-
-    private sealed class MockSteamCloudStorage : ISteamCloudStorage
-    {
-        private readonly Dictionary<string, byte[]> _files = new(StringComparer.Ordinal);
-        public bool IsCloudEnabled { get; set; } = true;
-
-        public bool FileExists(string remoteName) => IsCloudEnabled && _files.ContainsKey(remoteName);
-
-        public byte[]? FileRead(string remoteName)
-            => IsCloudEnabled && _files.TryGetValue(remoteName, out var d) ? (byte[])d.Clone() : null;
-
-        public bool FileWrite(string remoteName, ReadOnlySpan<byte> data)
-        {
-            if (!IsCloudEnabled || string.IsNullOrWhiteSpace(remoteName)) return false;
-            _files[remoteName] = data.ToArray();
-            return true;
-        }
-    }
 }

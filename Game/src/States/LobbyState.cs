@@ -14,6 +14,10 @@ public partial class LobbyState : State<GameRoot>
         Actor.Hud.Visible = false;
         Actor.Codex.HideCodex();
         Actor.TitleLobbyOverlay.ShowLobbyView(Actor.LobbyP2PMode);
+        if (Actor.LobbyP2PMode && Actor.ActiveTransport != null)
+        {
+            Actor.TitleLobbyOverlay.SetP2PStatus(Actor.ActiveTransport.ActiveLobbyId, "Local Mock SDR Relay (Host Active)");
+        }
     }
 
     public override void Update(double delta)

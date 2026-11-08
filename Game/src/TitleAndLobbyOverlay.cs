@@ -33,6 +33,8 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     public int SelectedRivalCount { get; private set; } = 3;
     public ulong SelectedSeed { get; private set; } = 20261106UL;
     public bool IsP2PMode { get; private set; }
+    public ulong ActiveLobbyId { get; private set; }
+    public string RelayStatus { get; private set; } = "Local/Mock SDR Active";
 
     private bool _built;
     private Control _titleView = null!;
@@ -83,6 +85,21 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         _lobbyView.Visible = true;
         _summaryView.Visible = false;
         RefreshLobbySelectionVisuals();
+    }
+
+    /// <summary>Updates the P2P Lobby ID and Valve SDR relay status displayed in the lobby mode status label.</summary>
+    public void SetP2PStatus(ulong lobbyId, string relayStatus = "Local/Mock SDR Active")
+    {
+        ActiveLobbyId = lobbyId;
+        RelayStatus = relayStatus;
+        if (_modeStatusLabel != null)
+        {
+            _modeStatusLabel.Text = IsP2PMode
+                ? (lobbyId > 0
+                    ? $"P2P Lobby ID: {lobbyId} | SDR Relay: {relayStatus} (Authoritative Host Active)"
+                    : "P2P Lockstep Preview: Local authoritative host active (UDP lockstep transport ready for peer binding).")
+                : "Single-Player Local Host: Deterministic 60 Hz simulation with AI singularity rivals.";
+        }
     }
 
     public void ShowMatchSummaryView(SimHost host, int playerId)
@@ -479,7 +496,9 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
             ? "Mode: Host/Join P2P Lobby"
             : "Mode: Single-Player Local Host";
         _modeStatusLabel.Text = IsP2PMode
-            ? "P2P Lockstep Preview: Local authoritative host active (UDP lockstep transport ready for peer binding)."
+            ? (ActiveLobbyId > 0
+                ? $"P2P Lobby ID: {ActiveLobbyId} | SDR Relay: {RelayStatus} (Authoritative Host Active)"
+                : "P2P Lockstep Preview: Local authoritative host active (UDP lockstep transport ready for peer binding).")
             : "Single-Player Local Host: Deterministic 60 Hz simulation with AI singularity rivals.";
     }
 

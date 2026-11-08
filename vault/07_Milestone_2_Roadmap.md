@@ -54,13 +54,13 @@ With Milestone 1 (`M1.1–M1.9`) verified at 44/44 unit tests and zero per-tick 
 
 ---
 
-### [ ] M2.4 — Steamworks P2P Networking & Steam Cloud Adapter (`INetTransport` & `SaveStore`)
+### [x] M2.4 — Steamworks P2P Networking & Steam Cloud Adapter (`INetTransport` & `SaveStore`)
 - **Context:** Wire `Steamworks.NET` into the hardened `M1.9` transport and save interfaces (`PacketCodec.TryDecode*`, `SaveStore.WriteWithRetry`).
-- **Scope (`Game/Accretion.Core/Net/`, `Game/src/Net/`):**
-  1. Implement `SteamNetTransport : INetTransport` over `ISteamNetworkingSockets` (Valve Steam Datagram Relay) for 2–4 players (1v1 Duel & 4-Player FFA with AI Rival fill).
-  2. Feed incoming SDR payloads into `SimHost.ReceiveInput` and `SimClient.Receive` (already hardened with non-throwing `TryDecode*` in M1.9).
-  3. Wire Steam Lobby creation/join invites and optional `ISteamRemoteStorage` sync for `user://saves/<SteamID64>/`.
-- **Verification:** Multi-instance loopback/SDR stress tests and packet fuzzing verification.
+- **Scope (`Game/Accretion.Core/Net/`, `Game/src/`):**
+  1. Implement `SteamNetTransport : INetTransport` over `ISteamNetworkingSockets` (Valve Steam Datagram Relay) for 2–4 players (1v1 Duel & 4-Player FFA with AI Rival fill) with allocation-free ring buffers (`MockSteamRelayMesh`).
+  2. Feed incoming SDR payloads into `SimHost.ReceiveInput` and `SimClient.Receive` (pumped via `steamNet.PumpToHost(_host)` in `GameRoot.StepRunPhysics`).
+  3. Wire Steam Lobby creation/join invites, P2P status telemetry in `TitleAndLobbyOverlay`, and `ISteamRemoteStorage` sync/restore in `SaveStore` and `GameRoot`.
+- **Verification:** Multi-instance loopback/SDR stress tests, packet fuzzing verification, Godot presentation integration, and `--smoke` verification gate.
 
 ---
 

@@ -125,6 +125,27 @@ public interface ISteamCloudStorage
     bool FileWrite(string remoteName, ReadOnlySpan<byte> data);
 }
 
+/// <summary>
+/// In-memory or mock implementation of <see cref="ISteamCloudStorage"/> used for tests and offline/mock presentation mode.
+/// </summary>
+public sealed class MockSteamCloudStorage : ISteamCloudStorage
+{
+    private readonly Dictionary<string, byte[]> _files = new(StringComparer.Ordinal);
+    public bool IsCloudEnabled { get; set; } = true;
+
+    public bool FileExists(string remoteName) => IsCloudEnabled && _files.ContainsKey(remoteName);
+
+    public byte[]? FileRead(string remoteName)
+        => IsCloudEnabled && _files.TryGetValue(remoteName, out var d) ? (byte[])d.Clone() : null;
+
+    public bool FileWrite(string remoteName, ReadOnlySpan<byte> data)
+    {
+        if (!IsCloudEnabled || string.IsNullOrWhiteSpace(remoteName)) return false;
+        _files[remoteName] = data.ToArray();
+        return true;
+    }
+}
+
 /// <summary>Atomic *.tmp -> *.bak rotation writes and platform save paths.</summary>
 public static class SaveStore
 {

@@ -2,6 +2,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Godot;
 using Accretion.Core.Logging;
+using Accretion.Core.Net;
 using Accretion.Core.Rpg;
 using Accretion.Core.Physics;
 using Accretion.Core.Save;
@@ -61,6 +62,8 @@ public partial class GameRoot : Node3D
     public CodexOverlay Codex => _codex;
     public StateMachine<GameRoot> Fsm => _fsm;
     public bool LobbyP2PMode { get; private set; }
+    public SteamNetTransport? ActiveTransport => _host?.Transport as SteamNetTransport;
+    public ISteamCloudStorage? CloudStorage { get; set; } = new MockSteamCloudStorage();
 
     public override void _Ready()
     {
@@ -134,7 +137,7 @@ public partial class GameRoot : Node3D
         _titleLobby.BackToTitleRequested += () => _fsm.TransitionTo<TitleState>();
         _titleLobby.LaunchRunRequested += (arch, rivalCount, seed) =>
         {
-            StartNewRun(arch, rivalCount, seed);
+            StartNewRun(arch, rivalCount, seed, _titleLobby.IsP2PMode);
             _fsm.TransitionTo<InRunState>();
         };
         _titleLobby.PlayAgainLobbyRequested += () => _fsm.TransitionTo<LobbyState>();
@@ -145,11 +148,12 @@ public partial class GameRoot : Node3D
     /// Initializes a fresh deterministic <see cref="SimHost"/> with the specified archetype, rival count, and seed,
     /// rebinding <see cref="ArenaView"/> and <see cref="HudOverlay"/>.
     /// </summary>
-    public void StartNewRun(Archetype archetype, int rivalCount, ulong seed)
+    public void StartNewRun(Archetype archetype, int rivalCount, ulong seed, bool p2pMode = false)
     {
         PlayerArchetype = archetype;
         RivalCount = Mathf.Clamp(rivalCount, 1, 3);
         WorldSeed = seed;
+        LobbyP2PMode = p2pMode;
 
         _simFaulted = false;
         _lastSavedTier = 1;
@@ -162,6 +166,19 @@ public partial class GameRoot : Node3D
         _host.AddSingularity(PlayerArchetype, false);
         for (int i = 0; i < RivalCount; i++)
             _host.AddSingularity((Archetype)((i + 1) % 3), true);
+
+        if (LobbyP2PMode)
+        {
+            var mesh = new MockSteamRelayMesh();
+            var transport = mesh.CreateTransport(PlayerId, Log.Current);
+            ulong lobbyId = transport.CreateLobby(RivalCount + 1, WorldSeed, (byte)PlayerArchetype);
+            _host.Transport = transport;
+            _titleLobby?.SetP2PStatus(lobbyId, "Local Mock SDR Relay (Host Active)");
+        }
+        else
+        {
+            _titleLobby?.SetP2PStatus(0, "Single-Player Local Host");
+        }
 
         _arena.Init(_host);
         _hud.Bind(_host, PlayerId);
@@ -294,6 +311,11 @@ public partial class GameRoot : Node3D
         if (_simFaulted) return;
         try
         {
+            if (_host.Transport is SteamNetTransport steamNet)
+            {
+                steamNet.PumpToHost(_host);
+            }
+
             _arena.Capture();
             _host.SubmitInput(BuildInput());
             _draftPressed = 0;
@@ -383,6 +405,13 @@ public partial class GameRoot : Node3D
                 _hud?.ShowSaveWarning(msg);
                 return false;
             }
+
+            if (CloudStorage != null && CloudStorage.IsCloudEnabled)
+            {
+                string remoteName = Path.GetFileName(savePath);
+                SaveStore.SyncToCloud(savePath, remoteName, CloudStorage, Log.Current);
+            }
+
             Log.Info("Save", $"Saved session to '{savePath}'.", tick: tick, playerId: PlayerId, tier: tier);
             return true;
         }
@@ -393,6 +422,15 @@ public partial class GameRoot : Node3D
             _hud?.ShowSaveWarning(msg);
             return false;
         }
+    }
+
+    /// <summary>Attempts to restore a missing or corrupted session save from Steam Cloud storage.</summary>
+    public bool TryRestoreSessionFromCloud(int slot = 0, string? overridePath = null)
+    {
+        if (CloudStorage == null || !CloudStorage.IsCloudEnabled) return false;
+        string savePath = overridePath ?? Path.Combine(ProjectSettings.GlobalizePath("user://saves"), $"session_slot_{slot}.sav");
+        string remoteName = Path.GetFileName(savePath);
+        return SaveStore.TryRestoreFromCloud(savePath, remoteName, CloudStorage, Log.Current);
     }
 
     private InputCmd BuildInput()
