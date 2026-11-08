@@ -1,0 +1,40 @@
+# Godot 4 engine transient files
+.godot/
+*.translation
+
+# Godot Mono / .NET / C# build artifacts
+.vs/
+.idea/
+.vscode/
+bin/
+obj/
+*.user
+*.suo
+*.userosv
+*.sln.docstates
+*.DotSettings.user
+
+# Game build outputs
+*.apk
+*.aab
+*.exe
+*.pck
+*.app
+*.ipa
+
+# Obsidian Vault UI state
+vault/.obsidian/workspace.json
+vault/.obsidian/workspace-mobile.json
+vault/.obsidian/cache/
+
+# OS and system files
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# Crash dumps and logs
+*.log
+*.crash
+*.stackdump

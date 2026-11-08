@@ -1,0 +1,494 @@
+using System.Diagnostics;
+using System.Numerics;
+using Accretion.Core.Logging;
+using Accretion.Core.Net;
+using Accretion.Core.Physics;
+using Accretion.Core.Rpg;
+using Accretion.Core.Scale;
+using Accretion.Core.World;
+
+namespace Accretion.Core.Sim;
+
+public enum MatchOutcome : byte { Ongoing = 0, VictoryByConsumption = 1, VictoryGreatAttractor = 2, DefeatCollapsed = 3 }
+
+/// <summary>Compact bitset of consumed seed-spawned entities for one tier.</summary>
+public sealed class ConsumedBitset
+{
+    public ulong[] Words;
+    public ConsumedBitset(int bits = 4096) { Words = new ulong[(bits + 63) / 64]; }
+    public void Set(int i) { if ((i >> 6) < Words.Length) Words[i >> 6] |= 1UL << (i & 63); }
+    public bool Get(int i) => (i >> 6) < Words.Length && (Words[i >> 6] & (1UL << (i & 63))) != 0;
+    public int Count() { int n = 0; foreach (var w in Words) n += System.Numerics.BitOperations.PopCount(w); return n; }
+    public byte[] ToBytes()
+    {
+        var b = new byte[Words.Length * 8];
+        for (int i = 0; i < Words.Length; i++) System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(b.AsSpan(i * 8), Words[i]);
+        return b;
+    }
+    public static ConsumedBitset FromBytes(byte[] b)
+    {
+        var s = new ConsumedBitset(b.Length * 8);
+        for (int i = 0; i < s.Words.Length; i++) s.Words[i] = System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(b.AsSpan(i * 8));
+        return s;
+    }
+}
+
+/// <summary>
+/// Network-authoritative simulation host. Single-Player runs this as a local 1-player host;
+/// online matches (Milestone 2) reuse it unchanged behind an <see cref="INetTransport"/>.
+/// </summary>
+public sealed class SimHost
+{
+    public const int SnapshotIntervalTicks = 2; // 60 Hz sim -> 30 Hz snapshots
+    public readonly ulong WorldSeed;
+    public uint Tick;
+    public readonly Arena?[] Arenas = new Arena?[ScaleTiers.MaxTier + 1];
+    public readonly List<Singularity> Singularities = new();
+    public readonly ConsumedBitset[] Consumed = new ConsumedBitset[ScaleTiers.MaxTier + 1];
+    public INetTransport? Transport;
+    public int PeerId;
+    public IntegratorMode Mode = IntegratorMode.Pooled;
+    public int BodiesPerTier = TierSpawner.DefaultCount;
+    public int WinnerId = -1;
+    public MatchOutcome Outcome = MatchOutcome.Ongoing;
+    public bool ClimaxActive;
+    public ILog? Logger;
+    public int RejectedPackets;
+
+    private readonly InputCmd[] _inputs = new InputCmd[Arena.MaxMembers * 4];
+    private readonly (Arena Arena, int Index)[] _slots = new (Arena, int)[Arena.MaxMembers * 4];
+    private readonly ConsumeDelta[] _deltas = new ConsumeDelta[1024];
+    private int _deltaCount;
+    private readonly SkillCastEvent[] _skills = new SkillCastEvent[64];
+    private int _skillCount;
+    private readonly SingularitySnapshot[] _snap = new SingularitySnapshot[Arena.MaxMembers * 4];
+    private readonly byte[] _buf = new byte[PacketCodec.MaxPacket];
+
+    public SimHost(ulong worldSeed, int bodiesPerTier = TierSpawner.DefaultCount)
+    {
+        if (bodiesPerTier <= 0) throw new ArgumentOutOfRangeException(nameof(bodiesPerTier));
+        WorldSeed = worldSeed; BodiesPerTier = bodiesPerTier;
+        for (int t = 0; t < Consumed.Length; t++) Consumed[t] = new ConsumedBitset();
+    }
+
+    public Arena GetArena(int tier)
+    {
+        if (!ScaleTiers.IsValid(tier)) throw new ArgumentOutOfRangeException(nameof(tier));
+        var a = Arenas[tier];
+        if (a != null) return a;
+        a = new Arena(tier, WorldSeed, BodiesPerTier, Mode);
+        // Replay previously consumed seed entities (save restore / late join).
+        for (int i = 0; i < a.World.BodyCount; i++) if (Consumed[tier].Get(i)) a.World.Bodies[i].Alive = 0;
+        Arenas[tier] = a;
+        return a;
+    }
+
+    public Singularity AddSingularity(Archetype arch, bool rival) => AddSingularity(arch, rival, 1, null);
+
+    public Singularity AddSingularity(Archetype arch, bool rival, int startTier, Vector2? startPos = null)
+    {
+        if (!ScaleTiers.IsValid(startTier)) throw new ArgumentOutOfRangeException(nameof(startTier));
+        if (Singularities.Count >= _slots.Length) throw new InvalidOperationException("Maximum singularity capacity reached.");
+        int id = Singularities.Count;
+        var s = new Singularity(id, arch, rival, WorldSeed);
+        if (startTier > 1) s.Log10Mass = ScaleTiers.FloorLog10Mass(startTier) + 0.1 * ScaleTiers.DecadesPerTier;
+        Singularities.Add(s);
+        Vector2 pos;
+        if (startPos.HasValue)
+        {
+            pos = startPos.Value;
+        }
+        else
+        {
+            var rng = new DetRng(DetRng.Mix(WorldSeed, (ulong)id + 500));
+            float ang = id * 1.7f + rng.Range(0f, 0.5f);
+            pos = new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * 350f;
+        }
+        var arena = GetArena(startTier);
+        _slots[id] = (arena, arena.Join(s, pos));
+        return s;
+    }
+
+    public void SubmitInput(in InputCmd cmd)
+    {
+        if (cmd.PlayerId >= _inputs.Length || !float.IsFinite(cmd.Move.X) || !float.IsFinite(cmd.Move.Y) || !float.IsFinite(cmd.Aim.X) || !float.IsFinite(cmd.Aim.Y))
+        {
+            (Logger ?? Log.Current).Warn("Net", $"Rejected invalid InputCmd submission for player {cmd.PlayerId}.", tick: cmd.Tick, playerId: cmd.PlayerId);
+            RejectedPackets++;
+            return;
+        }
+        _inputs[cmd.PlayerId] = cmd;
+    }
+
+    /// <summary>Decodes and validates an untrusted client InputCmd packet on the host receive path.</summary>
+    public bool ReceiveInput(ReadOnlySpan<byte> pkt)
+    {
+        if (!PacketCodec.TryDecodeInput(pkt, out var cmd, Logger))
+        {
+            RejectedPackets++;
+            return false;
+        }
+        if (cmd.PlayerId >= Singularities.Count || Singularities[cmd.PlayerId].IsRival)
+        {
+            (Logger ?? Log.Current).Warn("Net", $"Rejected InputCmd packet for invalid or AI player {cmd.PlayerId}.", tick: cmd.Tick, playerId: cmd.PlayerId);
+            RejectedPackets++;
+            return false;
+        }
+        SubmitInput(cmd);
+        return true;
+    }
+
+    public (Arena Arena, int Index) SlotOf(int id)
+    {
+        if ((uint)id >= (uint)Singularities.Count) throw new ArgumentOutOfRangeException(nameof(id));
+        return _slots[id];
+    }
+
+    public void Step()
+    {
+        for (int id = 0; id < Singularities.Count; id++)
+        {
+            var (arena, idx) = _slots[id];
+            if (!Singularities[id].IsRival) arena.Inputs[idx] = _inputs[id];
+        }
+
+        for (int t = 1; t <= ScaleTiers.MaxTier; t++)
+        {
+            var a = Arenas[t];
+            if (a == null) continue;
+            bool any = false;
+            foreach (var m in a.Members) if (m.Alive) { any = true; break; }
+            if (!any) continue;
+            a.Step();
+            CollectEvents(a);
+        }
+
+        for (int id = 0; id < Singularities.Count; id++)
+            if (Singularities[id].AscendPending && Singularities[id].Alive) Ascend(id);
+
+        if (Tick >= 54_000 && !ClimaxActive)
+        {
+            bool anyInTier5 = false;
+            for (int i = 0; i < Singularities.Count; i++)
+                if (Singularities[i].Alive && Singularities[i].TierIndex == ScaleTiers.MaxTier)
+                    anyInTier5 = true;
+            if (!anyInTier5)
+            {
+                int highestTier = 1;
+                for (int i = 0; i < Singularities.Count; i++)
+                    if (Singularities[i].Alive && Singularities[i].TierIndex > highestTier)
+                        highestTier = Singularities[i].TierIndex;
+                ClimaxActive = true;
+                var ca = GetArena(highestTier);
+                if (ca.World.BodyCount > 0)
+                {
+                    ca.World.Bodies[0].Position = Vector2.Zero;
+                    ca.World.Bodies[0].Velocity = Vector2.Zero;
+                    ca.World.Bodies[0].Alive = 1;
+                }
+            }
+        }
+
+        if (Outcome == MatchOutcome.Ongoing)
+        {
+            int aliveCount = 0;
+            int lastAliveId = -1;
+            int lastAliveTier = 1;
+            for (int id = 0; id < Singularities.Count; id++)
+            {
+                if (Singularities[id].Alive)
+                {
+                    aliveCount++;
+                    lastAliveId = id;
+                    lastAliveTier = Singularities[id].TierIndex;
+                }
+            }
+            if (Singularities.Count > 1 && aliveCount == 1 && lastAliveTier >= 3)
+            {
+                WinnerId = lastAliveId;
+                Outcome = MatchOutcome.VictoryByConsumption;
+            }
+            else if (Singularities.Count > 0 && !Singularities[0].Alive)
+            {
+                WinnerId = (aliveCount == 1 ? lastAliveId : -1);
+                Outcome = MatchOutcome.DefeatCollapsed;
+            }
+        }
+
+        Tick++;
+        if (Transport != null)
+        {
+            if (Tick % SnapshotIntervalTicks == 0) Broadcast();
+        }
+        else
+        {
+            _deltaCount = 0;
+            _skillCount = 0;
+        }
+    }
+
+    private void CollectEvents(Arena a)
+    {
+        for (int e = 0; e < a.World.EventCount; e++)
+        {
+            ref var ev = ref a.World.Events[e];
+            if (ev.Kind != PhysEventKind.Consumed) continue;
+            if (ev.BodyClass == BodyClass.Apex && (a.TierIndex == ScaleTiers.MaxTier || ClimaxActive))
+            {
+                if (ev.AttractorIndex < a.Members.Count)
+                {
+                    WinnerId = a.Members[ev.AttractorIndex].Id;
+                    Outcome = MatchOutcome.VictoryGreatAttractor;
+                }
+            }
+            if (TierSpawner.TierOfId(ev.EntityId) != a.TierIndex) continue;
+            int spawnIndex = (int)(ev.EntityId & 0xFFFFFF);
+            if (spawnIndex >= 0x800000 || spawnIndex >= BodiesPerTier) continue; // debris is not seed-spawned
+            Consumed[a.TierIndex].Set(spawnIndex);
+            if (_deltaCount < _deltas.Length)
+                _deltas[_deltaCount++] = new ConsumeDelta { ConsumedEntityId = ev.EntityId, ConsumerPlayerId = (byte)a.Members[ev.AttractorIndex].Id };
+        }
+        for (int k = 0; k < a.SkillEventCount && _skillCount < _skills.Length; k++)
+        {
+            var se = a.SkillEvents[k];
+            se.PlayerId = (byte)a.Members[se.PlayerId].Id;
+            _skills[_skillCount++] = se;
+        }
+    }
+
+    private void Ascend(int id)
+    {
+        Debug.Assert((uint)id < (uint)Singularities.Count, "Invalid singularity id in Ascend.");
+        var s = Singularities[id];
+        var (old, idx) = _slots[id];
+        int newTier = Math.Min(ScaleTiers.MaxTier, old.TierIndex + 1);
+        Debug.Assert(ScaleTiers.IsValid(newTier), "Invalid ascended tier.");
+        s.AscendPending = false;
+        if (newTier == old.TierIndex) return;
+        Vector2 pos = ScaleRebaser.ProjectPosition(old.World.Attractors[idx].Position, old.TierIndex, newTier);
+        old.Detach(idx);
+        var na = GetArena(newTier);
+        int newIdx = na.Join(s, pos);
+        _slots[id] = (na, newIdx);
+        s.TierIndex = newTier;
+        s.IsolationTicks = 180;
+        na.World.Attractors[newIdx].InvulnTicks = 180;
+    }
+
+    /// <summary>Re-attaches a restored singularity into the arena matching its tier.</summary>
+    public void Place(int id, int tier, Vector2 pos)
+    {
+        if ((uint)id >= (uint)Singularities.Count) throw new ArgumentOutOfRangeException(nameof(id));
+        if (!ScaleTiers.IsValid(tier)) throw new ArgumentOutOfRangeException(nameof(tier));
+        var (old, idx) = _slots[id];
+        if (old.TierIndex != tier)
+        {
+            old.Detach(idx);
+            var na = GetArena(tier);
+            _slots[id] = (na, na.Join(Singularities[id], pos));
+        }
+        else old.World.Attractors[idx].Position = pos;
+    }
+
+    public void FillSnapshot(out int count)
+    {
+        count = Singularities.Count;
+        for (int id = 0; id < count; id++)
+        {
+            var s = Singularities[id];
+            var (arena, idx) = _slots[id];
+            ref var at = ref arena.World.Attractors[idx];
+            _snap[id] = new SingularitySnapshot
+            {
+                Id = (byte)id, TierIndex = (byte)arena.TierIndex, Pos = at.Position, Vel = at.Velocity, Log10Mass = s.Log10Mass,
+                ActiveSkillFlags = (ushort)((s.SurgeTicks > 0 ? SingularitySnapshot.FlagSurge : 0) | (s.JetTicks > 0 ? SingularitySnapshot.FlagJet : 0)
+                    | (s.Alive ? SingularitySnapshot.FlagAlive : 0) | (s.DraftOpen ? SingularitySnapshot.FlagDraftOpen : 0)),
+            };
+        }
+    }
+
+    private void Broadcast()
+    {
+        FillSnapshot(out int n);
+        int len = PacketCodec.WriteSnapshot(_buf, Tick, _snap.AsSpan(0, n));
+        Transport!.Send(PeerId, _buf.AsSpan(0, len), reliable: false);
+        if (_deltaCount > 0)
+        {
+            int sent = 0;
+            while (sent < _deltaCount)
+            {
+                int chunk = Math.Min(200, _deltaCount - sent);
+                len = PacketCodec.WriteConsume(_buf, Tick, _deltas.AsSpan(sent, chunk));
+                Transport.Send(PeerId, _buf.AsSpan(0, len), reliable: true);
+                sent += chunk;
+            }
+            _deltaCount = 0;
+        }
+        if (_skillCount > 0)
+        {
+            len = PacketCodec.WriteSkills(_buf, _skills.AsSpan(0, _skillCount));
+            Transport.Send(PeerId, _buf.AsSpan(0, len), reliable: true);
+            _skillCount = 0;
+        }
+    }
+}
+
+/// <summary>Client peer: simulates ambient matter locally from the shared seed, applies host consumption deltas and reconciles predicted movement.</summary>
+public sealed class SimClient
+{
+    public readonly ulong WorldSeed;
+    public readonly GravityWorld?[] Worlds = new GravityWorld?[ScaleTiers.MaxTier + 1];
+    public readonly ConsumedBitset[] Consumed = new ConsumedBitset[ScaleTiers.MaxTier + 1];
+    public readonly SingularitySnapshot[] Latest = new SingularitySnapshot[32];
+    public int LatestCount;
+    public uint LastSnapshotTick;
+    public int SkillCasts;
+    public Vector2 PredictedPos, PredictedVel;
+    public readonly byte LocalId;
+    public ILog? Logger;
+    public int RejectedPackets;
+    private readonly SingularitySnapshot[] _tmp = new SingularitySnapshot[32];
+    private readonly ConsumeDelta[] _dtmp = new ConsumeDelta[1024];
+    private readonly SkillCastEvent[] _stmp = new SkillCastEvent[64];
+    private readonly int _bodies;
+
+    public SimClient(ulong seed, byte localId, int bodies = TierSpawner.DefaultCount)
+    {
+        if (bodies <= 0) throw new ArgumentOutOfRangeException(nameof(bodies));
+        WorldSeed = seed; LocalId = localId; _bodies = bodies;
+        for (int t = 0; t < Consumed.Length; t++) Consumed[t] = new ConsumedBitset();
+    }
+
+    public GravityWorld WorldFor(int tier)
+    {
+        if (!ScaleTiers.IsValid(tier)) throw new ArgumentOutOfRangeException(nameof(tier));
+        var w = Worlds[tier];
+        if (w != null) return w;
+        w = new GravityWorld(tier, WorldSeed);
+        w.LoadSpawn(TierSpawner.Generate(WorldSeed, tier, _bodies));
+        Worlds[tier] = w;
+        return w;
+    }
+
+    public void Receive(ReadOnlySpan<byte> pkt)
+    {
+        var logger = Logger ?? Log.Current;
+        if (pkt.IsEmpty || pkt.Length > PacketCodec.MaxPacket)
+        {
+            logger.Warn("Net", $"Rejected malformed packet on client: length={pkt.Length}.", tick: LastSnapshotTick, playerId: LocalId);
+            RejectedPackets++;
+            return;
+        }
+        switch ((PacketType)pkt[0])
+        {
+            case PacketType.Snapshot:
+                if (!PacketCodec.TryDecodeSnapshot(pkt, _tmp, out uint snapTick, out int n, logger))
+                {
+                    RejectedPackets++;
+                    return;
+                }
+                LastSnapshotTick = snapTick;
+                Array.Copy(_tmp, Latest, n); LatestCount = n;
+                for (int i = 0; i < n; i++) if (_tmp[i].Id == LocalId) Reconcile(_tmp[i]);
+                SyncAttractors();
+                break;
+            case PacketType.ConsumeDelta:
+                if (!PacketCodec.TryDecodeConsume(pkt, _dtmp, out uint deltaTick, out int c, logger))
+                {
+                    RejectedPackets++;
+                    return;
+                }
+                for (int i = 0; i < c; i++)
+                {
+                    uint id = _dtmp[i].ConsumedEntityId;
+                    int tier = TierSpawner.TierOfId(id), idx = (int)(id & 0xFFFFFF);
+                    if (!ScaleTiers.IsValid(tier) || idx < 0 || idx >= _bodies)
+                    {
+                        logger.Warn("Net", $"Rejected ConsumeDelta entry with invalid entity id 0x{id:X8} (tier={tier}, idx={idx}).", tick: deltaTick, playerId: _dtmp[i].ConsumerPlayerId, tier: tier);
+                        RejectedPackets++;
+                        continue;
+                    }
+                    Consumed[tier].Set(idx);
+                    var w = WorldFor(tier);
+                    if (idx < w.BodyCount) w.Bodies[idx].Alive = 0;
+                }
+                break;
+            case PacketType.SkillCast:
+                if (!PacketCodec.TryDecodeSkills(pkt, _stmp, out int sc, logger))
+                {
+                    RejectedPackets++;
+                    return;
+                }
+                SkillCasts += sc;
+                break;
+            default:
+                logger.Warn("Net", $"Rejected packet with unknown PacketType 0x{pkt[0]:X2} (len={pkt.Length}).", tick: LastSnapshotTick, playerId: LocalId);
+                RejectedPackets++;
+                break;
+        }
+    }
+
+    public void SyncAttractors()
+    {
+        for (int t = 1; t <= ScaleTiers.MaxTier; t++)
+        {
+            var w = Worlds[t];
+            if (w == null) continue;
+            w.AttractorCount = 0;
+            for (int i = 0; i < LatestCount; i++)
+            {
+                var s = Latest[i];
+                if (s.TierIndex != t) continue;
+                if (w.AttractorCount >= GravityWorld.MaxAttractors) break;
+                int idx = w.AttractorCount++;
+                ref var at = ref w.Attractors[idx];
+                at.Id = s.Id;
+                at.Position = (s.Id == LocalId) ? PredictedPos : s.Pos;
+                at.Velocity = (s.Id == LocalId) ? PredictedVel : s.Vel;
+                float r = ScaleRebaser.RadiusFor(s.TierIndex, s.Log10Mass);
+                float surge = (s.ActiveSkillFlags & SingularitySnapshot.FlagSurge) != 0 ? 1f : 0f;
+                float jet = (s.ActiveSkillFlags & SingularitySnapshot.FlagJet) != 0 ? 1f : 0f;
+                float p = Math.Clamp((float)((s.Log10Mass - ScaleTiers.FloorLog10Mass(s.TierIndex)) / ScaleTiers.DecadesPerTier), 0f, 1f);
+                at.PullStrength = (30000f + 10000f * r) * (1f + 2f * surge);
+                at.InfluenceRadius = (60f + 25f * r) * (1f + 0.5f * surge);
+                at.Softening = 6f + r;
+                at.Spin = 12f;
+                at.PullThreshold = (1.0f + 25f * p * p) * (jet > 0 ? 6f : 1f);
+                at.HorizonRadius = 0f; // Client never consumes seed matter locally
+                at.ShedResist = 0f;
+                at.GainMultiplier = 1f;
+                at.Log10Mass = s.Log10Mass;
+                at.DarkEssence = 0;
+                at.InvulnTicks = 0;
+                at.Active = (byte)((s.ActiveSkillFlags & SingularitySnapshot.FlagAlive) != 0 ? 1 : 0);
+            }
+        }
+    }
+
+    public void Step()
+    {
+        SyncAttractors();
+        for (int t = 1; t <= ScaleTiers.MaxTier; t++)
+        {
+            var w = Worlds[t];
+            if (w != null) w.Step();
+        }
+    }
+
+    /// <summary>Client-side prediction: applies local input immediately using the same movement law as the host.</summary>
+    public void Predict(in InputCmd cmd, in DerivedStats stats)
+    {
+        Vector2 m = cmd.Move; float l = m.Length(); if (l > 1f) m /= l;
+        PredictedVel += (m * stats.MaxSpeed - PredictedVel) * MathF.Min(1f, stats.Accel * GravityWorld.Dt);
+        PredictedPos += PredictedVel * GravityWorld.Dt;
+        PredictedPos = Vector2.Clamp(PredictedPos, new Vector2(-ScaleTiers.WorldExtent), new Vector2(ScaleTiers.WorldExtent));
+    }
+
+    /// <summary>Host reconciliation: snap on large error, otherwise blend toward authoritative state.</summary>
+    public void Reconcile(in SingularitySnapshot s)
+    {
+        float err = Vector2.Distance(PredictedPos, s.Pos);
+        if (err > 40f) { PredictedPos = s.Pos; PredictedVel = s.Vel; }
+        else { PredictedPos = Vector2.Lerp(PredictedPos, s.Pos, 0.35f); PredictedVel = Vector2.Lerp(PredictedVel, s.Vel, 0.35f); }
+    }
+}

@@ -1,0 +1,72 @@
+# 07 - Milestone 2 Roadmap (Online PvP, Compound ARPG Scaling & UI Polish)
+
+> **Parent Document:** [[00_Dashboard]] | **Previous:** [[05_Milestone_1_Progress]] · [[06_M1_Remediation_Handoff]]  
+> **Specs:** [[01_Pitch_and_Scope]] · [[02_Game_Design_Brief]] · [[03_Technical_Architecture]]  
+> **Agent Tooling:** [[Reference/Godot_MCP_and_Skills_Guide]] · `GEMINI.md`  
+> **Codebase:** `../Game/`
+
+---
+
+## 🎯 Milestone 2 Objectives
+
+With Milestone 1 (`M1.1–M1.9`) verified at 44/44 unit tests and zero per-tick allocations, Milestone 2 transitions ***Accretion*** from a single-player vertical slice into a feature-complete **Online Competitive & Replayable ARPG** leveraging our new **Godot MCP server (`godot-mcp`)** and **Godot 4 C# Architectural Skills** (`.agents/skills/`).
+
+---
+
+## 🗺️ Checkpoint Roadmap (`M2.1–M2.5`)
+
+### [x] M2.1 — Compound ARPG Stat Pipeline Refactor (`godot-resource-data-engine`)
+- **Context:** In M1, `Mods.Apply` multiplied every modifier together (`PullMult *= m.PullMult`), treating every mutation card as an independent `More` multiplier.
+- **Scope (`Game/Accretion.Core/Rpg/Defs.cs`, `Singularity.cs`):**
+  1. Refactor `Mods` and `Singularity.RecomputeStats()` to implement the canonical compound formula:
+     $$\text{FinalStat} = \left(\text{Base} + \sum \text{Flat}\right) \times \left(1 + \sum \text{Increased}\right) \times \prod \left(1 + \text{More}\right)$$
+  2. Categorize modifiers cleanly:
+     - **Flat:** Core attributes (`Attrs[0..4]`) + flat additions (`DensityAdd`, `SpinAdd`, `ShedResistAdd`, `ThresholdAdd`).
+     - **Increased (Additive Bucket):** Standard Mutation Cards (`Defs.Mutations`).
+     - **More (Compound Bucket):** 3-Tag Synergies (`Defs.SynergyFor`), Exotic Cores (`Defs.Cores`), and Active Skill bursts (`SurgeTicks`, `JetTicks`).
+  3. Recompute `DerivedStats` on dirty events (level-up, draft pick, core socket, tier ascension, skill start/end) so steady-state `SimHost.Step()` does zero redundant math.
+- **Verification:** Add xUnit tests in `RpgTests.cs` asserting exact `Flat + Increased + More` arithmetic and zero heap allocations.
+
+---
+
+### [x] M2.2 — Decoupled Combat Payloads & Rival AI FSM Expansion (`godot-arpg-combat-components` & `godot-fsm-contract`)
+- **Context:** Expand tactical combat depth and AI rival decision-making inside `Accretion.Core` without introducing Godot node overhead.
+- **Scope (`Game/Accretion.Core/Physics/`, `Game/Accretion.Core/Rpg/RivalBrain.cs`, `Arena.cs`):**
+  1. **Combat Payloads (`godot-arpg-combat-components`):** Formalize rail-slingshot impacts, hazard mass-shedding collisions, and duel horizon overlaps using stack-allocated `readonly record struct` payloads (`DamagePayload` / `PhysEvent`) carrying source ID, knockback impulse, and mitigation (`ShedResist`, `IsolationTicks`).
+  2. **Rival AI State Machine (`godot-fsm-contract`):** Refactor `RivalBrain` into explicit, zero-allocation state handlers:
+     - `FarmState`: Grid-stratified cluster farming and tethered matter breaking.
+     - `HuntState`: Pursuing smaller singularities within `HuntRange` and lining up `AccretionRailSlingshot` (`E`) shots.
+     - `FleeState`: Emergency `WarpBlink` (`Q`) and repulsive slingshot escapes when a larger singularity approaches.
+     - `ApexContestState`: Prioritizing `QuasarJetBeam` (`R`) when an `Apex` or *The Great Attractor* is vulnerable (`Progress > 0.6f` or `ClimaxActive`).
+- **Verification:** Deterministic xUnit simulation tests verifying AI state transitions and combat payload mitigation.
+
+---
+
+### [ ] M2.3 — Presentation FSM, Archetype Select & Codex UI (`godot` MCP + `godot-fsm-contract`)
+- **Context:** Build the pre-run and meta-progression UI scenes using the `godot` MCP scene tools and manage screen transitions via `StateMachine<TActor>`.
+- **Scope (`Game/scenes/`, `Game/src/`):**
+  1. **Scene Authoring via `godot` MCP (`create_scene`, `add_node`, `edit_node`, `update_project_uids`):**
+     - Create `scenes/TitleAndLobby.tscn` (Archetype selection: *Schwarzschild Maw*, *Kerr Vortex*, *Quasar Engine*; Single-Player vs. Host/Join P2P Lobby).
+     - Create `scenes/CodexOverlay.tscn` (Environmental Containment lore logs unlocked across Tiers 1–5 and discovered Mutations/Exotic Cores).
+  2. **UI State Machine (`godot-fsm-contract`):**
+     - Implement a clean presentation state machine in `GameRoot` (`TitleState` $\rightarrow$ `LobbyState` $\rightarrow$ `InRunState` $\rightarrow$ `MatchSummaryState`) with proper `Enter()`/`Exit()` cleanup.
+- **Verification:** Inspect scene trees and UIDs via `godot` MCP (`get_project_info`, `get_uid`), run via `run_project` + `get_debug_output`, and pass `--smoke`.
+
+---
+
+### [ ] M2.4 — Steamworks P2P Networking & Steam Cloud Adapter (`INetTransport` & `SaveStore`)
+- **Context:** Wire `Steamworks.NET` into the hardened `M1.9` transport and save interfaces (`PacketCodec.TryDecode*`, `SaveStore.WriteWithRetry`).
+- **Scope (`Game/Accretion.Core/Net/`, `Game/src/Net/`):**
+  1. Implement `SteamNetTransport : INetTransport` over `ISteamNetworkingSockets` (Valve Steam Datagram Relay) for 2–4 players (1v1 Duel & 4-Player FFA with AI Rival fill).
+  2. Feed incoming SDR payloads into `SimHost.ReceiveInput` and `SimClient.Receive` (already hardened with non-throwing `TryDecode*` in M1.9).
+  3. Wire Steam Lobby creation/join invites and optional `ISteamRemoteStorage` sync for `user://saves/<SteamID64>/`.
+- **Verification:** Multi-instance loopback/SDR stress tests and packet fuzzing verification.
+
+---
+
+### [ ] M2.5 — Visual Polish, Frame Profiling & Balance Pass (`godot` MCP Runtime Loop)
+- **Context:** Close out the remaining M1.9 playtest items (`05_Milestone_1_Progress.md` lines 82–84).
+- **Scope:**
+  1. Use `godot` MCP (`run_project`, `get_debug_output`) and `--capture-docs` to visually review all 5 scale tiers, shader flares (`SurgeTicks` / `JetTicks`), and `1280x800` Steam Deck HUD anchoring.
+  2. Tune essence curves, hazard mass-shedding percentages, and tier ascension pacing across a full 12–15 minute match.
+- **Verification:** Full 3-step verification gate (`dotnet build`, `dotnet test` in Debug & Release, and `godot_console.exe --path Game --headless -- --smoke`).
