@@ -1,4 +1,4 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://src/SingularityVisual.cs" id="1"]
 [ext_resource type="Shader" path="res://shaders/gravitational_lensing.gdshader" id="2"]
@@ -11,11 +11,20 @@ size = Vector2(1, 1)
 resource_local_to_scene = true
 render_priority = 1
 shader = ExtResource("2")
+shader_parameter/strength = null
+shader_parameter/horizon_radius = null
+shader_parameter/chromatic = null
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_disk"]
 resource_local_to_scene = true
 render_priority = 2
 shader = ExtResource("3")
+shader_parameter/inner_color = null
+shader_parameter/outer_color = null
+shader_parameter/horizon_radius = null
+shader_parameter/spin_speed = null
+shader_parameter/arms = null
+shader_parameter/intensity = null
 
 [node name="SingularityVisual" type="Node3D"]
 script = ExtResource("1")

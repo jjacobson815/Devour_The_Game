@@ -1,8 +1,10 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene format=3]
 
 [ext_resource type="Script" path="res://src/GameRoot.cs" id="1"]
 [ext_resource type="PackedScene" path="res://scenes/Arena2_5D.tscn" id="2"]
 [ext_resource type="PackedScene" path="res://scenes/HudOverlay.tscn" id="3"]
+[ext_resource type="PackedScene" path="res://scenes/TitleAndLobby.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://scenes/CodexOverlay.tscn" id="5"]
 
 [sub_resource type="Environment" id="Environment_space"]
 background_mode = 1
@@ -10,8 +12,13 @@ background_color = Color(0, 0, 0.01, 1)
 ambient_light_source = 2
 ambient_light_color = Color(1, 1, 1, 1)
 
-[node name="Main" type="Node3D"]
+[node name="Main" type="Node3D" node_paths=PackedStringArray("CameraNode", "ArenaNode", "HudNode", "TitleLobbyNode", "CodexNode")]
 script = ExtResource("1")
+CameraNode = NodePath("Camera3D")
+ArenaNode = NodePath("Arena")
+HudNode = NodePath("Hud")
+TitleLobbyNode = NodePath("TitleAndLobby")
+CodexNode = NodePath("Codex")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_space")
@@ -24,3 +31,7 @@ far = 6000.0
 [node name="Arena" parent="." instance=ExtResource("2")]
 
 [node name="Hud" parent="." instance=ExtResource("3")]
+
+[node name="TitleAndLobby" parent="." instance=ExtResource("4")]
+
+[node name="Codex" parent="." instance=ExtResource("5")]

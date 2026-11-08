@@ -39,12 +39,30 @@ public partial class HudOverlay : CanvasLayer
     private int _lastDraftHash = int.MinValue;
     private MatchOutcome _lastOutcome = (MatchOutcome)255;
     private bool _lastClimax;
+    private bool _built;
     public Camera3D? Camera;
 
     public void Bind(SimHost host, int playerId)
     {
-        _host = host; _playerId = playerId;
-        Build();
+        _host = host;
+        _playerId = playerId;
+        _lastTier = -1;
+        _lastLevel = -1;
+        _lastMassBucket = int.MinValue;
+        _lastConsumed = -1;
+        _lastEssenceBucket = int.MinValue;
+        _lastCoreHash = int.MinValue;
+        _lastDraftOpen = false;
+        _lastDraftHash = int.MinValue;
+        _lastOutcome = (MatchOutcome)255;
+        _lastClimax = false;
+        if (!_built)
+        {
+            _built = true;
+            Build();
+        }
+        if (_draftRow != null)
+            _draftRow.Visible = false;
     }
 
     private static Label MakeLabel(string text, int size = FontSize)
@@ -139,7 +157,15 @@ public partial class HudOverlay : CanvasLayer
 
     public static string Describe(in Mods m)
     {
-        var parts = new List<string>(4);
+        var parts = new List<string>(6);
+        if (m.PullInc != 0) parts.Add($"Pull +{m.PullInc * 100:0}%");
+        if (m.InfluenceInc != 0) parts.Add($"Radius +{m.InfluenceInc * 100:0}%");
+        if (m.DriftInc != 0) parts.Add($"Thrust +{m.DriftInc * 100:0}%");
+        if (m.GainInc != 0) parts.Add($"Mass gain +{m.GainInc * 100:0}%");
+        if (m.EssenceInc != 0) parts.Add($"Essence +{m.EssenceInc * 100:0}%");
+        if (m.CooldownRed != 0) parts.Add($"CDR +{m.CooldownRed * 100:0}%");
+        if (m.RailDamageInc != 0) parts.Add($"Rail dmg +{m.RailDamageInc * 100:0}%");
+        if (m.JetDurationInc != 0) parts.Add($"Jet time +{m.JetDurationInc * 100:0}%");
         if (m.PullMult != 0 && m.PullMult != 1) parts.Add($"Pull x{m.PullMult:0.00}");
         if (m.InfluenceMult != 0 && m.InfluenceMult != 1) parts.Add($"Radius x{m.InfluenceMult:0.00}");
         if (m.DriftMult != 0 && m.DriftMult != 1) parts.Add($"Thrust x{m.DriftMult:0.00}");

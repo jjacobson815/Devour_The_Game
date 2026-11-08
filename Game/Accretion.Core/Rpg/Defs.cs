@@ -60,6 +60,7 @@ public struct Mods
 public sealed record MutationDef(int Id, string Name, MutationTag Tag, Mods Mods);
 public sealed record ExoticCoreDef(int Id, string Name, Mods Mods);
 public sealed record ArchetypeDef(Archetype Id, string Name, int[] StartAttrs, Mods Mods);
+public sealed record CodexTierEntry(int TierIndex, string Title, string ContainmentLog);
 
 public static class Defs
 {
@@ -101,6 +102,35 @@ public static class Defs
         new(2, "Neutron Heart Core", new Mods { DensityAdd = 3, ThresholdAdd = 2f }),
         new(3, "Tachyon Lens Core", new Mods { InfluenceMult = 1.3f }),
         new(4, "Void Engine Core", new Mods { CooldownMult = 0.8f, DriftMult = 1.15f }),
+    };
+
+    public static readonly CodexTierEntry[] CodexTiers =
+    {
+        new(
+            1,
+            $"{ScaleTiers.Names[1]} — Apex: {ScaleTiers.ApexNames[1]}",
+            "CONTAINMENT LOG [TIER-01 // SUB-MICRON VAT]: Anomaly seeded inside nutrient suspension. Surrounding proto-cellular clusters exhibit involuntary orbital decay toward the nascent horizon. Bio-aggregate designation 'Mitotic Leviathan' deployed to quarantine the anomaly; subject instead stripped its cellular membrane into an ionized accretion ring."
+        ),
+        new(
+            2,
+            $"{ScaleTiers.Names[2]} — Apex: {ScaleTiers.ApexNames[2]}",
+            "CONTAINMENT LOG [TIER-02 // HADAL TRENCH]: Sub-oceanic pressure seals breached at 11,000 meters. Hydrothermal vents and abyssal fauna are being sheared along hyperbolic trajectories. Deep-trench apex 'Abyssal Behemoth' engaged the singularity; acoustic telemetry recorded total structural spaghettification within 14 seconds."
+        ),
+        new(
+            3,
+            $"{ScaleTiers.Names[3]} — Apex: {ScaleTiers.ApexNames[3]}",
+            "CONTAINMENT LOG [TIER-03 // ORBITAL DEFENSE GRID]: Continental crust fracturing under sustained tidal gradient. Low-orbit defense satellites and tectonic plates spiral into the event horizon. Automated 'Planetary Aegis Grid' fired full rail-kinetic salvos; projectiles were captured into relativistic slingshot orbits."
+        ),
+        new(
+            4,
+            $"{ScaleTiers.Names[4]} — Apex: {ScaleTiers.ApexNames[4]}",
+            "CONTAINMENT LOG [TIER-04 // HELIOSPHERE]: Inner planets and main-sequence photosphere stripped into a superheated plasma torus. Gravitational lensing now distorts background starlight across 4.2 astronomical units. System warden 'Binary Pulsar Dreadnought' attempted frame-drag suppression before core collapse."
+        ),
+        new(
+            5,
+            $"{ScaleTiers.Names[5]} — Apex: {ScaleTiers.ApexNames[5]}",
+            "CONTAINMENT LOG [TIER-05 // SUPERCLUSTER CONVERGENCE]: Spiral arms and dark-matter halos are converging toward a single terminal geodesic. No external containment authority remains. Only 'The Great Attractor' stands at the center of the cosmic basin—two horizons locked in final inspiraling annihilation."
+        ),
     };
 
     /// <summary>Synergy: owning 3+ mutations of the same tag grants an extra tag bonus.</summary>

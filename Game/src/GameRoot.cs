@@ -7,12 +7,15 @@ using Accretion.Core.Physics;
 using Accretion.Core.Save;
 using Accretion.Core.Scale;
 using Accretion.Core.Sim;
+using Accretion.Game.Fsm;
+using Accretion.Game.States;
 
 namespace Accretion.Game;
 
 /// <summary>
 /// Scene root: owns the local-host <see cref="SimHost"/> (same authoritative loop as online), drives it at the engine's 60 Hz
-/// physics tick, translates ARPG point-and-click + QWERTY input into <see cref="InputCmd"/>s and feeds the render bridge.
+/// physics tick through the Presentation FSM (<see cref="StateMachine{GameRoot}"/>), translates ARPG point-and-click + QWERTY
+/// input into <see cref="InputCmd"/>s and feeds the render bridge.
 /// </summary>
 public partial class GameRoot : Node3D
 {
@@ -24,20 +27,25 @@ public partial class GameRoot : Node3D
     [Export] public Camera3D? CameraNode { get; set; }
     [Export] public ArenaView? ArenaNode { get; set; }
     [Export] public HudOverlay? HudNode { get; set; }
+    [Export] public TitleAndLobbyOverlay? TitleLobbyNode { get; set; }
+    [Export] public CodexOverlay? CodexNode { get; set; }
+
+    public const int PlayerId = 0;
 
     private SimHost _host = null!;
-    private const int PlayerId = 0;
     private Camera3D _cam = null!;
     private ArenaView _arena = null!;
     private HudOverlay _hud = null!;
+    private TitleAndLobbyOverlay _titleLobby = null!;
+    private CodexOverlay _codex = null!;
+    private StateMachine<GameRoot> _fsm = null!;
+
     private ushort _draftPressed;
     private ushort _skillLatch;
     private float _camDistance = 520f; // doubled start height
     private float _zoom = 2f;          // doubled start height; mouse wheel adjusts
     private const float MinZoom = 0.5f, MaxZoom = 4f;
-    private ConfirmationDialog _restartDialog = null!;
     private ConfirmationDialog _errorDialog = null!;
-    private bool _deathPrompted;
     private bool _simFaulted;
     private int _lastSavedTier = 1;
     private bool _hasMoveTarget;
@@ -47,27 +55,119 @@ public partial class GameRoot : Node3D
     private int _smokeTicks;
     private long _gcStart;
 
+    public SimHost Host => _host;
+    public HudOverlay Hud => _hud;
+    public TitleAndLobbyOverlay TitleLobbyOverlay => _titleLobby;
+    public CodexOverlay Codex => _codex;
+    public StateMachine<GameRoot> Fsm => _fsm;
+    public bool LobbyP2PMode { get; private set; }
+
     public override void _Ready()
     {
         CrashLogger.Install();
-        _smoke = System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--smoke") >= 0;
-        _host = new SimHost(WorldSeed) { Mode = IntegratorMode.Pooled };
-        _host.AddSingularity(PlayerArchetype, false);
-        for (int i = 0; i < RivalCount; i++) _host.AddSingularity((Archetype)((i + 1) % 3), true);
+        string[] userArgs = OS.GetCmdlineUserArgs();
+        _smoke = System.Array.IndexOf(userArgs, "--smoke") >= 0;
+        bool captureDocs = System.Array.IndexOf(userArgs, "--capture-docs") >= 0;
 
         _cam = CameraNode ?? GetNode<Camera3D>("Camera3D");
         _cam.Fov = CameraFov;
         _cam.RotationDegrees = CameraAnglesDeg; // Diablo/PoE isometric angle (-40 pitch, 45 yaw)
         _arena = ArenaNode ?? GetNode<ArenaView>("Arena");
         _hud = HudNode ?? GetNode<HudOverlay>("Hud");
+
+        _titleLobby = TitleLobbyNode ?? GetNodeOrNull<TitleAndLobbyOverlay>("TitleAndLobby") ?? CreateTitleLobbyOverlay();
+        _codex = CodexNode ?? GetNodeOrNull<CodexOverlay>("Codex") ?? CreateCodexOverlay();
+
+        _titleLobby.ConfigureDefaults(PlayerArchetype, RivalCount, WorldSeed);
+        _codex.HideCodex();
+
+        StartNewRun(PlayerArchetype, RivalCount, WorldSeed);
+        BuildErrorDialog();
+
+        _fsm = new StateMachine<GameRoot> { Name = "PresentationFsm" };
+        AddChild(_fsm);
+        _fsm.RegisterState(new TitleState { Name = "TitleState" });
+        _fsm.RegisterState(new LobbyState { Name = "LobbyState" });
+        _fsm.RegisterState(new InRunState { Name = "InRunState" });
+        _fsm.RegisterState(new MatchSummaryState { Name = "MatchSummaryState" });
+        _fsm.Initialize(this);
+
+        WireOverlayEvents();
+
+        _gcStart = System.GC.GetAllocatedBytesForCurrentThread();
+
+        // CRITICAL CLI FAST-PATH: bypass TitleState/LobbyState for headless smoke and doc screenshot capture
+        if (_smoke || captureDocs)
+        {
+            _fsm.TransitionTo<InRunState>();
+            CheckDocScreenshotMode();
+        }
+        else
+        {
+            _fsm.TransitionTo<TitleState>();
+        }
+    }
+
+    private TitleAndLobbyOverlay CreateTitleLobbyOverlay()
+    {
+        var overlay = new TitleAndLobbyOverlay { Name = "TitleAndLobby" };
+        AddChild(overlay);
+        return overlay;
+    }
+
+    private CodexOverlay CreateCodexOverlay()
+    {
+        var overlay = new CodexOverlay { Name = "Codex" };
+        AddChild(overlay);
+        return overlay;
+    }
+
+    private void WireOverlayEvents()
+    {
+        _titleLobby.OpenLobbyRequested += p2p =>
+        {
+            LobbyP2PMode = p2p;
+            _fsm.TransitionTo<LobbyState>();
+        };
+        _titleLobby.OpenCodexRequested += () => _codex.ShowCodex();
+        _titleLobby.QuitRequested += () => GetTree().Quit(0);
+        _titleLobby.BackToTitleRequested += () => _fsm.TransitionTo<TitleState>();
+        _titleLobby.LaunchRunRequested += (arch, rivalCount, seed) =>
+        {
+            StartNewRun(arch, rivalCount, seed);
+            _fsm.TransitionTo<InRunState>();
+        };
+        _titleLobby.PlayAgainLobbyRequested += () => _fsm.TransitionTo<LobbyState>();
+        _titleLobby.ReturnToTitleRequested += () => _fsm.TransitionTo<TitleState>();
+    }
+
+    /// <summary>
+    /// Initializes a fresh deterministic <see cref="SimHost"/> with the specified archetype, rival count, and seed,
+    /// rebinding <see cref="ArenaView"/> and <see cref="HudOverlay"/>.
+    /// </summary>
+    public void StartNewRun(Archetype archetype, int rivalCount, ulong seed)
+    {
+        PlayerArchetype = archetype;
+        RivalCount = Mathf.Clamp(rivalCount, 1, 3);
+        WorldSeed = seed;
+
+        _simFaulted = false;
+        _lastSavedTier = 1;
+        _hasMoveTarget = false;
+        _moveTargetTier = -1;
+        _draftPressed = 0;
+        _skillLatch = 0;
+
+        _host = new SimHost(WorldSeed) { Mode = IntegratorMode.Pooled };
+        _host.AddSingularity(PlayerArchetype, false);
+        for (int i = 0; i < RivalCount; i++)
+            _host.AddSingularity((Archetype)((i + 1) % 3), true);
+
         _arena.Init(_host);
         _hud.Bind(_host, PlayerId);
         _hud.Camera = _cam;
         _arena.Capture();
-        BuildRestartDialog();
-        BuildErrorDialog();
-        _gcStart = System.GC.GetAllocatedBytesForCurrentThread();
-        CheckDocScreenshotMode();
+        SetPhysicsProcess(true);
     }
 
     // ------------------------------------------------------------ Onboarding docs screenshot capture
@@ -155,8 +255,11 @@ public partial class GameRoot : Node3D
         s.Log10Mass = ScaleTiers.FloorLog10Mass(s.TierIndex + 1) + 0.05 * ScaleTiers.DecadesPerTier;
     }
 
-    public override void _UnhandledInput(InputEvent e)
+    /// <summary>Handles in-run input events forwarded by <see cref="InRunState"/>.</summary>
+    public void HandleRunInput(InputEvent e)
     {
+        if (_codex.Visible) return;
+
         if (e.IsActionPressed("draft_1")) _draftPressed |= InputCmd.BtnDraft1;
         else if (e.IsActionPressed("draft_2")) _draftPressed |= InputCmd.BtnDraft2;
         else if (e.IsActionPressed("draft_3")) _draftPressed |= InputCmd.BtnDraft3;
@@ -179,9 +282,14 @@ public partial class GameRoot : Node3D
             _hasMoveTarget = true;
             _moveTargetTier = _host.Singularities[PlayerId].TierIndex;
         }
+        else if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Tab or Key.C })
+        {
+            _codex.ShowCodex();
+        }
     }
 
-    public override void _PhysicsProcess(double delta)
+    /// <summary>Steps one 60 Hz simulation tick when driven by <see cref="InRunState"/>.</summary>
+    public void StepRunPhysics(double delta)
     {
         if (_simFaulted) return;
         try
@@ -202,12 +310,33 @@ public partial class GameRoot : Node3D
             {
                 GD.Print($"SMOKE OK ticks={_host.Tick} tier={s.TierIndex} mass={s.Log10Mass:0.000} level={s.Level} consumed={_host.Consumed[1].Count()}");
                 GetTree().Quit(0);
+                return;
+            }
+
+            if (!_smoke && (_host.Outcome != MatchOutcome.Ongoing || !s.Alive))
+            {
+                _fsm.TransitionTo<MatchSummaryState>();
             }
         }
         catch (System.Exception ex)
         {
             HandleTickException(ex);
         }
+    }
+
+    /// <summary>Updates 3D arena interpolation and camera tracking.</summary>
+    public void UpdateRunVisuals(double delta)
+    {
+        if (_simFaulted) return;
+        float alpha = (float)Engine.GetPhysicsInterpolationFraction();
+        var focus = _arena.GetFocus(PlayerId, alpha, out int tier);
+        _arena.Refresh(tier, alpha);
+
+        // Camera zoom follows the normalized singularity radius [1,10] along the isometric view vector.
+        var s = _host.Singularities[PlayerId];
+        float targetDist = (220f + 42f * s.Stats.Radius) * _zoom;
+        _camDistance = Mathf.Lerp(_camDistance, targetDist, 1f - Mathf.Exp(-3f * (float)delta));
+        _cam.GlobalPosition = focus + _cam.GlobalBasis.Z * _camDistance;
     }
 
     private void HandleTickException(System.Exception ex)
@@ -358,41 +487,6 @@ public partial class GameRoot : Node3D
         var (arena, idx) = _host.SlotOf(PlayerId);
         var p = arena.World.Attractors[idx].Position;
         return new Vector2(hit.X - p.X, hit.Y - p.Y);
-    }
-
-    public override void _Process(double delta)
-    {
-        if (_simFaulted) return;
-        float alpha = (float)Engine.GetPhysicsInterpolationFraction();
-        var focus = _arena.GetFocus(PlayerId, alpha, out int tier);
-        _arena.Refresh(tier, alpha);
-
-        // Camera zoom follows the normalized singularity radius [1,10] along the isometric view vector.
-        var s = _host.Singularities[PlayerId];
-        float targetDist = (220f + 42f * s.Stats.Radius) * _zoom;
-        _camDistance = Mathf.Lerp(_camDistance, targetDist, 1f - Mathf.Exp(-3f * (float)delta));
-        _cam.GlobalPosition = focus + _cam.GlobalBasis.Z * _camDistance;
-
-        if (!_smoke && !s.Alive && !_deathPrompted)
-        {
-            _deathPrompted = true;
-            _restartDialog.PopupCentered();
-        }
-    }
-
-    private void BuildRestartDialog()
-    {
-        _restartDialog = new ConfirmationDialog
-        {
-            Title = "Singularity Consumed",
-            DialogText = "Your singularity has been consumed.\nRestart the game?",
-            OkButtonText = "Restart",
-            CancelButtonText = "Stay",
-            Exclusive = true,
-        };
-        _restartDialog.Confirmed += () => GetTree().ReloadCurrentScene();
-        _restartDialog.Canceled += () => { };
-        AddChild(_restartDialog);
     }
 
     private void BuildErrorDialog()

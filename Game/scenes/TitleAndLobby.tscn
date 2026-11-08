@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/TitleAndLobbyOverlay.cs" id="1"]
+
+[node name="TitleAndLobby" type="CanvasLayer"]
+script = ExtResource("1")

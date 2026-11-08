@@ -42,7 +42,7 @@ With Milestone 1 (`M1.1–M1.9`) verified at 44/44 unit tests and zero per-tick 
 
 ---
 
-### [ ] M2.3 — Presentation FSM, Archetype Select & Codex UI (`godot` MCP + `godot-fsm-contract`)
+### [x] M2.3 — Presentation FSM, Archetype Select & Codex UI (`godot` MCP + `godot-fsm-contract`)
 - **Context:** Build the pre-run and meta-progression UI scenes using the `godot` MCP scene tools and manage screen transitions via `StateMachine<TActor>`.
 - **Scope (`Game/scenes/`, `Game/src/`):**
   1. **Scene Authoring via `godot` MCP (`create_scene`, `add_node`, `edit_node`, `update_project_uids`):**

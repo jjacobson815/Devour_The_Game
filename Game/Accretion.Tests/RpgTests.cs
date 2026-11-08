@@ -278,5 +278,19 @@ public class RpgTests
         Assert.False(p0.Alive);
         Assert.Equal(MatchOutcome.DefeatCollapsed, host3.Outcome);
     }
+
+    [Fact]
+    public void CodexTiers_Contains_Valid_Five_Tier_Entries()
+    {
+        Assert.NotNull(Defs.CodexTiers);
+        Assert.Equal(5, Defs.CodexTiers.Length);
+        for (int i = 0; i < 5; i++)
+        {
+            var entry = Defs.CodexTiers[i];
+            Assert.Equal(i + 1, entry.TierIndex);
+            Assert.False(string.IsNullOrWhiteSpace(entry.Title));
+            Assert.False(string.IsNullOrWhiteSpace(entry.ContainmentLog));
+        }
+    }
 }
 
