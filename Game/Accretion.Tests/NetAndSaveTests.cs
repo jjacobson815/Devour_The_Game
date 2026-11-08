@@ -489,4 +489,243 @@ public class NetAndSaveTests
         Assert.Throws<ArgumentOutOfRangeException>(() => new SimClient(1, 0, bodies: 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => TierSpawner.Generate(1, 1, count: 0));
     }
+
+    [Fact]
+    public void MultiPeer_4Player_FFA_And_LobbyMetadata_Sync_Deterministically()
+    {
+        var log = new CapturingLog();
+        var mesh = new MockSteamRelayMesh();
+        var hostTransport = mesh.CreateTransport(0, log);
+        var client1Transport = mesh.CreateTransport(1, log);
+        var client2Transport = mesh.CreateTransport(2, log);
+
+        const ulong seed = 20261108UL;
+        ulong lobbyId = hostTransport.CreateLobby(maxMembers: 4, worldSeed: seed, hostArchetype: (byte)Archetype.SchwarzschildMaw);
+        Assert.NotEqual(0UL, lobbyId);
+
+        // Verify LobbyMetadata binary and key-value round-trip
+        Assert.True(mesh.TryGetLobbyMetadata(lobbyId, out var meta));
+        Span<byte> metaBuf = stackalloc byte[LobbyMetadata.BinarySize];
+        Assert.Equal(LobbyMetadata.BinarySize, LobbyMetadata.Write(metaBuf, meta));
+        Assert.True(LobbyMetadata.TryRead(metaBuf, out var decodedMeta, log));
+        Assert.Equal(meta, decodedMeta);
+        Assert.True(LobbyMetadata.TryFromLobbyData(lobbyId, meta.ToLobbyDataDictionary(), out var kvMeta, log));
+        Assert.Equal(meta, kvMeta);
+
+        Assert.True(client1Transport.JoinLobby(lobbyId, out ulong seed1, out int pid1));
+        Assert.True(client2Transport.JoinLobby(lobbyId, out ulong seed2, out int pid2));
+        Assert.Equal(seed, seed1);
+        Assert.Equal(seed, seed2);
+        Assert.Equal(1, pid1);
+        Assert.Equal(2, pid2);
+
+        var host = new SimHost(seed, 800)
+        {
+            Transport = hostTransport,
+            Mode = IntegratorMode.Sequential,
+            Logger = log,
+        };
+        // Player 0: Host, Player 1 & 2: Remote Clients, Player 3: AI Rival
+        host.AddSingularity(Archetype.SchwarzschildMaw, rival: false);
+        host.AddSingularity(Archetype.KerrVortex, rival: false);
+        host.AddSingularity(Archetype.QuasarEngine, rival: false);
+        host.AddSingularity(Archetype.SchwarzschildMaw, rival: true);
+
+        Assert.True(host.AddPeer(1));
+        Assert.True(host.AddPeer(2));
+        Assert.Equal(2, host.ConnectedPeerCount);
+
+        var client1 = new SimClient(seed1, (byte)pid1, 800) { Logger = log };
+        var client2 = new SimClient(seed2, (byte)pid2, 800) { Logger = log };
+
+        for (int t = 0; t < 300; t++)
+        {
+            host.SubmitInput(new InputCmd
+            {
+                Tick = (uint)t,
+                PlayerId = 0,
+                Move = new Vector2(MathF.Cos(t * 0.02f), MathF.Sin(t * 0.02f)),
+                Aim = Vector2.UnitX,
+                Buttons = (ushort)(t % 120 == 0 ? InputCmd.BtnPrimary : 0),
+            });
+
+            client1Transport.SendInput(new InputCmd
+            {
+                Tick = (uint)t,
+                PlayerId = 1,
+                Move = new Vector2(MathF.Sin(t * 0.03f), MathF.Cos(t * 0.03f)),
+                Aim = Vector2.UnitY,
+                Buttons = (ushort)(t % 150 == 0 ? InputCmd.BtnPrimary : 0),
+            });
+
+            client2Transport.SendInput(new InputCmd
+            {
+                Tick = (uint)t,
+                PlayerId = 2,
+                Move = new Vector2(-MathF.Cos(t * 0.025f), MathF.Sin(t * 0.025f)),
+                Aim = -Vector2.UnitX,
+                Buttons = 0,
+            });
+
+            hostTransport.PumpToHost(host);
+            host.Step();
+
+            client1Transport.PumpToClient(client1);
+            client2Transport.PumpToClient(client2);
+            client1.Step();
+            client2.Step();
+        }
+
+        // Verify 30 Hz snapshots & consume deltas arrived at both remote peers
+        Assert.Equal(4, client1.LatestCount);
+        Assert.Equal(4, client2.LatestCount);
+        Assert.Equal(300u, client1.LastSnapshotTick);
+        Assert.Equal(300u, client2.LastSnapshotTick);
+        Assert.True(hostTransport.SentPackets >= 300); // 150 snapshot ticks * 2 peers + consume/skill packets
+        Assert.Equal(0, hostTransport.DroppedPackets);
+        Assert.Equal(0, client1Transport.DroppedPackets);
+        Assert.Equal(0, client2Transport.DroppedPackets);
+
+        // Both remote clients moved from their spawn positions due to routed InputCmds
+        var (a1, idx1) = host.SlotOf(1);
+        var (a2, idx2) = host.SlotOf(2);
+        Assert.True(Vector2.Distance(client1.Latest[1].Pos, a1.World.Attractors[idx1].Position) < 1f);
+        Assert.True(Vector2.Distance(client2.Latest[2].Pos, a2.World.Attractors[idx2].Position) < 1f);
+
+        // Consumed bitsets are identical across Host, Client 1, and Client 2 across all 5 tiers
+        for (int tier = 1; tier <= ScaleTiers.MaxTier; tier++)
+        {
+            byte[] hostBits = host.Consumed[tier].ToBytes();
+            Assert.Equal(hostBits, client1.Consumed[tier].ToBytes());
+            Assert.Equal(hostBits, client2.Consumed[tier].ToBytes());
+        }
+        Assert.True(host.Consumed[1].Count() > 0);
+    }
+
+    [Fact]
+    public void Untrusted_Peer_Spoofing_And_Oversized_MTU_Are_Rejected()
+    {
+        var log = new CapturingLog();
+        var mesh = new MockSteamRelayMesh();
+        var hostTransport = mesh.CreateTransport(0, log);
+        var peer1Transport = mesh.CreateTransport(1, log);
+
+        var host = new SimHost(999, 200)
+        {
+            Transport = hostTransport,
+            Mode = IntegratorMode.Sequential,
+            Logger = log,
+        };
+        host.AddSingularity(Archetype.SchwarzschildMaw, rival: false); // 0: Host
+        host.AddSingularity(Archetype.KerrVortex, rival: false);       // 1: Peer 1
+        host.AddSingularity(Archetype.QuasarEngine, rival: false);     // 2: Peer 2
+        host.AddSingularity(Archetype.SchwarzschildMaw, rival: true);       // 3: AI Rival
+
+        host.AddPeer(1);
+        host.AddPeer(2);
+
+        // 1. Remote peer 1 attempts to spoof Host (PlayerId = 0)
+        peer1Transport.SendInput(new InputCmd { Tick = 1, PlayerId = 0, Move = Vector2.UnitX, Aim = Vector2.UnitX });
+        // 2. Remote peer 1 attempts to spoof Peer 2 (PlayerId = 2)
+        peer1Transport.SendInput(new InputCmd { Tick = 1, PlayerId = 2, Move = Vector2.UnitX, Aim = Vector2.UnitX });
+        // 3. Remote peer 1 attempts to control AI Rival (PlayerId = 3)
+        peer1Transport.SendInput(new InputCmd { Tick = 1, PlayerId = 3, Move = Vector2.UnitX, Aim = Vector2.UnitX });
+
+        int processed = hostTransport.PumpToHost(host);
+        Assert.Equal(3, processed);
+        Assert.Equal(3, host.RejectedPackets);
+        Assert.Equal(3, hostTransport.DroppedPackets);
+
+        // Also verify direct ReceiveInput(pkt) rejects PlayerId = 0 (host) and unregistered peers
+        Span<byte> buf = stackalloc byte[PacketCodec.InputCmdSize];
+        PacketCodec.WriteInput(buf, new InputCmd { Tick = 2, PlayerId = 0, Move = Vector2.UnitX, Aim = Vector2.UnitX });
+        Assert.False(host.ReceiveInput(buf));
+
+        host.RemovePeer(2);
+        PacketCodec.WriteInput(buf, new InputCmd { Tick = 2, PlayerId = 2, Move = Vector2.UnitX, Aim = Vector2.UnitX });
+        Assert.False(host.ReceiveInput(buf));
+
+        // 4. Oversized (> 1200 B MTU) and empty outbound/inbound packets are dropped and logged without throwing
+        byte[] oversized = new byte[PacketCodec.MaxPacket + 64];
+        hostTransport.Send(1, oversized, reliable: true);
+        hostTransport.Send(1, ReadOnlySpan<byte>.Empty, reliable: false);
+        mesh.GetEndpoint(0).InjectRawIncomingFrame(1, new byte[] { 1, 2, 3 }, PacketCodec.MaxPacket + 10);
+        hostTransport.PumpToHost(host);
+        Assert.Equal(6, hostTransport.DroppedPackets);
+    }
+
+    [Fact]
+    public void Steam_Cloud_Sync_Restores_Deleted_Or_Corrupted_Local_Save_And_Rejects_Tampered_Cloud_Bytes()
+    {
+        var log = new CapturingLog();
+        var cloud = new MockSteamCloudStorage();
+        var profile = new ProfileData
+        {
+            RunsCompleted = 9,
+            CodexEntries = { "Horizon I", "Relativistic Jets" },
+            UnlockedMutations = { 2, 5, 8 },
+        };
+
+        string dir = Path.Combine(Path.GetTempPath(), "accr_cloud_" + Guid.NewGuid().ToString("N"));
+        string localPath = Path.Combine(dir, "profile.sav");
+        const string remoteName = "profile.sav";
+
+        try
+        {
+            // 1. WriteAtomic + SyncToCloud stores the verified ReleaseEnvelope in cloud storage
+            byte[] encoded = SaveCodec.Encode(profile, SaveMode.ReleaseEnvelope);
+            SaveStore.WriteAtomic(localPath, encoded, cloud, remoteName, log);
+            Assert.True(cloud.FileExists(remoteName));
+            Assert.Equal(encoded, cloud.FileRead(remoteName));
+
+            // 2. Delete local file (no .bak exists) -> TryRestoreFromCloud recovers it atomically
+            File.Delete(localPath);
+            Assert.False(File.Exists(localPath));
+            Assert.True(SaveStore.TryRestoreFromCloud(localPath, remoteName, cloud, log));
+            Assert.True(File.Exists(localPath));
+            var restored = SaveStore.Read(localPath, SaveCodec.DecodeProfile, log);
+            Assert.Equal(9, restored.RunsCompleted);
+            Assert.Equal(profile.CodexEntries, restored.CodexEntries);
+
+            // 3. Corrupt local file (and ensure .bak is absent) -> TryRestoreFromCloud recovers it
+            if (File.Exists(localPath + ".bak")) File.Delete(localPath + ".bak");
+            File.WriteAllBytes(localPath, new byte[] { 0xBAD0 & 0xFF, 0x00, 0xFF });
+            Assert.True(SaveStore.TryRestoreFromCloud(localPath, remoteName, cloud, log));
+            Assert.Equal(9, SaveStore.Read(localPath, SaveCodec.DecodeProfile, log).RunsCompleted);
+
+            // 4. Tamper with cloud bytes -> TryRestoreFromCloud rejects tampered envelope and logs a warning
+            File.Delete(localPath);
+            if (File.Exists(localPath + ".bak")) File.Delete(localPath + ".bak");
+            byte[] tampered = (byte[])encoded.Clone();
+            tampered[^4] ^= 0xFF;
+            cloud.FileWrite(remoteName, tampered);
+
+            log.Entries.Clear();
+            Assert.False(SaveStore.TryRestoreFromCloud(localPath, remoteName, cloud, log));
+            Assert.False(File.Exists(localPath));
+            Assert.Contains(log.Entries, e => e.Level == LogLevel.Warn && e.Category == "Save");
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, true);
+        }
+    }
+
+    private sealed class MockSteamCloudStorage : ISteamCloudStorage
+    {
+        private readonly Dictionary<string, byte[]> _files = new(StringComparer.Ordinal);
+        public bool IsCloudEnabled { get; set; } = true;
+
+        public bool FileExists(string remoteName) => IsCloudEnabled && _files.ContainsKey(remoteName);
+
+        public byte[]? FileRead(string remoteName)
+            => IsCloudEnabled && _files.TryGetValue(remoteName, out var d) ? (byte[])d.Clone() : null;
+
+        public bool FileWrite(string remoteName, ReadOnlySpan<byte> data)
+        {
+            if (!IsCloudEnabled || string.IsNullOrWhiteSpace(remoteName)) return false;
+            _files[remoteName] = data.ToArray();
+            return true;
+        }
+    }
 }

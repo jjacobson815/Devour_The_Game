@@ -40,6 +40,7 @@ public sealed class ConsumedBitset
 public sealed class SimHost
 {
     public const int SnapshotIntervalTicks = 2; // 60 Hz sim -> 30 Hz snapshots
+    public const int MaxPeers = 4; // 0 = host, 1..3 = remote client peers or AI rivals
     public readonly ulong WorldSeed;
     public uint Tick;
     public readonly Arena?[] Arenas = new Arena?[ScaleTiers.MaxTier + 1];
@@ -55,6 +56,9 @@ public sealed class SimHost
     public ILog? Logger;
     public int RejectedPackets;
 
+    private byte _peerMask;
+    private readonly int[] _connectedPeers = new int[MaxPeers];
+    private int _connectedPeerCount;
     private readonly InputCmd[] _inputs = new InputCmd[Arena.MaxMembers * 4];
     private readonly (Arena Arena, int Index)[] _slots = new (Arena, int)[Arena.MaxMembers * 4];
     private readonly ConsumeDelta[] _deltas = new ConsumeDelta[1024];
@@ -63,6 +67,41 @@ public sealed class SimHost
     private int _skillCount;
     private readonly SingularitySnapshot[] _snap = new SingularitySnapshot[Arena.MaxMembers * 4];
     private readonly byte[] _buf = new byte[PacketCodec.MaxPacket];
+
+    public int ConnectedPeerCount => _connectedPeerCount;
+
+    /// <summary>Registers a remote client peer ID (1..3) for multi-peer broadcasts and input validation.</summary>
+    public bool AddPeer(int peerId)
+    {
+        if (peerId is <= 0 or >= MaxPeers) return false;
+        byte bit = (byte)(1 << peerId);
+        if ((_peerMask & bit) != 0) return false;
+        _peerMask |= bit;
+        _connectedPeers[_connectedPeerCount++] = peerId;
+        return true;
+    }
+
+    /// <summary>Removes a registered remote client peer ID.</summary>
+    public bool RemovePeer(int peerId)
+    {
+        if (peerId is <= 0 or >= MaxPeers) return false;
+        byte bit = (byte)(1 << peerId);
+        if ((_peerMask & bit) == 0) return false;
+        _peerMask = (byte)(_peerMask & ~bit);
+        for (int i = 0; i < _connectedPeerCount; i++)
+        {
+            if (_connectedPeers[i] == peerId)
+            {
+                for (int j = i + 1; j < _connectedPeerCount; j++)
+                    _connectedPeers[j - 1] = _connectedPeers[j];
+                _connectedPeerCount--;
+                break;
+            }
+        }
+        return true;
+    }
+
+    public bool HasPeer(int peerId) => peerId is > 0 and < MaxPeers && (_peerMask & (1 << peerId)) != 0;
 
     public SimHost(ulong worldSeed, int bodiesPerTier = TierSpawner.DefaultCount)
     {
@@ -121,16 +160,31 @@ public sealed class SimHost
     }
 
     /// <summary>Decodes and validates an untrusted client InputCmd packet on the host receive path.</summary>
-    public bool ReceiveInput(ReadOnlySpan<byte> pkt)
+    public bool ReceiveInput(ReadOnlySpan<byte> pkt) => ReceiveInput(-1, pkt);
+
+    /// <summary>Decodes and validates an untrusted client InputCmd packet from a specific remote peer ID.</summary>
+    public bool ReceiveInput(int fromPeerId, ReadOnlySpan<byte> pkt)
     {
         if (!PacketCodec.TryDecodeInput(pkt, out var cmd, Logger))
         {
             RejectedPackets++;
             return false;
         }
-        if (cmd.PlayerId >= Singularities.Count || Singularities[cmd.PlayerId].IsRival)
+        if (cmd.PlayerId == 0 || cmd.PlayerId >= Singularities.Count || Singularities[cmd.PlayerId].IsRival)
         {
-            (Logger ?? Log.Current).Warn("Net", $"Rejected InputCmd packet for invalid or AI player {cmd.PlayerId}.", tick: cmd.Tick, playerId: cmd.PlayerId);
+            (Logger ?? Log.Current).Warn("Net", $"Rejected InputCmd packet for host, invalid, or AI player {cmd.PlayerId} (from peer {fromPeerId}).", tick: cmd.Tick, playerId: cmd.PlayerId);
+            RejectedPackets++;
+            return false;
+        }
+        if (fromPeerId >= 0 && cmd.PlayerId != fromPeerId)
+        {
+            (Logger ?? Log.Current).Warn("Net", $"Rejected spoofed InputCmd packet from peer {fromPeerId} targeting player {cmd.PlayerId}.", tick: cmd.Tick, playerId: cmd.PlayerId);
+            RejectedPackets++;
+            return false;
+        }
+        if (_connectedPeerCount > 0 && !HasPeer(cmd.PlayerId))
+        {
+            (Logger ?? Log.Current).Warn("Net", $"Rejected InputCmd packet for unregistered peer {cmd.PlayerId}.", tick: cmd.Tick, playerId: cmd.PlayerId);
             RejectedPackets++;
             return false;
         }
@@ -307,11 +361,25 @@ public sealed class SimHost
         }
     }
 
+    private void SendToPeers(ReadOnlySpan<byte> payload, bool reliable)
+    {
+        if (Transport == null) return;
+        if (_connectedPeerCount == 0)
+        {
+            Transport.Send(PeerId, payload, reliable);
+            return;
+        }
+        for (int i = 0; i < _connectedPeerCount; i++)
+        {
+            Transport.Send(_connectedPeers[i], payload, reliable);
+        }
+    }
+
     private void Broadcast()
     {
         FillSnapshot(out int n);
         int len = PacketCodec.WriteSnapshot(_buf, Tick, _snap.AsSpan(0, n));
-        Transport!.Send(PeerId, _buf.AsSpan(0, len), reliable: false);
+        SendToPeers(_buf.AsSpan(0, len), reliable: false);
         if (_deltaCount > 0)
         {
             int sent = 0;
@@ -319,7 +387,7 @@ public sealed class SimHost
             {
                 int chunk = Math.Min(200, _deltaCount - sent);
                 len = PacketCodec.WriteConsume(_buf, Tick, _deltas.AsSpan(sent, chunk));
-                Transport.Send(PeerId, _buf.AsSpan(0, len), reliable: true);
+                SendToPeers(_buf.AsSpan(0, len), reliable: true);
                 sent += chunk;
             }
             _deltaCount = 0;
@@ -327,7 +395,7 @@ public sealed class SimHost
         if (_skillCount > 0)
         {
             len = PacketCodec.WriteSkills(_buf, _skills.AsSpan(0, _skillCount));
-            Transport.Send(PeerId, _buf.AsSpan(0, len), reliable: true);
+            SendToPeers(_buf.AsSpan(0, len), reliable: true);
             _skillCount = 0;
         }
     }

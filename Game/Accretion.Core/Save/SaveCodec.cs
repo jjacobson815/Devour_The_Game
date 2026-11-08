@@ -116,6 +116,15 @@ public static class SaveCodec
     }
 }
 
+/// <summary>Engine-agnostic Steam Remote Storage (ISteamRemoteStorage) cloud save contract.</summary>
+public interface ISteamCloudStorage
+{
+    bool IsCloudEnabled { get; }
+    bool FileExists(string remoteName);
+    byte[]? FileRead(string remoteName);
+    bool FileWrite(string remoteName, ReadOnlySpan<byte> data);
+}
+
 /// <summary>Atomic *.tmp -> *.bak rotation writes and platform save paths.</summary>
 public static class SaveStore
 {
@@ -134,6 +143,15 @@ public static class SaveStore
 
     public static void WriteAtomic(string path, byte[] data, int maxRetries, int retryDelayMs = 20, ILog? log = null)
         => WriteWithRetry(path, data, WriteAtomicCore, maxRetries, retryDelayMs, log);
+
+    public static void WriteAtomic(string path, byte[] data, ISteamCloudStorage? cloud, string? remoteName = null, ILog? log = null)
+    {
+        WriteAtomic(path, data, DefaultMaxRetries, retryDelayMs: 20, log: log);
+        if (cloud != null)
+        {
+            SyncToCloud(path, remoteName ?? Path.GetFileName(path), cloud, log);
+        }
+    }
 
     private static void WriteAtomicCore(string path, byte[] data)
     {
@@ -228,6 +246,98 @@ public static class SaveStore
 
     public static string ProfilePath(ulong steamId) => Path.Combine(RootFor(steamId), "profile.sav");
     public static string SessionPath(ulong steamId, int slot) => Path.Combine(RootFor(steamId), $"session_slot_{slot}.sav");
+
+    /// <summary>Mirrors a verified local save file to Steam Remote Storage (<see cref="ISteamCloudStorage"/>).</summary>
+    public static bool SyncToCloud(string localPath, string remoteName, ISteamCloudStorage? cloud, ILog? log = null)
+    {
+        var logger = log ?? Log.Current;
+        if (cloud == null || !cloud.IsCloudEnabled || string.IsNullOrWhiteSpace(remoteName)) return false;
+        if (!File.Exists(localPath))
+        {
+            logger.Warn("Save", $"Cannot sync missing local save '{localPath}' to Steam Cloud '{remoteName}'.");
+            return false;
+        }
+        try
+        {
+            byte[] data = File.ReadAllBytes(localPath);
+            ValidateSavePayload(data);
+            if (!cloud.FileWrite(remoteName, data))
+            {
+                logger.Warn("Save", $"Steam Cloud FileWrite failed for '{remoteName}'.");
+                return false;
+            }
+            logger.Info("Save", $"Synced '{localPath}' ({data.Length} B) to Steam Cloud '{remoteName}'.");
+            return true;
+        }
+        catch (Exception ex) when (ex is SaveCorruptException or IOException or UnauthorizedAccessException)
+        {
+            logger.Warn("Save", $"Skipped Steam Cloud sync for '{localPath}': {ex.Message}", ex: ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Restores a save from <see cref="ISteamCloudStorage"/> if the local file is missing or corrupt (and .bak is also missing/corrupt).
+    /// Validates the cloud payload with <see cref="SaveCodec.Unwrap"/> before writing atomically to <paramref name="localPath"/>.
+    /// </summary>
+    public static bool TryRestoreFromCloud(string localPath, string remoteName, ISteamCloudStorage? cloud, ILog? log = null)
+    {
+        var logger = log ?? Log.Current;
+        if (cloud == null || !cloud.IsCloudEnabled || string.IsNullOrWhiteSpace(remoteName)) return false;
+        if (IsValidSaveFile(localPath) || IsValidSaveFile(localPath + ".bak"))
+        {
+            return false;
+        }
+        if (!cloud.FileExists(remoteName)) return false;
+
+        byte[]? cloudBytes = cloud.FileRead(remoteName);
+        if (cloudBytes == null || cloudBytes.Length == 0)
+        {
+            logger.Warn("Save", $"Steam Cloud file '{remoteName}' returned empty payload.");
+            return false;
+        }
+
+        try
+        {
+            ValidateSavePayload(cloudBytes);
+            WriteAtomic(localPath, cloudBytes, DefaultMaxRetries, retryDelayMs: 20, log: logger);
+            logger.Info("Save", $"Restored '{localPath}' from Steam Cloud '{remoteName}' ({cloudBytes.Length} B).");
+            return true;
+        }
+        catch (Exception ex) when (ex is SaveCorruptException or IOException or UnauthorizedAccessException)
+        {
+            logger.Warn("Save", $"Rejected corrupt or unreadable Steam Cloud save '{remoteName}': {ex.Message}", ex: ex);
+            return false;
+        }
+    }
+
+    private static bool IsValidSaveFile(string path)
+    {
+        if (!File.Exists(path)) return false;
+        try
+        {
+            ValidateSavePayload(File.ReadAllBytes(path));
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void ValidateSavePayload(byte[] data)
+    {
+        if (data == null || data.Length == 0) throw new SaveCorruptException("empty save payload");
+        byte[] unwrapped = SaveCodec.Unwrap(data);
+        try
+        {
+            if (JsonNode.Parse(unwrapped) == null) throw new SaveCorruptException("null json in save payload");
+        }
+        catch (JsonException e)
+        {
+            throw new SaveCorruptException("invalid json in save payload: " + e.Message);
+        }
+    }
 }
 
 /// <summary>Bridges SimHost live state to/from the seed + consumed-bitset session save.</summary>
