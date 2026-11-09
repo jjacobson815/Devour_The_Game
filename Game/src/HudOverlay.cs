@@ -519,7 +519,8 @@ public partial class HudOverlay : CanvasLayer
                         }
                         else if (b.VisualType == AbyssalVisual.StingingSiphonophore)
                         {
-                            DrawCircle(c + off, 3.2f, new Color(0.9f, 0.25f, 0.85f, 0.90f));
+                            DrawCircle(c + off, 2.8f, new Color(1.0f, 0.45f, 0.15f, 0.90f));
+                            DrawCircle(c + off + new Vector2(-2.5f, 0f), 1.5f, new Color(0.25f, 0.95f, 0.85f, 0.95f));
                         }
                         else if (b.VisualType == AbyssalVisual.SchoolingKrill)
                         {

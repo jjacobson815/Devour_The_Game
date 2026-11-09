@@ -183,10 +183,10 @@ public partial class MultiMeshBridge : Node3D
                         alphaCode = 0.50f;
                         break;
                     case AbyssalVisual.StingingSiphonophore:
-                        s = 24.0f + 3.0f * Mathf.Sqrt(b.Mass);
-                        buf[o + 0] = s;
-                        buf[o + 10] = s;
-                        c = canEat ? EdibleColor : new Color(0.9f, 0.2f, 0.8f);
+                        s = 24.0f + 3.5f * Mathf.Sqrt(b.Mass);
+                        buf[o + 0] = s * 3.0f;
+                        buf[o + 10] = s * 1.1f;
+                        c = canEat ? EdibleColor : new Color(1.0f, 0.45f, 0.15f);
                         alphaCode = canEat ? 0.50f : 0.35f;
                         break;
                     case AbyssalVisual.AbyssalBehemoth:

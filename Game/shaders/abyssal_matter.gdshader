@@ -67,19 +67,83 @@ void fragment() {
 		ALBEDO = chitin;
 		ALPHA = a;
 	} else if (COLOR.a > 0.26) {
-		// Stinging Siphonophore: translucent pulsing bell + waving nematocyst tendrils
-		float pulse = 0.8 + 0.12 * sin(TIME * 4.0);
-		float bell = smoothstep(pulse + 0.05, pulse - 0.05, length(vec2(c.x * 1.1, c.y * 0.9)));
-		float tendrils = 0.0;
-		if (c.y < 0.0) {
-			float wave1 = sin(c.y * 16.0 + TIME * 8.0) * 0.15;
-			float wave2 = sin(c.y * 12.0 - TIME * 6.0) * 0.22;
-			tendrils += smoothstep(0.06, 0.0, abs(c.x - wave1 - 0.25));
-			tendrils += smoothstep(0.06, 0.0, abs(c.x - wave2 + 0.25));
+		// Deep-Sea Physonect Siphonophore (Colonial Glass-Rope with Pneumatophore & Bioluminescent Gastrozooids)
+		// Aspect ratio: elongated horizontal stem (~3:1), c in [-1.0, 1.0]
+
+		// 1. Serpentine S-curve spine waving with oceanic current
+		float stem_wave = sin(c.x * 3.4 - TIME * 1.8) * 0.18 + cos(c.x * 1.6 + TIME * 0.9) * 0.08;
+		float dy = c.y - stem_wave;
+
+		// 2. Leading Head (Pneumatophore float & Nectophore bells) at left (c.x in [-0.95, -0.55])
+		vec2 head_uv = vec2((c.x + 0.75) * 4.2, dy * 3.5);
+		float float_sdf = length(vec2(head_uv.x * 0.75, head_uv.y * 1.25));
+		float float_glow = smoothstep(0.75, 0.0, float_sdf);
+		// Twin translucent nectophore bell lobes flaring above and below
+		float bell_top = smoothstep(0.65, 0.08, length(head_uv - vec2(0.28, 0.52)));
+		float bell_bot = smoothstep(0.65, 0.08, length(head_uv - vec2(0.28, -0.52)));
+		float head_bells = max(bell_top, bell_bot) * smoothstep(-0.95, -0.65, c.x) * smoothstep(-0.45, -0.65, c.x);
+
+		// 3. Central Siphosome (Glass bead chain along the undulating stem)
+		float stem_mask = smoothstep(-0.72, -0.55, c.x) * smoothstep(0.95, 0.75, c.x);
+		float stem_dist = abs(dy);
+		float glass_beads = cos(c.x * 44.0) * 0.5 + 0.5;
+		float stem_thickness = 0.055 + 0.035 * glass_beads;
+		float stem_body = smoothstep(stem_thickness, 0.0, stem_dist) * stem_mask;
+		float stem_rim = smoothstep(stem_thickness, stem_thickness * 0.4, stem_dist) * stem_mask;
+
+		// 4. Bioluminescent Photophores along the spine
+		float node_dots = pow(max(0.0, cos(c.x * 32.0 + 0.4)), 16.0) * stem_mask;
+		float node_glow = smoothstep(0.04, 0.0, stem_dist) * node_dots;
+
+		// 5. Fiery Orange Gastrozooids (Feeding polyps clustered along the underside of the stem)
+		float zooid_hang = 0.0;
+		if (dy < 0.0 && c.x > -0.65 && c.x < 0.85) {
+			float cluster = pow(max(0.0, sin(c.x * 9.5 + 1.2)), 2.2);
+			float zooid_wave = sin(dy * 22.0 + c.x * 14.0 + TIME * 3.5) * 0.05;
+			float zooid_reach = 0.24 * cluster + 0.07;
+			zooid_hang = smoothstep(zooid_reach, 0.0, abs(dy) - zooid_wave) * cluster;
 		}
-		vec3 siph_col = mix(COLOR.rgb * 0.7, vec3(0.9, 0.3, 0.85), bell * 0.5 + tendrils * 0.8);
-		ALBEDO = siph_col;
-		ALPHA = clamp(bell * 0.65 + tendrils * 0.85, 0.0, 1.0);
+
+		// 6. Trailing Stinging Tentilla (Delicate white/cyan filaments drifting down)
+		float tentilla = 0.0;
+		if (dy < -0.03 && c.x > -0.62 && c.x < 0.90) {
+			float t_wave1 = sin(dy * 30.0 - c.x * 16.0 + TIME * 4.0) * 0.035;
+			float t_wave2 = sin(dy * 24.0 + c.x * 20.0 - TIME * 3.2) * 0.035;
+			float filament1 = smoothstep(0.02, 0.0, abs(fract(c.x * 18.0) - 0.5 - t_wave1));
+			float filament2 = smoothstep(0.02, 0.0, abs(fract(c.x * 14.0 + 0.3) - 0.5 - t_wave2));
+			float falloff = smoothstep(-0.48, -0.05, dy);
+			tentilla = (filament1 + filament2) * falloff * stem_mask;
+		}
+
+		// Ethereal Bioluminescent Color Palette
+		vec3 cyan_head = vec3(0.25, 0.96, 0.88);
+		vec3 glass_col = vec3(0.72, 0.86, 1.0);
+		vec3 photophore_col = mix(vec3(0.2, 1.0, 0.7), vec3(1.0, 0.65, 0.15), sin(c.x * 16.0) * 0.5 + 0.5);
+		vec3 zooid_col = vec3(1.0, 0.42, 0.14);
+		vec3 tentacle_col = vec3(0.85, 0.92, 1.0);
+
+		vec3 final_col = vec3(0.0);
+		final_col += cyan_head * (float_glow * 1.5);
+		final_col += glass_col * (head_bells * 0.85 + stem_body * 0.65 + stem_rim * 0.75);
+		final_col += photophore_col * (node_glow * 2.5);
+		final_col += zooid_col * (zooid_hang * 1.85);
+		final_col += tentacle_col * (tentilla * 1.25);
+
+		final_col = mix(final_col, COLOR.rgb * 1.2, 0.12);
+
+		float alpha_total = clamp(
+			float_glow * 0.95 +
+			head_bells * 0.65 +
+			stem_body * 0.65 +
+			stem_rim * 0.45 +
+			node_glow * 1.0 +
+			zooid_hang * 0.95 +
+			tentilla * 0.75,
+			0.0, 1.0
+		);
+
+		ALBEDO = final_col;
+		ALPHA = alpha_total;
 	} else {
 		// Abyssal Behemoth / Containment Drone fallback
 		float a = smoothstep(1.0, 0.80, d);
