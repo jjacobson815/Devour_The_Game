@@ -88,7 +88,7 @@ public partial class HudOverlay : CanvasLayer
         // Right side, below the cores: enemy mini map.
         _miniMap = new MiniMap { MouseFilter = Control.MouseFilterEnum.Ignore, CustomMinimumSize = new Vector2(MiniMap.MapSize, MiniMap.MapSize) };
         _miniMap.SetAnchorsPreset(Control.LayoutPreset.TopRight);
-        _miniMap.OffsetLeft = -MiniMap.MapSize - 30; _miniMap.OffsetRight = -30; _miniMap.OffsetTop = 230; _miniMap.OffsetBottom = 230 + MiniMap.MapSize;
+        _miniMap.OffsetLeft = -MiniMap.MapSize - 30; _miniMap.OffsetRight = -30; _miniMap.OffsetTop = 216; _miniMap.OffsetBottom = 216 + MiniMap.MapSize;
         root.AddChild(_miniMap);
 
         // Top-left: scale tier + mass progress.
@@ -142,7 +142,7 @@ public partial class HudOverlay : CanvasLayer
         // Mutation draft cards (non-pausing).
         _draftRow = new HBoxContainer { CustomMinimumSize = new Vector2(1400, 200), Visible = false };
         _draftRow.SetAnchorsPreset(Control.LayoutPreset.CenterBottom);
-        _draftRow.OffsetLeft = -700; _draftRow.OffsetRight = 700; _draftRow.OffsetTop = -380; _draftRow.OffsetBottom = -180;
+        _draftRow.OffsetLeft = -700; _draftRow.OffsetRight = 700; _draftRow.OffsetTop = -360; _draftRow.OffsetBottom = -168;
         _draftRow.AddThemeConstantOverride("separation", 24);
         root.AddChild(_draftRow);
         for (int i = 0; i < 3; i++)

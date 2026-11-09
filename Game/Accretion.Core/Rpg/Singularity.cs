@@ -115,7 +115,7 @@ public sealed class Singularity
         s.Agility = 1f / (1f + 0.07f * (r - 1f));
         s.MaxSpeed = (220f + 30f * drift) * (1f + Mods.DriftInc) * Mods.DriftMult * s.Agility;
         s.Accel = 9f * s.Agility;
-        float baseThreshold = 1.0f + 25f * p * p + Mods.ThresholdAdd;
+        float baseThreshold = 1.2f + 26f * p * p + Mods.ThresholdAdd;
         s.PullThreshold = baseThreshold * (jetActive ? 6f : 1f);
     }
 

@@ -210,21 +210,38 @@ public partial class GameRoot : Node3D
         // Checkpoint 1: Initial Tier 1 Spawn, Depth Grid, Accretion Disk & HUD Overlay
         await CaptureViewportPngAsync(Path.Combine(outDir, "step-01-tier1-initial-spawn.png"));
 
-        // Checkpoint 2: 120 sim ticks (2 s at 60 Hz) of matter pull & lensing
+        // Checkpoint 2: 120 sim ticks (2 s at 60 Hz) of matter pull & lensing + active skill flares
         await WaitPhysicsTicksAsync(120);
+        var player = _host.Singularities[PlayerId];
+        player.SurgeTicks = 90;
+        player.JetTicks = 180;
+        player.RecomputeStats();
+        await WaitFramesAsync(2);
         await CaptureViewportPngAsync(Path.Combine(outDir, "step-02-matter-pull-and-lensing.png"));
 
         // Checkpoint 3: non-pausing 3-card Mutation Draft HUD
         TriggerDebugDraftIfAvailable();
         await WaitFramesAsync(10);
         await CaptureViewportPngAsync(Path.Combine(outDir, "step-03-mutation-draft-hud.png"));
+        _host.Singularities[PlayerId].PickDraft(0);
 
         // Checkpoint 4: Multi-Tier Parallax & Receding Depth Layer (ArenaView)
         TriggerDebugTierAscensionIfAvailable();
-        await WaitFramesAsync(20);
+        await WaitPhysicsTicksAsync(20);
+        await WaitFramesAsync(5);
         await CaptureViewportPngAsync(Path.Combine(outDir, "step-04-tier-ascension-parallax.png"));
 
-        GD.Print("[DocsCapture] All 4 onboarding screenshots captured. Exiting.");
+        // Checkpoint 5: Ascend through Tiers 3, 4, and 5 to Galactic Climax (The Great Attractor & 2 receding depth layers)
+        TriggerDebugTierAscensionIfAvailable(); // Ascend to Tier 3
+        await WaitPhysicsTicksAsync(20);
+        TriggerDebugTierAscensionIfAvailable(); // Ascend to Tier 4
+        await WaitPhysicsTicksAsync(20);
+        TriggerDebugTierAscensionIfAvailable(); // Ascend to Tier 5
+        await WaitPhysicsTicksAsync(30);
+        await WaitFramesAsync(5);
+        await CaptureViewportPngAsync(Path.Combine(outDir, "step-05-tier3-to-tier5-galactic-climax.png"));
+
+        GD.Print("[DocsCapture] All 5 onboarding screenshots captured. Exiting.");
         GetTree().Quit(0);
     }
 

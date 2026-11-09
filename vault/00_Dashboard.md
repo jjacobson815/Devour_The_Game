@@ -15,16 +15,16 @@
 - **[[03_Technical_Architecture]]** — Engine selection, scale-rebasing & gravitational physics architecture, multiplayer netcode, save/load systems, Steamworks SDK surface, and performance baselines.
 - **[[05_Milestone_1_Progress]]** — Milestone 1 Playable Vertical Slice checkpoint tracker (`M1.1–M1.9`), verification log, error-handling/logging hardening summary, and launch playbook.
 - **[[06_M1_Remediation_Handoff]]** — Milestone 1 Code Review findings (`#1–#12`) and execution handoff spec.
-- **[[07_Milestone_2_Roadmap]]** — Milestone 2 roadmap (`M2.1–M2.5`): compound ARPG stat scaling refactor (`M2.1`), decoupled combat payloads & Rival AI FSM expansion (`M2.2`), `godot`-MCP-authored Lobby/Codex UI (`M2.3`), and Steamworks P2P networking & Steam Cloud adapter (`M2.4` complete; `M2.5` pending).
+- **[[07_Milestone_2_Roadmap]]** — Milestone 2 roadmap (`M2.1–M2.5` Complete): compound ARPG stat scaling refactor (`M2.1`), decoupled combat payloads & Rival AI FSM expansion (`M2.2`), `godot`-MCP-authored Lobby/Codex UI (`M2.3`), Steamworks P2P networking & Steam Cloud adapter (`M2.4`), and visual polish, 1280x800 Deck HUD & 5-tier review suite (`M2.5`).
 - **[[04_Business_and_Steam]]** — LLC formation, business banking, Steam Direct onboarding, tax/legal checklists, and exact Steam capsule/library asset specifications.
 
 ### Current Milestone Status (Milestone 2)
-> [!NOTE] Active Development Phase: **Milestone 2 (`M2.1–M2.4` Complete, `M2.5` In Progress)**
+> [!NOTE] Milestone Phase: **Milestone 2 (M2.1–M2.5 Complete)**
 > - [x] **M2.1**: Compound ARPG Stat Pipeline Refactor (`godot-resource-data-engine`)
 > - [x] **M2.2**: Decoupled Combat Payloads & Rival AI FSM Expansion (`godot-arpg-combat-components` & `godot-fsm-contract`)
 > - [x] **M2.3**: Presentation FSM, Archetype Select & Codex UI (`godot` MCP + `godot-fsm-contract`)
 > - [x] **M2.4**: Steamworks P2P Networking & Steam Cloud Adapter (`SteamNetTransport` & `SaveStore`)
-> - [ ] **M2.5**: Visual Polish, Frame Profiling & Balance Pass
+> - [x] **M2.5**: Visual Polish, Frame Profiling & Balance Pass
 
 ### AI & Workflow Governance
 - **[[_Agent_Instructions/00_System_Context]]** — Living rulebook and operational protocol for AI coding/production assistants working in this repository.

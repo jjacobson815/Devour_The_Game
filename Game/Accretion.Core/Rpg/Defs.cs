@@ -144,7 +144,7 @@ public static class Defs
     };
 
     /// <summary>Cumulative Dark Essence needed to reach <paramref name="level"/> (level 0 = 0).</summary>
-    public static double EssenceForLevel(int level) => level <= 0 ? 0 : 60.0 * (Math.Pow(1.4, level) - 1.0) / 0.4;
+    public static double EssenceForLevel(int level) => level <= 0 ? 0 : 50.0 * (Math.Pow(1.28, level) - 1.0) / 0.28;
 }
 
 /// <summary>Per-tick player/AI intent (also the network InputCmd payload).</summary>

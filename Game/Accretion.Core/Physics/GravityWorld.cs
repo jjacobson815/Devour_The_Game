@@ -18,10 +18,11 @@ public sealed class GravityWorld : IDisposable
     public const float DragPerSecond = 0.55f;
     public const float MaxSpeed = 420f;
     public const float TetherBreakStrain = 1.0f;
-    public const float MassGainPerRel = (float)(ScaleTiers.DecadesPerTier / 200.0);
-    public const float EssencePerRel = 10f;
-    public const float ShedDecades = 0.18f;
-    public const int ShedInvulnTicks = 45;
+    public const float MassGainPerRel = (float)(ScaleTiers.DecadesPerTier / 180.0);
+    public const float EssencePerRel = 12f;
+    public const float ShedDecades = 0.24f;
+    public const int ShedInvulnTicks = 60;
+    public const float ShedRecoveryRatio = 0.65f;
     public const int DebrisPerShed = 6;
 
     public readonly int TierIndex;
@@ -376,7 +377,7 @@ public sealed class GravityWorld : IDisposable
         float len = away.Length();
         away = len > 1e-4f ? away / len : new Vector2(1, 0);
         at.Velocity += away * 120f;
-        float debrisMass = (float)(loss / MassGainPerRel) * 0.5f / DebrisPerShed;
+        float debrisMass = (float)(loss / MassGainPerRel) * ShedRecoveryRatio / DebrisPerShed;
         for (int i = 0; i < DebrisPerShed; i++)
         {
             int slot = _freeCount > 0 ? _free[--_freeCount] : (BodyCount < Bodies.Length ? BodyCount++ : -1);

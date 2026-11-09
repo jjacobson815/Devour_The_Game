@@ -120,6 +120,33 @@ public class PhysicsTests
     }
 
     [Fact]
+    public void SimHost_MultiTier_Step_Allocates_Zero_Bytes_And_Meets_Frame_Budget()
+    {
+        var host = new Accretion.Core.Sim.SimHost(2026, 2500) { Mode = IntegratorMode.Pooled };
+        host.AddSingularity(Accretion.Core.Rpg.Archetype.SchwarzschildMaw, false, 1, Vector2.Zero);
+        host.AddSingularity(Accretion.Core.Rpg.Archetype.KerrVortex, true, 1, new Vector2(600, 0));
+        host.AddSingularity(Accretion.Core.Rpg.Archetype.QuasarEngine, true, 2, new Vector2(0, 600));
+        host.AddSingularity(Accretion.Core.Rpg.Archetype.SchwarzschildMaw, true, 3, new Vector2(-600, 0));
+
+        for (int i = 0; i < 60; i++) host.Step();
+
+        var times = new double[180];
+        long a0 = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < times.Length; i++)
+        {
+            long t0 = Stopwatch.GetTimestamp();
+            host.Step();
+            times[i] = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+        }
+        long a1 = GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.Equal(0, a1 - a0);
+        Array.Sort(times);
+        double median = times[times.Length / 2];
+        Assert.True(median < 4.5, $"median multi-tier step {median:F3} ms");
+    }
+
+    [Fact]
     public void Tethered_Matter_Tracks_Moving_Anchor_Until_Broken_Emitting_TetherBroken()
     {
         using var w = new GravityWorld(1, 42);

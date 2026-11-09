@@ -292,5 +292,66 @@ public class RpgTests
             Assert.False(string.IsNullOrWhiteSpace(entry.ContainmentLog));
         }
     }
+
+    [Fact]
+    public void Essence_Curve_And_Hazard_Recovery_Meet_Match_Pacing_Targets()
+    {
+        Assert.Equal(50.0, Defs.EssenceForLevel(1), 1e-6);
+        double prev = 0.0;
+        for (int lvl = 1; lvl <= 15; lvl++)
+        {
+            double cur = Defs.EssenceForLevel(lvl);
+            Assert.True(cur > prev, $"Level {lvl} essence {cur} should exceed previous {prev}");
+            prev = cur;
+        }
+        Assert.True(Defs.EssenceForLevel(12) < 3500.0);
+
+        using var w = new GravityWorld(1, 7) { Mode = IntegratorMode.Sequential };
+        var hz = new Accretion.Core.World.SpawnEntity
+        {
+            EntityId = 1,
+            Class = Accretion.Core.World.MatterClass.Hazard,
+            Position = new Vector2(10, 0),
+            MassResistance = 20,
+            RelativeMass = 10,
+            AnchorIndex = -1
+        };
+        w.LoadSpawn(new[] { hz });
+        var at = new Attractor
+        {
+            Position = Vector2.Zero,
+            PullStrength = 30000f,
+            Softening = 8f,
+            InfluenceRadius = 220f,
+            HorizonRadius = 24f,
+            Spin = 20f,
+            PullThreshold = 5f,
+            ShedResist = 0.2f,
+            GainMultiplier = 1f,
+            Log10Mass = ScaleTiers.FloorLog10Mass(1) + 2.0,
+            Active = 1
+        };
+        w.AddAttractor(at);
+        double m0 = w.Attractors[0].Log10Mass;
+        w.Step();
+
+        double expectedLoss = GravityWorld.ShedDecades * (1.0 - at.ShedResist);
+        Assert.Equal(m0 - expectedLoss, w.Attractors[0].Log10Mass, 1e-6);
+        Assert.Equal(60, w.Attractors[0].InvulnTicks);
+
+        int debrisCount = 0;
+        double debrisMassSum = 0.0;
+        for (int i = 0; i < w.BodyCount; i++)
+        {
+            if (w.Bodies[i].Alive != 0 && w.Bodies[i].Class == BodyClass.Debris)
+            {
+                debrisCount++;
+                debrisMassSum += w.Bodies[i].Mass;
+            }
+        }
+        Assert.Equal(GravityWorld.DebrisPerShed, debrisCount);
+        double expectedDebrisMass = (expectedLoss / GravityWorld.MassGainPerRel) * GravityWorld.ShedRecoveryRatio;
+        Assert.Equal(expectedDebrisMass, debrisMassSum, 1e-4);
+    }
 }
 

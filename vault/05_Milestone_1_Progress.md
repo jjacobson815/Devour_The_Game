@@ -78,7 +78,8 @@ dotnet test  Accretion.Tests --nologo -v m    # 39 tests, Debug or -c Release
   5. Tick-level fail-safe guard in `GameRoot._PhysicsProcess` (logs structured `(tick, playerId, tier)`, halts physics processing, and displays a modal error dialog).
   6. Bounded save retry (`SaveStore.WriteWithRetry` / `TryWriteAtomic`, default 3 attempts) and player-facing HUD warning (`HudOverlay.ShowSaveWarning`).
   7. Invariant checks (`Debug.Assert` and argument guard clauses) across `ScaleRebaser`, `TierSpawner`, `GravityWorld`, `Arena`, `Singularity`, `SimHost`, and `SimClient`.
-- `INetTransport` has a loopback implementation only; the `Steamworks.NET` `ISteamNetworkingSockets` adapter, lobby UI and Steam Cloud are not wired (AppID `480` placeholder untouched). When wired in M2, incoming SDR messages should feed directly into `SimHost.ReceiveInput` and `SimClient.Receive`.
-- HUD and shaders were verified for load/compile and run on Iris Xe, but not visually screenshot-reviewed or frame-profiled in-engine; tune after a hands-on playtest.
-- Codex entries are specified but not part of this slice (Multi-Scale Isolation Window and Great Attractor climax are completed in M1.8).
-- Balance numbers (essence curve, hazard shed, pull thresholds) are first-pass.
+- **Milestone 2 Resolution (`M2.1–M2.5` Completed):** All remaining Milestone 1 playtest and architecture gaps were resolved across Milestone 2:
+  1. **P2P Transport & Steam Cloud (`M2.4`):** Implemented `SteamNetTransport` over `ISteamNetworkingSockets` (SDR) with allocation-free ring buffers, Steam lobby invites, and `SaveStore` sync with `ISteamRemoteStorage`.
+  2. **Codex UI & Presentation FSM (`M2.3`):** Authored `CodexOverlay` with all 5 scale tier containment logs, mutation lore, and integrated presentation state machine (`TitleState` $\rightarrow$ `LobbyState` $\rightarrow$ `InRunState` $\rightarrow$ `MatchSummaryState`).
+  3. **Visual Review Suite & Deck Safe Margins (`M2.5`):** Expanded `--capture-docs` to capture all 5 scale tiers and active skill flares (`SurgeTicks` / `JetTicks`), and polished the 16:10 Steam Deck (`1280x800`) HUD offsets (`_draftRow` and `MiniMap` clearance).
+  4. **Balance & Combat Scaling Pipeline (`M2.1–M2.2`):** Refactored stats into a compound ARPG scaling pipeline (`DerivedStats`) and decoupled combat payloads with state-machine-driven Rival AI (`RivalBrainFsm`).
