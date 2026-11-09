@@ -453,6 +453,7 @@ public sealed class SimClient
         var w = Worlds[tier];
         if (w != null) return w;
         w = new GravityWorld(tier, WorldSeed);
+        if (tier == 2) w.BindAbyssalMap(Accretion.Core.World.AbyssalTrenchGenerator.Generate(WorldSeed, ScaleTiers.WorldExtent));
         w.LoadSpawn(TierSpawner.Generate(WorldSeed, tier, _bodies));
         Worlds[tier] = w;
         return w;

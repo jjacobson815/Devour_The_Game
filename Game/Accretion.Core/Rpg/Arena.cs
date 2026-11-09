@@ -48,6 +48,7 @@ public sealed class Arena
         if (bodyCount <= 0) throw new ArgumentOutOfRangeException(nameof(bodyCount));
         TierIndex = tier; WorldSeed = worldSeed;
         World = new GravityWorld(tier, worldSeed) { Mode = mode };
+        if (tier == 2) World.BindAbyssalMap(AbyssalTrenchGenerator.Generate(worldSeed, ScaleTiers.WorldExtent));
         World.LoadSpawn(TierSpawner.Generate(worldSeed, tier, bodyCount));
         _rng = new DetRng(DetRng.Mix(worldSeed ^ 0x51ED270BUL, (ulong)tier));
     }

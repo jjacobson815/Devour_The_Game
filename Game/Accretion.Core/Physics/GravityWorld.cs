@@ -35,6 +35,9 @@ public sealed class GravityWorld : IDisposable
     public readonly SpatialHashGrid Grid;
     public ulong Tick;
     public IntegratorMode Mode = IntegratorMode.Pooled;
+    public AbyssalTrenchMap? AbyssalMap { get; private set; }
+
+    public void BindAbyssalMap(AbyssalTrenchMap map) => AbyssalMap = map;
 
     private readonly int[] _query;
     private readonly int[] _free;
@@ -114,6 +117,72 @@ public sealed class GravityWorld : IDisposable
             at.Position += at.Velocity * Dt;
             at.Position = Vector2.Clamp(at.Position, new Vector2(-ScaleTiers.WorldExtent), new Vector2(ScaleTiers.WorldExtent));
             if (at.InvulnTicks > 0) at.InvulnTicks--;
+
+            if (TierIndex == 2 && AbyssalMap != null)
+            {
+                // Vent plumes on attractors
+                for (int v = 0; v < AbyssalMap.VentCount; v++)
+                {
+                    ref readonly var vent = ref AbyssalMap.Vents[v];
+                    float d = Vector2.Distance(at.Position, vent.Position);
+                    if (d <= vent.PlumeRadius && d > 1e-4f)
+                    {
+                        float falloff = 1f - d / vent.PlumeRadius;
+                        float cycle = 0.6f + 0.4f * MathF.Sin((2f * MathF.PI * (Tick + (ulong)vent.PhaseOffsetTicks)) / Math.Max(1, vent.PulsePeriodTicks));
+                        Vector2 plumeImpulse = vent.PlumeDirection * (vent.PlumeForce * falloff * cycle * 35f);
+                        at.Velocity += plumeImpulse * Dt;
+                    }
+                }
+
+                // Coral barrier bouncing
+                for (int br = 0; br < AbyssalMap.BarrierCount; br++)
+                {
+                    ref var barrier = ref AbyssalMap.Barriers[br];
+                    if (barrier.Broken != 0) continue;
+
+                    Vector2 ab = barrier.End - barrier.Start;
+                    float abLenSq = ab.LengthSquared();
+                    if (abLenSq < 1e-4f) continue;
+
+                    float t = Math.Clamp(Vector2.Dot(at.Position - barrier.Start, ab) / abLenSq, 0f, 1f);
+                    Vector2 closest = barrier.Start + ab * t;
+                    Vector2 toAt = at.Position - closest;
+                    float distSq = toAt.LengthSquared();
+                    float collideDist = MathF.Max(8f, at.HorizonRadius + 5f);
+
+                    if (distSq <= collideDist * collideDist)
+                    {
+                        float dist = MathF.Sqrt(distSq);
+                        Vector2 normal = dist > 1e-4f ? toAt / dist : Vector2.Normalize(new Vector2(-ab.Y, ab.X));
+
+                        if (at.PullThreshold >= 2.5f || at.InvulnTicks > 0)
+                        {
+                            barrier.Broken = 1;
+                            if (barrier.FirstBodyIndex >= 0)
+                            {
+                                int limit = Math.Min(BodyCount, barrier.FirstBodyIndex + barrier.BodyCount);
+                                for (int bi = barrier.FirstBodyIndex; bi < limit; bi++)
+                                {
+                                    if (Bodies[bi].VisualType == AbyssalVisual.CoralMembrane)
+                                    {
+                                        Bodies[bi].Class = BodyClass.Sub;
+                                        Bodies[bi].MassResistance = 0.1f;
+                                    }
+                                }
+                            }
+                        }
+                        else
+                        {
+                            float vDotN = Vector2.Dot(at.Velocity, normal);
+                            if (vDotN < 0f)
+                            {
+                                at.Velocity -= (1f + 0.5f) * vDotN * normal;
+                            }
+                            at.Position = closest + normal * (collideDist + 0.5f);
+                        }
+                    }
+                }
+            }
         }
 
         switch (Mode)
@@ -274,6 +343,23 @@ public sealed class GravityWorld : IDisposable
             {
                 float wavePhase = (b.EntityId & 0x7F) * 0.25f + Tick * 0.035f + (b.Position.X * 0.008f - b.Position.Y * 0.006f);
                 acc += new Vector2(MathF.Cos(wavePhase), MathF.Sin(wavePhase * 1.13f)) * 55f;
+            }
+
+            if (TierIndex == 2 && AbyssalMap != null)
+            {
+                for (int vi = 0; vi < AbyssalMap.VentCount; vi++)
+                {
+                    ref readonly var vent = ref AbyssalMap.Vents[vi];
+                    float dSq = (b.Position - vent.Position).LengthSquared();
+                    float rSq = vent.PlumeRadius * vent.PlumeRadius;
+                    if (dSq <= rSq && dSq > 1e-4f)
+                    {
+                        float d = MathF.Sqrt(dSq);
+                        float falloff = 1f - d / vent.PlumeRadius;
+                        float cycle = 0.6f + 0.4f * MathF.Sin((2f * MathF.PI * (Tick + (ulong)vent.PhaseOffsetTicks)) / Math.Max(1, vent.PulsePeriodTicks));
+                        acc += vent.PlumeDirection * (vent.PlumeForce * falloff * cycle * 45f);
+                    }
+                }
             }
 
             float strainGain = 0f;
