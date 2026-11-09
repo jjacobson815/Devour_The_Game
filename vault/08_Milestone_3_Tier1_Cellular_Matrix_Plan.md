@@ -1,6 +1,6 @@
 # 08 - Milestone 3 Roadmap: Tier 1 Level Design Overhaul ("Primordial Cellular Matrix")
 
-> **Status:** Planned & Ready for Execution  
+> **Status:** Complete & Verified (`main` commit `fd993fb`)  
 > **Target Scale Tier:** Tier 1 (`ScaleTiers.WorldExtent = 2000f` / `[-2000, 2000]^2` tissue coordinate space)  
 > **Prompt Execution Split:**  
 > - **Prompt 1A (Gemini 4 Argon — Medium):** Phases 1–3 (`Accretion.Core` Voronoi Tissue Generator, Chained Lipid Wall Physics, Organelle Taxonomy & ATP Surge / Phage Drain, Mitotic Leviathan Cleavage Encounter) + Phase 6 Core Unit Tests.  
@@ -157,6 +157,25 @@ public sealed class TissueMap
 
 ## Phase 6: Verification Checklist
 
-- [ ] `dotnet build Game\Accretion.Game.csproj`
-- [ ] `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj`
-- [ ] `C:\Godot\godot_console.exe --path Game --headless -- --smoke` (`SMOKE OK`)
+- [x] `dotnet build Game\Accretion.Game.csproj` (0 Warnings, 0 Errors)
+- [x] `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj` (65/65 Passed)
+- [x] `C:\Godot\godot_console.exe --path Game --headless -- --smoke` (`SMOKE OK ticks=600 tier=1 mass=-12.444 level=5 consumed=470`)
+- [x] `C:\Godot\godot_console.exe --path Game -- --capture-docs` (5 onboarding screenshots refreshed)
+
+---
+
+## Phase 7: Lessons Learned & Post-Mortem
+
+### 1. Presentation Lifecycle vs. SimHost Re-instantiation (`ArenaView` Cache Bug)
+- **Symptom**: During live gameplay, Tier 1 mobs were completely stationary on the main screen, while the minimap in `HudOverlay` clearly showed yellow and cyan blips moving and orbiting around the player.
+- **Root Cause**: On boot (`GameRoot._Ready()`), `StartNewRun()` created an initial `SimHost` (`Host_0`) to provide live 3D backdrop rendering for `TitleState`. During title processing, `ArenaView.Refresh()` instantiated `_layers[1]`, binding its `MultiMeshBridge` to `Host_0.GetArena(1).World`. When the player clicked "Launch Run", a new `SimHost` (`Host_1`) was created, and `HudOverlay` was properly rebound to `Host_1`. However, `ArenaView.Init()` never cleared or rebound `_layers`. `EnsureLayer(1)` returned the cached layer bound to `Host_0`, which was frozen/idle, while `HudOverlay` displayed the active `Host_1`. When progressing to Tier 2, `_layers[2]` was created anew against `Host_1`, which was why Tier 2 moved and orbited while Tier 1 appeared frozen.
+- **Resolution**:
+  - `ArenaView.Init(SimHost host)` now explicitly frees and clears all cached `_layers` and `_visuals`, resets `_focusTier = -1`, and pre-warms `EnsureLayer(startTier)` directly with the new active host.
+  - Codified as an architectural rule in `GEMINI.md` Section 1.3: *SimHost Lifecycle & Presentation Cache Discipline*.
+
+### 2. Tether Strain Dynamics & Initial Mass Resistance Tuning
+- **Symptom**: Newly spawned Mitochondria and chained lipid wall nodes sat motionless and unpullable for the initial 35–45% of Tier 1.
+- **Root Cause**: Mitochondria spawned with `MassResistance = 1.6..3.2` and lipid walls with `3.0..5.0`, while starting singularity pull threshold was `1.46`, rendering 100% of cellular organelles immune to gravitational pull until several mutation drafts were acquired. Additionally, `Tethered` bodies previously skipped velocity integration (`continue;`) and reset velocity to zero on breaking.
+- **Resolution**:
+  - Re-tuned initial `MassResistance` in `TierSpawner.cs` to `0.75..1.35` for Mitochondria and `1.05..2.1` for lipid membranes so entry-level singularities can pull and deform matter immediately upon spawning.
+  - Added distance-falloff strain, tangential orbital velocity on tether snapping, and autonomous cytoplasmic drift to `GravityWorld.IntegrateRange`.

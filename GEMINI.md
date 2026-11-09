@@ -19,6 +19,10 @@ This repository contains **Accretion**, a 2.5D deterministic ARPG built with **G
    - `Game/shaders/`: Custom Godot shaders (`.gdshader`).
    - `C:/Godot/godot-mcp/`: Local Godot Model Context Protocol server.
 
+3. **SimHost Lifecycle & Presentation Cache Discipline**:
+   - Presentation managers (`ArenaView`, `MultiMeshBridge`, `HudOverlay`) must never retain stale references or cached visual layers across `SimHost` re-instantiations.
+   - When a run launches, resets, or reloads (`GameRoot.StartNewRun()`, `TryLoadSession()`), all cached presentation layers, visuals, and interpolator buffers must be explicitly cleared or rebound in `Init()` to prevent rendering a phantom/frozen world while the active simulation advances.
+
 ---
 
 ## 2. Entity Design: Strict Composition over Inheritance
