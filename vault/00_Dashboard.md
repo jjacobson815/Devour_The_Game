@@ -17,16 +17,20 @@
 - **[[06_M1_Remediation_Handoff]]** — Milestone 1 Code Review findings (`#1–#12`) and execution handoff spec.
 - **[[07_Milestone_2_Roadmap]]** — Milestone 2 roadmap (`M2.1–M2.5` Complete): compound ARPG stat scaling refactor (`M2.1`), decoupled combat payloads & Rival AI FSM expansion (`M2.2`), `godot`-MCP-authored Lobby/Codex UI (`M2.3`), Steamworks P2P networking & Steam Cloud adapter (`M2.4`), and visual polish, 1280x800 Deck HUD & 5-tier review suite (`M2.5`).
 - **[[08_Milestone_3_Tier1_Cellular_Matrix_Plan]]** — Milestone 3 Level Design Overhaul (Complete): deterministic Voronoi cellular tissue environment with chained lipid membranes, biological organelle taxonomy, Mitotic Leviathan cleavage encounter, procedural SDF shaders, and bio-chemical radar.
+- **[[09_Milestone_4_Tier2_Abyssal_Biosphere_Plan]]** — Milestone 4 Level Design Overhaul (Active): deterministic serpentine abyssal trench, hydrothermal chimneys with convective plumes, breakable coral barriers, schooling krill, armored isopods, stinging siphonophores, two-phase Abyssal Behemoth to Containment Drone encounter, 3D landmarks, bathymetric sonar radar, and Hadal Cavitation Core.
 - **[[04_Business_and_Steam]]** — LLC formation, business banking, Steam Direct onboarding, tax/legal checklists, and exact Steam capsule/library asset specifications.
 
-### Current Milestone Status (Milestone 3 Complete)
-> [!NOTE] Milestone Phase: **Milestone 3 (Tier 1 Cellular Matrix Complete)**
-> - [x] **M3.1**: Deterministic Voronoi Tissue Generator & Chained Lipid Wall Physics (`VoronoiTissueGenerator`)
-> - [x] **M3.2**: Biological Organelle Taxonomy & High-Impact Mechanics (ATP Surge, Caustic Shedding, Phage Drain)
-> - [x] **M3.3**: Mitotic Leviathan Cleavage Encounter (Twin Daughter Barycentric Orbit & Cleavage Stress)
-> - [x] **M3.4**: Procedural SDF Biological Shaders & Cytoplasm Backdrop (`matter_disc.gdshader`, `cytoplasm_depth.gdshader`)
-> - [x] **M3.5**: Organic Bio-Chemical Radar (`HudOverlay.MiniMap` & Classified Blips)
-> - [x] **M3.6**: Presentation Lifecycle Hardening (`ArenaView.Init` stale `SimHost` cache purging)
+### Current Milestone Status (Milestone 4 In-Flight)
+> [!NOTE] Milestone Phase: **Milestone 4 (Tier 2 Abyssal Biosphere Overhaul)**
+> - [x] **M4.0**: Design Spec & Builder Check Hardening (`docs/superpowers/specs/2026-11-09-tier2-abyssal-biosphere-design.md`)
+> - [ ] **M4.1**: Deterministic Serpentine Trench Generator, Shelf Walls & Hydrothermal Vents (`AbyssalTrenchGenerator.cs`)
+> - [ ] **M4.2**: Macro-Biological Fauna Taxonomy & Pyrite Clustered Spawning (`TierSpawner.cs` Tier 2)
+> - [ ] **M4.3**: Hydrothermal Plumes, Coral Bouncing & Shatter, Behemoth Two-Phase FSM (`GravityWorld.cs`)
+> - [ ] **M4.4**: ARPG Hadal Cavitation Core & Shockwave Slingshots (`Defs.cs`, `Singularity.cs`, `Arena.cs`)
+> - [ ] **M4.5**: Godot Presentation Shaders (`abyssal_depth.gdshader`, `abyssal_matter.gdshader`)
+> - [ ] **M4.6**: Procedural 3D Mesh Landmarks (Chimneys, Shelf Cliffs, Behemoth Model) (`AbyssalLandmarks.cs`)
+> - [ ] **M4.7**: Sonar Echo Radar with Bathymetric Isolines & Sweeping Sonar Pings (`HudOverlay.MiniMap`)
+> - [ ] **M4.8**: Core Unit Tests & Headless Smoke Verification Suite
 
 ### AI & Workflow Governance
 - **[[_Agent_Instructions/00_System_Context]]** — Living rulebook and operational protocol for AI coding/production assistants working in this repository.
