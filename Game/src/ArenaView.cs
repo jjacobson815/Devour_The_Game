@@ -85,7 +85,7 @@ public partial class ArenaView : Node3D
         l = new Layer { Root = new Node3D { Name = $"Tier{tier}Layer" } };
         AddChild(l.Root);
         var bg = new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(8000f, 8000f) }, Position = new Vector3(0, -2f, 0) };
-        var shaderPath = tier == 1 ? "res://shaders/cytoplasm_depth.gdshader" : "res://shaders/depth_grid.gdshader";
+        var shaderPath = tier == 1 ? "res://shaders/cytoplasm_depth.gdshader" : (tier == 2 ? "res://shaders/abyssal_depth.gdshader" : "res://shaders/depth_grid.gdshader");
         var mat = new ShaderMaterial { Shader = GD.Load<Shader>(shaderPath), RenderPriority = -2 };
         mat.SetShaderParameter("tier_color", TierColors[tier]);
         mat.SetShaderParameter("grid_scale", 25f + tier * 6f);

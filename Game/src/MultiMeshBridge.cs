@@ -41,7 +41,8 @@ public partial class MultiMeshBridge : Node3D
         _prev = new System.Numerics.Vector2[_capacity];
 
         var mesh = new PlaneMesh { Size = new Vector2(1, 1) };
-        var mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/matter_disc.gdshader"), RenderPriority = 3 };
+        string shaderPath = world.TierIndex == 2 ? "res://shaders/abyssal_matter.gdshader" : "res://shaders/matter_disc.gdshader";
+        var mat = new ShaderMaterial { Shader = GD.Load<Shader>(shaderPath), RenderPriority = 3 };
         mesh.Material = mat;
         _mm = new MultiMesh
         {
@@ -151,6 +152,49 @@ public partial class MultiMeshBridge : Node3D
                         buf[o + 0] = s;
                         buf[o + 10] = s;
                         c = canEat ? EdibleColor : new Color(0.95f, 0.2f, 0.85f);
+                        alphaCode = canEat ? 0.50f : 0.18f;
+                        break;
+                    case AbyssalVisual.SchoolingKrill:
+                        s = 8.0f + 2.5f * Mathf.Sqrt(b.Mass);
+                        buf[o + 0] = s * 1.6f;
+                        buf[o + 10] = s * 0.9f;
+                        c = new Color(0.2f, 0.75f, 1.0f);
+                        alphaCode = 0.95f;
+                        break;
+                    case AbyssalVisual.VentPyrite:
+                        s = 14.0f + 3.0f * Mathf.Sqrt(b.Mass);
+                        buf[o + 0] = s;
+                        buf[o + 10] = s;
+                        c = new Color(1.0f, 0.85f, 0.25f);
+                        alphaCode = 0.80f;
+                        break;
+                    case AbyssalVisual.CoralMembrane:
+                        s = 15.0f;
+                        buf[o + 0] = s;
+                        buf[o + 10] = s;
+                        c = new Color(0.4f, 0.65f, 0.75f);
+                        alphaCode = 0.65f;
+                        break;
+                    case AbyssalVisual.ArmoredIsopod:
+                        s = 18.0f + 3.5f * Mathf.Sqrt(b.Mass);
+                        buf[o + 0] = s * 1.5f;
+                        buf[o + 10] = s * 1.0f;
+                        c = new Color(0.7f, 0.5f, 0.35f);
+                        alphaCode = 0.50f;
+                        break;
+                    case AbyssalVisual.StingingSiphonophore:
+                        s = 24.0f + 3.0f * Mathf.Sqrt(b.Mass);
+                        buf[o + 0] = s;
+                        buf[o + 10] = s;
+                        c = canEat ? EdibleColor : new Color(0.9f, 0.2f, 0.8f);
+                        alphaCode = canEat ? 0.50f : 0.35f;
+                        break;
+                    case AbyssalVisual.AbyssalBehemoth:
+                    case AbyssalVisual.ContainmentDrone:
+                        s = 3.5f * GravityWorld.HazardRadius(b.Mass) * 1.5f;
+                        buf[o + 0] = s;
+                        buf[o + 10] = s;
+                        c = canEat ? EdibleColor : new Color(0.1f, 0.75f, 1.0f);
                         alphaCode = canEat ? 0.50f : 0.18f;
                         break;
                     default:
