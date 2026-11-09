@@ -60,6 +60,7 @@ public static class TierSpawner
         if (!ScaleTiers.IsValid(tier)) throw new ArgumentOutOfRangeException(nameof(tier));
         if (count <= 0) throw new ArgumentOutOfRangeException(nameof(count));
         if (tier == 1) return GenerateTier1(worldSeed, count);
+        if (tier == 2) return GenerateTier2(worldSeed, count);
         var rng = new DetRng(DetRng.Mix(worldSeed, (ulong)tier));
         var list = new SpawnEntity[count];
 
@@ -366,6 +367,188 @@ public static class TierSpawner
                 RelativeMass = rng.Range(0.08f, 0.35f),
                 AnchorIndex = -1,
             };
+        }
+
+        return list;
+    }
+
+    public static SpawnEntity[] GenerateTier2(ulong worldSeed, int count = DefaultCount)
+    {
+        var rng = new DetRng(DetRng.Mix(worldSeed, 0xA8B15UL));
+        var list = new SpawnEntity[count];
+        const float E = ScaleTiers.WorldExtent;
+        var map = AbyssalTrenchGenerator.Generate(worldSeed, E);
+
+        int i = 0;
+
+        // 1. Apex Boss: Abyssal Behemoth at center
+        list[i] = new SpawnEntity
+        {
+            EntityId = MakeId(2, i),
+            Class = MatterClass.Apex,
+            VisualType = AbyssalVisual.AbyssalBehemoth,
+            Position = Vector2.Zero,
+            Velocity = Vector2.Zero,
+            MassResistance = 120f,
+            RelativeMass = 80f,
+            AnchorIndex = -1,
+        };
+        i++;
+
+        // 2. 8 bioluminescent tentacle tethers orbiting Behemoth
+        int tentacleCount = Math.Min(8, Math.Max(0, count / 15));
+        for (int t = 0; t < tentacleCount && i < count; t++, i++)
+        {
+            float ang = t * (MathF.Tau / 8f);
+            list[i] = new SpawnEntity
+            {
+                EntityId = MakeId(2, i),
+                Class = MatterClass.Tethered,
+                VisualType = AbyssalVisual.AbyssalBehemoth,
+                Position = new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * 85f,
+                Velocity = Vector2.Zero,
+                MassResistance = 6.0f,
+                RelativeMass = 2.0f,
+                AnchorIndex = 0,
+            };
+        }
+
+        // 3. Coral barrier nodes along map.Barriers
+        int barrierBudget = count >= 1000 ? Math.Min(450, (int)(count * 0.20f)) : Math.Min(24, Math.Max(8, count / 20));
+        int barrierLimit = i + barrierBudget;
+        for (int b = 0; b < map.BarrierCount && i < barrierLimit && i < count; b++)
+        {
+            ref var barrier = ref map.Barriers[b];
+            Vector2 delta = barrier.End - barrier.Start;
+            float segLen = delta.Length();
+            int steps = Math.Clamp((int)(segLen / 16f), 6, 18);
+            int prevNode = -1;
+            barrier.FirstBodyIndex = i;
+            int spawned = 0;
+
+            for (int s = 0; s < steps && i < barrierLimit && i < count; s++)
+            {
+                if (barrier.HasNavigableGap && s == steps / 2)
+                {
+                    prevNode = -1;
+                    continue;
+                }
+                float frac = (s + 0.5f) / steps;
+                Vector2 pos = Vector2.Clamp(barrier.Start + delta * frac, new Vector2(-E), new Vector2(E));
+                list[i] = new SpawnEntity
+                {
+                    EntityId = MakeId(2, i),
+                    Class = MatterClass.Tethered,
+                    VisualType = AbyssalVisual.CoralMembrane,
+                    Position = pos,
+                    Velocity = Vector2.Zero,
+                    MassResistance = rng.Range(2.5f, 4.0f),
+                    RelativeMass = 0.6f,
+                    AnchorIndex = prevNode,
+                };
+                prevNode = i;
+                spawned++;
+                i++;
+            }
+            barrier.BodyCount = spawned;
+        }
+
+        // 4. Vent Pyrite nuggets clustered near active chimneys
+        int pyritePerVent = count >= 1000 ? 10 : 3;
+        for (int v = 0; v < map.VentCount && i < count; v++)
+        {
+            var vent = map.Vents[v];
+            for (int p = 0; p < pyritePerVent && i < count; p++, i++)
+            {
+                float angle = rng.Range(0f, MathF.Tau);
+                float dist = rng.Range(15f, 65f);
+                Vector2 pos = Vector2.Clamp(vent.Position + new Vector2(MathF.Cos(angle), MathF.Sin(angle)) * dist, new Vector2(-E), new Vector2(E));
+                list[i] = new SpawnEntity
+                {
+                    EntityId = MakeId(2, i),
+                    Class = MatterClass.SubThreshold,
+                    VisualType = AbyssalVisual.VentPyrite,
+                    Position = pos,
+                    Velocity = vent.PlumeDirection * rng.Range(1f, 4f),
+                    MassResistance = rng.Range(0.4f, 0.8f),
+                    RelativeMass = rng.Range(1.2f, 2.0f),
+                    AnchorIndex = -1,
+                };
+            }
+        }
+
+        // 5. Armored Isopods crawling along coral shelf zones
+        int isopodCount = count >= 1000 ? 50 : Math.Min(6, count / 50);
+        for (int k = 0; k < isopodCount && i < count; k++, i++)
+        {
+            int bIdx = rng.RangeInt(0, map.BarrierCount);
+            var barrier = map.Barriers[bIdx];
+            Vector2 basePos = Vector2.Lerp(barrier.Start, barrier.End, rng.NextFloat());
+            Vector2 offset = new Vector2(rng.Range(-25f, 25f), rng.Range(-25f, 25f));
+            list[i] = new SpawnEntity
+            {
+                EntityId = MakeId(2, i),
+                Class = MatterClass.Tethered,
+                VisualType = AbyssalVisual.ArmoredIsopod,
+                Position = Vector2.Clamp(basePos + offset, new Vector2(-E), new Vector2(E)),
+                Velocity = new Vector2(rng.Range(-2f, 2f), rng.Range(-2f, 2f)),
+                MassResistance = rng.Range(2.5f, 4.5f),
+                RelativeMass = rng.Range(2.0f, 3.8f),
+                AnchorIndex = -1,
+            };
+        }
+
+        // 6. Stinging Siphonophores in open pelagic pockets
+        int siphCount = count >= 1000 ? 25 : Math.Min(4, count / 70);
+        for (int s = 0; s < siphCount && i < count; s++, i++)
+        {
+            Vector2 pos = new Vector2(rng.Range(-0.85f * E, 0.85f * E), rng.Range(-0.85f * E, 0.85f * E));
+            if (pos.LengthSquared() < 250f * 250f)
+            {
+                pos = Vector2.Normalize(pos.LengthSquared() > 1e-4f ? pos : Vector2.UnitX) * 320f;
+            }
+            list[i] = new SpawnEntity
+            {
+                EntityId = MakeId(2, i),
+                Class = MatterClass.Hazard,
+                VisualType = AbyssalVisual.StingingSiphonophore,
+                Position = pos,
+                Velocity = new Vector2(rng.Range(-1.5f, 1.5f), rng.Range(-1.5f, 1.5f)),
+                MassResistance = rng.Range(8.0f, 14.0f),
+                RelativeMass = rng.Range(4.0f, 8.0f),
+                AnchorIndex = -1,
+            };
+        }
+
+        // 7. Remaining slots: Schooling Krill swarms along the trench spline
+        int splineSegs = map.SplinePointCount - 1;
+        while (i < count)
+        {
+            int seg = rng.RangeInt(0, splineSegs);
+            Vector2 p0 = map.TrenchSpline[seg];
+            Vector2 p1 = map.TrenchSpline[seg + 1];
+            Vector2 tangent = p1 - p0;
+            float tLen = tangent.Length();
+            Vector2 tDir = tLen > 1e-4f ? tangent / tLen : Vector2.UnitX;
+            Vector2 tNorm = new Vector2(-tDir.Y, tDir.X);
+
+            float t = rng.NextFloat();
+            Vector2 splinePoint = Vector2.Lerp(p0, p1, t);
+            float lateral = rng.Range(-180f, 180f);
+            Vector2 pos = Vector2.Clamp(splinePoint + tNorm * lateral, new Vector2(-E), new Vector2(E));
+
+            list[i] = new SpawnEntity
+            {
+                EntityId = MakeId(2, i),
+                Class = MatterClass.SubThreshold,
+                VisualType = AbyssalVisual.SchoolingKrill,
+                Position = pos,
+                Velocity = tDir * rng.Range(4f, 10f) + tNorm * rng.Range(-1.5f, 1.5f),
+                MassResistance = rng.Range(0.05f, 0.40f),
+                RelativeMass = rng.Range(0.08f, 0.25f),
+                AnchorIndex = -1,
+            };
+            i++;
         }
 
         return list;

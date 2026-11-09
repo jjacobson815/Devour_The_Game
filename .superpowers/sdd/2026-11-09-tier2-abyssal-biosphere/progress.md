@@ -3,3 +3,4 @@
 Pre-flight: Interfaces scanned across tasks 1-8. Types, constants, and signatures consistent.
 
 Task 1: complete (AbyssalTrenchGenerator tests passing: 2/2, full suite: 67/67)
+Task 2: complete (TierSpawnerTier2Tests passing: 1/1, full suite: 68/68)
