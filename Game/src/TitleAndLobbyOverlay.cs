@@ -25,12 +25,13 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     public event Action? OpenCodexRequested;
     public event Action? QuitRequested;
     public event Action? BackToTitleRequested;
-    public event Action<Archetype, int, ulong>? LaunchRunRequested;
+    public event Action<Archetype, int, ulong, bool>? LaunchRunRequested;
     public event Action? PlayAgainLobbyRequested;
     public event Action? ReturnToTitleRequested;
 
     public Archetype SelectedArchetype { get; private set; } = Archetype.KerrVortex;
     public int SelectedRivalCount { get; private set; } = 3;
+    public bool SelectedRivalMovement { get; private set; } = true;
     public ulong SelectedSeed { get; private set; } = 20261106UL;
     public bool IsP2PMode { get; private set; }
     public ulong ActiveLobbyId { get; private set; }
@@ -44,6 +45,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     private readonly Button[] _archetypeButtons = new Button[3];
     private readonly PanelContainer[] _archetypePanels = new PanelContainer[3];
     private readonly Button[] _rivalButtons = new Button[3];
+    private Button _rivalMoveToggleBtn = null!;
     private LineEdit _seedInput = null!;
     private Button _modeToggleBtn = null!;
     private Label _modeStatusLabel = null!;
@@ -57,11 +59,12 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         BuildIfNeeded();
     }
 
-    public void ConfigureDefaults(Archetype archetype, int rivalCount, ulong seed)
+    public void ConfigureDefaults(Archetype archetype, int rivalCount, ulong seed, bool rivalMovement = true)
     {
         BuildIfNeeded();
         SelectedArchetype = archetype;
         SelectedRivalCount = Mathf.Clamp(rivalCount, 1, 3);
+        SelectedRivalMovement = rivalMovement;
         SelectedSeed = seed;
         _seedInput.Text = seed.ToString();
         RefreshLobbySelectionVisuals();
@@ -349,6 +352,15 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         }
         configRow.AddChild(rivalBox);
 
+        // AI Rival Movement Toggle (Enabled / Restricted)
+        _rivalMoveToggleBtn = MakeButton("Rivals Move: ON", 260);
+        _rivalMoveToggleBtn.Pressed += () =>
+        {
+            SelectedRivalMovement = !SelectedRivalMovement;
+            RefreshLobbySelectionVisuals();
+        };
+        configRow.AddChild(_rivalMoveToggleBtn);
+
         // World Seed input + Randomize
         var seedBox = new HBoxContainer();
         seedBox.AddThemeConstantOverride("separation", 10);
@@ -412,7 +424,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         {
             if (ulong.TryParse(_seedInput.Text, out ulong parsed))
                 SelectedSeed = parsed;
-            LaunchRunRequested?.Invoke(SelectedArchetype, SelectedRivalCount, SelectedSeed);
+            LaunchRunRequested?.Invoke(SelectedArchetype, SelectedRivalCount, SelectedSeed, SelectedRivalMovement);
         };
         actionRow.AddChild(launchBtn);
 
@@ -490,6 +502,16 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         {
             bool selected = SelectedRivalCount == (i + 1);
             _rivalButtons[i].Modulate = selected ? new Color(0.55f, 0.95f, 1.0f) : Colors.White;
+        }
+
+        if (_rivalMoveToggleBtn != null)
+        {
+            _rivalMoveToggleBtn.Text = SelectedRivalMovement
+                ? "Rivals Move: ON"
+                : "Rivals Move: OFF (Stationary)";
+            _rivalMoveToggleBtn.Modulate = SelectedRivalMovement
+                ? new Color(0.6f, 1.0f, 0.75f)
+                : new Color(1.0f, 0.65f, 0.35f);
         }
 
         _modeToggleBtn.Text = IsP2PMode

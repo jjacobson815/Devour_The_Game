@@ -193,6 +193,18 @@ public partial class HudOverlay : CanvasLayer
         }
     }
 
+    /// <summary>Displays a player-facing banner notification (e.g. gameplay mode or debug toggle).</summary>
+    public void ShowNotification(string message, double durationSeconds = 2.5)
+    {
+        LastWarningText = message;
+        if (_warningLabel != null)
+        {
+            _warningLabel.Text = message;
+            _warningLabel.Visible = true;
+            _warningRemainingSeconds = durationSeconds;
+        }
+    }
+
     public override void _Process(double delta)
     {
         if (_warningRemainingSeconds > 0)

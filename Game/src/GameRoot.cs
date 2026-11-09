@@ -23,6 +23,7 @@ public partial class GameRoot : Node3D
     [Export] public ulong WorldSeed = 20261106UL;
     [Export] public int RivalCount = 3;
     [Export] public Archetype PlayerArchetype = Archetype.KerrVortex;
+    [Export] public bool AllowRivalMovement = true;
     [Export] public Vector3 CameraAnglesDeg = new(-40f, 45f, 0f);
     [Export] public float CameraFov = 35f;
     [Export] public Camera3D? CameraNode { get; set; }
@@ -81,10 +82,10 @@ public partial class GameRoot : Node3D
         _titleLobby = TitleLobbyNode ?? GetNodeOrNull<TitleAndLobbyOverlay>("TitleAndLobby") ?? CreateTitleLobbyOverlay();
         _codex = CodexNode ?? GetNodeOrNull<CodexOverlay>("Codex") ?? CreateCodexOverlay();
 
-        _titleLobby.ConfigureDefaults(PlayerArchetype, RivalCount, WorldSeed);
+        _titleLobby.ConfigureDefaults(PlayerArchetype, RivalCount, WorldSeed, AllowRivalMovement);
         _codex.HideCodex();
 
-        StartNewRun(PlayerArchetype, RivalCount, WorldSeed);
+        StartNewRun(PlayerArchetype, RivalCount, WorldSeed, false, AllowRivalMovement);
         BuildErrorDialog();
 
         _fsm = new StateMachine<GameRoot> { Name = "PresentationFsm" };
@@ -135,9 +136,9 @@ public partial class GameRoot : Node3D
         _titleLobby.OpenCodexRequested += () => _codex.ShowCodex();
         _titleLobby.QuitRequested += () => GetTree().Quit(0);
         _titleLobby.BackToTitleRequested += () => _fsm.TransitionTo<TitleState>();
-        _titleLobby.LaunchRunRequested += (arch, rivalCount, seed) =>
+        _titleLobby.LaunchRunRequested += (arch, rivalCount, seed, rivalMovement) =>
         {
-            StartNewRun(arch, rivalCount, seed, _titleLobby.IsP2PMode);
+            StartNewRun(arch, rivalCount, seed, _titleLobby.IsP2PMode, rivalMovement);
             _fsm.TransitionTo<InRunState>();
         };
         _titleLobby.PlayAgainLobbyRequested += () => _fsm.TransitionTo<LobbyState>();
@@ -148,12 +149,13 @@ public partial class GameRoot : Node3D
     /// Initializes a fresh deterministic <see cref="SimHost"/> with the specified archetype, rival count, and seed,
     /// rebinding <see cref="ArenaView"/> and <see cref="HudOverlay"/>.
     /// </summary>
-    public void StartNewRun(Archetype archetype, int rivalCount, ulong seed, bool p2pMode = false)
+    public void StartNewRun(Archetype archetype, int rivalCount, ulong seed, bool p2pMode = false, bool rivalMovement = true)
     {
         PlayerArchetype = archetype;
         RivalCount = Mathf.Clamp(rivalCount, 1, 3);
         WorldSeed = seed;
         LobbyP2PMode = p2pMode;
+        AllowRivalMovement = rivalMovement;
 
         _simFaulted = false;
         _lastSavedTier = 1;
@@ -162,7 +164,7 @@ public partial class GameRoot : Node3D
         _draftPressed = 0;
         _skillLatch = 0;
 
-        _host = new SimHost(WorldSeed) { Mode = IntegratorMode.Pooled };
+        _host = new SimHost(WorldSeed) { Mode = IntegratorMode.Pooled, AllowRivalMovement = AllowRivalMovement };
         _host.AddSingularity(PlayerArchetype, false);
         for (int i = 0; i < RivalCount; i++)
             _host.AddSingularity((Archetype)((i + 1) % 3), true);
@@ -319,6 +321,17 @@ public partial class GameRoot : Node3D
         else if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Tab or Key.C })
         {
             _codex.ShowCodex();
+        }
+        else if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F6 })
+        {
+            if (_host != null)
+            {
+                _host.AllowRivalMovement = !_host.AllowRivalMovement;
+                AllowRivalMovement = _host.AllowRivalMovement;
+                _hud.ShowNotification(
+                    AllowRivalMovement ? "RIVAL MOVEMENT: ENABLED" : "RIVAL MOVEMENT: RESTRICTED (FROZEN)",
+                    2.5);
+            }
         }
     }
 
