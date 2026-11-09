@@ -522,6 +522,91 @@ public sealed class GravityWorld : IDisposable
             }
         }
 
+        // Abyssal Behemoth & Containment Drone handling
+        for (int bi = 0; bi < BodyCount; bi++)
+        {
+            ref var b = ref Bodies[bi];
+            if (b.Alive == 0) continue;
+
+            if (b.VisualType == AbyssalVisual.AbyssalBehemoth)
+            {
+                if (b.Strain >= 0.5f)
+                {
+                    b.VisualType = AbyssalVisual.ContainmentDrone;
+                    b.Mass = 45f;
+                    b.MassResistance = 65f;
+                    b.Strain = 0f;
+                }
+                else
+                {
+                    for (int a = 0; a < AttractorCount; a++)
+                    {
+                        ref readonly var at = ref Attractors[a];
+                        if (at.Active == 0) continue;
+                        float dSq = Vector2.DistanceSquared(b.Position, at.Position);
+                        if (dSq <= at.InfluenceRadius * at.InfluenceRadius)
+                        {
+                            b.Strain += (at.PullThreshold / MathF.Max(1e-4f, b.MassResistance)) * 0.40f * Dt;
+                            if (b.Strain >= 0.5f)
+                            {
+                                b.VisualType = AbyssalVisual.ContainmentDrone;
+                                b.Mass = 45f;
+                                b.MassResistance = 65f;
+                                b.Strain = 0f;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                if ((Tick + 1) % 180 == 0)
+                {
+                    for (int i = 0; i < BodyCount; i++)
+                    {
+                        if (i == bi || Bodies[i].Alive == 0) continue;
+                        Vector2 diff = Bodies[i].Position - b.Position;
+                        float dSq = diff.LengthSquared();
+                        if (dSq <= 250f * 250f && dSq > 1e-4f)
+                        {
+                            float dist = MathF.Sqrt(dSq);
+                            float falloff = 1f - dist / 250f;
+                            Bodies[i].Velocity += (diff / dist) * (falloff * 85f);
+                        }
+                    }
+                    for (int a = 0; a < AttractorCount; a++)
+                    {
+                        ref var at = ref Attractors[a];
+                        if (at.Active == 0) continue;
+                        Vector2 diff = at.Position - b.Position;
+                        float dSq = diff.LengthSquared();
+                        if (dSq <= 250f * 250f && dSq > 1e-4f)
+                        {
+                            float dist = MathF.Sqrt(dSq);
+                            float falloff = 1f - dist / 250f;
+                            at.Velocity += (diff / dist) * (falloff * 60f);
+                        }
+                    }
+                }
+            }
+            else if (b.VisualType == AbyssalVisual.ContainmentDrone)
+            {
+                for (int a = 0; a < AttractorCount; a++)
+                {
+                    ref var at = ref Attractors[a];
+                    if (at.Active == 0) continue;
+                    Vector2 toDrone = b.Position - at.Position;
+                    float dSq = toDrone.LengthSquared();
+                    if (dSq <= 300f * 300f && dSq > 1e-4f)
+                    {
+                        float dist = MathF.Sqrt(dSq);
+                        float falloff = 1f - dist / 300f;
+                        at.Velocity += (toDrone / dist) * (falloff * 40f * Dt);
+                        at.Velocity *= MathF.Max(0f, 1f - 0.04f * falloff);
+                    }
+                }
+            }
+        }
+
         for (int a = 0; a < AttractorCount; a++)
         {
             ref var at = ref Attractors[a];
@@ -540,7 +625,7 @@ public sealed class GravityWorld : IDisposable
                 {
                     if (b.MassResistance <= at.PullThreshold)
                     {
-                        if (dSq <= hSq && b.VisualType != BioVisual.MitoticLeviathan) Consume(a, ref at, bi, ref b);
+                        if (dSq <= hSq && b.VisualType != BioVisual.MitoticLeviathan && b.VisualType != AbyssalVisual.AbyssalBehemoth) Consume(a, ref at, bi, ref b);
                     }
                     else
                     {
