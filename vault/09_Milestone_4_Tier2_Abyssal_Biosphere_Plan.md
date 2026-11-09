@@ -1,7 +1,7 @@
 # 09 - Milestone 4 Roadmap: Tier 2 Level Design Overhaul ("Abyssal Biosphere")
 
 > **Target Scale Tier:** Tier 2 (`ScaleTiers.WorldExtent = 1200f` / `[-1200, 1200]^2` oceanic coordinate space)  
-> **Status:** Spec Approved (Post Builder-Check Hardening)  
+> **Status:** Completed ✅  
 > **Architecture Approach:** Approach 1 (Core-First Phased Architecture)  
 > **Execution Model Target:** Gemini 3.8 Flash (High) — Spec optimized with fully inlined formulas, exact method signatures, and strict file boundaries to conserve weekly Argon quota (5% remaining).
 
@@ -213,6 +213,6 @@ new(5, "Hadal Cavitation Core", new Mods { RailDamageInc = 0.8f, SpinAdd = 6f, T
 
 ## Phase 5: Verification Checklist & Quality Gates
 
-- [ ] `dotnet build Game\Accretion.Game.csproj` (0 Warnings, 0 Errors)
-- [ ] `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj` (100% Passing)
-- [ ] `C:\Godot\godot_console.exe --path Game --headless -- --smoke` (`SMOKE OK`)
+- [x] `dotnet build Game\Accretion.Game.csproj` (0 Warnings, 0 Errors)
+- [x] `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj` (100% Passing: 74/74)
+- [x] `C:\Godot\godot_console.exe --path Game --headless -- --smoke` (`SMOKE OK ticks=600 tier=1 mass=-12.444 level=5 consumed=470`)

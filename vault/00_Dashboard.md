@@ -20,17 +20,17 @@
 - **[[09_Milestone_4_Tier2_Abyssal_Biosphere_Plan]]** — Milestone 4 Level Design Overhaul (Active): deterministic serpentine abyssal trench, hydrothermal chimneys with convective plumes, breakable coral barriers, schooling krill, armored isopods, stinging siphonophores, two-phase Abyssal Behemoth to Containment Drone encounter, 3D landmarks, bathymetric sonar radar, and Hadal Cavitation Core.
 - **[[04_Business_and_Steam]]** — LLC formation, business banking, Steam Direct onboarding, tax/legal checklists, and exact Steam capsule/library asset specifications.
 
-### Current Milestone Status (Milestone 4 In-Flight)
-> [!NOTE] Milestone Phase: **Milestone 4 (Tier 2 Abyssal Biosphere Overhaul)**
+### Current Milestone Status (Milestone 4 Complete ✅)
+> [!NOTE] Milestone Phase: **Milestone 4 (Tier 2 Abyssal Biosphere Overhaul)** — Complete
 > - [x] **M4.0**: Design Spec & Builder Check Hardening (`docs/superpowers/specs/2026-11-09-tier2-abyssal-biosphere-design.md`)
-> - [ ] **M4.1**: Deterministic Serpentine Trench Generator, Shelf Walls & Hydrothermal Vents (`AbyssalTrenchGenerator.cs`)
-> - [ ] **M4.2**: Macro-Biological Fauna Taxonomy & Pyrite Clustered Spawning (`TierSpawner.cs` Tier 2)
-> - [ ] **M4.3**: Hydrothermal Plumes, Coral Bouncing & Shatter, Behemoth Two-Phase FSM (`GravityWorld.cs`)
-> - [ ] **M4.4**: ARPG Hadal Cavitation Core & Shockwave Slingshots (`Defs.cs`, `Singularity.cs`, `Arena.cs`)
-> - [ ] **M4.5**: Godot Presentation Shaders (`abyssal_depth.gdshader`, `abyssal_matter.gdshader`)
-> - [ ] **M4.6**: Procedural 3D Mesh Landmarks (Chimneys, Shelf Cliffs, Behemoth Model) (`AbyssalLandmarks.cs`)
-> - [ ] **M4.7**: Sonar Echo Radar with Bathymetric Isolines & Sweeping Sonar Pings (`HudOverlay.MiniMap`)
-> - [ ] **M4.8**: Core Unit Tests & Headless Smoke Verification Suite
+> - [x] **M4.1**: Deterministic Serpentine Trench Generator, Shelf Walls & Hydrothermal Vents (`AbyssalTrenchGenerator.cs`)
+> - [x] **M4.2**: Macro-Biological Fauna Taxonomy & Pyrite Clustered Spawning (`TierSpawner.cs` Tier 2)
+> - [x] **M4.3**: Hydrothermal Plumes, Coral Bouncing & Shatter, Behemoth Two-Phase FSM (`GravityWorld.cs`)
+> - [x] **M4.4**: ARPG Hadal Cavitation Core & Shockwave Slingshots (`Defs.cs`, `Singularity.cs`, `Arena.cs`)
+> - [x] **M4.5**: Godot Presentation Shaders (`abyssal_depth.gdshader`, `abyssal_matter.gdshader`)
+> - [x] **M4.6**: Procedural 3D Mesh Landmarks (Chimneys, Shelf Cliffs, Behemoth Model) (`AbyssalLandmarks.cs`)
+> - [x] **M4.7**: Sonar Echo Radar with Bathymetric Isolines & Sweeping Sonar Pings (`HudOverlay.MiniMap`)
+> - [x] **M4.8**: Core Unit Tests & Headless Smoke Verification Suite (74/74 unit tests, `SMOKE OK`)
 
 ### AI & Workflow Governance
 - **[[_Agent_Instructions/00_System_Context]]** — Living rulebook and operational protocol for AI coding/production assistants working in this repository.

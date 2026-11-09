@@ -38,7 +38,7 @@
 **Interfaces:**
 - Produces: `AbyssalTrenchMap`, `HydrothermalVent`, `CoralBarrierSegment`, `AbyssalZoneArchetype`, `AbyssalVisual` constants, and `AbyssalTrenchGenerator.Generate(ulong worldSeed, float extent = 1200f)`.
 
-- [ ] **Step 1: Write the failing tests in `AbyssalTrenchGeneratorTests.cs`**
+- [x] **Step 1: Write the failing tests in `AbyssalTrenchGeneratorTests.cs`**
 
 ```csharp
 using System.Numerics;
@@ -78,24 +78,24 @@ public class AbyssalTrenchGeneratorTests
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj --filter FullyQualifiedName~AbyssalTrenchGeneratorTests`  
 Expected: Compilation failure (`AbyssalTrenchGenerator` does not exist).
 
-- [ ] **Step 3: Implement `AbyssalTrenchGenerator.cs`**
+- [x] **Step 3: Implement `AbyssalTrenchGenerator.cs`**
 
 Implement `AbyssalZoneArchetype`, `AbyssalVisual`, `HydrothermalVent`, `CoralBarrierSegment`, `AbyssalTrenchMap`, and `AbyssalTrenchGenerator.Generate(ulong seed, float extent = 1200f)` in `Game/Accretion.Core/World/AbyssalTrenchGenerator.cs`:
 - Use `DetRng` to place 5–7 control points across `[-extent, extent]^2` forming a continuous serpentine spline.
 - Populate `map.Vents` along the trench flanks with outward plume direction vectors and randomized pulse periods (120–240 ticks).
 - Populate `map.Barriers` spanning across the trench walls, marking 2–4 barriers with `HasNavigableGap = true`.
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj --filter FullyQualifiedName~AbyssalTrenchGeneratorTests`  
 Expected: PASS (2/2 tests passed).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add Game\Accretion.Core\World\AbyssalTrenchGenerator.cs Game\Accretion.Tests\World\AbyssalTrenchGeneratorTests.cs
@@ -114,7 +114,7 @@ git commit -m "feat(core): implement deterministic AbyssalTrenchGenerator"
 - Consumes: `AbyssalTrenchGenerator.Generate`, `AbyssalVisual` constants.
 - Produces: `TierSpawner.GenerateTier2(ulong worldSeed, int count)` dispatched from `TierSpawner.Generate(worldSeed, tier: 2, count)`.
 
-- [ ] **Step 1: Write the failing tests in `TierSpawnerTier2Tests.cs`**
+- [x] **Step 1: Write the failing tests in `TierSpawnerTier2Tests.cs`**
 
 ```csharp
 using Accretion.Core.World;
@@ -156,12 +156,12 @@ public class TierSpawnerTier2Tests
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj --filter FullyQualifiedName~TierSpawnerTier2Tests`  
 Expected: FAIL (Tier 2 currently generates generic matter, not biological taxonomy).
 
-- [ ] **Step 3: Implement `TierSpawner.GenerateTier2` in `TierSpawner.cs`**
+- [x] **Step 3: Implement `TierSpawner.GenerateTier2` in `TierSpawner.cs`**
 
 In `Game/Accretion.Core/World/TierSpawner.cs`:
 - In `Generate(ulong worldSeed, int tier, int count)`: branch `if (tier == 2) return GenerateTier2(worldSeed, count);`.
@@ -175,12 +175,12 @@ In `Game/Accretion.Core/World/TierSpawner.cs`:
   - Populate Stinging Siphonophores in open pelagic pockets (`VisualType = AbyssalVisual.StingingSiphonophore`, `Class = MatterClass.Hazard`).
   - Fill remaining slots with Schooling Krill swarms along the trench spline (`VisualType = AbyssalVisual.SchoolingKrill`, `Class = MatterClass.SubThreshold`).
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj --filter FullyQualifiedName~TierSpawnerTier2Tests`  
 Expected: PASS (1/1 test passed).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add Game\Accretion.Core\World\TierSpawner.cs Game\Accretion.Tests\World\TierSpawnerTier2Tests.cs
@@ -200,7 +200,7 @@ git commit -m "feat(core): implement Tier 2 Abyssal Biosphere spawner and taxono
 - Consumes: `HydrothermalVent`, `CoralBarrierSegment`.
 - Produces: `GravityWorld.BindAbyssalMap(AbyssalTrenchMap map)`, deterministic convective vent velocity updates in `IntegrateRange`, coral barrier collision bouncing and shatter cascades.
 
-- [ ] **Step 1: Write the failing tests in `AbyssalPhysicsTests.cs`**
+- [x] **Step 1: Write the failing tests in `AbyssalPhysicsTests.cs`**
 
 ```csharp
 using System.Numerics;
@@ -265,12 +265,12 @@ public class AbyssalPhysicsTests
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj --filter FullyQualifiedName~AbyssalPhysicsTests`  
 Expected: Compilation failure (`BindAbyssalMap` does not exist).
 
-- [ ] **Step 3: Implement Abyssal physics in `GravityWorld.cs`**
+- [x] **Step 3: Implement Abyssal physics in `GravityWorld.cs`**
 
 In `Game/Accretion.Core/Physics/GravityWorld.cs`:
 - Add field `private AbyssalTrenchMap? _abyssalMap;`.
@@ -284,12 +284,12 @@ In `Game/Accretion.Core/Physics/GravityWorld.cs`:
     - If `at.PullThreshold >= 2.5f` or `at.InvulnTicks > 0` (dashing): set `b.Broken = 1` and shatter linked barrier nodes.
     - Else: reflect `at.Velocity` across segment normal with `-0.5f` restitution bounce.
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj --filter FullyQualifiedName~AbyssalPhysicsTests`  
 Expected: PASS (2/2 tests passed).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add Game\Accretion.Core\Physics\Types.cs Game\Accretion.Core\Physics\GravityWorld.cs Game\Accretion.Tests\Physics\AbyssalPhysicsTests.cs
@@ -308,7 +308,7 @@ git commit -m "feat(physics): implement hydrothermal vent plumes and coral barri
 - Consumes: `AbyssalVisual.AbyssalBehemoth = 203`, `AbyssalVisual.ContainmentDrone = 204`.
 - Produces: Behemoth acoustic shockwave pulses, in-place Phase 2 transition at 50% integrity (`b.Strain >= 0.5f`), synthetic magnetic stabilizer tethers applying inward velocity damping to attractors.
 
-- [ ] **Step 1: Write the failing tests in `AbyssalBehemothTests.cs`**
+- [x] **Step 1: Write the failing tests in `AbyssalBehemothTests.cs`**
 
 ```csharp
 using System.Numerics;
@@ -367,12 +367,12 @@ public class AbyssalBehemothTests
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj --filter FullyQualifiedName~AbyssalBehemothTests`  
 Expected: FAIL (Shockwave and transition logic not yet implemented).
 
-- [ ] **Step 3: Implement Behemoth FSM & Drone tethers in `GravityWorld.cs`**
+- [x] **Step 3: Implement Behemoth FSM & Drone tethers in `GravityWorld.cs`**
 
 In `Game/Accretion.Core/Physics/GravityWorld.cs`:
 - In `IntegrateRange` / apex update pass:
@@ -385,12 +385,12 @@ In `Game/Accretion.Core/Physics/GravityWorld.cs`:
   - If `Bodies[0].VisualType == AbyssalVisual.ContainmentDrone`:
     - Project 3 magnetic tethers: find closest attractors within `300f`, apply inward pull and 20% velocity damping (`at.Velocity *= 0.96f`).
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj --filter FullyQualifiedName~AbyssalBehemothTests`  
 Expected: PASS (2/2 tests passed).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add Game\Accretion.Core\Physics\GravityWorld.cs Game\Accretion.Tests\Physics\AbyssalBehemothTests.cs
@@ -411,7 +411,7 @@ git commit -m "feat(boss): implement Abyssal Behemoth two-phase FSM and Drone ma
 - Consumes: `Defs.Cores`, `Singularity`, `AccretionRailSlingshot`.
 - Produces: `ExoticCoreDef` with `Id = 5` ("Hadal Cavitation Core"), "Chitin Carapace" buff from isopods, and 60f radial shockwave along dash path breaking coral barriers.
 
-- [ ] **Step 1: Write the failing tests in `HadalCavitationCoreTests.cs`**
+- [x] **Step 1: Write the failing tests in `HadalCavitationCoreTests.cs`**
 
 ```csharp
 using Accretion.Core.Rpg;
@@ -441,12 +441,12 @@ public class HadalCavitationCoreTests
 }
 ```
 
-- [ ] **Step 2: Run test to verify it fails**
+- [x] **Step 2: Run test to verify it fails**
 
 Run: `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj --filter FullyQualifiedName~HadalCavitationCoreTests`  
 Expected: Compilation failure (`Defs.Cores[5]` out of bounds, `ApplyCarapaceBuff` missing).
 
-- [ ] **Step 3: Implement Hadal Cavitation Core and Carapace buff**
+- [x] **Step 3: Implement Hadal Cavitation Core and Carapace buff**
 
 In `Game/Accretion.Core/Rpg/Defs.cs`:
 - Add `new(5, "Hadal Cavitation Core", new Mods { RailDamageInc = 0.8f, SpinAdd = 6f, ThresholdAdd = 1.0f })` to `Defs.Cores`.
@@ -456,12 +456,12 @@ In `Game/Accretion.Core/Rpg/Singularity.cs`:
 In `Game/Accretion.Core/Sim/Arena.cs`:
 - In `Step()` when `AccretionRailSlingshot` activates and player owns Core 5: call `World.TriggerCavitationDash(dashOrigin, dashTarget, radius: 60f)` to shatter coral obstacles along the line.
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 Run: `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj --filter FullyQualifiedName~HadalCavitationCoreTests`  
 Expected: PASS (2/2 tests passed).
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add Game\Accretion.Core\Rpg\Defs.cs Game\Accretion.Core\Rpg\Singularity.cs Game\Accretion.Core\Sim\Arena.cs Game\Accretion.Tests\Rpg\HadalCavitationCoreTests.cs
@@ -482,14 +482,14 @@ git commit -m "feat(rpg): implement Hadal Cavitation Core and Chitin Carapace bu
 - Consumes: `AbyssalVisual` constants encoded in `COLOR.a`.
 - Produces: Bathymetric seafloor shader and animated biological MultiMesh SDF shader.
 
-- [ ] **Step 1: Create `Game/shaders/abyssal_depth.gdshader`**
+- [x] **Step 1: Create `Game/shaders/abyssal_depth.gdshader`**
 
 Implement deep oceanic bathymetric seafloor gradient:
 - Deep navy-black void fading into oceanic cyan/teal gradient at shelf edges.
 - Animated light caustics refracting through water layers (`sin`/`cos` waves with `TIME * 0.8`).
 - Thermal vent heat shimmer distortion using vent coordinate uniforms.
 
-- [ ] **Step 2: Create `Game/shaders/abyssal_matter.gdshader`**
+- [x] **Step 2: Create `Game/shaders/abyssal_matter.gdshader`**
 
 Implement procedural biological SDFs per `COLOR.a` band:
 - `COLOR.a > 0.88`: Schooling Krill (streamlined oval body with sinusoidal caudal fin beat).
@@ -498,7 +498,7 @@ Implement procedural biological SDFs per `COLOR.a` band:
 - `COLOR.a > 0.42`: Armored Isopod (segmented overlapping carapace plates with lateral eyes).
 - `COLOR.a > 0.26`: Stinging Siphonophore (translucent pulsing bell with waving nematocyst tendrils).
 
-- [ ] **Step 3: Update `MultiMeshBridge.cs` and `ArenaView.cs`**
+- [x] **Step 3: Update `MultiMeshBridge.cs` and `ArenaView.cs`**
 
 In `Game/src/MultiMeshBridge.cs`:
 - Bind `res://shaders/abyssal_matter.gdshader` when `tier == 2`.
@@ -506,12 +506,12 @@ In `Game/src/MultiMeshBridge.cs`:
 In `Game/src/ArenaView.cs`:
 - In `EnsureLayer(int tier)`: use `res://shaders/abyssal_depth.gdshader` when `tier == 2`.
 
-- [ ] **Step 4: Verify C# build**
+- [x] **Step 4: Verify C# build**
 
 Run: `dotnet build Game\Accretion.Game.csproj`  
 Expected: 0 Warnings, 0 Errors.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```powershell
 git add Game\shaders\abyssal_depth.gdshader Game\shaders\abyssal_matter.gdshader Game\src\MultiMeshBridge.cs Game\src\ArenaView.cs
@@ -530,7 +530,7 @@ git commit -m "feat(shaders): add abyssal depth and matter biological shaders fo
 - Consumes: `AbyssalTrenchMap` from `SimHost.GetArena(2).World`.
 - Produces: Procedural 3D chimney spires, 3D rock shelf cliff meshes, and 3D Behemoth/Drone boss node placed in `ArenaView`.
 
-- [ ] **Step 1: Create `Game/src/AbyssalLandmarks.cs`**
+- [x] **Step 1: Create `Game/src/AbyssalLandmarks.cs`**
 
 Create `public partial class AbyssalLandmarks : Node3D`:
 - `public void Build(AbyssalTrenchMap map, Node3D parent)`:
@@ -538,19 +538,19 @@ Create `public partial class AbyssalLandmarks : Node3D`:
   - For each trench barrier/shelf edge: generate stylized 3D low-poly rock shelf cliff meshes bounding the trench edges.
   - Instantiate a dedicated 3D Behemoth / Containment Drone model at `(0, 0)` with transform synchronized to `Bodies[0]` in `_Process`.
 
-- [ ] **Step 2: Wire `AbyssalLandmarks` in `ArenaView.cs`**
+- [x] **Step 2: Wire `AbyssalLandmarks` in `ArenaView.cs`**
 
 In `Game/src/ArenaView.cs`:
 - Store `private AbyssalLandmarks? _abyssalLandmarks;`.
 - In `EnsureLayer(tier)`: when `tier == 2`, instantiate `_abyssalLandmarks` and call `Build(world.AbyssalMap)`.
 - In `Init()`: ensure `_abyssalLandmarks` is cleanly freed and nulled alongside `_layers`.
 
-- [ ] **Step 3: Verify C# build**
+- [x] **Step 3: Verify C# build**
 
 Run: `dotnet build Game\Accretion.Game.csproj`  
 Expected: 0 Warnings, 0 Errors.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```powershell
 git add Game\src\AbyssalLandmarks.cs Game\src\ArenaView.cs
@@ -568,7 +568,7 @@ git commit -m "feat(presentation): implement procedural 3D abyssal landmarks and
 - Consumes: `AbyssalTrenchMap`, `AbyssalVisual` constants.
 - Produces: Acoustic sonar radar in `HudOverlay.MiniMap._Draw` rendering bathymetric trench isolines, pulsing vent beacons, and sweeping sonar pings.
 
-- [ ] **Step 1: Implement Sonar Echo Radar in `HudOverlay.cs`**
+- [x] **Step 1: Implement Sonar Echo Radar in `HudOverlay.cs`**
 
 In `Game/src/HudOverlay.cs` (`MiniMap._Draw`):
 - When active singularity `TierIndex == 2`:
@@ -578,17 +578,17 @@ In `Game/src/HudOverlay.cs` (`MiniMap._Draw`):
   - Render warning purple spiky dots for Siphonophores (`VisualType == 130`).
   - Render sweeping acoustic sonar pulse ping rings radiating from the Behemoth/Drone position.
 
-- [ ] **Step 2: Run full unit test suite**
+- [x] **Step 2: Run full unit test suite**
 
 Run: `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj`  
 Expected: 100% of tests passing (including all existing 65 tests + new Tier 2 tests).
 
-- [ ] **Step 3: Run headless smoke verification**
+- [x] **Step 3: Run headless smoke verification**
 
 Run: `C:\Godot\godot_console.exe --path Game --headless -- --smoke`  
 Expected: Prints `SMOKE OK` advancing through simulation without exceptions.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```powershell
 git add Game\src\HudOverlay.cs
