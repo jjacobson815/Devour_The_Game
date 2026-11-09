@@ -87,6 +87,12 @@ public sealed class RivalBrain
             DecideFarm(arena, world, in me, ref cmd);
         }
 
+        if (!arena.AllowRivalMovement)
+        {
+            cmd.Move = Vector2.Zero;
+            cmd.Buttons = (ushort)(cmd.Buttons & ~InputCmd.BtnMobility);
+        }
+
         return cmd;
     }
 

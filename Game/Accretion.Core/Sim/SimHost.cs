@@ -55,6 +55,19 @@ public sealed class SimHost
     public bool ClimaxActive;
     public ILog? Logger;
     public int RejectedPackets;
+    private bool _allowRivalMovement = true;
+    public bool AllowRivalMovement
+    {
+        get => _allowRivalMovement;
+        set
+        {
+            _allowRivalMovement = value;
+            for (int t = 1; t <= ScaleTiers.MaxTier; t++)
+            {
+                if (Arenas[t] is { } a) a.AllowRivalMovement = value;
+            }
+        }
+    }
 
     private byte _peerMask;
     private readonly int[] _connectedPeers = new int[MaxPeers];
@@ -115,7 +128,7 @@ public sealed class SimHost
         if (!ScaleTiers.IsValid(tier)) throw new ArgumentOutOfRangeException(nameof(tier));
         var a = Arenas[tier];
         if (a != null) return a;
-        a = new Arena(tier, WorldSeed, BodiesPerTier, Mode);
+        a = new Arena(tier, WorldSeed, BodiesPerTier, Mode) { AllowRivalMovement = _allowRivalMovement };
         // Replay previously consumed seed entities (save restore / late join).
         for (int i = 0; i < a.World.BodyCount; i++) if (Consumed[tier].Get(i)) a.World.Bodies[i].Alive = 0;
         Arenas[tier] = a;

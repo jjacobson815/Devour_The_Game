@@ -101,6 +101,31 @@ public class RpgTests
     }
 
     [Fact]
+    public void RivalBrain_WhenMovementRestricted_RemainsStationaryAndEmitsZeroMove()
+    {
+        var rival = new Singularity(0, Archetype.QuasarEngine, true, 42);
+        var arena = new Arena(1, 42, 500) { AllowRivalMovement = false };
+        var startPos = new Vector2(100f, 200f);
+        arena.Join(rival, startPos, ai: true);
+
+        var brain = arena.Brains[0]!;
+        var cmd = brain.Decide(arena, 0);
+
+        Assert.Equal(Vector2.Zero, cmd.Move);
+        Assert.Equal(0, cmd.Buttons & InputCmd.BtnMobility);
+
+        for (int i = 0; i < 60; i++)
+        {
+            arena.Step();
+        }
+
+        ref var at = ref arena.World.Attractors[0];
+        Assert.Equal(startPos.X, at.Position.X, 1e-3f);
+        Assert.Equal(startPos.Y, at.Position.Y, 1e-3f);
+        Assert.Equal(Vector2.Zero, at.Velocity);
+    }
+
+    [Fact]
     public void RivalBrain_Transitions_Across_Farm_Hunt_Flee_And_ApexContest()
     {
         var rival = new Singularity(0, Archetype.QuasarEngine, true, 21) { Log10Mass = ScaleTiers.FloorLog10Mass(1) + 5.5 };

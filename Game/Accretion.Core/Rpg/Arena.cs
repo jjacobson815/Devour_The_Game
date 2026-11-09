@@ -39,6 +39,7 @@ public sealed class Arena
     public int CoreDropCount;
     public uint Tick;
     public int LeaderId = -1;
+    public bool AllowRivalMovement { get; set; } = true;
     private DetRng _rng;
 
     public Arena(int tier, ulong worldSeed, int bodyCount = TierSpawner.DefaultCount, IntegratorMode mode = IntegratorMode.Pooled)
@@ -148,6 +149,11 @@ public sealed class Arena
     private void ApplyMovement(int i, Singularity s, in InputCmd cmd)
     {
         ref var at = ref World.Attractors[i];
+        if (s.IsRival && !AllowRivalMovement)
+        {
+            at.Velocity = Vector2.Zero;
+            return;
+        }
         Vector2 m = cmd.Move;
         float len = m.Length();
         if (len > 1f) m /= len;
@@ -176,6 +182,7 @@ public sealed class Arena
         switch ((SkillId)slot)
         {
             case SkillId.WarpBlink:
+                if (s.IsRival && !AllowRivalMovement) break;
                 at.Position = Vector2.Clamp(at.Position + dir * (240f * s.Stats.Agility + 100f), new Vector2(-ScaleTiers.WorldExtent), new Vector2(ScaleTiers.WorldExtent));
                 break;
             case SkillId.GravitationalSurge:
