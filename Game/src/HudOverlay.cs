@@ -404,7 +404,7 @@ public partial class HudOverlay : CanvasLayer
             var me = Host.Singularities[PlayerId];
             var (arena, myIdx) = Host.SlotOf(PlayerId);
             var myPos = arena.World.Attractors[myIdx].Position;
-            float radarRange = arena.TierIndex == 1 ? 900f : Range;
+            float radarRange = arena.TierIndex <= 2 ? 900f : Range;
 
             float yaw = Camera != null ? -Mathf.DegToRad(Camera.RotationDegrees.Y) : 0f;
             float cosYaw = Camera != null ? Mathf.Cos(yaw) : 1f;
@@ -452,6 +452,78 @@ public partial class HudOverlay : CanvasLayer
                         else if (b.VisualType == BioVisual.Lysosome || b.VisualType == BioVisual.ViralCapsid)
                         {
                             DrawCircle(c + off, 3.0f, new Color(1.0f, 0.2f, 0.3f, 0.85f));
+                        }
+                    }
+                }
+            }
+            else if (arena.TierIndex == 2)
+            {
+                if (arena.World.AbyssalMap != null)
+                {
+                    for (int v = 0; v < arena.World.AbyssalMap.VentCount; v++)
+                    {
+                        var vent = arena.World.AbyssalMap.Vents[v];
+                        float dx = vent.Position.X - myPos.X;
+                        float dz = vent.Position.Y - myPos.Y;
+                        float rx = (dx * cosYaw - dz * sinYaw) * scaleFactor;
+                        float rz = (dx * sinYaw + dz * cosYaw) * scaleFactor;
+                        var off = new Vector2(rx, rz);
+                        if (off.LengthSquared() <= maxLenSq)
+                        {
+                            DrawCircle(c + off, 4.0f, new Color(1.0f, 0.45f, 0.12f, 0.85f));
+                            DrawArc(c + off, 7.0f, 0, Mathf.Tau, 16, new Color(1.0f, 0.6f, 0.2f, 0.45f), 1.0f);
+                        }
+                    }
+                }
+
+                var bodies = arena.World.Bodies;
+                int bodyCount = arena.World.BodyCount;
+                for (int i = 0; i < bodyCount; i++)
+                {
+                    ref var b = ref bodies[i];
+                    if (b.Alive == 0) continue;
+
+                    float dx = b.Position.X - myPos.X;
+                    float dz = b.Position.Y - myPos.Y;
+                    float rx = (dx * cosYaw - dz * sinYaw) * scaleFactor;
+                    float rz = (dx * sinYaw + dz * cosYaw) * scaleFactor;
+                    var off = new Vector2(rx, rz);
+                    float lenSq = off.LengthSquared();
+
+                    if (b.Class == BodyClass.Apex)
+                    {
+                        if (lenSq > maxLenSq)
+                        {
+                            float len = Mathf.Sqrt(lenSq);
+                            off = off / len * (radius - 4f);
+                        }
+                        DrawCircle(c + off, 6.5f, new Color(0.2f, 0.85f, 1.0f, 0.95f));
+                        float ping = (float)((Time.GetTicksMsec() % 1200) / 1200.0) * 22f;
+                        DrawArc(c + off, ping, 0, Mathf.Tau, 24, new Color(0.2f, 0.85f, 1.0f, 0.5f * (1f - ping / 22f)), 1.5f);
+                    }
+                    else
+                    {
+                        if (lenSq > maxLenSq) continue;
+
+                        if (b.VisualType == AbyssalVisual.CoralMembrane)
+                        {
+                            DrawCircle(c + off, 1.5f, new Color(0.35f, 0.55f, 0.65f, 0.40f));
+                        }
+                        else if (b.VisualType == AbyssalVisual.VentPyrite)
+                        {
+                            DrawCircle(c + off, 2.5f, new Color(1.0f, 0.85f, 0.25f, 0.85f));
+                        }
+                        else if (b.VisualType == AbyssalVisual.ArmoredIsopod)
+                        {
+                            DrawCircle(c + off, 2.5f, new Color(0.75f, 0.55f, 0.35f, 0.85f));
+                        }
+                        else if (b.VisualType == AbyssalVisual.StingingSiphonophore)
+                        {
+                            DrawCircle(c + off, 3.2f, new Color(0.9f, 0.25f, 0.85f, 0.90f));
+                        }
+                        else if (b.VisualType == AbyssalVisual.SchoolingKrill)
+                        {
+                            DrawCircle(c + off, 1.2f, new Color(0.2f, 0.75f, 1.0f, 0.35f));
                         }
                     }
                 }
