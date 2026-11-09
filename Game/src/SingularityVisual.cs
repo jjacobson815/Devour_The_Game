@@ -17,8 +17,21 @@ public partial class SingularityVisual : Node3D
         _disk = GetNode<MeshInstance3D>("Disk");
         _lensMat = _lens.MaterialOverride as ShaderMaterial;
         _diskMat = _disk.MaterialOverride as ShaderMaterial;
-        if (_lensMat != null) _lensMat.RenderPriority = 1;
-        if (_diskMat != null) _diskMat.RenderPriority = 2;
+        if (_lensMat != null)
+        {
+            _lensMat.RenderPriority = 1;
+            _lensMat.SetShaderParameter("horizon_radius", 0.0833f);
+            _lensMat.SetShaderParameter("strength", 0.12f);
+            _lensMat.SetShaderParameter("chromatic", 0.004f);
+        }
+        if (_diskMat != null)
+        {
+            _diskMat.RenderPriority = 2;
+            _diskMat.SetShaderParameter("horizon_radius", 0.22f);
+            _diskMat.SetShaderParameter("arms", 5.0f);
+            _diskMat.SetShaderParameter("spin_speed", 1.2f);
+            _diskMat.SetShaderParameter("intensity", 1.6f);
+        }
     }
 
     public void SetArchetype(Archetype a, bool rival)
@@ -63,7 +76,7 @@ public partial class SingularityVisual : Node3D
         }
 
         // Quasar Jet Beam (R): visibly flare the singularity core/jet color and spin speed
-        float effectiveSpin = 0.4f + spin * 0.05f;
+        float effectiveSpin = 0.4f + spin * 0.05f + (consumePulse > 0f ? consumePulse * 2.5f : 0f);
         Color curInner = _inner;
         Color curOuter = _outer;
         if (consumePulse > 0f)
@@ -91,9 +104,12 @@ public partial class SingularityVisual : Node3D
         _lens.Position = new Vector3(0, 0.2f, 0);
         _disk.Position = new Vector3(0, 0.4f, 0);
 
+        _diskMat?.SetShaderParameter("arms", 5.0f);
+        _diskMat?.SetShaderParameter("horizon_radius", 0.22f);
         _diskMat?.SetShaderParameter("spin_speed", effectiveSpin);
         _diskMat?.SetShaderParameter("intensity", intensity);
         _diskMat?.SetShaderParameter("inner_color", curInner);
         _diskMat?.SetShaderParameter("outer_color", curOuter);
+        _lensMat?.SetShaderParameter("horizon_radius", 0.0833f);
     }
 }
