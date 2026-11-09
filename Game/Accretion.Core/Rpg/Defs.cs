@@ -102,6 +102,7 @@ public static class Defs
         new(2, "Neutron Heart Core", new Mods { DensityAdd = 3, ThresholdAdd = 2f }),
         new(3, "Tachyon Lens Core", new Mods { InfluenceMult = 1.3f }),
         new(4, "Void Engine Core", new Mods { CooldownMult = 0.8f, DriftMult = 1.15f }),
+        new(5, "Hadal Cavitation Core", new Mods { RailDamageInc = 0.8f, SpinAdd = 6f, ThresholdAdd = 1.0f }),
     };
 
     public static readonly CodexTierEntry[] CodexTiers =

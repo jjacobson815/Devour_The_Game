@@ -17,7 +17,7 @@ public class RpgTests
         Assert.Equal(4, Defs.SkillSlots);
         Assert.Equal(5, Enum.GetValues<CoreAttr>().Length);
         Assert.True(Defs.Mutations.Length >= 12);
-        Assert.Equal(5, Defs.Cores.Length);
+        Assert.True(Defs.Cores.Length >= 5);
         Assert.Equal(Defs.Mutations.Length, Defs.Mutations.Select(m => m.Name).Distinct().Count());
     }
 

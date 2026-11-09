@@ -39,6 +39,42 @@ public sealed class GravityWorld : IDisposable
 
     public void BindAbyssalMap(AbyssalTrenchMap map) => AbyssalMap = map;
 
+    public void TriggerCavitationDash(Vector2 origin, Vector2 dir, float distance, float radius = 60f)
+    {
+        if (AbyssalMap == null) return;
+        Vector2 end = origin + dir * distance;
+        for (int br = 0; br < AbyssalMap.BarrierCount; br++)
+        {
+            ref var barrier = ref AbyssalMap.Barriers[br];
+            if (barrier.Broken != 0) continue;
+
+            Vector2 mid = (barrier.Start + barrier.End) * 0.5f;
+            Vector2 ab = end - origin;
+            float abLenSq = ab.LengthSquared();
+            if (abLenSq > 1e-4f)
+            {
+                float t = Math.Clamp(Vector2.Dot(mid - origin, ab) / abLenSq, 0f, 1f);
+                Vector2 closeOnDash = origin + ab * t;
+                if (Vector2.DistanceSquared(closeOnDash, mid) <= (radius + 60f) * (radius + 60f))
+                {
+                    barrier.Broken = 1;
+                    if (barrier.FirstBodyIndex >= 0)
+                    {
+                        int limit = Math.Min(BodyCount, barrier.FirstBodyIndex + barrier.BodyCount);
+                        for (int bi = barrier.FirstBodyIndex; bi < limit; bi++)
+                        {
+                            if (Bodies[bi].VisualType == AbyssalVisual.CoralMembrane)
+                            {
+                                Bodies[bi].Class = BodyClass.Sub;
+                                Bodies[bi].MassResistance = 0.1f;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private readonly int[] _query;
     private readonly int[] _free;
     private int _freeCount;

@@ -233,6 +233,10 @@ public sealed class Arena
             }
         }
         at.Velocity += dir * impulse;
+        if (s.TierIndex == 2 || s.CoreSockets[0] == 5 || s.CoreSockets[1] == 5 || s.CoreSockets[2] == 5)
+        {
+            World.TriggerCavitationDash(at.Position, dir, 320f, 60f);
+        }
     }
 
     public double ApplyDamage(in DamagePayload payload)
