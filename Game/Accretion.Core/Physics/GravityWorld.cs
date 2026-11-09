@@ -559,85 +559,88 @@ public sealed class GravityWorld : IDisposable
         }
 
         // Abyssal Behemoth & Containment Drone handling
-        for (int bi = 0; bi < BodyCount; bi++)
+        if (TierIndex == 2)
         {
-            ref var b = ref Bodies[bi];
-            if (b.Alive == 0) continue;
-
-            if (b.VisualType == AbyssalVisual.AbyssalBehemoth)
+            for (int bi = 0; bi < BodyCount; bi++)
             {
-                if (b.Strain >= 0.5f)
+                ref var b = ref Bodies[bi];
+                if (b.Alive == 0) continue;
+
+                if (b.VisualType == AbyssalVisual.AbyssalBehemoth)
                 {
-                    b.VisualType = AbyssalVisual.ContainmentDrone;
-                    b.Mass = 45f;
-                    b.MassResistance = 65f;
-                    b.Strain = 0f;
-                }
-                else
-                {
-                    for (int a = 0; a < AttractorCount; a++)
+                    if (b.Strain >= 0.5f)
                     {
-                        ref readonly var at = ref Attractors[a];
-                        if (at.Active == 0) continue;
-                        float dSq = Vector2.DistanceSquared(b.Position, at.Position);
-                        if (dSq <= at.InfluenceRadius * at.InfluenceRadius)
+                        b.VisualType = AbyssalVisual.ContainmentDrone;
+                        b.Mass = 45f;
+                        b.MassResistance = 65f;
+                        b.Strain = 0f;
+                    }
+                    else
+                    {
+                        for (int a = 0; a < AttractorCount; a++)
                         {
-                            b.Strain += (at.PullThreshold / MathF.Max(1e-4f, b.MassResistance)) * 0.40f * Dt;
-                            if (b.Strain >= 0.5f)
+                            ref readonly var at = ref Attractors[a];
+                            if (at.Active == 0) continue;
+                            float dSq = Vector2.DistanceSquared(b.Position, at.Position);
+                            if (dSq <= at.InfluenceRadius * at.InfluenceRadius)
                             {
-                                b.VisualType = AbyssalVisual.ContainmentDrone;
-                                b.Mass = 45f;
-                                b.MassResistance = 65f;
-                                b.Strain = 0f;
-                                break;
+                                b.Strain += (at.PullThreshold / MathF.Max(1e-4f, b.MassResistance)) * 0.40f * Dt;
+                                if (b.Strain >= 0.5f)
+                                {
+                                    b.VisualType = AbyssalVisual.ContainmentDrone;
+                                    b.Mass = 45f;
+                                    b.MassResistance = 65f;
+                                    b.Strain = 0f;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    if ((Tick + 1) % 180 == 0)
+                    {
+                        for (int i = 0; i < BodyCount; i++)
+                        {
+                            if (i == bi || Bodies[i].Alive == 0) continue;
+                            Vector2 diff = Bodies[i].Position - b.Position;
+                            float dSq = diff.LengthSquared();
+                            if (dSq <= 250f * 250f && dSq > 1e-4f)
+                            {
+                                float dist = MathF.Sqrt(dSq);
+                                float falloff = 1f - dist / 250f;
+                                Bodies[i].Velocity += (diff / dist) * (falloff * 85f);
+                            }
+                        }
+                        for (int a = 0; a < AttractorCount; a++)
+                        {
+                            ref var at = ref Attractors[a];
+                            if (at.Active == 0) continue;
+                            Vector2 diff = at.Position - b.Position;
+                            float dSq = diff.LengthSquared();
+                            if (dSq <= 250f * 250f && dSq > 1e-4f)
+                            {
+                                float dist = MathF.Sqrt(dSq);
+                                float falloff = 1f - dist / 250f;
+                                at.Velocity += (diff / dist) * (falloff * 60f);
                             }
                         }
                     }
                 }
-
-                if ((Tick + 1) % 180 == 0)
+                else if (b.VisualType == AbyssalVisual.ContainmentDrone)
                 {
-                    for (int i = 0; i < BodyCount; i++)
-                    {
-                        if (i == bi || Bodies[i].Alive == 0) continue;
-                        Vector2 diff = Bodies[i].Position - b.Position;
-                        float dSq = diff.LengthSquared();
-                        if (dSq <= 250f * 250f && dSq > 1e-4f)
-                        {
-                            float dist = MathF.Sqrt(dSq);
-                            float falloff = 1f - dist / 250f;
-                            Bodies[i].Velocity += (diff / dist) * (falloff * 85f);
-                        }
-                    }
                     for (int a = 0; a < AttractorCount; a++)
                     {
                         ref var at = ref Attractors[a];
                         if (at.Active == 0) continue;
-                        Vector2 diff = at.Position - b.Position;
-                        float dSq = diff.LengthSquared();
-                        if (dSq <= 250f * 250f && dSq > 1e-4f)
+                        Vector2 toDrone = b.Position - at.Position;
+                        float dSq = toDrone.LengthSquared();
+                        if (dSq <= 300f * 300f && dSq > 1e-4f)
                         {
                             float dist = MathF.Sqrt(dSq);
-                            float falloff = 1f - dist / 250f;
-                            at.Velocity += (diff / dist) * (falloff * 60f);
+                            float falloff = 1f - dist / 300f;
+                            at.Velocity += (toDrone / dist) * (falloff * 40f * Dt);
+                            at.Velocity *= MathF.Max(0f, 1f - 0.04f * falloff);
                         }
-                    }
-                }
-            }
-            else if (b.VisualType == AbyssalVisual.ContainmentDrone)
-            {
-                for (int a = 0; a < AttractorCount; a++)
-                {
-                    ref var at = ref Attractors[a];
-                    if (at.Active == 0) continue;
-                    Vector2 toDrone = b.Position - at.Position;
-                    float dSq = toDrone.LengthSquared();
-                    if (dSq <= 300f * 300f && dSq > 1e-4f)
-                    {
-                        float dist = MathF.Sqrt(dSq);
-                        float falloff = 1f - dist / 300f;
-                        at.Velocity += (toDrone / dist) * (falloff * 40f * Dt);
-                        at.Velocity *= MathF.Max(0f, 1f - 0.04f * falloff);
                     }
                 }
             }

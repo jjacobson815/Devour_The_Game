@@ -33,6 +33,7 @@ public partial class ArenaView : Node3D
     private readonly Dictionary<int, Layer> _layers = new();
     private readonly Dictionary<int, SingularityVisual> _visuals = new();
     private readonly Dictionary<int, int> _visualTier = new();
+    private AbyssalLandmarks? _abyssalLandmarks;
     private System.Numerics.Vector2[] _prevPos = System.Array.Empty<System.Numerics.Vector2>();
     private int[] _prevConsumed = System.Array.Empty<int>();
     private float[] _consumePulses = System.Array.Empty<float>();
@@ -48,6 +49,12 @@ public partial class ArenaView : Node3D
         _focusTier = -1;
 
         // Clean up visual singularity instances from prior host
+        if (GodotObject.IsInstanceValid(_abyssalLandmarks))
+        {
+            _abyssalLandmarks.QueueFree();
+            _abyssalLandmarks = null;
+        }
+
         foreach (var v in _visuals.Values)
         {
             if (GodotObject.IsInstanceValid(v))
@@ -95,6 +102,16 @@ public partial class ArenaView : Node3D
         l.Bridge = new MultiMeshBridge();
         l.Root.AddChild(l.Bridge);
         l.Bridge.Bind(_host.GetArena(tier).World, TierColors[tier]);
+        if (tier == 2)
+        {
+            var world = _host.GetArena(2).World;
+            if (world.AbyssalMap != null)
+            {
+                _abyssalLandmarks = new AbyssalLandmarks { Name = "AbyssalLandmarks" };
+                l.Root.AddChild(_abyssalLandmarks);
+                _abyssalLandmarks.Build(world.AbyssalMap, world);
+            }
+        }
         _layers[tier] = l;
         return l;
     }
