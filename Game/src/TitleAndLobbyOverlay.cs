@@ -119,7 +119,9 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
 
         string outcomeHeader = host.Outcome switch
         {
-            MatchOutcome.VictoryGreatAttractor => "COSMIC CONVERGENCE  //  THE GREAT ATTRACTOR CONSUMED",
+            MatchOutcome.VictoryGreatAttractor => playerWon
+                ? "COSMIC CONVERGENCE  //  YOU CONSUMED THE GREAT ATTRACTOR"
+                : $"DEFEAT  //  AI RIVAL P{host.WinnerId} CONSUMED THE GREAT ATTRACTOR",
             MatchOutcome.VictoryByConsumption => playerWon
                 ? "HORIZON SUPREMACY  //  ALL RIVALS CONSUMED"
                 : $"SINGULARITY CONSUMED  //  WINNER: P{host.WinnerId}",
@@ -135,12 +137,26 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
             : new Color(1.0f, 0.55f, 0.45f);
 
         int clampedTier = Mathf.Clamp(s.TierIndex, 1, ScaleTiers.MaxTier);
-        _summaryStatsLabel.Text =
-            $"Outcome: {host.Outcome}   |   Winner: P{host.WinnerId}\n" +
-            $"Archetype: {Defs.Archetypes[(int)s.Archetype].Name}\n" +
-            $"Final Scale Tier: Tier {s.TierIndex} ({ScaleTiers.Names[clampedTier]})\n" +
-            $"Final Mass: 10^{s.Log10Mass:0.00}   |   Level: {s.Level}\n" +
-            $"Matter & Rivals Consumed: {s.ConsumedCount}   |   Ticks Survived: {host.Tick}";
+        if (host.WinnerId >= 0 && host.WinnerId != playerId && host.WinnerId < host.Singularities.Count)
+        {
+            var w = host.Singularities[host.WinnerId];
+            _summaryStatsLabel.Text =
+                $"Winner: AI Rival P{w.Id} ({Defs.Archetypes[(int)w.Archetype].Name}) — Tier {w.TierIndex}, Mass 10^{w.Log10Mass:0.00}\n" +
+                $"Your Singularity (P0):\n" +
+                $"Archetype: {Defs.Archetypes[(int)s.Archetype].Name}\n" +
+                $"Final Scale Tier: Tier {s.TierIndex} ({ScaleTiers.Names[clampedTier]})\n" +
+                $"Final Mass: 10^{s.Log10Mass:0.00}   |   Level: {s.Level}\n" +
+                $"Matter & Rivals Consumed: {s.ConsumedCount}   |   Ticks Survived: {host.Tick}";
+        }
+        else
+        {
+            _summaryStatsLabel.Text =
+                $"Outcome: {host.Outcome}   |   Winner: P{host.WinnerId}\n" +
+                $"Archetype: {Defs.Archetypes[(int)s.Archetype].Name}\n" +
+                $"Final Scale Tier: Tier {s.TierIndex} ({ScaleTiers.Names[clampedTier]})\n" +
+                $"Final Mass: 10^{s.Log10Mass:0.00}   |   Level: {s.Level}\n" +
+                $"Matter & Rivals Consumed: {s.ConsumedCount}   |   Ticks Survived: {host.Tick}";
+        }
     }
 
     public void HideAll()

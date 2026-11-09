@@ -124,6 +124,10 @@ public sealed class Arena
             if (ev.AttractorIndex >= 0 && ev.AttractorIndex < Members.Count)
             {
                 Members[ev.AttractorIndex].ConsumedCount++;
+                if (ev.VisualType == BioVisual.Mitochondrion)
+                {
+                    Members[ev.AttractorIndex].AtpSurgeTicks = 240;
+                }
             }
             if (ev.BodyClass == BodyClass.Apex || ev.BodyClass == BodyClass.Hazard) TryDropCore(ev.AttractorIndex, ev.BodyClass);
         }

@@ -51,10 +51,11 @@ public sealed class GravityWorld : IDisposable
         if (!ScaleTiers.IsValid(tier)) throw new ArgumentOutOfRangeException(nameof(tier));
         if (capacity <= 0) throw new ArgumentOutOfRangeException(nameof(capacity));
         TierIndex = tier;
-        Bodies = new AttractableBody[capacity];
-        Grid = new SpatialHashGrid(capacity);
-        _query = new int[capacity];
-        _free = new int[capacity];
+        int paddedCap = capacity + 16;
+        Bodies = new AttractableBody[paddedCap];
+        Grid = new SpatialHashGrid(paddedCap);
+        _query = new int[paddedCap];
+        _free = new int[paddedCap];
         _rng = new DetRng(DetRng.Mix(worldSeed ^ 0xA5A5A5A5UL, (ulong)tier));
         _workerCount = workers > 0 ? workers : Math.Max(1, Math.Min(Environment.ProcessorCount, 8));
         _workers = new Worker[_workerCount];
@@ -66,7 +67,7 @@ public sealed class GravityWorld : IDisposable
     public void LoadSpawn(SpawnEntity[] spawn)
     {
         ArgumentNullException.ThrowIfNull(spawn);
-        BodyCount = Math.Min(spawn.Length, Bodies.Length);
+        BodyCount = Math.Min(spawn.Length, Math.Max(1, Bodies.Length - 16));
         _freeCount = 0;
         for (int i = 0; i < BodyCount; i++)
         {
@@ -124,19 +125,39 @@ public sealed class GravityWorld : IDisposable
             default: IntegratePooled(); break;
         }
 
-        // Post-integrate pass: emit TetherBroken deterministically
+        // Post-integrate pass: emit TetherBroken deterministically and cascade lipid weakening
         for (int i = 0; i < BodyCount; i++)
         {
             if (Bodies[i].Strain < 0f)
             {
                 Bodies[i].Strain = 0f;
-                Emit(PhysEventKind.TetherBroken, 0, i, Bodies[i].EntityId, Bodies[i].Class, Bodies[i].Mass);
+                if (Bodies[i].VisualType == BioVisual.LipidMembrane)
+                {
+                    WeakenLipidNeighbors(i);
+                }
+                Emit(PhysEventKind.TetherBroken, 0, i, Bodies[i].EntityId, Bodies[i].Class, Bodies[i].VisualType, Bodies[i].Mass);
             }
         }
 
         Grid.Rebuild(Bodies, BodyCount);
         ResolveHorizons();
         Tick++;
+    }
+
+    private void WeakenLipidNeighbors(int bi)
+    {
+        if (bi - 1 >= 0 && bi - 1 < BodyCount && Bodies[bi - 1].Alive != 0 && Bodies[bi - 1].VisualType == BioVisual.LipidMembrane)
+        {
+            ref var left = ref Bodies[bi - 1];
+            left.MassResistance *= 0.55f;
+            left.Strain += 0.65f * left.MassResistance;
+        }
+        if (bi + 1 >= 0 && bi + 1 < BodyCount && Bodies[bi + 1].Alive != 0 && Bodies[bi + 1].VisualType == BioVisual.LipidMembrane)
+        {
+            ref var right = ref Bodies[bi + 1];
+            right.MassResistance *= 0.55f;
+            right.Strain += 0.65f * right.MassResistance;
+        }
     }
 
     private void IntegratePooled()
@@ -181,12 +202,80 @@ public sealed class GravityWorld : IDisposable
 
             if (b.Class == BodyClass.Apex || b.Class == BodyClass.Hazard)
             {
+                if (b.VisualType == BioVisual.MitoticDaughter)
+                {
+                    float phase = b.Strain + (b.Anchor < 0 ? MathF.PI : 0f);
+                    Vector2 offset = new Vector2(MathF.Cos(phase), MathF.Sin(phase)) * 28f;
+                    Vector2 midpoint = b.Position - offset;
+
+                    if (Tick % 90 == 0 && na > 0)
+                    {
+                        int nearIdx = -1;
+                        float nearDistSq = float.MaxValue;
+                        for (int a = 0; a < na; a++)
+                        {
+                            ref readonly var at = ref Attractors[a];
+                            if (at.Active == 0) continue;
+                            float dSq = Vector2.DistanceSquared(midpoint, at.Position);
+                            if (dSq < nearDistSq)
+                            {
+                                nearDistSq = dSq;
+                                nearIdx = a;
+                            }
+                        }
+                        if (nearIdx >= 0 && nearDistSq > 1e-4f)
+                        {
+                            Vector2 toAt = Attractors[nearIdx].Position - midpoint;
+                            b.Velocity = (toAt / MathF.Sqrt(nearDistSq)) * 110f;
+                        }
+                    }
+
+                    b.Velocity *= drag;
+                    midpoint = Vector2.Clamp(midpoint + b.Velocity * Dt, new Vector2(-E + 28f), new Vector2(E - 28f));
+                    b.Strain += 1.8f * Dt;
+                    float nextPhase = b.Strain + (b.Anchor < 0 ? MathF.PI : 0f);
+                    b.Position = midpoint + new Vector2(MathF.Cos(nextPhase), MathF.Sin(nextPhase)) * 28f;
+                    continue;
+                }
+
+                if (b.VisualType == BioVisual.ViralCapsid)
+                {
+                    int targetAt = -1;
+                    float bestSq = 160f * 160f;
+                    for (int a = 0; a < na; a++)
+                    {
+                        ref readonly var at = ref Attractors[a];
+                        if (at.Active == 0 || at.PullThreshold >= b.MassResistance) continue;
+                        float dSq = Vector2.DistanceSquared(b.Position, at.Position);
+                        if (dSq <= bestSq)
+                        {
+                            bestSq = dSq;
+                            targetAt = a;
+                        }
+                    }
+                    if (targetAt >= 0 && bestSq > 1e-4f)
+                    {
+                        float dist = MathF.Sqrt(bestSq);
+                        Vector2 rhat = (Attractors[targetAt].Position - b.Position) / dist;
+                        Vector2 that = new(-rhat.Y, rhat.X);
+                        float desiredDist = Attractors[targetAt].HorizonRadius * 2.2f + 18f;
+                        float radialSpeed = Math.Clamp((dist - desiredDist) * 2.5f, -50f, 65f);
+                        b.Velocity = rhat * radialSpeed + that * 60f;
+                    }
+                }
+
                 b.Position += b.Velocity * Dt;
                 Bounce(ref b, E);
                 continue;
             }
 
             Vector2 acc = Vector2.Zero;
+            if (b.Class == BodyClass.Sub || b.Class == BodyClass.Debris)
+            {
+                float wavePhase = (b.EntityId & 0x7F) * 0.25f + Tick * 0.035f + (b.Position.X * 0.008f - b.Position.Y * 0.006f);
+                acc += new Vector2(MathF.Cos(wavePhase), MathF.Sin(wavePhase * 1.13f)) * 55f;
+            }
+
             float strainGain = 0f;
             int closestAttractor = -1;
             float closestDistSq = float.MaxValue;
@@ -209,15 +298,9 @@ public sealed class GravityWorld : IDisposable
                 float softRatio = dist < effHorizon * 3.5f ? Math.Clamp(dist / (effHorizon * 3.5f), 0.2f, 1.0f) : 1.0f;
                 float effSoft = at.Softening * softRatio;
                 float radial = at.PullStrength / (dSq + effSoft * effSoft);
-
-                if (b.Class == BodyClass.Tethered) { strainGain += radial; continue; }
+                float falloff = 1f - dist / at.InfluenceRadius;
 
                 Vector2 rhat = dist > 1e-4f ? d / dist : Vector2.Zero;
-                Vector2 that = new(-rhat.Y, rhat.X);
-                float falloff = 1f - dist / at.InfluenceRadius;
-                float swirlBell = falloff * Math.Clamp((dist - effHorizon * 1.2f) / (effHorizon * 3.0f), 0f, 1f);
-                acc += rhat * radial + that * (at.Spin * swirlBell);
-
                 if (dSq < closestDistSq)
                 {
                     closestDistSq = dSq;
@@ -225,11 +308,29 @@ public sealed class GravityWorld : IDisposable
                     closestRhat = rhat;
                     closestAttractor = a;
                 }
+
+                if (b.Class == BodyClass.Tethered)
+                {
+                    strainGain += radial + 7.5f * falloff;
+                    continue;
+                }
+
+                Vector2 that = new(-rhat.Y, rhat.X);
+                float swirlBell = falloff * Math.Clamp((dist - effHorizon * 0.85f) / (effHorizon * 4.5f), 0f, 1f);
+                float wellPull = radial + (95f + 45f * falloff) * falloff;
+                float swirlAccel = (at.Spin * 8.0f + 85f) * swirlBell;
+                acc += rhat * wellPull + that * swirlAccel;
             }
 
             if (b.Class == BodyClass.Tethered)
             {
-                if (b.Anchor >= 0 && b.Anchor < BodyCount && bodies[b.Anchor].Alive != 0)
+                if (b.VisualType == BioVisual.Mitochondrion)
+                {
+                    float mPhase = (b.EntityId & 0x7F) * 0.2f + Tick * 0.03f;
+                    b.Position += new Vector2(MathF.Cos(mPhase), MathF.Sin(mPhase * 1.15f)) * (28f * Dt);
+                }
+
+                if (b.Anchor >= 0 && b.Anchor < BodyCount && bodies[b.Anchor].Alive != 0 && (b.VisualType != BioVisual.LipidMembrane || b.Anchor == 0))
                 {
                     ref readonly var anchor = ref bodies[b.Anchor];
                     b.Position += anchor.Velocity * Dt;
@@ -242,10 +343,23 @@ public sealed class GravityWorld : IDisposable
                     Bounce(ref b, E);
                 }
 
-                if (strainGain > 0f) b.Strain += strainGain * Dt; else b.Strain = MathF.Max(0f, b.Strain - 0.5f * Dt);
+                Vector2 closeThat = new(-closestRhat.Y, closestRhat.X);
+                if (strainGain > 0f)
+                {
+                    if (closestAttractor >= 0)
+                    {
+                        b.Position += (closestRhat * 60f + closeThat * 50f) * Dt;
+                    }
+                    b.Strain += strainGain * Dt;
+                }
+                else
+                {
+                    b.Strain = MathF.Max(0f, b.Strain - 0.5f * Dt);
+                }
                 if (b.Strain >= b.MassResistance * TetherBreakStrain)
                 {
                     b.Class = BodyClass.Sub;
+                    b.Velocity = closestAttractor >= 0 ? (closeThat * 85f + closestRhat * 40f) : Vector2.Zero;
                     b.Strain = -1f;
                 }
                 continue;
@@ -256,7 +370,7 @@ public sealed class GravityWorld : IDisposable
             if ((b.Class == BodyClass.Sub || b.Class == BodyClass.Debris) && closestAttractor >= 0)
             {
                 ref readonly var domAt = ref Attractors[closestAttractor];
-                float dampThreshold = domAt.InfluenceRadius * 0.6f;
+                float dampThreshold = domAt.InfluenceRadius * 0.65f;
                 if (closestDist < dampThreshold && closestDistSq > 1e-6f)
                 {
                     Vector2 vRel = v - domAt.Velocity;
@@ -266,11 +380,11 @@ public sealed class GravityWorld : IDisposable
                     float vTanSpeed = vTanVec.Length();
 
                     float dampFactor = Math.Clamp(1f - (closestDist / dampThreshold), 0f, 1f);
-                    float tanDamp = MathF.Max(0f, 1f - (3.5f + 5.5f * dampFactor) * Dt);
+                    float tanDamp = MathF.Max(0f, 1f - (1.8f + 3.2f * dampFactor) * Dt);
                     float bledSpeed = vTanSpeed * (1f - tanDamp);
                     vTanVec *= tanDamp;
 
-                    float redirect = bledSpeed * (0.35f + 0.35f * dampFactor);
+                    float redirect = bledSpeed * (0.45f + 0.40f * dampFactor);
                     if (vRadial < 0f) vRadial *= MathF.Max(0f, 1f - 4.0f * Dt);
                     vRadial += redirect;
 
@@ -300,13 +414,36 @@ public sealed class GravityWorld : IDisposable
     /// <summary>Deterministic consumption: attractors in index order, candidates ascending by body index.</summary>
     private void ResolveHorizons()
     {
+        // Mitotic Leviathan tidal strain and binary cleavage check across influence radii
+        for (int bi = 0; bi < BodyCount; bi++)
+        {
+            ref var b = ref Bodies[bi];
+            if (b.Alive == 0 || b.VisualType != BioVisual.MitoticLeviathan) continue;
+            for (int a = 0; a < AttractorCount; a++)
+            {
+                ref readonly var at = ref Attractors[a];
+                if (at.Active == 0) continue;
+                float dSq = Vector2.DistanceSquared(b.Position, at.Position);
+                if (dSq <= at.InfluenceRadius * at.InfluenceRadius)
+                {
+                    b.Strain += (at.PullThreshold / MathF.Max(1e-4f, b.MassResistance)) * 0.45f * Dt;
+                    if (b.Strain >= 0.5f)
+                    {
+                        CleaveMitoticLeviathan(bi, ref b);
+                        break;
+                    }
+                }
+            }
+        }
+
         for (int a = 0; a < AttractorCount; a++)
         {
             ref var at = ref Attractors[a];
             if (at.Active == 0) continue;
-            float queryR = at.HorizonRadius + 40f; // covers hazard radii
+            float queryR = MathF.Max(at.HorizonRadius + 40f, at.HorizonRadius * 2.5f + 4f);
             int n = Grid.Query(at.Position, queryR, _query);
             float hSq = at.HorizonRadius * at.HorizonRadius;
+            float viralRadiusSq = (at.HorizonRadius * 2.5f) * (at.HorizonRadius * 2.5f);
             for (int k = 0; k < n; k++)
             {
                 int bi = _query[k];
@@ -317,13 +454,22 @@ public sealed class GravityWorld : IDisposable
                 {
                     if (b.MassResistance <= at.PullThreshold)
                     {
-                        if (dSq <= hSq) Consume(a, ref at, bi, ref b);
+                        if (dSq <= hSq && b.VisualType != BioVisual.MitoticLeviathan) Consume(a, ref at, bi, ref b);
                     }
                     else
                     {
-                        float hr = (b.Class == BodyClass.Apex ? 1.5f : 1f) * HazardRadius(b.Mass);
-                        float rr = at.HorizonRadius + hr;
-                        if (dSq <= rr * rr && at.InvulnTicks == 0) ShedHit(a, ref at, bi, ref b);
+                        if (b.VisualType == BioVisual.ViralCapsid && dSq <= viralRadiusSq)
+                        {
+                            at.DarkEssence = Math.Max(0.0, at.DarkEssence - 0.15);
+                            at.Velocity *= MathF.Max(0f, 1f - 2.5f * Dt);
+                        }
+
+                        if (b.VisualType != BioVisual.MitoticLeviathan)
+                        {
+                            float hr = (b.Class == BodyClass.Apex ? 1.5f : 1f) * HazardRadius(b.Mass);
+                            float rr = at.HorizonRadius + hr;
+                            if (dSq <= rr * rr && at.InvulnTicks == 0) ShedHit(a, ref at, bi, ref b);
+                        }
                     }
                 }
                 else if (b.MassResistance <= at.PullThreshold)
@@ -356,27 +502,68 @@ public sealed class GravityWorld : IDisposable
         }
     }
 
+    private void CleaveMitoticLeviathan(int bi, ref AttractableBody b)
+    {
+        Vector2 center = b.Position;
+        Vector2 baseVel = b.Velocity;
+        b.VisualType = BioVisual.MitoticDaughter;
+        b.Mass = 25f;
+        b.MassResistance = 42f;
+        b.Strain = 0f;
+        b.Position = center + new Vector2(-28f, 0f);
+
+        int slot = _freeCount > 0 ? _free[--_freeCount] : (BodyCount < Bodies.Length ? BodyCount++ : -1);
+        if (slot >= 0)
+        {
+            Bodies[slot] = new AttractableBody
+            {
+                Position = center + new Vector2(28f, 0f),
+                Velocity = baseVel,
+                MassResistance = 42f,
+                Mass = 25f,
+                Strain = 0f,
+                Anchor = bi,
+                EntityId = TierSpawner.MakeId(TierIndex, 0x00FFFFFF & (int)(0x900000 + slot)),
+                VisualType = BioVisual.MitoticDaughter,
+                Class = BodyClass.Apex,
+                Alive = 1,
+            };
+        }
+    }
+
     private void Consume(int a, ref Attractor at, int bi, ref AttractableBody b)
     {
         b.Alive = 0;
+        if (b.VisualType == BioVisual.LipidMembrane)
+        {
+            WeakenLipidNeighbors(bi);
+        }
         float r = ScaleRebaser.RadiusFor(TierIndex, at.Log10Mass);
         float taper = MathF.Max(0.5f, 1f - 0.05f * (r - 1f));
-        at.Log10Mass += b.Mass * MassGainPerRel * at.GainMultiplier * taper;
-        at.DarkEssence += b.Mass * EssencePerRel;
+        float tierTaper = 1f / (1f + 0.22f * (TierIndex - 1));
+        at.Log10Mass += b.Mass * MassGainPerRel * at.GainMultiplier * taper * tierTaper;
+        float essenceMult = b.VisualType == BioVisual.Lysosome ? 2.5f : 1.0f;
+        at.DarkEssence += b.Mass * EssencePerRel * essenceMult;
         if (_freeCount < _free.Length) _free[_freeCount++] = bi;
-        Emit(PhysEventKind.Consumed, a, bi, b.EntityId, b.Class, b.Mass);
+        Emit(PhysEventKind.Consumed, a, bi, b.EntityId, b.Class, b.VisualType, b.Mass);
     }
 
     /// <summary>Mass Shedding: strips outer accretion mass as collectible debris; knocks the attractor away.</summary>
     private void ShedHit(int a, ref Attractor at, int bi, ref AttractableBody hz)
     {
-        double loss = ShedDecades * (1.0 - at.ShedResist);
+        double baseShed = hz.VisualType == BioVisual.Lysosome ? ShedDecades * 1.25 : ShedDecades;
+        double loss = baseShed * (1.0 - at.ShedResist);
         at.Log10Mass -= loss;
         at.InvulnTicks = ShedInvulnTicks;
         Vector2 away = at.Position - hz.Position;
         float len = away.Length();
         away = len > 1e-4f ? away / len : new Vector2(1, 0);
         at.Velocity += away * 120f;
+        if (hz.VisualType == BioVisual.Lysosome || hz.VisualType == BioVisual.ViralCapsid)
+        {
+            hz.Alive = 0;
+            if (_freeCount < _free.Length) _free[_freeCount++] = bi;
+        }
         float debrisMass = (float)(loss / MassGainPerRel) * ShedRecoveryRatio / DebrisPerShed;
         for (int i = 0; i < DebrisPerShed; i++)
         {
@@ -391,7 +578,7 @@ public sealed class GravityWorld : IDisposable
                 VisualType = 9, Alive = 1, Class = BodyClass.Debris,
             };
         }
-        Emit(PhysEventKind.ShedHit, a, bi, hz.EntityId, hz.Class, hz.Mass);
+        Emit(PhysEventKind.ShedHit, a, bi, hz.EntityId, hz.Class, hz.VisualType, hz.Mass);
     }
 
     /// <summary>Strips Hyper-Mass chunks from an attractor (Hawking Instability bounty / PvP hits).</summary>
@@ -416,10 +603,10 @@ public sealed class GravityWorld : IDisposable
         }
     }
 
-    private void Emit(PhysEventKind k, int a, int bi, uint id, BodyClass c, float mass)
+    private void Emit(PhysEventKind k, int a, int bi, uint id, BodyClass c, byte visualType, float mass)
     {
         if (EventCount >= MaxEvents) return;
-        Events[EventCount++] = new PhysEvent { Kind = k, AttractorIndex = a, BodyIndex = bi, EntityId = id, BodyClass = c, Mass = mass };
+        Events[EventCount++] = new PhysEvent { Kind = k, AttractorIndex = a, BodyIndex = bi, EntityId = id, BodyClass = c, VisualType = visualType, Mass = mass };
     }
 
     /// <summary>Order-sensitive state hash (positions + alive flags) for determinism checks.</summary>

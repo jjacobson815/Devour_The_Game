@@ -51,7 +51,7 @@ public partial class SingularityVisual : Node3D
     public void UpdateVisual(Vector3 pos, float horizonRadius, float spin, int surgeTicks = 0, int jetTicks = 0, float influenceRadius = 0f, float consumePulse = 0f)
     {
         Position = pos;
-        float baseDiskSize = horizonRadius * 6f;
+        float baseDiskSize = Mathf.Max(horizonRadius * 6f, influenceRadius * 0.45f);
         float baseLensSize = horizonRadius * 12f;
 
         // Gravitational Surge (W): visibly expand and brighten the accretion disk / influence pulse ring

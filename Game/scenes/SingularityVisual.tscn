@@ -25,6 +25,7 @@ shader_parameter/horizon_radius = 0.22
 shader_parameter/spin_speed = 1.2
 shader_parameter/arms = 5.0
 shader_parameter/intensity = 1.6
+shader_parameter/pull_ring_strength = null
 
 [node name="SingularityVisual" type="Node3D"]
 script = ExtResource("1")

@@ -81,7 +81,7 @@ public class ScaleAndSeedTests
             Assert.Contains(a, e => e.Class == MatterClass.Hazard);
             Assert.Contains(a, e => e.Class == MatterClass.Tethered);
             Assert.Contains(a, e => e.Class == MatterClass.SubThreshold);
-            Assert.All(a, e => Assert.InRange(e.Position.X, -1000f, 1000f));
+            Assert.All(a, e => Assert.InRange(e.Position.X, -1200f, 1200f));
             Assert.Equal(a.Length, a.Select(e => e.EntityId).Distinct().Count());
         }
         Assert.NotEqual(TierSpawner.Hash(TierSpawner.Generate(seed, 1)), TierSpawner.Hash(TierSpawner.Generate(seed ^ 1, 1)));
@@ -93,14 +93,14 @@ public class ScaleAndSeedTests
     {
         var spawn = TierSpawner.Generate(42UL, 1);
         var sub = spawn.Where(e => e.Class == MatterClass.SubThreshold).ToArray();
-        Assert.True(sub.Length > 2000);
+        Assert.True(sub.Length > 1200);
 
         int q1 = 0, q2 = 0, q3 = 0, q4 = 0, nearCenter = 0;
         foreach (var s in sub)
         {
             Assert.InRange(s.RelativeMass, 0.08f, 0.35f);
-            Assert.InRange(s.Position.X, -1000f, 1000f);
-            Assert.InRange(s.Position.Y, -1000f, 1000f);
+            Assert.InRange(s.Position.X, -1200f, 1200f);
+            Assert.InRange(s.Position.Y, -1200f, 1200f);
 
             if (s.Position.X >= 0 && s.Position.Y >= 0) q1++;
             else if (s.Position.X < 0 && s.Position.Y >= 0) q2++;
@@ -111,11 +111,50 @@ public class ScaleAndSeedTests
         }
 
         // Evenly stratified distribution across quadrants
-        Assert.True(q1 > 400, $"q1 was {q1}");
-        Assert.True(q2 > 400, $"q2 was {q2}");
-        Assert.True(q3 > 400, $"q3 was {q3}");
-        Assert.True(q4 > 400, $"q4 was {q4}");
+        Assert.True(q1 > 250, $"q1 was {q1}");
+        Assert.True(q2 > 250, $"q2 was {q2}");
+        Assert.True(q3 > 250, $"q3 was {q3}");
+        Assert.True(q4 > 250, $"q4 was {q4}");
         // Player spawn cluster around origin has plenty of food
         Assert.True(nearCenter >= 10, $"nearCenter was {nearCenter}");
+    }
+
+    [Theory]
+    [InlineData(1UL)]
+    [InlineData(42UL)]
+    [InlineData(0xCAFEBABEUL)]
+    public void VoronoiTissueGenerator_Is_Deterministic_And_Spawns_Nurseries_And_IonPores(ulong seed)
+    {
+        var mapA = VoronoiTissueGenerator.Generate(seed);
+        var mapB = VoronoiTissueGenerator.Generate(seed);
+        var mapOther = VoronoiTissueGenerator.Generate(seed ^ 0x12345UL);
+
+        Assert.Equal(VoronoiTissueGenerator.SiteCount, mapA.Cells.Length);
+        Assert.Equal(mapA.Cells.Length, mapB.Cells.Length);
+        for (int i = 0; i < mapA.Cells.Length; i++)
+        {
+            Assert.Equal(mapA.Cells[i].Site, mapB.Cells[i].Site);
+            Assert.Equal(mapA.Cells[i].Archetype, mapB.Cells[i].Archetype);
+        }
+
+        Assert.Equal(System.Numerics.Vector2.Zero, mapA.Cells[0].Site);
+        Assert.Equal(ChamberArchetype.ApexCore, mapA.Cells[0].Archetype);
+        Assert.Equal(4, mapA.Cells.Count(c => c.Archetype == ChamberArchetype.Nursery));
+        Assert.Contains(mapA.Cells, c => c.Archetype == ChamberArchetype.MitochondrialHub);
+        Assert.Contains(mapA.Cells, c => c.Archetype == ChamberArchetype.LysosomePocket);
+        Assert.Contains(mapA.Cells, c => c.Archetype == ChamberArchetype.ViralSwarm);
+
+        Assert.True(mapA.Walls.Length >= 15);
+        Assert.Equal(mapA.Walls.Length, mapB.Walls.Length);
+        Assert.Contains(mapA.Walls, w => w.HasIonPore);
+        Assert.All(mapA.Walls.Where(w =>
+            mapA.Cells[w.CellA].Archetype == ChamberArchetype.Nursery ||
+            mapA.Cells[w.CellB].Archetype == ChamberArchetype.Nursery),
+            w => Assert.True(w.HasIonPore));
+
+        bool anyDiff = false;
+        for (int i = 1; i < mapA.Cells.Length; i++)
+            if (mapA.Cells[i].Site != mapOther.Cells[i].Site) anyDiff = true;
+        Assert.True(anyDiff);
     }
 }

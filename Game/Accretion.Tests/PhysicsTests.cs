@@ -247,4 +247,137 @@ public class PhysicsTests
         Assert.True(consumed > 0, "Pellets must be consumed rather than trapped in orbit.");
         Assert.True(consumed >= 4, $"Expected at least 4 pellets consumed within 90 ticks, but got {consumed}.");
     }
+
+    [Fact]
+    public void Consume_AppliesTierTapering_HigherTiersGainLessPerParticle()
+    {
+        double GainForTier(int tier)
+        {
+            using var w = new GravityWorld(tier, 77) { Mode = IntegratorMode.Sequential };
+            var entity = new SpawnEntity
+            {
+                EntityId = 1,
+                Class = MatterClass.SubThreshold,
+                Position = Vector2.Zero,
+                Velocity = Vector2.Zero,
+                MassResistance = 0.5f,
+                RelativeMass = 1.0f,
+                AnchorIndex = -1
+            };
+            w.LoadSpawn(new[] { entity });
+            var at = Player(Vector2.Zero);
+            at.Log10Mass = Accretion.Core.Scale.ScaleTiers.FloorLog10Mass(tier);
+            w.AddAttractor(at);
+            double m0 = w.Attractors[0].Log10Mass;
+            w.Step();
+            return w.Attractors[0].Log10Mass - m0;
+        }
+
+        double g1 = GainForTier(1);
+        double g3 = GainForTier(3);
+        double g5 = GainForTier(5);
+
+        Assert.True(g1 > g3 && g3 > g5, $"Expected tier tapering g1 ({g1}) > g3 ({g3}) > g5 ({g5})");
+        Assert.Equal(g1 / (1.0 + 0.22 * 2), g3, 1e-6);
+        Assert.Equal(g1 / (1.0 + 0.22 * 4), g5, 1e-6);
+    }
+
+    [Fact]
+    public void LipidMembrane_Rupture_Cascades_Weakening_And_Strain_To_Neighbors()
+    {
+        using var w = new GravityWorld(1, 101, capacity: 32) { Mode = IntegratorMode.Sequential };
+        var nodes = new[]
+        {
+            new SpawnEntity { EntityId = 1, Class = MatterClass.Tethered, VisualType = BioVisual.LipidMembrane, Position = new Vector2(-80f, 0f), MassResistance = 4.0f, RelativeMass = 0.45f, AnchorIndex = -1 },
+            new SpawnEntity { EntityId = 2, Class = MatterClass.Tethered, VisualType = BioVisual.LipidMembrane, Position = new Vector2(0f, 0f), MassResistance = 4.0f, RelativeMass = 0.45f, AnchorIndex = 0 },
+            new SpawnEntity { EntityId = 3, Class = MatterClass.Tethered, VisualType = BioVisual.LipidMembrane, Position = new Vector2(80f, 0f), MassResistance = 4.0f, RelativeMass = 0.45f, AnchorIndex = 1 },
+        };
+        w.LoadSpawn(nodes);
+
+        var att = Player(new Vector2(0f, 15f));
+        att.InfluenceRadius = 40f; // Only pulls center node at (0,0)
+        att.PullStrength = 600000f;
+        att.PullThreshold = 5.0f;
+        w.AddAttractor(att);
+
+        bool centerBroke = false;
+        for (int t = 0; t < 30; t++)
+        {
+            w.Step();
+            for (int e = 0; e < w.EventCount; e++)
+            {
+                if (w.Events[e].Kind == PhysEventKind.TetherBroken && w.Events[e].BodyIndex == 1)
+                {
+                    centerBroke = true;
+                    break;
+                }
+            }
+            if (centerBroke) break;
+        }
+
+        Assert.True(centerBroke);
+        Assert.Equal(4.0f * 0.55f, w.Bodies[0].MassResistance, 1e-4f);
+        Assert.Equal(4.0f * 0.55f, w.Bodies[2].MassResistance, 1e-4f);
+        Assert.True(w.Bodies[0].Strain > 0f);
+        Assert.True(w.Bodies[2].Strain > 0f);
+    }
+
+    [Fact]
+    public void MitoticLeviathan_Cleaves_Into_Twin_Daughters_With_Zero_Allocations()
+    {
+        using var w = new GravityWorld(1, 202, capacity: 16) { Mode = IntegratorMode.Sequential };
+        var leviathan = new SpawnEntity
+        {
+            EntityId = TierSpawner.MakeId(1, 0),
+            Class = MatterClass.Apex,
+            VisualType = BioVisual.MitoticLeviathan,
+            Position = Vector2.Zero,
+            Velocity = Vector2.Zero,
+            MassResistance = 85f,
+            RelativeMass = 50f,
+            AnchorIndex = -1,
+        };
+        w.LoadSpawn(new[] { leviathan });
+
+        var att = Player(new Vector2(60f, 0f));
+        att.InfluenceRadius = 200f;
+        att.PullThreshold = 85f;
+        w.AddAttractor(att);
+
+        w.Step(); // warm up
+
+        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+        bool cleaved = false;
+        for (int t = 0; t < 120; t++)
+        {
+            w.Step();
+            if (w.Bodies[0].VisualType == BioVisual.MitoticDaughter)
+            {
+                cleaved = true;
+                break;
+            }
+        }
+        long allocAfter = GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.True(cleaved, "Leviathan should cleave into twin daughters at >= 50% strain");
+        Assert.Equal(0, allocAfter - allocBefore);
+        Assert.Equal(2, w.BodyCount);
+        Assert.Equal(BioVisual.MitoticDaughter, w.Bodies[0].VisualType);
+        Assert.Equal(BioVisual.MitoticDaughter, w.Bodies[1].VisualType);
+        Assert.Equal(25f, w.Bodies[0].Mass);
+        Assert.Equal(25f, w.Bodies[1].Mass);
+        Assert.Equal(42f, w.Bodies[0].MassResistance);
+        Assert.Equal(42f, w.Bodies[1].MassResistance);
+        Assert.Equal(0, w.Bodies[1].Anchor);
+
+        Vector2 posA0 = w.Bodies[0].Position;
+        Vector2 posB0 = w.Bodies[1].Position;
+        Assert.Equal(-28f, posA0.X, 1e-3f);
+        Assert.Equal(28f, posB0.X, 1e-3f);
+
+        // Step further to verify orbital rotation around shared midpoint
+        for (int t = 0; t < 30; t++) w.Step();
+        Assert.NotEqual(posA0, w.Bodies[0].Position);
+        Assert.NotEqual(posB0, w.Bodies[1].Position);
+    }
 }

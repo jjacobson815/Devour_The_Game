@@ -1,5 +1,6 @@
 using System.Numerics;
 using Accretion.Core.Physics;
+using Accretion.Core.Scale;
 using Accretion.Core.World;
 
 namespace Accretion.Core.Rpg;
@@ -11,6 +12,7 @@ namespace Accretion.Core.Rpg;
 public sealed class RivalBrain
 {
     public const float FleeRange = 380f, HuntRange = 650f;
+    public const uint Tier1HuntGraceTicks = 1800;
     private readonly Singularity _self;
     private DetRng _rng;
     private readonly int[] _buf = new int[4000];
@@ -63,7 +65,7 @@ public sealed class RivalBrain
             float d = Vector2.Distance(me.Position, world.Attractors[j].Position);
             double diff = arena.Members[j].Log10Mass - _self.Log10Mass;
             if (diff >= Singularity.MinMassMarginDecades && d < FleeRange * (1f + (float)diff) && d < threatD) { threat = j; threatD = d; }
-            else if (diff <= -Singularity.MinMassMarginDecades && d < HuntRange && d < preyD) { prey = j; preyD = d; }
+        else if ((arena.TierIndex > 1 || arena.Tick >= Tier1HuntGraceTicks) && diff <= -Singularity.MinMassMarginDecades && d < HuntRange && d < preyD) { prey = j; preyD = d; }
         }
 
         if (threat >= 0)
@@ -76,7 +78,7 @@ public sealed class RivalBrain
             TransitionTo(Mode.Hunt);
             DecideHunt(world, in me, prey, preyD, ref cmd);
         }
-        else if (_self.Progress >= 0.6f && TryFindContestTarget(world, in me, out int apexIdx))
+        else if (_self.Progress >= 0.6f && TryFindContestTarget(arena, world, in me, out int apexIdx))
         {
             TransitionTo(Mode.ApexContest);
             DecideApexContest(world, in me, apexIdx, ref cmd);
@@ -96,7 +98,7 @@ public sealed class RivalBrain
         return cmd;
     }
 
-    private bool TryFindContestTarget(GravityWorld world, in Attractor me, out int targetIdx)
+    private bool TryFindContestTarget(Arena arena, GravityWorld world, in Attractor me, out int targetIdx)
     {
         targetIdx = -1;
         float bestD = HuntRange * HuntRange;
@@ -108,6 +110,7 @@ public sealed class RivalBrain
                 int idx = _buf[k];
                 ref var b = ref world.Bodies[idx];
                 if (b.Alive == 0 || (b.Class != BodyClass.Apex && b.Class != BodyClass.Hazard)) continue;
+                if (b.Class == BodyClass.Apex && arena.TierIndex == ScaleTiers.MaxTier && arena.Tick < 54_000 && !HasAliveHuman(arena)) continue;
                 if (me.PullThreshold * 6f < b.MassResistance) continue;
                 float d = Vector2.DistanceSquared(b.Position, me.Position);
                 if (d < bestD) { bestD = d; targetIdx = idx; }
@@ -119,12 +122,23 @@ public sealed class RivalBrain
             {
                 ref var b = ref world.Bodies[idx];
                 if (b.Alive == 0 || (b.Class != BodyClass.Apex && b.Class != BodyClass.Hazard)) continue;
+                if (b.Class == BodyClass.Apex && arena.TierIndex == ScaleTiers.MaxTier && arena.Tick < 54_000 && !HasAliveHuman(arena)) continue;
                 if (me.PullThreshold * 6f < b.MassResistance) continue;
                 float d = Vector2.DistanceSquared(b.Position, me.Position);
                 if (d < bestD) { bestD = d; targetIdx = idx; }
             }
         }
         return targetIdx >= 0;
+    }
+
+    private static bool HasAliveHuman(Arena arena)
+    {
+        for (int i = 0; i < arena.Members.Count; i++)
+        {
+            var m = arena.Members[i];
+            if (!m.IsRival && m.Alive) return true;
+        }
+        return false;
     }
 
     private void DecideFlee(GravityWorld world, in Attractor me, int threat, float threatD, ref InputCmd cmd)

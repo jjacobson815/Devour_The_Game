@@ -333,6 +333,13 @@ public sealed class SimHost
         s.AscendPending = false;
         if (newTier == old.TierIndex) return;
         Vector2 pos = ScaleRebaser.ProjectPosition(old.World.Attractors[idx].Position, old.TierIndex, newTier);
+        if (newTier == ScaleTiers.MaxTier && pos.LengthSquared() < 420f * 420f)
+        {
+            Vector2 dir = pos.LengthSquared() > 1e-4f
+                ? Vector2.Normalize(pos)
+                : new Vector2(MathF.Cos(id * 1.570796f), MathF.Sin(id * 1.570796f));
+            pos = dir * 420f;
+        }
         old.Detach(idx);
         var na = GetArena(newTier);
         int newIdx = na.Join(s, pos);

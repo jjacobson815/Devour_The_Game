@@ -16,7 +16,7 @@ float hash(vec2 p) {
 }
 
 void fragment() {
-	vec2 p = (UV - vec2(0.5)) * 4000.0 + focus; // world units (expanded for isometric frustum)
+	vec2 p = (UV - vec2(0.5)) * 8000.0 + focus; // world units (expanded for isometric frustum)
 	vec2 g = p / grid_scale;
 	vec2 f = abs(fract(g) - 0.5);
 	float line = 1.0 - smoothstep(0.5 - line_width, 0.5, max(f.x, f.y));

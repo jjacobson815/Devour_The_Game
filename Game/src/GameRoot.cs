@@ -24,6 +24,7 @@ public partial class GameRoot : Node3D
     [Export] public int RivalCount = 3;
     [Export] public Archetype PlayerArchetype = Archetype.KerrVortex;
     [Export] public bool AllowRivalMovement = true;
+    [Export] public bool DraftSlowMoInSinglePlayer = false;
     [Export] public Vector3 CameraAnglesDeg = new(-40f, 45f, 0f);
     [Export] public float CameraFov = 35f;
     [Export] public Camera3D? CameraNode { get; set; }
@@ -155,6 +156,7 @@ public partial class GameRoot : Node3D
         RivalCount = Mathf.Clamp(rivalCount, 1, 3);
         WorldSeed = seed;
         LobbyP2PMode = p2pMode;
+        Engine.TimeScale = 1.0;
         AllowRivalMovement = rivalMovement;
 
         _simFaulted = false;
@@ -322,6 +324,13 @@ public partial class GameRoot : Node3D
         {
             _codex.ShowCodex();
         }
+        else if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F7 })
+        {
+            DraftSlowMoInSinglePlayer = !DraftSlowMoInSinglePlayer;
+            _hud.ShowNotification(
+                DraftSlowMoInSinglePlayer ? "DRAFT SLOW-MO: ENABLED (0.25x)" : "DRAFT SLOW-MO: DISABLED (1.0x)",
+                2.5);
+        }
         else if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F6 })
         {
             if (_host != null)
@@ -386,6 +395,7 @@ public partial class GameRoot : Node3D
 
         // Camera zoom follows the normalized singularity radius [1,10] along the isometric view vector.
         var s = _host.Singularities[PlayerId];
+        Engine.TimeScale = (!LobbyP2PMode && !_smoke && DraftSlowMoInSinglePlayer && s.DraftOpen) ? 0.25 : 1.0;
         float targetDist = (220f + 42f * s.Stats.Radius) * _zoom;
         _camDistance = Mathf.Lerp(_camDistance, targetDist, 1f - Mathf.Exp(-3f * (float)delta));
         _cam.GlobalPosition = focus + _cam.GlobalBasis.Z * _camDistance;

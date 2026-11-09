@@ -8,6 +8,7 @@ uniform float horizon_radius : hint_range(0.0, 1.0) = 0.22;
 uniform float spin_speed = 1.2;
 uniform float arms = 5.0;
 uniform float intensity = 1.6;
+uniform float pull_ring_strength : hint_range(0.0, 1.0) = 0.35;
 
 void fragment() {
 	vec2 c = (UV - vec2(0.5)) * 2.0;
@@ -20,6 +21,7 @@ void fragment() {
 	vec3 col = mix(inner_color, outer_color, clamp((d - horizon_radius) / (1.0 - horizon_radius), 0.0, 1.0));
 	// Photon ring hugging the horizon.
 	float photon = exp(-pow((d - horizon_radius * 1.15) * 28.0, 2.0));
-	ALBEDO = (col * bands * ring + inner_color * photon) * intensity;
+	float pull_ring = exp(-pow((d - 0.95) * 42.0, 2.0)) * pull_ring_strength;
+	ALBEDO = (col * bands * ring + inner_color * photon + outer_color * pull_ring) * intensity;
 	ALPHA = 1.0;
 }

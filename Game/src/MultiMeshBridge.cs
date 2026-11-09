@@ -1,5 +1,6 @@
 using Godot;
 using Accretion.Core.Physics;
+using Accretion.Core.World;
 
 namespace Accretion.Game;
 
@@ -21,6 +22,8 @@ public partial class MultiMeshBridge : Node3D
     private int _uploadedCount;
     public GravityWorld? World => _world;
 
+    private static readonly Color EdibleColor = new(0.25f, 1.0f, 0.6f);
+
     private static readonly Color[] ClassColors =
     {
         new(0.55f, 0.95f, 1.0f),   // Sub
@@ -38,7 +41,7 @@ public partial class MultiMeshBridge : Node3D
         _prev = new System.Numerics.Vector2[_capacity];
 
         var mesh = new PlaneMesh { Size = new Vector2(1, 1) };
-        var mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/matter_disc.gdshader"), RenderPriority = -1 };
+        var mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/matter_disc.gdshader"), RenderPriority = 3 };
         mesh.Material = mat;
         _mm = new MultiMesh
         {
@@ -52,7 +55,7 @@ public partial class MultiMeshBridge : Node3D
         {
             Multimesh = _mm,
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-            CustomAabb = new Aabb(new Vector3(-1200f, -200f, -1200f), new Vector3(2400f, 400f, 2400f))
+            CustomAabb = new Aabb(new Vector3(-2400f, -200f, -2400f), new Vector3(4800f, 400f, 4800f))
         };
         AddChild(_mmi);
         Capture();
@@ -67,7 +70,7 @@ public partial class MultiMeshBridge : Node3D
     }
 
     /// <summary>Interpolates between the captured and current state and uploads in one call.</summary>
-    public void Upload(float alpha)
+    public void Upload(float alpha, float playerPullThreshold = 0f)
     {
         if (_world == null) return;
         var bodies = _world.Bodies;
@@ -100,9 +103,128 @@ public partial class MultiMeshBridge : Node3D
             buf[o + 0] = s; buf[o + 1] = 0f; buf[o + 2] = 0f; buf[o + 3] = x;
             buf[o + 4] = 0f; buf[o + 5] = 1f; buf[o + 6] = 0f; buf[o + 7] = 0f;
             buf[o + 8] = 0f; buf[o + 9] = 0f; buf[o + 10] = s; buf[o + 11] = z;
-            var c = ClassColors[(int)b.Class];
-            buf[o + 12] = c.R * 0.5f + _tint.R * 0.5f; buf[o + 13] = c.G * 0.5f + _tint.G * 0.5f;
-            buf[o + 14] = c.B * 0.5f + _tint.B * 0.5f; buf[o + 15] = 1f;
+            Color c;
+            float alphaCode;
+            if (_world.TierIndex == 1)
+            {
+                bool canEat = playerPullThreshold >= b.MassResistance;
+                switch (b.VisualType)
+                {
+                    case BioVisual.NutrientVesicle:
+                        s = 7.5f + 3.5f * Mathf.Sqrt(b.Mass);
+                        buf[o + 0] = s;
+                        buf[o + 10] = s;
+                        c = new Color(0.15f, 0.92f, 0.78f);
+                        alphaCode = 0.95f;
+                        break;
+                    case BioVisual.LipidMembrane:
+                        s = 13.0f;
+                        buf[o + 0] = s;
+                        buf[o + 10] = s;
+                        c = new Color(0.18f, 0.82f, 0.65f);
+                        alphaCode = 0.80f;
+                        break;
+                    case BioVisual.Mitochondrion:
+                        s = 16.0f + 3.0f * Mathf.Sqrt(b.Mass);
+                        buf[o + 0] = s * 1.65f;
+                        buf[o + 10] = s * 0.95f;
+                        c = new Color(1.0f, 0.68f, 0.15f);
+                        alphaCode = 0.65f;
+                        break;
+                    case BioVisual.Lysosome:
+                        s = 22.0f + 2.5f * Mathf.Sqrt(b.Mass);
+                        buf[o + 0] = s;
+                        buf[o + 10] = s;
+                        c = canEat ? EdibleColor : new Color(0.85f, 0.95f, 0.15f);
+                        alphaCode = canEat ? 0.50f : 0.35f;
+                        break;
+                    case BioVisual.ViralCapsid:
+                        s = 20.0f + 2.5f * Mathf.Sqrt(b.Mass);
+                        buf[o + 0] = s;
+                        buf[o + 10] = s;
+                        c = canEat ? EdibleColor : new Color(1.0f, 0.15f, 0.35f);
+                        alphaCode = canEat ? 0.50f : 0.18f;
+                        break;
+                    case BioVisual.MitoticLeviathan:
+                    case BioVisual.MitoticDaughter:
+                        s = 3.0f * GravityWorld.HazardRadius(b.Mass) * 1.5f;
+                        buf[o + 0] = s;
+                        buf[o + 10] = s;
+                        c = canEat ? EdibleColor : new Color(0.95f, 0.2f, 0.85f);
+                        alphaCode = canEat ? 0.50f : 0.18f;
+                        break;
+                    default:
+                        if (b.Class == BodyClass.Debris)
+                        {
+                            s = 6.5f;
+                            buf[o + 0] = s;
+                            buf[o + 10] = s;
+                            c = new Color(0.25f, 0.95f, 0.70f);
+                            alphaCode = 0.95f;
+                        }
+                        else if (b.Class == BodyClass.Hazard || b.Class == BodyClass.Apex)
+                        {
+                            if (canEat)
+                            {
+                                c = EdibleColor;
+                                alphaCode = 0.50f;
+                            }
+                            else
+                            {
+                                c = ClassColors[(int)b.Class];
+                                alphaCode = 0.25f;
+                            }
+                        }
+                        else if (b.Class == BodyClass.Tethered)
+                        {
+                            c = ClassColors[(int)b.Class];
+                            alphaCode = 0.75f;
+                        }
+                        else
+                        {
+                            c = ClassColors[(int)b.Class];
+                            alphaCode = 1.0f;
+                        }
+                        break;
+                }
+            }
+            else
+            {
+                switch (b.Class)
+                {
+                    case BodyClass.Sub:
+                    case BodyClass.Debris:
+                        c = ClassColors[(int)b.Class];
+                        alphaCode = 1.0f;
+                        break;
+                    case BodyClass.Tethered:
+                        c = ClassColors[(int)b.Class];
+                        alphaCode = 0.75f;
+                        break;
+                    case BodyClass.Hazard:
+                    case BodyClass.Apex:
+                        bool canEat = playerPullThreshold >= b.MassResistance;
+                        if (canEat)
+                        {
+                            c = EdibleColor;
+                            alphaCode = 0.50f;
+                        }
+                        else
+                        {
+                            c = ClassColors[(int)b.Class];
+                            alphaCode = 0.25f;
+                        }
+                        break;
+                    default:
+                        c = ClassColors[(int)b.Class];
+                        alphaCode = 1.0f;
+                        break;
+                }
+            }
+            buf[o + 12] = c.R * 0.85f + _tint.R * 0.15f;
+            buf[o + 13] = c.G * 0.85f + _tint.G * 0.15f;
+            buf[o + 14] = c.B * 0.85f + _tint.B * 0.15f;
+            buf[o + 15] = alphaCode;
         }
         for (int i = n; i < _uploadedCount; i++) System.Array.Clear(buf, i * Stride, 12);
         _uploadedCount = n;

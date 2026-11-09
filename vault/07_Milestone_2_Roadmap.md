@@ -90,3 +90,21 @@ With Milestone 1 (`M1.1–M1.9`) verified at 44/44 unit tests and zero per-tick 
 - **Headless Smoke Test:** `godot_console.exe --path Game --headless -- --smoke` $\rightarrow$ `SMOKE OK ticks=600 tier=1 mass=-11.247 level=7 consumed=624` (exit 0).
 - **Visual Review Suite:** `godot_console.exe --path Game -- --capture-docs` $\rightarrow$ `[DocsCapture] All 5 onboarding screenshots captured. Exiting.` (exit 0; captured 5 tiers, active skill flares, non-pausing draft, and parallax layers).
 - **Steam Deck 1280x800 Display Compliance:** Verified HUD margin safety between `_draftRow` (`OffsetTop = -360`, `OffsetBottom = -168`), `skills` bar (`OffsetTop = -150`, `OffsetBottom = -30`), and `MiniMap` (`OffsetTop = 216`, `OffsetBottom = 496`).
+
+
+## M2.6 UX Clarity & Pacing Remediation Status
+
+### Phase 1-4 Implementation Summary
+- **Phase 1 (Skill Descriptions & Binding Clarity)**: Added descriptive action tags (`[Teleport]`, `[3x Pull]`, `[Ram Dash]`, `[6x Eat Boss]`) and keybinding reminders to HUD skill slots.
+- **Phase 2 (Mutation Draft Header & Synergies)**: Enhanced draft interface with non-pausing header, draft queue count, slow-mo hint (`[F7]`), and tag affinity tracker (`[Tag: N/3]`).
+- **Phase 3 (Threat Radar & Off-Screen Indicators)**: Added direction ticks to mouse reticle, clamped cross-tier radar indicators with distance labels, and filtered out targets separated by >1 scale tier.
+- **Phase 4 (Match Summary Attribution & Rival Tier Warnings)**:
+  - Updated match summary to distinguish between player and AI rival consumption of the Great Attractor (`COSMIC CONVERGENCE` vs `DEFEAT`).
+  - Added dedicated winner stat line for AI rivals (`Winner: AI Rival P{id} ({Archetype}) — Tier {tier}, Mass 10^{mass}`) with player stats explicitly labeled under `"Your Singularity (P0):"`.
+  - Added real-time HUD warnings when any living AI rival ascends to a higher scale tier (`ShowSaveWarning($"RIVAL P{r.Id} ASCENDED TO TIER {r.TierIndex} ({ScaleTiers.Names[r.TierIndex]})!", 3.5)`).
+
+### Verification Gate Results
+- **dotnet build**: Passed with 0 warnings, 0 errors.
+- **dotnet test (Debug)**: Passed (59 passed, 0 failed).
+- **dotnet test (Release)**: Passed (59 passed, 0 failed).
+- **Headless Smoke Test**: Passed (`SMOKE OK ticks=600 tier=1 mass=-11.247 level=7 consumed=525`).

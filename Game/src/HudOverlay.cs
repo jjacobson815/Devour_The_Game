@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using Godot;
 using Accretion.Core.Rpg;
 using Accretion.Core.Scale;
+using Accretion.Core.Physics;
 using Accretion.Core.Sim;
+using Accretion.Core.World;
 
 namespace Accretion.Game;
 
@@ -16,6 +18,7 @@ public partial class HudOverlay : CanvasLayer
     public const int FontSize = 22;
     public const int TitleFontSize = 26;
     private static readonly string[] SkillKeys = { "Q / LB", "W / RB", "E / LT", "R / RT" };
+    private static readonly string[] SkillDisplayNames = { "Warp Blink [Teleport]", "Gravity Surge [3x Pull]", "Rail Slingshot [Ram Dash]", "Quasar Jet [6x Eat Boss]" };
     private static readonly string[] DraftKeys = { "1 / D-Pad \u25C4", "2 / D-Pad \u25B2", "3 / D-Pad \u25BA" };
 
     private SimHost? _host;
@@ -30,13 +33,16 @@ public partial class HudOverlay : CanvasLayer
     private readonly Label[] _cardLabels = new Label[3];
     private readonly Label[] _coreLabels = new Label[3];
     private Control _draftRow = null!;
+    private Label _draftHeaderLabel = null!;
     private ThreatLayer _threats = null!;
     private MiniMap _miniMap = null!;
-    private int _lastTier = -1, _lastLevel = -1, _lastMassBucket = int.MinValue;
+    private readonly int[] _lastRivalTiers = new int[8];
+    private int _lastTier = -1, _lastLevel = -1, _lastMassBucket = int.MinValue, _lastPullBucket = int.MinValue;
     private int _lastConsumed = -1, _lastEssenceBucket = int.MinValue;
     private int _lastCoreHash = int.MinValue;
     private bool _lastDraftOpen;
     private int _lastDraftHash = int.MinValue;
+    private uint _lastArenaTick = uint.MaxValue;
     private MatchOutcome _lastOutcome = (MatchOutcome)255;
     private bool _lastClimax;
     private bool _built;
@@ -46,6 +52,7 @@ public partial class HudOverlay : CanvasLayer
     {
         _host = host;
         _playerId = playerId;
+        Array.Fill(_lastRivalTiers, 1);
         _lastTier = -1;
         _lastLevel = -1;
         _lastMassBucket = int.MinValue;
@@ -54,6 +61,7 @@ public partial class HudOverlay : CanvasLayer
         _lastCoreHash = int.MinValue;
         _lastDraftOpen = false;
         _lastDraftHash = int.MinValue;
+        _lastArenaTick = uint.MaxValue;
         _lastOutcome = (MatchOutcome)255;
         _lastClimax = false;
         if (!_built)
@@ -133,25 +141,33 @@ public partial class HudOverlay : CanvasLayer
         {
             var panel = new PanelContainer { CustomMinimumSize = new Vector2(372, 110) };
             var v = new VBoxContainer();
-            _skillLabels[i] = MakeLabel($"[{SkillKeys[i]}]\n{Defs.SkillNames[i]}");
+            _skillLabels[i] = MakeLabel($"[{SkillKeys[i]}]\n{SkillDisplayNames[i]}");
             _skillBars[i] = new ProgressBar { MinValue = 0, MaxValue = 1, Value = 1, ShowPercentage = false, CustomMinimumSize = new Vector2(340, 20) };
             v.AddChild(_skillLabels[i]); v.AddChild(_skillBars[i]); panel.AddChild(v);
             skills.AddChild(panel);
         }
 
         // Mutation draft cards (non-pausing).
-        _draftRow = new HBoxContainer { CustomMinimumSize = new Vector2(1400, 200), Visible = false };
+        _draftRow = new VBoxContainer { CustomMinimumSize = new Vector2(1400, 240), Visible = false };
         _draftRow.SetAnchorsPreset(Control.LayoutPreset.CenterBottom);
-        _draftRow.OffsetLeft = -700; _draftRow.OffsetRight = 700; _draftRow.OffsetTop = -360; _draftRow.OffsetBottom = -168;
-        _draftRow.AddThemeConstantOverride("separation", 24);
+        _draftRow.OffsetLeft = -700; _draftRow.OffsetRight = 700; _draftRow.OffsetTop = -410; _draftRow.OffsetBottom = -160;
+        _draftRow.AddThemeConstantOverride("separation", 10);
         root.AddChild(_draftRow);
+
+        _draftHeaderLabel = MakeLabel("", TitleFontSize);
+        _draftHeaderLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        _draftRow.AddChild(_draftHeaderLabel);
+        var cardsBox = new HBoxContainer { CustomMinimumSize = new Vector2(1400, 200) };
+        cardsBox.AddThemeConstantOverride("separation", 24);
+        _draftRow.AddChild(cardsBox);
+
         for (int i = 0; i < 3; i++)
         {
             var card = new PanelContainer { CustomMinimumSize = new Vector2(450, 200) };
             _cardLabels[i] = MakeLabel(""); _cardLabels[i].AutowrapMode = TextServer.AutowrapMode.WordSmart;
             _cardLabels[i].CustomMinimumSize = new Vector2(420, 170);
             card.AddChild(_cardLabels[i]);
-            _draftRow.AddChild(card);
+            cardsBox.AddChild(card);
         }
     }
 
@@ -214,7 +230,37 @@ public partial class HudOverlay : CanvasLayer
                 _warningLabel.Visible = false;
         }
         if (_host == null) return;
+        for (int i = 0; i < _host.Singularities.Count; i++)
+        {
+            var r = _host.Singularities[i];
+            if (r.Id == _playerId || !r.Alive) continue;
+            if (r.Id >= 0 && r.Id < _lastRivalTiers.Length && r.TierIndex > _lastRivalTiers[r.Id])
+            {
+                _lastRivalTiers[r.Id] = r.TierIndex;
+                ShowSaveWarning($"RIVAL P{r.Id} ASCENDED TO TIER {r.TierIndex} ({ScaleTiers.Names[r.TierIndex]})!", 3.5);
+            }
+        }
         var s = _host.Singularities[_playerId];
+        var (arena, myIdx) = _host.SlotOf(_playerId);
+        if (arena.Tick != _lastArenaTick)
+        {
+            _lastArenaTick = arena.Tick;
+            for (int cIdx = 0; cIdx < arena.CoreDropCount; cIdx++)
+            {
+                ref readonly var drop = ref arena.CoreDrops[cIdx];
+                if (drop.SingularityId == _playerId)
+                    ShowNotification($"EXOTIC CORE SOCKETED: {Defs.Cores[drop.CoreId].Name}");
+            }
+            for (int eIdx = 0; eIdx < arena.World.EventCount; eIdx++)
+            {
+                ref readonly var ev = ref arena.World.Events[eIdx];
+                if (ev.Kind == PhysEventKind.ShedHit && ev.AttractorIndex == myIdx)
+                {
+                    ShowNotification("MASS SHED! Target resistance > Pull Power");
+                    break;
+                }
+            }
+        }
         if (s.TierIndex != _lastTier || s.Level != _lastLevel || _lastOutcome != _host.Outcome || _lastClimax != _host.ClimaxActive)
         {
             _lastTier = s.TierIndex; _lastLevel = s.Level; _lastOutcome = _host.Outcome; _lastClimax = _host.ClimaxActive;
@@ -233,11 +279,13 @@ public partial class HudOverlay : CanvasLayer
             }
         }
         int bucket = (int)(s.Log10Mass * 100);
-        if (bucket != _lastMassBucket)
+        int pullBucket = (int)(s.Stats.PullThreshold * 10);
+        if (bucket != _lastMassBucket || pullBucket != _lastPullBucket)
         {
             _lastMassBucket = bucket;
+            _lastPullBucket = pullBucket;
             _massBar.Value = Mathf.Clamp(s.Progress, 0f, 1f);
-            _massLabel.Text = $"Mass 10^{s.Log10Mass:0.00}  \u00B7  Next tier {Mathf.Clamp(s.Progress, 0f, 1f) * 100:0}%";
+            _massLabel.Text = $"Mass 10^{s.Log10Mass:0.00}  \u00B7  Pull Power {s.Stats.PullThreshold:0.0}  \u00B7  Next tier {Mathf.Clamp(s.Progress, 0f, 1f) * 100:0}%";
         }
 
         int consumed = s.ConsumedCount;
@@ -268,20 +316,20 @@ public partial class HudOverlay : CanvasLayer
             if (isActive)
             {
                 float rem = (i == 1 ? s.SurgeTicks : s.JetTicks) * (1f / 60f);
-                statusText = $"[{SkillKeys[i]}] [ACTIVE: {rem:0.0}s]\n{Defs.SkillNames[i]}";
+                statusText = $"[{SkillKeys[i]}] [ACTIVE: {rem:0.0}s]\n{SkillDisplayNames[i]}";
                 statusColor = i == 1 ? new Color(1.0f, 0.85f, 0.2f) : new Color(0.4f, 0.9f, 1.0f);
                 _skillBars[i].Value = 1.0;
             }
             else if (cd > 0)
             {
                 float cdSec = cd * (1f / 60f);
-                statusText = $"[{SkillKeys[i]}] ({cdSec:0.0}s)\n{Defs.SkillNames[i]}";
+                statusText = $"[{SkillKeys[i]}] ({cdSec:0.0}s)\n{SkillDisplayNames[i]}";
                 statusColor = new Color(0.65f, 0.65f, 0.65f);
                 _skillBars[i].Value = 1.0 - (double)cd / total;
             }
             else
             {
-                statusText = $"[{SkillKeys[i]}] [READY]\n{Defs.SkillNames[i]}";
+                statusText = $"[{SkillKeys[i]}] [READY]\n{SkillDisplayNames[i]}";
                 statusColor = Colors.White;
                 _skillBars[i].Value = 1.0;
             }
@@ -302,14 +350,21 @@ public partial class HudOverlay : CanvasLayer
 
         if (s.DraftOpen)
         {
-            int draftHash = s.DraftChoices[0] | (s.DraftChoices[1] << 8) | (s.DraftChoices[2] << 16);
+            int draftHash = s.DraftChoices[0] | (s.DraftChoices[1] << 8) | (s.DraftChoices[2] << 16) | (s.PendingDrafts << 24);
             if (draftHash != _lastDraftHash)
             {
                 _lastDraftHash = draftHash;
+                _draftHeaderLabel.Text = $"⚡ MUTATION DRAFT ({s.PendingDrafts} Queued) — Press [1 / 2 / 3]  |  [F7] Slow-Mo";
                 for (int i = 0; i < 3; i++)
                 {
                     var def = Defs.Mutations[s.DraftChoices[i]];
-                    _cardLabels[i].Text = $"[{DraftKeys[i]}]\n{def.Name}  ({def.Tag})\n{Describe(def.Mods)}";
+                    int tagCount = 0;
+                    for (int m = 0; m < Defs.Mutations.Length; m++)
+                    {
+                        if (Defs.Mutations[m].Tag == def.Tag && ((s.MutationMask & (1UL << m)) != 0))
+                            tagCount++;
+                    }
+                    _cardLabels[i].Text = $"[{DraftKeys[i]}]\n{def.Name}  [{def.Tag}: {tagCount}/3]\n{Describe(def.Mods)}";
                 }
             }
         }
@@ -349,6 +404,59 @@ public partial class HudOverlay : CanvasLayer
             var me = Host.Singularities[PlayerId];
             var (arena, myIdx) = Host.SlotOf(PlayerId);
             var myPos = arena.World.Attractors[myIdx].Position;
+            float radarRange = arena.TierIndex == 1 ? 900f : Range;
+
+            float yaw = Camera != null ? -Mathf.DegToRad(Camera.RotationDegrees.Y) : 0f;
+            float cosYaw = Camera != null ? Mathf.Cos(yaw) : 1f;
+            float sinYaw = Camera != null ? Mathf.Sin(yaw) : 0f;
+            float scaleFactor = radius / radarRange;
+            float maxLenSq = (radius - 4f) * (radius - 4f);
+
+            if (arena.TierIndex == 1)
+            {
+                var bodies = arena.World.Bodies;
+                int bodyCount = arena.World.BodyCount;
+                for (int i = 0; i < bodyCount; i++)
+                {
+                    ref var b = ref bodies[i];
+                    if (b.Alive == 0) continue;
+
+                    float dx = b.Position.X - myPos.X;
+                    float dz = b.Position.Y - myPos.Y;
+                    float rx = (dx * cosYaw - dz * sinYaw) * scaleFactor;
+                    float rz = (dx * sinYaw + dz * cosYaw) * scaleFactor;
+                    var off = new Vector2(rx, rz);
+                    float lenSq = off.LengthSquared();
+
+                    if (b.Class == BodyClass.Apex)
+                    {
+                        if (lenSq > maxLenSq)
+                        {
+                            float len = Mathf.Sqrt(lenSq);
+                            off = off / len * (radius - 4f);
+                        }
+                        DrawCircle(c + off, 6.0f, new Color(1.0f, 0.15f, 0.65f, 0.95f));
+                    }
+                    else
+                    {
+                        if (lenSq > maxLenSq) continue;
+
+                        if (b.VisualType == BioVisual.LipidMembrane)
+                        {
+                            DrawCircle(c + off, 1.5f, new Color(0.2f, 0.85f, 0.75f, 0.40f));
+                        }
+                        else if (b.VisualType == BioVisual.Mitochondrion)
+                        {
+                            DrawCircle(c + off, 2.5f, new Color(1.0f, 0.82f, 0.2f, 0.85f));
+                        }
+                        else if (b.VisualType == BioVisual.Lysosome || b.VisualType == BioVisual.ViralCapsid)
+                        {
+                            DrawCircle(c + off, 3.0f, new Color(1.0f, 0.2f, 0.3f, 0.85f));
+                        }
+                    }
+                }
+            }
+
             foreach (var r in Host.Singularities)
             {
                 if (r.Id == PlayerId || !r.Alive) continue;
@@ -361,11 +469,10 @@ public partial class HudOverlay : CanvasLayer
                 if (Camera != null)
                 {
                     // Yaw-only rotation so the map's "up" matches the screen's "up" on the ground plane.
-                    float yaw = Mathf.DegToRad(Camera.RotationDegrees.Y);
                     off = new Vector2(worldOff.X, worldOff.Z).Rotated(yaw);
                 }
                 else off = new Vector2(worldOff.X, worldOff.Z);
-                off = off / Range * radius;
+                off = off / radarRange * radius;
                 float len = off.Length();
                 bool clamped = len > radius - 6f;
                 if (clamped) off = off / len * (radius - 6f);
@@ -384,6 +491,7 @@ public partial class HudOverlay : CanvasLayer
         public SimHost? Host;
         public int PlayerId;
         public Camera3D? Camera;
+        private static readonly Color AimTickColor = new(0.2f, 0.9f, 1.0f, 0.45f);
         private readonly Vector2[] _polyBuf = new Vector2[3];
 
         public override void _Draw()
@@ -397,6 +505,18 @@ public partial class HudOverlay : CanvasLayer
             float maxHalfX = center.X - 100f;
             float maxHalfY = center.Y - 100f;
             var font = ThemeDB.FallbackFont;
+
+            Vector2 mousePos = GetViewport().GetMousePosition();
+            Vector2 aimVec = mousePos - center;
+            float aimDistSq = aimVec.LengthSquared();
+            if (aimDistSq > 1f)
+            {
+                float aimDist = Mathf.Sqrt(aimDistSq);
+                Vector2 aimDir = aimVec / aimDist;
+                float angle = Mathf.Atan2(aimDir.Y, aimDir.X);
+                DrawArc(center, 64f, angle - 0.35f, angle + 0.35f, 12, AimTickColor, 1.5f, true);
+                DrawLine(center + aimDir * 56f, center + aimDir * 74f, AimTickColor, 2f, true);
+            }
             foreach (var r in Host.Singularities)
             {
                 if (r.Id == PlayerId || !r.Alive) continue;
@@ -404,6 +524,7 @@ public partial class HudOverlay : CanvasLayer
                 var rp = ra.World.Attractors[ri].Position;
                 if (ra.TierIndex != arena.TierIndex)
                     rp = ScaleRebaser.ProjectPosition(rp, ra.TierIndex, arena.TierIndex);
+                if (arena.TierIndex - ra.TierIndex > 1) continue;
                 var off = new Vector2(rp.X - myPos.X, rp.Y - myPos.Y);
                 float dist = off.Length();
                 if (dist < 1f) continue;
@@ -423,6 +544,7 @@ public partial class HudOverlay : CanvasLayer
                 bool larger = r.Log10Mass - me.Log10Mass >= Singularity.MinMassMarginDecades;
                 bool smaller = me.Log10Mass - r.Log10Mass >= Singularity.MinMassMarginDecades;
                 var col = larger ? new Color(1f, 0.25f, 0.25f) : smaller ? new Color(0.3f, 1f, 0.4f) : new Color(1f, 0.9f, 0.3f);
+                if (ra.TierIndex != arena.TierIndex) col.A = 0.55f;
                 float sx = maxHalfX / Mathf.Max(0.001f, Mathf.Abs(dir.X)), sy = maxHalfY / Mathf.Max(0.001f, Mathf.Abs(dir.Y));
                 var pos = center + dir * Mathf.Min(sx, sy);
                 var side = new Vector2(-dir.Y, dir.X);
@@ -430,7 +552,7 @@ public partial class HudOverlay : CanvasLayer
                 _polyBuf[1] = pos - dir * 12f + side * 14f;
                 _polyBuf[2] = pos - dir * 12f - side * 14f;
                 DrawColoredPolygon(_polyBuf, col);
-                string text = ra.TierIndex != arena.TierIndex ? $"T{ra.TierIndex}:{dist:0}" : $"{dist:0}";
+                string text = ra.TierIndex != arena.TierIndex ? $"Tier {ra.TierIndex}" : $"{dist:0}";
                 DrawString(font, pos - dir * 70f - new Vector2(20, -8), text, HorizontalAlignment.Left, -1, FontSize, col);
             }
         }

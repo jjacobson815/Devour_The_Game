@@ -3,6 +3,7 @@ using Accretion.Core.Physics;
 using Accretion.Core.Rpg;
 using Accretion.Core.Scale;
 using Accretion.Core.Sim;
+using Accretion.Core.World;
 using Xunit;
 
 namespace Accretion.Tests;
@@ -136,7 +137,8 @@ public class RpgTests
         brain.Decide(arena, 0);
         Assert.Equal(RivalBrain.Mode.Farm, brain.Current);
 
-        // Smaller prey nearby -> Hunt
+        // Smaller prey nearby -> Hunt (after Tier 1 grace period)
+        arena.Tick = RivalBrain.Tier1HuntGraceTicks;
         var prey = new Singularity(1, Archetype.KerrVortex, false, 21) { Log10Mass = rival.Log10Mass - 1.0 };
         int preySlot = arena.Join(prey, new Vector2(-1400, -1500));
         brain.Decide(arena, 0);
@@ -203,7 +205,7 @@ public class RpgTests
     [Fact]
     public void Collapse_Grace_Respawn_Tier2_Then_Sudden_Death_Tier3()
     {
-        var rng = new Accretion.Core.World.DetRng(1);
+        var rng = new DetRng(1);
         var a = new Singularity(0, Archetype.KerrVortex, false, 1) { TierIndex = 2 };
         Assert.True(a.Collapse(ref rng)); Assert.True(a.Alive);
         Assert.False(a.Collapse(ref rng)); Assert.False(a.Alive);
@@ -332,10 +334,10 @@ public class RpgTests
         Assert.True(Defs.EssenceForLevel(12) < 3500.0);
 
         using var w = new GravityWorld(1, 7) { Mode = IntegratorMode.Sequential };
-        var hz = new Accretion.Core.World.SpawnEntity
+        var hz = new SpawnEntity
         {
             EntityId = 1,
-            Class = Accretion.Core.World.MatterClass.Hazard,
+            Class = MatterClass.Hazard,
             Position = new Vector2(10, 0),
             MassResistance = 20,
             RelativeMass = 10,
@@ -378,5 +380,103 @@ public class RpgTests
         double expectedDebrisMass = (expectedLoss / GravityWorld.MassGainPerRel) * GravityWorld.ShedRecoveryRatio;
         Assert.Equal(expectedDebrisMass, debrisMassSum, 1e-4);
     }
-}
 
+    [Fact]
+    public void RivalBrain_InTier1BeforeGraceTicks_FarmsInsteadOfHuntingSmallerPrey()
+    {
+        var rival = new Singularity(0, Archetype.QuasarEngine, true, 31) { Log10Mass = ScaleTiers.FloorLog10Mass(1) + 3.0 };
+        var arena = new Arena(1, 31, 500);
+        arena.Join(rival, new Vector2(-1500, -1500));
+        var prey = new Singularity(1, Archetype.KerrVortex, false, 31) { Log10Mass = rival.Log10Mass - 1.0 };
+        arena.Join(prey, new Vector2(-1400, -1500));
+
+        var brain = arena.Brains[0]!;
+        arena.Tick = RivalBrain.Tier1HuntGraceTicks - 1;
+        brain.Decide(arena, 0);
+        Assert.Equal(RivalBrain.Mode.Farm, brain.Current);
+
+        arena.Tick = RivalBrain.Tier1HuntGraceTicks;
+        brain.Decide(arena, 0);
+        Assert.Equal(RivalBrain.Mode.Hunt, brain.Current);
+    }
+
+    [Fact]
+    public void RivalBrain_InTier5WithoutHumanPresent_DoesNotContestGreatAttractorBeforeClimax()
+    {
+        // 1. Verify SimHost Tier 5 ascension places singularity at radius >= 400f
+        var host = new SimHost(55, 100) { Mode = IntegratorMode.Sequential };
+        var ascender = host.AddSingularity(Archetype.KerrVortex, true, 4, Vector2.Zero);
+        ascender.Log10Mass = ScaleTiers.FloorLog10Mass(4) + 8.5;
+        ascender.AscendPending = true;
+        host.Step();
+        Assert.Equal(5, ascender.TierIndex);
+        var a5 = host.GetArena(5);
+        Assert.True(a5.World.Attractors[0].Position.Length() >= 400f);
+
+        // 2. Verify AI rival in Tier 5 without human present does not contest Great Attractor before tick 54_000
+        var rival = new Singularity(0, Archetype.QuasarEngine, true, 66) { TierIndex = 5, Log10Mass = ScaleTiers.FloorLog10Mass(5) + 7.5 };
+        var arena5 = new Arena(5, 66, 500);
+        for (int i = 0; i < arena5.World.BodyCount; i++)
+        {
+            if (arena5.World.Bodies[i].Class == BodyClass.Hazard) arena5.World.Bodies[i].Alive = 0;
+        }
+        int apexIdx = Enumerable.Range(0, arena5.World.BodyCount).First(i => arena5.World.Bodies[i].Class == BodyClass.Apex);
+        arena5.Join(rival, arena5.World.Bodies[apexIdx].Position + new Vector2(40, 0), ai: true);
+        rival.RecomputeStats();
+        rival.ToAttractor(ref arena5.World.Attractors[0]);
+        arena5.World.Attractors[0].PullThreshold = 999f;
+
+        var brain = arena5.Brains[0]!;
+        arena5.Tick = 10_000;
+        brain.Decide(arena5, 0);
+        Assert.NotEqual(RivalBrain.Mode.ApexContest, brain.Current);
+
+        // Once a human player joins Tier 5 (or tick >= 54_000), ApexContest is allowed
+        var human = new Singularity(1, Archetype.SchwarzschildMaw, false, 66) { TierIndex = 5, Log10Mass = ScaleTiers.FloorLog10Mass(5) + 1.0 };
+        arena5.Join(human, new Vector2(1200, 0), ai: false);
+        brain.Decide(arena5, 0);
+        Assert.Equal(RivalBrain.Mode.ApexContest, brain.Current);
+    }
+
+    [Fact]
+    public void Mitochondrion_Consumption_Grants_240Tick_AtpSurge_And_Expires_Cleanly()
+    {
+        var arena = new Arena(1, 88, 64, IntegratorMode.Sequential);
+        for (int i = 0; i < arena.World.BodyCount; i++) arena.World.Bodies[i].Alive = 0;
+
+        var s = new Singularity(0, Archetype.SchwarzschildMaw, false, 88);
+        arena.Join(s, new Vector2(300f, 300f));
+        s.RecomputeStats();
+        float baseSpeed = s.Stats.MaxSpeed;
+        float basePull = s.Stats.PullStrength;
+
+        // Place a consumable Mitochondrion directly inside the player's horizon
+        arena.World.Bodies[1] = new AttractableBody
+        {
+            Position = new Vector2(300f, 300f),
+            Velocity = Vector2.Zero,
+            MassResistance = 0.5f,
+            Mass = 0.001f, // tiny mass so radius change is negligible
+            Anchor = -1,
+            EntityId = TierSpawner.MakeId(1, 1),
+            VisualType = BioVisual.Mitochondrion,
+            Class = BodyClass.Sub,
+            Alive = 1,
+        };
+
+        arena.Step();
+        Assert.Equal(240, s.AtpSurgeTicks);
+
+        s.RecomputeStats();
+        Assert.Equal(baseSpeed * 1.30f, s.Stats.MaxSpeed, 0.5f);
+        Assert.Equal(basePull * 1.25f, s.Stats.PullStrength, 50f);
+
+        // Tick 240 times so ATP Surge expires
+        for (int t = 0; t < 240; t++) arena.Step();
+        Assert.Equal(0, s.AtpSurgeTicks);
+
+        s.RecomputeStats();
+        Assert.Equal(baseSpeed, s.Stats.MaxSpeed, 0.5f);
+        Assert.Equal(basePull, s.Stats.PullStrength, 50f);
+    }
+}

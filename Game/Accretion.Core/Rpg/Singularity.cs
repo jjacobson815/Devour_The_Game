@@ -27,7 +27,7 @@ public sealed class Singularity
     public int Level;
     public readonly int[] Attrs = new int[5];
     public readonly int[] Cooldowns = new int[Defs.SkillSlots];
-    public int SurgeTicks, JetTicks;
+    public int SurgeTicks, JetTicks, AtpSurgeTicks;
     public int IsolationTicks;
     public uint MutationMask;
     public readonly int[] CoreSockets = { -1, -1, -1 };
@@ -46,6 +46,7 @@ public sealed class Singularity
     private int _lastTier = -1;
     private bool _lastSurgeActive;
     private bool _lastJetActive;
+    private bool _lastAtpActive;
 
     public Singularity(int id, Archetype arch, bool rival, ulong worldSeed)
     {
@@ -82,13 +83,15 @@ public sealed class Singularity
         Debug.Assert(double.IsFinite(Log10Mass), "Singularity has non-finite Log10Mass.");
         bool surgeActive = SurgeTicks > 0;
         bool jetActive = JetTicks > 0;
-        if (!_statsDirty && Log10Mass == _lastMass && TierIndex == _lastTier && surgeActive == _lastSurgeActive && jetActive == _lastJetActive)
+        bool atpActive = AtpSurgeTicks > 0;
+        if (!_statsDirty && Log10Mass == _lastMass && TierIndex == _lastTier && surgeActive == _lastSurgeActive && jetActive == _lastJetActive && atpActive == _lastAtpActive)
             return;
         _statsDirty = false;
         _lastMass = Log10Mass;
         _lastTier = TierIndex;
         _lastSurgeActive = surgeActive;
         _lastJetActive = jetActive;
+        _lastAtpActive = atpActive;
 
         float r = ScaleRebaser.RadiusFor(TierIndex, Log10Mass);
         Debug.Assert(r >= ScaleTiers.MinRadius && r <= ScaleTiers.MaxRadius, "Singularity radius out of [1,10] band.");
@@ -101,7 +104,7 @@ public sealed class Singularity
         float surge = surgeActive ? 1f : 0f;
 
         s.HorizonRadius = 3.5f * r * (1f + 0.06f * dens);
-        s.PullStrength = (30000f + 10000f * r) * (1f + 0.2f * g) * (1f + Mods.PullInc) * Mods.PullMult * (1f + 2f * surge);
+        s.PullStrength = (30000f + 10000f * r) * (1f + 0.2f * g) * (1f + Mods.PullInc + (atpActive ? 0.25f : 0f)) * Mods.PullMult * (1f + 2f * surge);
         s.InfluenceRadius = (60f + 25f * r) * (1f + 0.12f * inf) * (1f + Mods.InfluenceInc) * Mods.InfluenceMult * (1f + 0.5f * surge);
         s.Softening = 6f + r;
         s.Spin = (12f + 4f * orb + Mods.SpinAdd);
@@ -113,7 +116,7 @@ public sealed class Singularity
         s.JetDurationMult = (1f + Mods.JetDurationInc) * Mods.JetDurationMult;
         // Square-Cube: larger singularities pull wider but turn/accelerate slower.
         s.Agility = 1f / (1f + 0.07f * (r - 1f));
-        s.MaxSpeed = (220f + 30f * drift) * (1f + Mods.DriftInc) * Mods.DriftMult * s.Agility;
+        s.MaxSpeed = (220f + 30f * drift) * (1f + Mods.DriftInc + (atpActive ? 0.30f : 0f)) * Mods.DriftMult * s.Agility;
         s.Accel = 9f * s.Agility;
         float baseThreshold = 1.2f + 26f * p * p + Mods.ThresholdAdd;
         s.PullThreshold = baseThreshold * (jetActive ? 6f : 1f);
@@ -205,6 +208,7 @@ public sealed class Singularity
         for (int i = 0; i < Cooldowns.Length; i++) if (Cooldowns[i] > 0) Cooldowns[i]--;
         if (SurgeTicks > 0) SurgeTicks--;
         if (JetTicks > 0) JetTicks--;
+        if (AtpSurgeTicks > 0) AtpSurgeTicks--;
         if (IsolationTicks > 0) IsolationTicks--;
     }
 
@@ -216,7 +220,7 @@ public sealed class Singularity
             RespawnsLeft--;
             Log10Mass = ScaleTiers.FloorLog10Mass(TierIndex) + 0.05 * ScaleTiers.DecadesPerTier;
             Array.Clear(Cooldowns);
-            SurgeTicks = JetTicks = 0;
+            SurgeTicks = JetTicks = AtpSurgeTicks = 0;
             return true;
         }
         Alive = false;

@@ -38,3 +38,4 @@ $RECYCLE.BIN/
 *.log
 *.crash
 *.stackdump
+logs/

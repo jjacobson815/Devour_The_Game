@@ -13,7 +13,7 @@ namespace Accretion.Game;
 /// </summary>
 public partial class ArenaView : Node3D
 {
-    public const int BackgroundLayers = 2;
+    public const int BackgroundLayers = 1;
     public const float LayerSpacing = 12f;
     private static readonly Color[] TierColors =
     {
@@ -45,6 +45,38 @@ public partial class ArenaView : Node3D
         _prevPos = new System.Numerics.Vector2[64];
         _prevConsumed = new int[64];
         _consumePulses = new float[64];
+        _focusTier = -1;
+
+        // Clean up visual singularity instances from prior host
+        foreach (var v in _visuals.Values)
+        {
+            if (GodotObject.IsInstanceValid(v))
+            {
+                if (v.GetParent() != null)
+                {
+                    v.GetParent().RemoveChild(v);
+                }
+                v.QueueFree();
+            }
+        }
+        _visuals.Clear();
+        _visualTier.Clear();
+
+        // Clean up multi-mesh layers bound to previous host's GravityWorld
+        foreach (var l in _layers.Values)
+        {
+            if (GodotObject.IsInstanceValid(l.Root))
+            {
+                l.Root.QueueFree();
+            }
+        }
+        _layers.Clear();
+
+        if (_host.Singularities.Count > 0)
+        {
+            int startTier = _host.Singularities[0].TierIndex;
+            EnsureLayer(startTier);
+        }
     }
 
     private Layer EnsureLayer(int tier)
@@ -52,8 +84,9 @@ public partial class ArenaView : Node3D
         if (_layers.TryGetValue(tier, out var l)) return l;
         l = new Layer { Root = new Node3D { Name = $"Tier{tier}Layer" } };
         AddChild(l.Root);
-        var bg = new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(4000f, 4000f) }, Position = new Vector3(0, -2f, 0) };
-        var mat = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/depth_grid.gdshader"), RenderPriority = -2 };
+        var bg = new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(8000f, 8000f) }, Position = new Vector3(0, -2f, 0) };
+        var shaderPath = tier == 1 ? "res://shaders/cytoplasm_depth.gdshader" : "res://shaders/depth_grid.gdshader";
+        var mat = new ShaderMaterial { Shader = GD.Load<Shader>(shaderPath), RenderPriority = -2 };
         mat.SetShaderParameter("tier_color", TierColors[tier]);
         mat.SetShaderParameter("grid_scale", 25f + tier * 6f);
         bg.MaterialOverride = mat;
@@ -100,10 +133,11 @@ public partial class ArenaView : Node3D
             float sc = ScaleRebaser.BackgroundScale(focusTier, tier);
             layer.Root.Scale = new Vector3(sc, 1f, sc);
             layer.Root.Position = new Vector3(0, ScaleRebaser.BackgroundDepth(focusTier, tier, LayerSpacing), 0);
-            float layerAlpha = k == 0 ? 1.0f : (k == 1 ? 0.45f : 0.2f);
+            float layerAlpha = k == 0 ? 1.0f : (k == 1 ? 0.22f : 0.2f);
             layer.Material.SetShaderParameter("layer_alpha", layerAlpha);
             layer.Material.SetShaderParameter("focus", new Vector2(FocusPos.X * sc, FocusPos.Y * sc));
-            layer.Bridge.Upload(alpha);
+            float pullThreshold = k == 0 && _host.Singularities.Count > 0 ? _host.Singularities[0].Stats.PullThreshold : 0f;
+            layer.Bridge.Upload(alpha, pullThreshold);
         }
 
         foreach (var s in _host.Singularities)

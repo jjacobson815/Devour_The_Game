@@ -56,6 +56,7 @@ public struct PhysEvent
     public int BodyIndex;
     public uint EntityId;
     public BodyClass BodyClass;
+    public byte VisualType;
     public float Mass;
 }
 

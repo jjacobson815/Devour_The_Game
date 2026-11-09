@@ -5,7 +5,7 @@ public static class ScaleTiers
 {
     public const int MinTier = 1;
     public const int MaxTier = 5;
-    public const float WorldExtent = 1000f;
+    public const float WorldExtent = 1200f;
     public const float MinRadius = 1.0f;
     public const float MaxRadius = 10.0f;
     /// <summary>Orders of magnitude of mass covered by one tier (radius grows 10x over this band).</summary>
