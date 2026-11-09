@@ -133,10 +133,13 @@ public sealed class MockSteamCloudStorage : ISteamCloudStorage
     private readonly Dictionary<string, byte[]> _files = new(StringComparer.Ordinal);
     public bool IsCloudEnabled { get; set; } = true;
 
-    public bool FileExists(string remoteName) => IsCloudEnabled && _files.ContainsKey(remoteName);
+    public bool FileExists(string remoteName)
+        => IsCloudEnabled && !string.IsNullOrWhiteSpace(remoteName) && _files.ContainsKey(remoteName);
 
     public byte[]? FileRead(string remoteName)
-        => IsCloudEnabled && _files.TryGetValue(remoteName, out var d) ? (byte[])d.Clone() : null;
+        => IsCloudEnabled && !string.IsNullOrWhiteSpace(remoteName) && _files.TryGetValue(remoteName, out var d)
+            ? (byte[])d.Clone()
+            : null;
 
     public bool FileWrite(string remoteName, ReadOnlySpan<byte> data)
     {

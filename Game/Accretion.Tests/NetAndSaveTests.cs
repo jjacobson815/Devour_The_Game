@@ -710,4 +710,24 @@ public class NetAndSaveTests
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
         }
     }
+
+    [Fact]
+    public void MockSteamCloudStorage_Guards_Against_Null_And_Whitespace_Keys()
+    {
+        var cloud = new MockSteamCloudStorage();
+        Assert.False(cloud.FileExists(null!));
+        Assert.False(cloud.FileExists(""));
+        Assert.False(cloud.FileExists("   "));
+        Assert.Null(cloud.FileRead(null!));
+        Assert.Null(cloud.FileRead(""));
+        Assert.Null(cloud.FileRead("   "));
+        Assert.False(cloud.FileWrite(null!, new byte[] { 1, 2 }));
+        Assert.False(cloud.FileWrite("", new byte[] { 1, 2 }));
+        Assert.False(cloud.FileWrite("   ", new byte[] { 1, 2 }));
+
+        cloud.IsCloudEnabled = false;
+        Assert.False(cloud.FileExists("valid.sav"));
+        Assert.Null(cloud.FileRead("valid.sav"));
+        Assert.False(cloud.FileWrite("valid.sav", new byte[] { 1, 2 }));
+    }
 }

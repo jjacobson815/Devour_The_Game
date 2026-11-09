@@ -322,7 +322,7 @@ public partial class GameRoot : Node3D
             _host.Step();
 
             var s = _host.Singularities[PlayerId];
-            if (!_smoke && s.Alive && s.TierIndex > _lastSavedTier)
+            if (!_smoke && !LobbyP2PMode && s.Alive && s.TierIndex > _lastSavedTier)
             {
                 _lastSavedTier = s.TierIndex;
                 TrySaveSession();
@@ -388,13 +388,13 @@ public partial class GameRoot : Node3D
     /// <summary>Saves the active session with bounded retries; shows a player warning on the HUD if all retries fail.</summary>
     public bool TrySaveSession(int slot = 0, string? overridePath = null)
     {
-        uint? tick = _host?.Tick;
-        int? tier = (_host != null && _host.Singularities.Count > PlayerId)
+        if (_host == null || LobbyP2PMode) return false;
+        uint? tick = _host.Tick;
+        int? tier = _host.Singularities.Count > PlayerId
             ? _host.Singularities[PlayerId].TierIndex
             : null;
         try
         {
-            if (_host == null) return false;
             string savePath = overridePath ?? Path.Combine(ProjectSettings.GlobalizePath("user://saves"), $"session_slot_{slot}.sav");
             var data = SessionSerializer.Capture(_host);
             byte[] encoded = SaveCodec.Encode(data);
@@ -431,6 +431,61 @@ public partial class GameRoot : Node3D
         string savePath = overridePath ?? Path.Combine(ProjectSettings.GlobalizePath("user://saves"), $"session_slot_{slot}.sav");
         string remoteName = Path.GetFileName(savePath);
         return SaveStore.TryRestoreFromCloud(savePath, remoteName, CloudStorage, Log.Current);
+    }
+
+    /// <summary>
+    /// Loads a saved single-player session from disk, falling back to Steam Cloud restoration if the local save
+    /// and backup are missing or corrupt.
+    /// </summary>
+    public bool TryLoadSession(out SessionData? loadedData, int slot = 0, string? overridePath = null)
+    {
+        loadedData = null;
+        string savePath = overridePath ?? Path.Combine(ProjectSettings.GlobalizePath("user://saves"), $"session_slot_{slot}.sav");
+
+        // If local save is missing, attempt restoration from Steam Cloud before loading
+        if (!File.Exists(savePath) && !File.Exists(savePath + ".bak"))
+        {
+            TryRestoreSessionFromCloud(slot, overridePath);
+        }
+
+        try
+        {
+            loadedData = SaveCodec.Load(savePath, SaveCodec.DecodeSession, Log.Current);
+            return true;
+        }
+        catch (System.Exception ex) when (ex is SaveCorruptException or FileNotFoundException)
+        {
+            // Primary and .bak failed; attempt restoration from Steam Cloud
+            if (TryRestoreSessionFromCloud(slot, overridePath))
+            {
+                try
+                {
+                    loadedData = SaveCodec.Load(savePath, SaveCodec.DecodeSession, Log.Current);
+                    return true;
+                }
+                catch (System.Exception cloudEx)
+                {
+                    Log.Error("Save", $"Failed loading session '{savePath}' after Steam Cloud restoration.", cloudEx);
+                }
+            }
+            Log.Warn("Save", $"Could not load session '{savePath}': {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>Loads and resumes a saved session, rebinding SimHost, ArenaView, and HudOverlay.</summary>
+    public bool TryResumeSavedSession(int slot = 0, string? overridePath = null)
+    {
+        if (!TryLoadSession(out var data, slot, overridePath) || data == null) return false;
+        _host = SessionSerializer.Restore(data);
+        _simFaulted = false;
+        _lastSavedTier = _host.Singularities.Count > PlayerId ? _host.Singularities[PlayerId].TierIndex : 1;
+        _arena.Init(_host);
+        _hud.Bind(_host, PlayerId);
+        _hud.Camera = _cam;
+        _arena.Capture();
+        SetPhysicsProcess(true);
+        return true;
     }
 
     private InputCmd BuildInput()
