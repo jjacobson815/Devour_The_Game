@@ -105,6 +105,16 @@ public sealed class Singularity
         _statsDirty = true;
     }
 
+    /// <summary>Base mass-gain tapering across Tiers 1-5 (combines with GravityWorld tierTaper to pace runs into 12-15 min).</summary>
+    public static float BaseGainScaleForTier(int tier) => tier switch
+    {
+        1 => 0.43f,
+        2 => 0.42f,
+        3 => 0.40f,
+        4 => 0.39f,
+        _ => 0.38f,
+    };
+
     /// <summary>Recomputes all derived stats from attributes, mutations, cores, mass tier radius and active skills.</summary>
     public void RecomputeStats()
     {
@@ -142,9 +152,10 @@ public sealed class Singularity
         s.InfluenceRadius = (60f + 25f * r) * (1f + 0.12f * inf) * (1f + Mods.InfluenceInc) * Mods.InfluenceMult * (1f + 0.5f * surge);
         s.Softening = 6f + r;
         s.Spin = (12f + 4f * orb + Mods.SpinAdd);
-        s.ShedResist = Math.Min(0.85f, 0.06f * dens + Mods.ShedResistAdd + (carapaceActive ? 0.40f : 0f));
+        s.ShedResist = Math.Min(0.90f, 0.60f + 0.05f * dens + Mods.ShedResistAdd + (carapaceActive ? 0.30f : 0f));
         if (destabActive) s.ShedResist *= 0.5f;
-        s.GainMult = (1f + Mods.GainInc) * Mods.GainMult * (jetActive ? 1.5f : 1f);
+        float baseGain = BaseGainScaleForTier(TierIndex);
+        s.GainMult = baseGain * (1f + Mods.GainInc) * Mods.GainMult * (jetActive ? 1.5f : 1f);
         s.EssenceMult = (1f + Mods.EssenceInc) * Mods.EssenceMult;
         s.CooldownMult = Math.Clamp(1f - Mods.CooldownRed, 0.1f, 2f) * Mods.CooldownMult;
         s.RailDamageMult = (1f + Mods.RailDamageInc) * Mods.RailDamageMult;
@@ -153,7 +164,7 @@ public sealed class Singularity
         s.Agility = 1f / (1f + 0.07f * (r - 1f));
         s.MaxSpeed = (220f + 30f * drift) * (1f + Mods.DriftInc + (atpActive ? 0.30f : 0f)) * Mods.DriftMult * s.Agility;
         s.Accel = 9f * s.Agility;
-        float baseThreshold = 1.2f + 26f * p * p + Mods.ThresholdAdd;
+        float baseThreshold = 2.0f + 14f * p + 16f * p * p + Mods.ThresholdAdd;
         s.PullThreshold = baseThreshold * (jetActive ? 6f : 1f);
     }
 
@@ -268,6 +279,8 @@ public sealed class Singularity
             _statsDirty = true;
             return true;
         }
+        double collapseFloor = Arena.CriticalMassFloor(TierIndex);
+        if (Log10Mass < collapseFloor) Log10Mass = collapseFloor;
         Alive = false;
         return false;
     }

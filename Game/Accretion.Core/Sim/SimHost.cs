@@ -256,6 +256,7 @@ public sealed class SimHost
 
         if (Tick >= 54_000 && !ClimaxActive)
         {
+            ClimaxActive = true;
             bool anyInTier5 = false;
             for (int i = 0; i < Singularities.Count; i++)
                 if (Singularities[i].Alive && Singularities[i].TierIndex == ScaleTiers.MaxTier)
@@ -266,7 +267,6 @@ public sealed class SimHost
                 for (int i = 0; i < Singularities.Count; i++)
                     if (Singularities[i].Alive && Singularities[i].TierIndex > highestTier)
                         highestTier = Singularities[i].TierIndex;
-                ClimaxActive = true;
                 var ca = GetArena(highestTier);
                 if (ca.World.BodyCount > 0)
                 {

@@ -5,6 +5,7 @@ using Accretion.Core.Physics;
 using Accretion.Core.Scale;
 using Accretion.Core.World;
 using NVec2 = System.Numerics.Vector2;
+using NVec3 = System.Numerics.Vector3;
 
 namespace Accretion.Game;
 
@@ -60,6 +61,18 @@ public static class TerrainMeshBuilder
             });
         }
 
+        var barrierMesh = BuildBarrierMesh(world);
+        if (barrierMesh != null)
+        {
+            root.AddChild(new MeshInstance3D
+            {
+                Name = "TerrainBarriers",
+                Mesh = barrierMesh,
+                MaterialOverride = CreateBarrierMaterial(tier),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.On
+            });
+        }
+
         var structuresMesh = BuildRampsAndBridgesMesh(topo);
         if (structuresMesh != null)
         {
@@ -108,6 +121,22 @@ public static class TerrainMeshBuilder
                 mat.SetShaderParameter("rim_color", new Color(0.45f, 0.38f, 0.62f));
                 break;
         }
+        return mat;
+    }
+
+    private static ShaderMaterial CreateBarrierMaterial(int tier)
+    {
+        var mat = CreateTerrainMaterial(tier);
+        mat.RenderPriority = 0;
+        mat.SetShaderParameter("show_walls", true);
+
+        Color wallColor = tier switch
+        {
+            1 => new Color(0.14f, 0.78f, 0.62f, 1.0f),
+            2 => new Color(0.18f, 0.72f, 0.88f, 1.0f),
+            _ => new Color(0.68f, 0.52f, 0.85f, 1.0f)
+        };
+        mat.SetShaderParameter("wall_color", wallColor);
         return mat;
     }
 
@@ -346,6 +375,78 @@ public static class TerrainMeshBuilder
         st.Index();
         return st.Commit();
     }
+
+    public static ArrayMesh? BuildBarrierMesh(GravityWorld world)
+    {
+        var topo = world.Topology;
+        if (topo == null) return null;
+        return BuildBarrierMesh(world.Walls.AsSpan(0, world.WallCount), topo.Elevation);
+    }
+
+    private static ArrayMesh? BuildBarrierMesh(ReadOnlySpan<TerrainWallSegment> walls, ElevationGrid? elevation)
+    {
+        if (TerrainBarrierGeometry.CountRenderableBarriers(walls) == 0)
+        {
+            return null;
+        }
+
+        var st = new SurfaceTool();
+        st.Begin(Mesh.PrimitiveType.Triangles);
+        bool any = false;
+
+        for (int i = 0; i < walls.Length; i++)
+        {
+            ref readonly var wall = ref walls[i];
+            TerrainBarrierGeometry.ComputeBarrierBox(in wall, elevation, out var box);
+            if (!box.Valid) continue;
+
+            Color col = wall.Kind switch
+            {
+                WallKind.SolidBasalt => new Color(0.25f, 0.80f, 0.0f, 0.90f),
+                WallKind.DestructibleCrust => new Color(0.55f, 1.00f, 0.0f, 0.95f),
+                WallKind.SemiPermeableGate => new Color(0.75f, 0.65f, 0.25f, 0.75f),
+                WallKind.ReflectiveCrystal => new Color(0.95f, 1.00f, 0.50f, 1.00f),
+                _ => new Color(0.50f, 0.85f, 0.0f, 0.90f)
+            };
+
+            Vector3 t0L = ToGodot(box.Top0L);
+            Vector3 t0R = ToGodot(box.Top0R);
+            Vector3 t1L = ToGodot(box.Top1L);
+            Vector3 t1R = ToGodot(box.Top1R);
+            Vector3 b0L = ToGodot(box.Bot0L);
+            Vector3 b0R = ToGodot(box.Bot0R);
+            Vector3 b1L = ToGodot(box.Bot1L);
+            Vector3 b1R = ToGodot(box.Bot1R);
+
+            EmitBarrierQuad(st, t0L, t1L, t1R, t0R, ToGodot(box.NormalTop), col, 1f, 1f, 1f, 1f);
+            EmitBarrierQuad(st, t0L, b0L, b1L, t1L, ToGodot(box.NormalLeft), col, 1f, 0f, 0f, 1f);
+            EmitBarrierQuad(st, t1R, b1R, b0R, t0R, ToGodot(box.NormalRight), col, 1f, 0f, 0f, 1f);
+            EmitBarrierQuad(st, t0R, b0R, b0L, t0L, ToGodot(box.NormalFront), col, 1f, 0f, 0f, 1f);
+            EmitBarrierQuad(st, t1L, b1L, b1R, t1R, ToGodot(box.NormalBack), col, 1f, 0f, 0f, 1f);
+            any = true;
+        }
+
+        if (!any) return null;
+        st.Index();
+        return st.Commit();
+    }
+
+    private static void EmitBarrierQuad(
+        SurfaceTool st,
+        Vector3 a, Vector3 b, Vector3 c, Vector3 d,
+        Vector3 normal, Color col,
+        float va, float vb, float vc, float vd)
+    {
+        st.SetColor(col); st.SetNormal(normal); st.SetUV(new Vector2(0f, va)); st.AddVertex(a);
+        st.SetColor(col); st.SetNormal(normal); st.SetUV(new Vector2(0f, vb)); st.AddVertex(b);
+        st.SetColor(col); st.SetNormal(normal); st.SetUV(new Vector2(1f, vc)); st.AddVertex(c);
+
+        st.SetColor(col); st.SetNormal(normal); st.SetUV(new Vector2(0f, va)); st.AddVertex(a);
+        st.SetColor(col); st.SetNormal(normal); st.SetUV(new Vector2(1f, vc)); st.AddVertex(c);
+        st.SetColor(col); st.SetNormal(normal); st.SetUV(new Vector2(1f, vd)); st.AddVertex(d);
+    }
+
+    private static Vector3 ToGodot(NVec3 v) => new(v.X, v.Y, v.Z);
 
     private static ArrayMesh? BuildRampsAndBridgesMesh(BiomeTopology topo)
     {

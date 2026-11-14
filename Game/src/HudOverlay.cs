@@ -659,14 +659,19 @@ public partial class HudOverlay : CanvasLayer
         _massBar.OffsetTop = -28;
         _massBar.OffsetBottom = -2;
         _massBar.AddThemeStyleboxOverride("background", BuildBarStyle(new Color(0.02f, 0.06f, 0.12f, 0.88f), new Color(0.25f, 0.88f, 1.0f, 0.90f), 1, 4));
-        _massBar.AddThemeStyleboxOverride("fill", BuildBarStyle(new Color(0.0f, 0.90f, 1.0f, 0.96f), Colors.Transparent, 0, 3));
+        _massBar.AddThemeStyleboxOverride("fill", BuildBarStyle(new Color(0.04f, 0.52f, 0.72f, 0.94f), Colors.Transparent, 0, 3));
         dockRoot.AddChild(_massBar);
 
-        _massBarLabel = MakeLabel("MASS: 5.42e26 kg / 10.0e26 kg (NEXT EVOLUTION)", 14, 3);
+        _massBarLabel = MakeLabel("MASS: 5.42e26 kg / 10.0e26 kg (NEXT EVOLUTION)", 14, 2);
         _massBarLabel.HorizontalAlignment = HorizontalAlignment.Center;
         _massBarLabel.VerticalAlignment = VerticalAlignment.Center;
         _massBarLabel.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         _massBarLabel.AddThemeColorOverride("font_color", Colors.White);
+        _massBarLabel.AddThemeColorOverride("font_outline_color", new Color(0f, 0f, 0f, 0.95f));
+        _massBarLabel.AddThemeConstantOverride("outline_size", 2);
+        _massBarLabel.AddThemeColorOverride("font_shadow_color", new Color(0f, 0f, 0f, 0.85f));
+        _massBarLabel.AddThemeConstantOverride("shadow_offset_x", 1);
+        _massBarLabel.AddThemeConstantOverride("shadow_offset_y", 1);
         _massBar.AddChild(_massBarLabel);
 
         // Compact 3-Card Mutation Draft Selector above the Skill Dock
@@ -851,23 +856,23 @@ public partial class HudOverlay : CanvasLayer
         return RivalNames[Math.Clamp(rivalIdx, 0, RivalNames.Length - 1)];
     }
 
-    private static string TierClassTitle(int tier) => tier switch
+    private readonly record struct TierHudMeta(string ClassTitle, string ObjectiveDevour, string NextShortTitle);
+
+    private static readonly TierHudMeta[] TierMetaTable =
     {
-        1 => "Cellular Class",
-        2 => "Abyssal Class",
-        3 => "Planetary Class",
-        4 => "Stellar Class",
-        _ => "Supermassive Class",
+        new("Cellular Class", "DEVOUR CELLULAR MATRIX", "ABYSSAL"),
+        new("Abyssal Class", "DEVOUR ABYSSAL BIOSPHERE", "PLANETARY"),
+        new("Planetary Class", "DEVOUR HELIX ASTEROID BELT", "STELLAR"),
+        new("Stellar Class", "DEVOUR STELLAR CORONA", "SUPERMASSIVE"),
+        new("Supermassive Class", "DEVOUR GALACTIC CORE", "GREAT ATTRACTOR"),
     };
 
-    private static string NextTierShortTitle(int tier) => tier switch
-    {
-        1 => "ABYSSAL",
-        2 => "PLANETARY",
-        3 => "STELLAR",
-        4 => "SUPERMASSIVE",
-        _ => "GREAT ATTRACTOR",
-    };
+    private static TierHudMeta GetTierMeta(int tier) =>
+        TierMetaTable[Math.Clamp(tier, ScaleTiers.MinTier, ScaleTiers.MaxTier) - 1];
+
+    public static string TierClassTitle(int tier) => GetTierMeta(tier).ClassTitle;
+
+    private static string NextTierShortTitle(int tier) => GetTierMeta(tier).NextShortTitle;
 
     private static string FormatScientificKg(int tier, double log10Mass, float progress, bool raw, bool twoDecimals)
     {
@@ -1238,26 +1243,22 @@ public partial class HudOverlay : CanvasLayer
         if (objHash != _lastObjBucket)
         {
             _lastObjBucket = objHash;
+            var meta = GetTierMeta(player.TierIndex);
+            _objLabels[0].Text = $"- {meta.ObjectiveDevour} ({pct}% Completed)";
             if (player.TierIndex == 1)
             {
-                _objLabels[0].Text = $"- DEVOUR CELLULAR MATRIX ({pct}% Completed)";
                 _objLabels[1].Text = showMitoticBossRow ? "- ESCAPE MITOTIC LEVIATHAN" : "- ABSORB MITOTIC DAUGHTERS";
-                _objLabels[2].Text = $"- EVOLVE TO {NextTierShortTitle(player.TierIndex)} TIER";
+            }
+            else if (topRivalId >= 0)
+            {
+                string rivalUpper = SingularityDisplayName(topRivalId, _playerId).ToUpperInvariant();
+                _objLabels[1].Text = $"- SURPASS {rivalUpper}";
             }
             else
             {
-                _objLabels[0].Text = $"- DEVOUR HELIX ASTEROID BELT ({pct}% Completed)";
-                if (topRivalId >= 0)
-                {
-                    string rivalUpper = SingularityDisplayName(topRivalId, _playerId).ToUpperInvariant();
-                    _objLabels[1].Text = $"- SURPASS {rivalUpper}";
-                }
-                else
-                {
-                    _objLabels[1].Text = "- ELIMINATE ALL SECTOR RIVALS";
-                }
-                _objLabels[2].Text = $"- EVOLVE TO {NextTierShortTitle(player.TierIndex)} TIER";
+                _objLabels[1].Text = "- ELIMINATE ALL SECTOR RIVALS";
             }
+            _objLabels[2].Text = $"- EVOLVE TO {meta.NextShortTitle} TIER";
         }
     }
 

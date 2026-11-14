@@ -405,7 +405,7 @@ public partial class GameRoot : Node3D
         await WaitPhysicsTicksAsync(18);
         _hud.ClearNotification();
         _hud.ClearCombatText();
-        _hud.PushSystemLog($"[System] SingularityPrime has reached {TierClassTitleForLog(4)}!", new Color(0.86f, 0.94f, 1.0f));
+        _hud.PushSystemLog($"[System] SingularityPrime has reached {HudOverlay.TierClassTitle(4)}!", new Color(0.86f, 0.94f, 1.0f));
         _hud.PushSystemLog("VoidSeeker: Get away from my star system!", new Color(0.45f, 0.85f, 1.0f));
         _hud.PushSystemLog("[System] Collapse imminent in Sector 4", new Color(1.0f, 0.36f, 0.30f));
         SpawnPreviewCombatPopups();
@@ -686,7 +686,7 @@ public partial class GameRoot : Node3D
         }
         else
         {
-            _hud.PushSystemLog($"[System] SingularityPrime has reached {TierClassTitleForLog(targetTier)}!", new Color(0.86f, 0.94f, 1.0f));
+            _hud.PushSystemLog($"[System] SingularityPrime has reached {HudOverlay.TierClassTitle(targetTier)}!", new Color(0.86f, 0.94f, 1.0f));
             if (dualDuel)
             {
                 _hud.PushSystemLog("VoidSeeker: Get away from my star system!", new Color(0.45f, 0.85f, 1.0f));
@@ -705,15 +705,6 @@ public partial class GameRoot : Node3D
         _hud.SpawnCombatText(playerPos + new System.Numerics.Vector2(h * 1.9f, -h * 0.2f), "+4.2e18 Tons\n+Mass Absorbed", new Color(0.96f, 0.98f, 1.0f), 15);
         _hud.SpawnCombatText(playerPos + new System.Numerics.Vector2(h * 2.2f, h * 2.1f), "GRAVITY CRIT!", new Color(1.0f, 0.84f, 0.32f), 20);
     }
-
-    private static string TierClassTitleForLog(int tier) => tier switch
-    {
-        1 => "Cellular Class",
-        2 => "Abyssal Class",
-        3 => "Planetary Class",
-        4 => "Stellar Class",
-        _ => "Supermassive Class",
-    };
 
     /// <summary>Handles in-run input events forwarded by <see cref="InRunState"/>.</summary>
     public void HandleRunInput(InputEvent e)
@@ -803,7 +794,7 @@ public partial class GameRoot : Node3D
             int curTier = _host.Singularities[PlayerId].TierIndex;
             int nextTier = curTier >= ScaleTiers.MaxTier ? ScaleTiers.MinTier : curTier + 1;
             SetupTierPreview(nextTier, dualDuel: true);
-            _hud.ShowNotification($"PREVIEW TIER {nextTier}: {TierClassTitleForLog(nextTier)}", 2.0);
+            _hud.ShowNotification($"PREVIEW TIER {nextTier}: {HudOverlay.TierClassTitle(nextTier)}", 2.0);
         }
         else if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F8 })
         {

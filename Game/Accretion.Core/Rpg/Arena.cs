@@ -25,7 +25,12 @@ public readonly record struct DamagePayload(int SourceId, int TargetId, double M
 public sealed class Arena
 {
     public const int MaxMembers = GravityWorld.MaxAttractors;
-    public const double CriticalMassMargin = 0.15; // fraction of a tier band below the floor => collapse
+    public const double CriticalMassMargin = 0.20; // fraction of a tier band below the floor => collapse
+    public const double EssenceGainScale = 0.22; // paces Dark Essence level-ups across a 12-15 min run
+
+    /// <summary>Minimum Log10Mass before a singularity in <paramref name="tier"/> collapses.</summary>
+    public static double CriticalMassFloor(int tier) =>
+        ScaleTiers.FloorLog10Mass(tier) - CriticalMassMargin * ScaleTiers.DecadesPerTier;
 
     public readonly int TierIndex;
     public readonly ulong WorldSeed;
@@ -167,7 +172,7 @@ public sealed class Arena
             ref var at = ref World.Attractors[i];
             s.PhaseParryTicks = at.PhaseParryTicks;
             s.Log10Mass = Math.Min(at.Log10Mass, ScaleTiers.FloorLog10Mass(ScaleTiers.MaxTier) + ScaleTiers.DecadesPerTier);
-            s.AddEssence(at.DarkEssence);
+            s.AddEssence(at.DarkEssence * EssenceGainScale);
             at.DarkEssence = 0;
             if (Brains[i] is { } rb && s.DraftOpen) rb.DraftPick(s);
             if (s.Log10Mass < ScaleTiers.FloorLog10Mass(TierIndex) - CriticalMassMargin * ScaleTiers.DecadesPerTier) Collapse(i, s);
@@ -301,7 +306,7 @@ public sealed class Arena
                 else
                 {
                     s.Log10Mass = at.Log10Mass;
-                    s.AddEssence(at.DarkEssence);
+                    s.AddEssence(at.DarkEssence * EssenceGainScale);
                     at.DarkEssence = 0;
                 }
                 break;
@@ -415,7 +420,11 @@ public sealed class Arena
                 }
             }
         }
-        else World.Attractors[i].Active = 0;
+        else
+        {
+            World.Attractors[i].Log10Mass = s.Log10Mass;
+            World.Attractors[i].Active = 0;
+        }
     }
 
     /// <summary>Singularity vs singularity: a sufficiently larger horizon devours the smaller (Tier 1-2 grace respawn, Tier 3+ sudden death).</summary>

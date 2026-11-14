@@ -7,6 +7,8 @@ uniform vec3 albedo_floor : source_color = vec3(0.08, 0.14, 0.16);
 uniform vec3 albedo_cliff : source_color = vec3(0.05, 0.07, 0.10);
 uniform vec3 albedo_path : source_color = vec3(0.16, 0.22, 0.24);
 uniform vec3 rim_color : source_color = vec3(0.22, 0.55, 0.52);
+uniform bool show_walls = false;
+uniform vec4 wall_color : source_color = vec4(0.18, 0.72, 0.88, 1.0);
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
@@ -134,9 +136,28 @@ void fragment() {
 	vec3 view_grad = (VIEW_MATRIX * vec4(world_grad * bump_strength, 0.0)).xyz;
 	NORMAL = normalize(NORMAL + view_grad);
 
-	ALBEDO = base_col;
-	ROUGHNESS = mix(mix(0.68, 0.45, path_w), 0.85, cliff_w);
-	METALLIC = 0.06;
-	SPECULAR = mix(0.35, 0.55, path_w);
-	EMISSION = emissive_veins;
+	if (show_walls) {
+		float v_height = clamp(UV.y, 0.0, 1.0);
+		float crest_glow = smoothstep(0.60, 1.0, v_height);
+		float fresnel = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 2.2);
+		vec3 wall_base = mix(albedo_cliff * 0.85, wall_color.rgb, 0.45 + 0.55 * v_height);
+		wall_base *= (0.78 + 0.36 * strata) * (0.82 + 0.36 * detail);
+		wall_base = mix(wall_base, rim_color * 1.25, crest_glow * 0.55);
+
+		float wall_rim = clamp(crest_glow * 0.85 + fresnel * 0.55, 0.0, 1.0) * max(rim_w, 0.5);
+		vec3 wall_emission = mix(wall_color.rgb, tier_color, 0.45) * (wall_rim * 0.95 + vein_ridge * 0.35);
+
+		ALBEDO = wall_base;
+		ROUGHNESS = mix(0.75, 0.32, crest_glow);
+		METALLIC = 0.12;
+		SPECULAR = 0.55;
+		EMISSION = wall_emission;
+		ALPHA = wall_color.a;
+	} else {
+		ALBEDO = base_col;
+		ROUGHNESS = mix(mix(0.68, 0.45, path_w), 0.85, cliff_w);
+		METALLIC = 0.06;
+		SPECULAR = mix(0.35, 0.55, path_w);
+		EMISSION = emissive_veins;
+	}
 }

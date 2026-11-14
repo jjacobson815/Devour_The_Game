@@ -110,11 +110,46 @@ public sealed class BiomeTopology
     public readonly TerrainBridge[] Bridges = new TerrainBridge[16];
     public int BridgeCount;
     public readonly ElevationGrid Elevation = new();
+    public int BarrierRevision { get; private set; }
 
     public BiomeTopology(int tierIndex, SpawnEntity[] entities)
     {
         TierIndex = tierIndex;
         Entities = entities;
+    }
+
+    /// <summary>
+    /// Marks the wall segment at <paramref name="index"/> as broken and increments
+    /// <see cref="BarrierRevision"/> only when the segment transitions from unbroken to broken.
+    /// </summary>
+    public bool BreakWall(int index)
+    {
+        if ((uint)index >= (uint)WallCount) return false;
+        ref var wall = ref Walls[index];
+        if (wall.Broken != 0) return false;
+        wall.Broken = 1;
+        BarrierRevision++;
+        return true;
+    }
+
+    /// <summary>
+    /// Synchronizes broken wall flags from a simulation wall buffer without heap allocations,
+    /// incrementing <see cref="BarrierRevision"/> only for segments that newly transition to broken.
+    /// </summary>
+    public int SyncBrokenWalls(ReadOnlySpan<TerrainWallSegment> sourceWalls)
+    {
+        int count = Math.Min(WallCount, sourceWalls.Length);
+        int transitioned = 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (sourceWalls[i].Broken != 0 && Walls[i].Broken == 0)
+            {
+                Walls[i].Broken = 1;
+                BarrierRevision++;
+                transitioned++;
+            }
+        }
+        return transitioned;
     }
 }
 

@@ -18,6 +18,8 @@ public sealed class RivalBrain
     private readonly int[] _buf = new int[4000];
     private Vector2 _wander;
     private Vector2 _bossAvoidPos;
+    private Vector2 _lastCheckPos;
+    private int _stuckCount;
     private bool _hasBossAvoid;
     private int _nextPlan;
     public enum Mode : byte { Farm, Hunt, Flee, ApexContest }
@@ -175,6 +177,12 @@ public sealed class RivalBrain
         if (arena.Tick >= _nextPlan)
         {
             _nextPlan = (int)arena.Tick + 20;
+            if (Vector2.DistanceSquared(_lastCheckPos, me.Position) < 25f)
+                _stuckCount++;
+            else
+                _stuckCount = 0;
+            _lastCheckPos = me.Position;
+
             int n = world.Grid.Query(me.Position, 260f, _buf);
             float bestD = float.MaxValue; int near = 0, big = 0;
             _hasBossAvoid = false;
@@ -182,6 +190,7 @@ public sealed class RivalBrain
             for (int k = 0; k < n; k++)
             {
                 ref var b = ref world.Bodies[_buf[k]];
+                if (b.Alive == 0 || b.OrbitState != 0) continue;
                 if (b.MassResistance > me.PullThreshold)
                 {
                     if (b.VisualType == BioVisual.MitoticLeviathan && me.PullThreshold * 6f < b.MassResistance)
@@ -196,8 +205,11 @@ public sealed class RivalBrain
                 float d = Vector2.DistanceSquared(b.Position, me.Position);
                 if (d < bestD) { bestD = d; _wander = b.Position; }
             }
-            if (near == 0 && (Vector2.DistanceSquared(_wander, me.Position) < 400f || _rng.NextFloat() < 0.1f))
+            if (_stuckCount >= 3 || (near == 0 && (Vector2.DistanceSquared(_wander, me.Position) < 400f || _rng.NextFloat() < 0.1f)))
+            {
                 _wander = new Vector2(_rng.Range(-900, 900), _rng.Range(-900, 900));
+                _stuckCount = 0;
+            }
             _lastNear = near; _lastBig = big;
         }
         Vector2 move = Norm(_wander - me.Position);

@@ -108,3 +108,20 @@ With Milestone 1 (`M1.1–M1.9`) verified at 44/44 unit tests and zero per-tick 
 - **dotnet test (Debug)**: Passed (59 passed, 0 failed).
 - **dotnet test (Release)**: Passed (59 passed, 0 failed).
 - **Headless Smoke Test**: Passed (`SMOKE OK ticks=600 tier=1 mass=-11.247 level=7 consumed=525`).
+
+---
+
+## M2.7 Terrain Barriers, Dynamic Fracture & Tier 2 Spec Sync
+
+### Completed & Synced Deliverables
+- **Visible 3D Terrain Barriers (`Game/Accretion.Core/World/TerrainBarrierGeometry.cs`, `Game/src/TerrainMeshBuilder.cs`, `Game/shaders/terrain_arpg.gdshader`)**:
+  - Extracted allocation-free 3D barrier box geometry into `TerrainBarrierGeometry` (`CountRenderableBarriers`, `ComputeBarrierBox`, `BarrierBox3D`) shared between Godot mesh generation and xUnit tests (`Game/Accretion.Tests/TerrainBarrierMeshTests.cs`).
+  - Wired `TerrainMeshBuilder.CreateBarrierMaterial(int tier)` with `RenderPriority = 0`, `show_walls = true`, and tier-tinted `wall_color` uniforms.
+  - Added `show_walls` / `wall_color` branch in `terrain_arpg.gdshader` with crest glow, fresnel rim, stratified rock/coral shading, and emissive veins.
+- **Dynamic Barrier Fracture & Revision Tracking (`Game/Accretion.Core/Physics/GravityWorld.cs`, `Game/src/ArenaView.cs`)**:
+  - `GravityWorld` tracks wall/barrier fractures (`ShatterWall`, `TriggerCavitationDash` setting `Broken = 1` and emitting `PhysEventKind.WallShattered`) and exposes revision state so `ArenaView` (`Layer.TerrainRoot`) can synchronize and rebuild barrier visuals dynamically when destructible walls shatter.
+- **Tier 2 Abyssal Biosphere Spec Alignment (`docs/superpowers/specs/2026-11-09-tier2-abyssal-biosphere-design.md`, `Game/Accretion.Core/`)**:
+  - Aligned Tier 2 macro-biological scale and Apex Boss naming (**Abyssal Behemoth / Probe** — giant deep-sea organism & first automated containment drone) between the Milestone 4 design spec and `Accretion.Core` (`ScaleTiers.Names[2]`, `ScaleTiers.ApexNames[2]`, `AbyssalVisual.AbyssalBehemoth`, `AbyssalVisual.ContainmentDrone`, and two-phase encounter logic in `GravityWorld.cs`).
+- **Updated Verification Baseline & Walkthrough (`docs/walkthrough.md`)**:
+  - Expanded core simulation and barrier mesh test coverage to **100+ passing unit tests across Debug and Release**.
+  - Added `docs/walkthrough.md` summarizing M2/M2.5 architectural, visual, and verification milestones.

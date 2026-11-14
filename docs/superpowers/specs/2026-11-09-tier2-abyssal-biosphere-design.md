@@ -1,6 +1,8 @@
 # Milestone 4 Design Spec: Tier 2 Level Design Overhaul ("Abyssal Biosphere")
 
 > **Target Scale Tier:** Tier 2 (`ScaleTiers.WorldExtent = 1200f` / `[-1200, 1200]^2` oceanic coordinate space)  
+> **Macro-Biological Scale:** Abyssal Biosphere — Bioluminescent plankton, deep-sea arthropods, coral structures, school swarms, abyssal predators.  
+> **Apex Boss:** Abyssal Behemoth / Probe (giant deep-sea organism & first automated containment drone).  
 > **Status:** Approved Spec (Post Builder-Check Hardening)  
 > **Architecture Approach:** Approach 1 (Core-First Phased Architecture)  
 > **Execution Model Target:** Gemini 3.8 Flash (High) — Spec optimized with fully inlined formulas, exact method signatures, and strict file boundaries to conserve weekly Argon quota (5% remaining).
@@ -15,7 +17,7 @@ Tier 2 represents the jump from microscopic cytology to **macroscopic sub-oceani
 1. **Topographical Level Design:** A deep serpentine bathymetric trench flanked by vertical coral shelf walls and active hydrothermal chimney fields.
 2. **Hydrodynamic Environmental Physics:** Buoyant, high-velocity thermal vent plumes that fling matter and singularities, paired with rigid calcareous coral barriers that bounce singularities until shattered into orbiting projectile shrapnel.
 3. **Macro-Biological Fauna:** Dense schooling krill swarms moving in coordinated streams for high-volume feeding satisfaction, heavy armored isopods that yield defensive carapace plating, drifting stinging siphonophores, and vent-erupted pyrite nuggets.
-4. **Lore-Escalating Apex Boss:** A two-phase encounter where the organic **Abyssal Behemoth** (fixed 80f mass with cavitation maw pull and periodic acoustic shockwaves) is stripped of its carapace, exposing an ancient synthetic **Abyssal Containment Drone** that deploys magnetic stabilizer tethers (narratively bridging Tier 2 into Tier 3's Planetary Aegis Grid).
+4. **Lore-Escalating Apex Boss:** **Abyssal Behemoth / Probe (giant deep-sea organism & first automated containment drone)** — a two-phase encounter where the organic **Abyssal Behemoth** (fixed 80f mass with cavitation maw pull and periodic acoustic shockwaves) is stripped of its carapace, exposing an ancient synthetic **Abyssal Containment Drone** that deploys magnetic stabilizer tethers (narratively bridging Tier 2 into Tier 3's Planetary Aegis Grid).
 5. **Sonar Acoustics & Bathymetric HUD:** Transforming the minimap into an acoustic sonar screen displaying depth isolines, thermal chimney signatures, and acoustic sonar pings.
 6. **Signature ARPG Relic:** The **Hadal Cavitation Core**, causing the Rail-Slingshot dash ability to emit hydro-acoustic shockwaves that pierce dense clusters and shatter obstacles.
 

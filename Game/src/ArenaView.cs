@@ -30,6 +30,9 @@ public partial class ArenaView : Node3D
         public MeshInstance3D Plane = null!;
         public MultiMeshBridge Bridge = null!;
         public ShaderMaterial Material = null!;
+        public Node3D? TerrainRoot;
+        public MeshInstance3D? TerrainBarriers;
+        public int BarrierRevision = -1;
     }
 
     [Export] public PackedScene? SingularityScene;
@@ -143,6 +146,14 @@ public partial class ArenaView : Node3D
         l.Bridge = new MultiMeshBridge();
         l.Root.AddChild(l.Bridge);
         l.Bridge.Bind(world, TierColors[tier], "res://shaders/matter_disc.gdshader");
+        if (world.Topology != null)
+        {
+            world.Topology.SyncBrokenWalls(world.Walls.AsSpan(0, world.WallCount));
+            l.TerrainRoot = TerrainMeshBuilder.Build(world, tier);
+            l.TerrainBarriers = l.TerrainRoot.GetNodeOrNull<MeshInstance3D>("TerrainBarriers");
+            l.BarrierRevision = world.Topology.BarrierRevision;
+            l.Root.AddChild(l.TerrainRoot);
+        }
         _layers[tier] = l;
         return l;
     }
@@ -209,11 +220,26 @@ public partial class ArenaView : Node3D
             int tier = focusTier - k;
             if (tier < ScaleTiers.MinTier) continue;
             var layer = EnsureLayer(tier);
+            var world = _host.GetArena(tier).World;
+            var topo = world.Topology;
+            if (topo != null)
+            {
+                topo.SyncBrokenWalls(world.Walls.AsSpan(0, world.WallCount));
+                if (layer.BarrierRevision != topo.BarrierRevision)
+                {
+                    layer.BarrierRevision = topo.BarrierRevision;
+                    if (layer.TerrainBarriers != null && GodotObject.IsInstanceValid(layer.TerrainBarriers))
+                    {
+                        layer.TerrainBarriers.Mesh = TerrainMeshBuilder.BuildBarrierMesh(world);
+                    }
+                }
+            }
             float sc = ScaleRebaser.BackgroundScale(focusTier, tier);
             layer.Root.Scale = new Vector3(sc, 1f, sc);
             layer.Root.Position = new Vector3(0, ScaleRebaser.BackgroundDepth(focusTier, tier, LayerSpacing), 0);
             float layerAlpha = k == 0 ? 1.0f : 0.04f;
             layer.Plane.Visible = (k == 0);
+            if (layer.TerrainRoot != null) layer.TerrainRoot.Visible = (k == 0);
             layer.Material.SetShaderParameter("layer_alpha", layerAlpha);
             layer.Material.SetShaderParameter("tier_index", (float)tier);
             layer.Material.SetShaderParameter("focus", new Vector2(FocusPos.X * sc, FocusPos.Y * sc));
