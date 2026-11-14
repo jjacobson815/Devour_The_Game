@@ -17,6 +17,8 @@ public sealed class RivalBrain
     private DetRng _rng;
     private readonly int[] _buf = new int[4000];
     private Vector2 _wander;
+    private Vector2 _bossAvoidPos;
+    private bool _hasBossAvoid;
     private int _nextPlan;
     public enum Mode : byte { Farm, Hunt, Flee, ApexContest }
     public Mode Current;
@@ -65,7 +67,7 @@ public sealed class RivalBrain
             float d = Vector2.Distance(me.Position, world.Attractors[j].Position);
             double diff = arena.Members[j].Log10Mass - _self.Log10Mass;
             if (diff >= Singularity.MinMassMarginDecades && d < FleeRange * (1f + (float)diff) && d < threatD) { threat = j; threatD = d; }
-        else if ((arena.TierIndex > 1 || arena.Tick >= Tier1HuntGraceTicks) && diff <= -Singularity.MinMassMarginDecades && d < HuntRange && d < preyD) { prey = j; preyD = d; }
+            else if ((arena.TierIndex > 1 || arena.Tick >= Tier1HuntGraceTicks) && diff <= -Singularity.MinMassMarginDecades && d < HuntRange && d < preyD) { prey = j; preyD = d; }
         }
 
         if (threat >= 0)
@@ -175,11 +177,18 @@ public sealed class RivalBrain
             _nextPlan = (int)arena.Tick + 20;
             int n = world.Grid.Query(me.Position, 260f, _buf);
             float bestD = float.MaxValue; int near = 0, big = 0;
+            _hasBossAvoid = false;
+            float bestBossD = 240f * 240f;
             for (int k = 0; k < n; k++)
             {
                 ref var b = ref world.Bodies[_buf[k]];
                 if (b.MassResistance > me.PullThreshold)
                 {
+                    if (b.VisualType == BioVisual.MitoticLeviathan && me.PullThreshold * 6f < b.MassResistance)
+                    {
+                        float bd = Vector2.DistanceSquared(b.Position, me.Position);
+                        if (bd < bestBossD) { bestBossD = bd; _bossAvoidPos = b.Position; _hasBossAvoid = true; }
+                    }
                     if (b.Class == BodyClass.Hazard || b.Class == BodyClass.Apex) { if (me.PullThreshold * 6f >= b.MassResistance) big++; }
                     continue;
                 }
@@ -192,6 +201,18 @@ public sealed class RivalBrain
             _lastNear = near; _lastBig = big;
         }
         Vector2 move = Norm(_wander - me.Position);
+        if (_hasBossAvoid)
+        {
+            // Flee & out-orbit around Mitotic Leviathan pseudopodia engulfment reach
+            Vector2 away = me.Position - _bossAvoidPos;
+            float awayLen = away.Length();
+            if (awayLen > 1e-4f && awayLen < 240f)
+            {
+                Vector2 radial = away / awayLen;
+                Vector2 tangent = new(-radial.Y, radial.X);
+                move = Norm(move * 0.25f + radial * 0.65f + tangent * 0.75f);
+            }
+        }
         if (_lastNear >= 12 && _self.Cooldowns[1] == 0) cmd.Buttons |= InputCmd.BtnPrimary;
         if (_lastBig > 0 && _self.Progress > 0.6f && _self.Cooldowns[3] == 0) cmd.Buttons |= InputCmd.BtnUltimate;
         cmd.Move = move; cmd.Aim = move;

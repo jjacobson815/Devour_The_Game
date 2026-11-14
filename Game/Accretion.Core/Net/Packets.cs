@@ -6,7 +6,15 @@ using Accretion.Core.Scale;
 
 namespace Accretion.Core.Net;
 
-public enum PacketType : byte { InputCmd = 1, Snapshot = 2, ConsumeDelta = 3, SkillCast = 4 }
+public enum PacketType : byte { InputCmd = 1, Snapshot = 2, ConsumeDelta = 3, SkillCast = 4, AmbientSync = 5 }
+
+public struct AmbientBodySync
+{
+    public uint EntityId;
+    public Vector2 Pos;
+    public Vector2 Vel;
+    public byte OrbitState;
+}
 
 /// <summary>Per-singularity state broadcast by the host at 30 Hz (TierIndex, Pos, Vel, Mass, ActiveSkillFlags).</summary>
 public struct SingularitySnapshot
@@ -34,6 +42,7 @@ public static class PacketCodec
     public const int SnapshotEntrySize = 1 + 1 + 16 + 8 + 2;
     public const int ConsumeEntrySize = 5;
     public const int SkillEntrySize = 4 + 1 + 1 + 8;
+    public const int AmbientEntrySize = 4 + 8 + 8 + 1;
     public const int MaxPacket = 1200; // safe MTU for ISteamNetworkingSockets unreliable messages
 
     public static int WriteInput(Span<byte> d, in InputCmd c)
@@ -329,6 +338,65 @@ public static class PacketCodec
 
     public static bool TryReadSkills(ReadOnlySpan<byte> d, Span<SkillCastEvent> items, out int count, ILog? log = null)
         => TryDecodeSkills(d, items, out count, log);
+
+    public static int WriteAmbientSync(Span<byte> d, uint tick, ReadOnlySpan<AmbientBodySync> items)
+    {
+        int required = 6 + items.Length * AmbientEntrySize;
+        if (d.Length < required) throw new ArgumentException("Buffer too small", nameof(d));
+        d[0] = (byte)PacketType.AmbientSync;
+        BinaryPrimitives.WriteUInt32LittleEndian(d[1..], tick);
+        d[5] = (byte)items.Length;
+        int o = 6;
+        foreach (var b in items)
+        {
+            BinaryPrimitives.WriteUInt32LittleEndian(d[o..], b.EntityId); o += 4;
+            WriteV(d[o..], b.Pos); o += 8;
+            WriteV(d[o..], b.Vel); o += 8;
+            d[o++] = b.OrbitState;
+        }
+        return o;
+    }
+
+    public static bool TryDecodeAmbientSync(ReadOnlySpan<byte> d, Span<AmbientBodySync> items, out uint tick, out int count, ILog? log = null)
+    {
+        var logger = log ?? Log.Current;
+        tick = 0; count = 0;
+        if (d.Length < 6 || d.Length > MaxPacket)
+        {
+            logger.Warn("Net", $"Rejected AmbientSync packet: invalid length {d.Length}.");
+            return false;
+        }
+        if (d[0] != (byte)PacketType.AmbientSync)
+        {
+            logger.Warn("Net", $"Rejected AmbientSync packet: unexpected packet type 0x{d[0]:X2}.");
+            return false;
+        }
+        tick = BinaryPrimitives.ReadUInt32LittleEndian(d[1..]);
+        int declared = d[5];
+        int required = 6 + declared * AmbientEntrySize;
+        if (d.Length < required || items.Length < declared)
+        {
+            logger.Warn("Net", $"Rejected AmbientSync packet: truncated/overflow (len={d.Length}, required={required}, cap={items.Length}, declared={declared}).");
+            return false;
+        }
+        int o = 6;
+        for (int i = 0; i < declared; i++)
+        {
+            uint id = BinaryPrimitives.ReadUInt32LittleEndian(d[o..]); o += 4;
+            Vector2 pos = ReadV(d[o..]); o += 8;
+            Vector2 vel = ReadV(d[o..]); o += 8;
+            byte orb = d[o++];
+            if (!IsFinite(pos) || !IsFinite(vel))
+            {
+                logger.Warn("Net", $"Rejected AmbientSync packet: non-finite vector for entity 0x{id:X8}.", tick: tick);
+                count = 0;
+                return false;
+            }
+            items[i] = new AmbientBodySync { EntityId = id, Pos = pos, Vel = vel, OrbitState = orb };
+        }
+        count = declared;
+        return true;
+    }
 
     private static bool IsFinite(Vector2 v) => float.IsFinite(v.X) && float.IsFinite(v.Y);
 

@@ -16,6 +16,8 @@ public struct DerivedStats
 public sealed class Singularity
 {
     public const double MinMassMarginDecades = 0.08;
+    public const float MitoticLeviathanMassPg = 450.0f;
+    public const float Tier1MaxMassPg = 100.0f;
     public readonly int Id;
     public readonly bool IsRival;
     public Archetype Archetype;
@@ -29,25 +31,36 @@ public sealed class Singularity
     public readonly int[] Cooldowns = new int[Defs.SkillSlots];
     public int SurgeTicks, JetTicks, AtpSurgeTicks, CarapaceTicks;
     public int IsolationTicks;
+    public ushort PrevButtons;
+    public int PhaseParryTicks;
+    public Vector2 LanceDir = new(1, 0);
+    public int DestabilizedTicks; // Applied for 45 ticks if Implosion Pulse is cast with 0 orbiting/nearby bodies
     public uint MutationMask;
     public readonly int[] CoreSockets = { -1, -1, -1 };
     public int CoreWrite;
     public int PendingDrafts;
     public bool DraftOpen;
     public readonly int[] DraftChoices = new int[3];
+    public const int RequiredStabilizationTicks = 180;
     public bool AscendPending;
+    public bool ApexConsumedInTier;
+    public int StabilizationTicks;
     public int Kills;
     public int ConsumedCount;
+    public byte SynergyFlags;
     public DerivedStats Stats;
     public Mods Mods = Mods.Identity;
     private ulong _draftSeed;
     private bool _statsDirty = true;
+
+    public bool HasSynergy(MutationTag tag) => (SynergyFlags & (1 << (int)tag)) != 0;
     private double _lastMass = double.NaN;
     private int _lastTier = -1;
     private bool _lastSurgeActive;
     private bool _lastJetActive;
     private bool _lastAtpActive;
     private bool _lastCarapaceActive;
+    private bool _lastDestabActive;
 
     public void ApplyCarapaceBuff(int ticks)
     {
@@ -68,6 +81,8 @@ public sealed class Singularity
 
     public float Progress => (float)((Log10Mass - ScaleTiers.FloorLog10Mass(TierIndex)) / ScaleTiers.DecadesPerTier);
 
+    public float MassPicograms => Math.Clamp(Progress, 0.01f, 1.0f) * Tier1MaxMassPg;
+
     public int MutationCount => System.Numerics.BitOperations.PopCount(MutationMask);
 
     public void RecomputeMods()
@@ -77,7 +92,14 @@ public sealed class Singularity
         Span<int> tagCount = stackalloc int[5];
         for (int i = 0; i < Defs.Mutations.Length; i++)
             if ((MutationMask & (1u << i)) != 0) { m.ApplyIncreased(Defs.Mutations[i].Mods); tagCount[(int)Defs.Mutations[i].Tag]++; }
-        for (int t = 0; t < 5; t++) if (tagCount[t] >= 3) m.ApplyMore(Defs.SynergyFor((MutationTag)t));
+        byte syn = 0;
+        for (int t = 0; t < 5; t++)
+            if (tagCount[t] >= 3)
+            {
+                m.ApplyMore(Defs.SynergyFor((MutationTag)t));
+                syn |= (byte)(1 << t);
+            }
+        SynergyFlags = syn;
         for (int s = 0; s < Defs.CoreSockets; s++) if (CoreSockets[s] >= 0) m.ApplyMore(Defs.Cores[CoreSockets[s]].Mods);
         Mods = m;
         _statsDirty = true;
@@ -92,7 +114,8 @@ public sealed class Singularity
         bool jetActive = JetTicks > 0;
         bool atpActive = AtpSurgeTicks > 0;
         bool carapaceActive = CarapaceTicks > 0;
-        if (!_statsDirty && Log10Mass == _lastMass && TierIndex == _lastTier && surgeActive == _lastSurgeActive && jetActive == _lastJetActive && atpActive == _lastAtpActive && carapaceActive == _lastCarapaceActive)
+        bool destabActive = DestabilizedTicks > 0;
+        if (!_statsDirty && Log10Mass == _lastMass && TierIndex == _lastTier && surgeActive == _lastSurgeActive && jetActive == _lastJetActive && atpActive == _lastAtpActive && carapaceActive == _lastCarapaceActive && destabActive == _lastDestabActive)
             return;
         _statsDirty = false;
         _lastMass = Log10Mass;
@@ -101,6 +124,7 @@ public sealed class Singularity
         _lastJetActive = jetActive;
         _lastAtpActive = atpActive;
         _lastCarapaceActive = carapaceActive;
+        _lastDestabActive = destabActive;
 
         float r = ScaleRebaser.RadiusFor(TierIndex, Log10Mass);
         Debug.Assert(r >= ScaleTiers.MinRadius && r <= ScaleTiers.MaxRadius, "Singularity radius out of [1,10] band.");
@@ -119,6 +143,7 @@ public sealed class Singularity
         s.Softening = 6f + r;
         s.Spin = (12f + 4f * orb + Mods.SpinAdd);
         s.ShedResist = Math.Min(0.85f, 0.06f * dens + Mods.ShedResistAdd + (carapaceActive ? 0.40f : 0f));
+        if (destabActive) s.ShedResist *= 0.5f;
         s.GainMult = (1f + Mods.GainInc) * Mods.GainMult * (jetActive ? 1.5f : 1f);
         s.EssenceMult = (1f + Mods.EssenceInc) * Mods.EssenceMult;
         s.CooldownMult = Math.Clamp(1f - Mods.CooldownRed, 0.1f, 2f) * Mods.CooldownMult;
@@ -139,6 +164,8 @@ public sealed class Singularity
         a.HorizonRadius = Stats.HorizonRadius; a.Spin = Stats.Spin; a.PullThreshold = Stats.PullThreshold;
         a.ShedResist = Stats.ShedResist; a.GainMultiplier = Stats.GainMult;
         a.Log10Mass = Log10Mass; a.DarkEssence = 0; a.Active = (byte)(Alive ? 1 : 0);
+        a.PhaseParryTicks = PhaseParryTicks;
+        a.SynergyFlags = SynergyFlags;
     }
 
     // ------------------------------------------------------------ Mutation draft (non-pausing)
@@ -221,6 +248,8 @@ public sealed class Singularity
         if (AtpSurgeTicks > 0) AtpSurgeTicks--;
         if (CarapaceTicks > 0) CarapaceTicks--;
         if (IsolationTicks > 0) IsolationTicks--;
+        if (PhaseParryTicks > 0) PhaseParryTicks--;
+        if (DestabilizedTicks > 0) { DestabilizedTicks--; if (DestabilizedTicks == 0) _statsDirty = true; }
     }
 
     /// <summary>Collapse handling: Tier 1-2 grant a single Emergency Quantum Respawn; Tier 3+ is Sudden Death. Returns true if respawned.</summary>
@@ -232,6 +261,11 @@ public sealed class Singularity
             Log10Mass = ScaleTiers.FloorLog10Mass(TierIndex) + 0.05 * ScaleTiers.DecadesPerTier;
             Array.Clear(Cooldowns);
             SurgeTicks = JetTicks = AtpSurgeTicks = CarapaceTicks = 0;
+            PhaseParryTicks = 0;
+            DestabilizedTicks = 0;
+            StabilizationTicks = 0;
+            PrevButtons = 0;
+            _statsDirty = true;
             return true;
         }
         Alive = false;

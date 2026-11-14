@@ -49,7 +49,7 @@ public sealed class Arena
         TierIndex = tier; WorldSeed = worldSeed;
         World = new GravityWorld(tier, worldSeed) { Mode = mode };
         if (tier == 2) World.BindAbyssalMap(AbyssalTrenchGenerator.Generate(worldSeed, ScaleTiers.WorldExtent));
-        World.LoadSpawn(TierSpawner.Generate(worldSeed, tier, bodyCount));
+        World.LoadTopology(TierSpawner.GenerateTopology(worldSeed, tier, bodyCount));
         _rng = new DetRng(DetRng.Mix(worldSeed ^ 0x51ED270BUL, (ulong)tier));
     }
 
@@ -97,22 +97,38 @@ public sealed class Arena
     {
         SkillEventCount = 0; CoreDropCount = 0;
         UpdateLeader();
+        int preStepAscendMask = 0;
+        for (int i = 0; i < Members.Count; i++)
+            if (Members[i].Alive && ScaleRebaser.TierForMass(Members[i].Log10Mass) > TierIndex)
+                preStepAscendMask |= 1 << i;
+
         for (int i = 0; i < Members.Count; i++)
         {
             var s = Members[i];
             if (!s.Alive) { World.Attractors[i].Active = 0; continue; }
             InputCmd cmd = Brains[i] is { } brain ? brain.Decide(this, i) : Inputs[i];
             s.RecomputeStats();
+            s.ToAttractor(ref World.Attractors[i]);
             if (s.DraftOpen)
             {
                 if ((cmd.Buttons & InputCmd.BtnDraft1) != 0) s.PickDraft(0);
                 else if ((cmd.Buttons & InputCmd.BtnDraft2) != 0) s.PickDraft(1);
                 else if ((cmd.Buttons & InputCmd.BtnDraft3) != 0) s.PickDraft(2);
             }
+            ushort justPressed = (ushort)(cmd.Buttons & ~s.PrevButtons);
+            s.PrevButtons = cmd.Buttons;
             for (int slot = 0; slot < Defs.SkillSlots; slot++)
-                if ((cmd.Buttons & (1 << slot)) != 0 && s.Cooldowns[slot] == 0) Cast(i, s, slot, cmd);
+                if ((justPressed & (1 << slot)) != 0 && s.Cooldowns[slot] == 0) Cast(i, s, slot, cmd);
+            if (s.JetTicks > 0)
+            {
+                Vector2 targetDir = ResolveLanceTargetDir(i, cmd);
+                s.LanceDir = RotateTowards(s.LanceDir, targetDir, 2.4f * GravityWorld.Dt);
+                World.StepQuasarLance(i, s.LanceDir, s.Stats.RailDamageMult);
+            }
             ApplyMovement(i, s, cmd);
             s.TickTimers();
+            if (s.HasSynergy(MutationTag.Defense) && Tick % 300 == 0 && s.PhaseParryTicks == 0)
+                s.PhaseParryTicks = 120;
             s.ToAttractor(ref World.Attractors[i]);
         }
 
@@ -121,13 +137,24 @@ public sealed class Arena
         for (int e = 0; e < World.EventCount; e++)
         {
             ref var ev = ref World.Events[e];
+            if (ev.Kind == PhysEventKind.ShedHit)
+            {
+                if (ev.AttractorIndex >= 0 && ev.AttractorIndex < Members.Count)
+                    Members[ev.AttractorIndex].StabilizationTicks = 0;
+                continue;
+            }
             if (ev.Kind != PhysEventKind.Consumed) continue;
             if (ev.AttractorIndex >= 0 && ev.AttractorIndex < Members.Count)
             {
-                Members[ev.AttractorIndex].ConsumedCount++;
+                var ms = Members[ev.AttractorIndex];
+                ms.ConsumedCount++;
                 if (ev.VisualType == BioVisual.Mitochondrion)
                 {
-                    Members[ev.AttractorIndex].AtpSurgeTicks = 240;
+                    ms.AtpSurgeTicks = 240;
+                }
+                if (ev.BodyClass == BodyClass.Apex)
+                {
+                    ms.ApexConsumedInTier = true;
                 }
             }
             if (ev.BodyClass == BodyClass.Apex || ev.BodyClass == BodyClass.Hazard) TryDropCore(ev.AttractorIndex, ev.BodyClass);
@@ -138,6 +165,7 @@ public sealed class Arena
             var s = Members[i];
             if (!s.Alive) continue;
             ref var at = ref World.Attractors[i];
+            s.PhaseParryTicks = at.PhaseParryTicks;
             s.Log10Mass = Math.Min(at.Log10Mass, ScaleTiers.FloorLog10Mass(ScaleTiers.MaxTier) + ScaleTiers.DecadesPerTier);
             s.AddEssence(at.DarkEssence);
             at.DarkEssence = 0;
@@ -147,7 +175,34 @@ public sealed class Arena
 
         ResolveDuels();
         for (int i = 0; i < Members.Count; i++)
-            if (Members[i].Alive && ScaleRebaser.TierForMass(Members[i].Log10Mass) > TierIndex) Members[i].AscendPending = true;
+        {
+            var s = Members[i];
+            if (!s.Alive || TierIndex >= ScaleTiers.MaxTier) continue;
+            if ((preStepAscendMask & (1 << i)) != 0)
+            {
+                s.AscendPending = true;
+                continue;
+            }
+            float p = ScaleRebaser.ProgressInTier(TierIndex, s.Log10Mass);
+            if (p >= 0.98f) s.StabilizationTicks++;
+            else s.StabilizationTicks = 0;
+
+            bool apexPath = s.ApexConsumedInTier && p >= 0.85f;
+            bool stabPath = p >= 0.98f && s.StabilizationTicks >= Singularity.RequiredStabilizationTicks;
+            if (apexPath || stabPath)
+            {
+                s.AscendPending = true;
+            }
+            else
+            {
+                double nextFloor = ScaleTiers.FloorLog10Mass(TierIndex + 1) - 1e-5;
+                if (s.Log10Mass > nextFloor)
+                {
+                    s.Log10Mass = nextFloor;
+                    World.Attractors[i].Log10Mass = nextFloor;
+                }
+            }
+        }
         Tick++;
     }
 
@@ -180,6 +235,47 @@ public sealed class Arena
         return l > 1e-5f ? d / l : new Vector2(1, 0);
     }
 
+    private Vector2 ResolveLanceTargetDir(int attractorIdx, in InputCmd cmd)
+    {
+        if (cmd.Aim.LengthSquared() >= 1e-4f)
+            return Vector2.Normalize(cmd.Aim);
+        ref readonly var at = ref World.Attractors[attractorIdx];
+        int bestIdx = -1;
+        float bestDistSq = 600f * 600f;
+        for (int b = 0; b < World.BodyCount; b++)
+        {
+            ref readonly var body = ref World.Bodies[b];
+            if (body.Alive == 0 || (body.Class != BodyClass.Apex && body.Class != BodyClass.Hazard)) continue;
+            float dSq = Vector2.DistanceSquared(at.Position, body.Position);
+            if (dSq < bestDistSq && dSq > 1e-6f)
+            {
+                bestDistSq = dSq;
+                bestIdx = b;
+            }
+        }
+        if (bestIdx >= 0)
+            return Vector2.Normalize(World.Bodies[bestIdx].Position - at.Position);
+        if (cmd.Move.LengthSquared() >= 1e-4f)
+            return Vector2.Normalize(cmd.Move);
+        return Members[attractorIdx].LanceDir;
+    }
+
+    private static Vector2 RotateTowards(Vector2 current, Vector2 target, float maxRadiansDelta)
+    {
+        float curLen = current.Length();
+        current = curLen > 1e-5f ? current / curLen : new Vector2(1, 0);
+        float tgtLen = target.Length();
+        if (tgtLen <= 1e-5f) return current;
+        target /= tgtLen;
+        float dot = Math.Clamp(Vector2.Dot(current, target), -1f, 1f);
+        float angle = MathF.Acos(dot);
+        if (angle <= maxRadiansDelta || angle < 1e-5f) return target;
+        float cross = current.X * target.Y - current.Y * target.X;
+        float step = cross >= 0f ? maxRadiansDelta : -maxRadiansDelta;
+        float c = MathF.Cos(step), s = MathF.Sin(step);
+        return new Vector2(current.X * c - current.Y * s, current.X * s + current.Y * c);
+    }
+
     private void Cast(int i, Singularity s, int slot, in InputCmd cmd)
     {
         ref var at = ref World.Attractors[i];
@@ -188,16 +284,34 @@ public sealed class Arena
         {
             case SkillId.WarpBlink:
                 if (s.IsRival && !AllowRivalMovement) break;
-                at.Position = Vector2.Clamp(at.Position + dir * (240f * s.Stats.Agility + 100f), new Vector2(-ScaleTiers.WorldExtent), new Vector2(ScaleTiers.WorldExtent));
+                Vector2 oldPos = at.Position;
+                Vector2 newPos = Vector2.Clamp(oldPos + dir * (240f * s.Stats.Agility + 100f), new Vector2(-ScaleTiers.WorldExtent), new Vector2(ScaleTiers.WorldExtent));
+                World.TranslateOrbitRingAndShearWake(i, oldPos, newPos);
+                at.Position = newPos;
+                s.PhaseParryTicks = 12;
+                at.PhaseParryTicks = 12;
                 break;
             case SkillId.GravitationalSurge:
                 s.SurgeTicks = 90;
+                int collapsed = World.CollapseOrbitRing(i, out _);
+                if (collapsed == 0)
+                {
+                    s.DestabilizedTicks = 45;
+                }
+                else
+                {
+                    s.Log10Mass = at.Log10Mass;
+                    s.AddEssence(at.DarkEssence);
+                    at.DarkEssence = 0;
+                }
                 break;
             case SkillId.AccretionRailSlingshot:
                 CastRail(i, s, dir);
+                World.LaunchOrbitRing(i, dir, 920f * s.Stats.RailDamageMult);
                 break;
             case SkillId.QuasarJetBeam:
                 s.JetTicks = (int)(180 * s.Stats.JetDurationMult);
+                s.LanceDir = cmd.Aim.LengthSquared() < 1e-4f ? ResolveLanceTargetDir(i, cmd) : dir;
                 break;
         }
         s.Cooldowns[slot] = s.CooldownFor(slot);
@@ -235,7 +349,7 @@ public sealed class Arena
         at.Velocity += dir * impulse;
         if (s.TierIndex == 2 || s.CoreSockets[0] == 5 || s.CoreSockets[1] == 5 || s.CoreSockets[2] == 5)
         {
-            World.TriggerCavitationDash(at.Position, dir, 320f, 60f);
+            World.TriggerCavitationDash(at.Position, dir, 320f, 60f, i);
         }
     }
 
@@ -290,6 +404,16 @@ public sealed class Arena
             World.Attractors[i].Position = new Vector2(_rng.Range(-600f, 600f), _rng.Range(-600f, 600f));
             World.Attractors[i].Velocity = Vector2.Zero;
             World.Attractors[i].Log10Mass = s.Log10Mass;
+            World.Attractors[i].PhaseParryTicks = 0;
+            World.Attractors[i].OrbitCount = 0;
+            for (int b = 0; b < World.BodyCount; b++)
+            {
+                if (World.Bodies[b].Alive != 0 && World.Bodies[b].OrbitState == 1 && World.Bodies[b].Anchor == i)
+                {
+                    World.Bodies[b].OrbitState = 0;
+                    World.Bodies[b].Anchor = -1;
+                }
+            }
         }
         else World.Attractors[i].Active = 0;
     }

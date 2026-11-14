@@ -68,7 +68,7 @@ public static class Defs
     public const int CoreSockets = 3;
     /// <summary>Base cooldowns in 60 Hz ticks: Mobility 3s, Primary 6s, Offensive 8s, Ultimate 25s.</summary>
     public static readonly int[] BaseCooldownTicks = { 180, 360, 480, 1500 };
-    public static readonly string[] SkillNames = { "Warp Blink", "Gravitational Surge", "Accretion Rail-Slingshot", "Quasar Jet Beam" };
+    public static readonly string[] SkillNames = { "Phase-Shear Blink", "Singularity Implosion Pulse", "Kinetic Rail Hurl", "Relativistic Quasar Lance" };
 
     public static readonly ArchetypeDef[] Archetypes =
     {

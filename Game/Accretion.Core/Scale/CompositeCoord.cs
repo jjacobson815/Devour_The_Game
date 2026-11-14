@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace Accretion.Core.Scale;
 
@@ -37,6 +38,14 @@ public static class ScaleRebaser
         if (!double.IsFinite(log10Mass)) return ScaleTiers.MinRadius;
         double e = (log10Mass - ScaleTiers.FloorLog10Mass(tier)) / ScaleTiers.DecadesPerTier;
         return Math.Clamp((float)Math.Pow(10.0, e), ScaleTiers.MinRadius, ScaleTiers.MaxRadius);
+    }
+
+    /// <summary>Normalized progress within <paramref name="tier"/> (1.0 = next tier floor).</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining | MethodImplOptions.AggressiveOptimization)]
+    public static float ProgressInTier(int tier, double log10Mass)
+    {
+        if (!double.IsFinite(log10Mass)) return 0f;
+        return (float)((log10Mass - ScaleTiers.FloorLog10Mass(tier)) / ScaleTiers.DecadesPerTier);
     }
 
     /// <summary>Tier implied purely by mass (clamped to 1..5).</summary>

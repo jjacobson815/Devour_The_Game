@@ -53,6 +53,7 @@ public sealed class SimHost
     public int WinnerId = -1;
     public MatchOutcome Outcome = MatchOutcome.Ongoing;
     public bool ClimaxActive;
+    public bool TutorialLeashMode;
     public ILog? Logger;
     public int RejectedPackets;
     private bool _allowRivalMovement = true;
@@ -79,6 +80,8 @@ public sealed class SimHost
     private readonly SkillCastEvent[] _skills = new SkillCastEvent[64];
     private int _skillCount;
     private readonly SingularitySnapshot[] _snap = new SingularitySnapshot[Arena.MaxMembers * 4];
+    private readonly AmbientBodySync[] _amb = new AmbientBodySync[16];
+    private int _ambCursor;
     private readonly byte[] _buf = new byte[PacketCodec.MaxPacket];
 
     public int ConnectedPeerCount => _connectedPeerCount;
@@ -230,6 +233,24 @@ public sealed class SimHost
             CollectEvents(a);
         }
 
+        if (TutorialLeashMode && Singularities.Count > 1)
+        {
+            var p0 = Singularities[0];
+            for (int id = 1; id < Singularities.Count; id++)
+            {
+                var rival = Singularities[id];
+                if (!rival.Alive || !rival.IsRival) continue;
+                if (rival.TierIndex >= p0.TierIndex) rival.AscendPending = false;
+                double maxRivalMass = Math.Min(ScaleTiers.FloorLog10Mass(rival.TierIndex) + 0.94 * ScaleTiers.DecadesPerTier, p0.Log10Mass + 0.35);
+                if (rival.Log10Mass > maxRivalMass)
+                {
+                    rival.Log10Mass = maxRivalMass;
+                    var (rArena, rIdx) = _slots[id];
+                    rArena.World.Attractors[rIdx].Log10Mass = maxRivalMass;
+                }
+            }
+        }
+
         for (int id = 0; id < Singularities.Count; id++)
             if (Singularities[id].AscendPending && Singularities[id].Alive) Ascend(id);
 
@@ -341,6 +362,14 @@ public sealed class SimHost
             pos = dir * 420f;
         }
         old.Detach(idx);
+        s.SurgeTicks = 0;
+        s.JetTicks = 0;
+        s.AtpSurgeTicks = 0;
+        s.CarapaceTicks = 0;
+        s.ApexConsumedInTier = false;
+        s.StabilizationTicks = 0;
+        double newFloor = ScaleTiers.FloorLog10Mass(newTier);
+        if (s.Log10Mass < newFloor) s.Log10Mass = newFloor;
         var na = GetArena(newTier);
         int newIdx = na.Join(s, pos);
         _slots[id] = (na, newIdx);
@@ -418,6 +447,32 @@ public sealed class SimHost
             SendToPeers(_buf.AsSpan(0, len), reliable: true);
             _skillCount = 0;
         }
+        if (Singularities.Count > 0 && Arenas[Singularities[0].TierIndex] is { } activeArena && activeArena.World.BodyCount > 0)
+        {
+            var w = activeArena.World;
+            int total = w.BodyCount;
+            int ambCount = 0;
+            int scanned = 0;
+            while (ambCount < _amb.Length && scanned < total)
+            {
+                if (_ambCursor >= total) _ambCursor = 0;
+                ref readonly var b = ref w.Bodies[_ambCursor++];
+                scanned++;
+                if (b.Alive == 0) continue;
+                _amb[ambCount++] = new AmbientBodySync
+                {
+                    EntityId = b.EntityId,
+                    Pos = b.Position,
+                    Vel = b.Velocity,
+                    OrbitState = b.OrbitState,
+                };
+            }
+            if (ambCount > 0)
+            {
+                len = PacketCodec.WriteAmbientSync(_buf, Tick, _amb.AsSpan(0, ambCount));
+                SendToPeers(_buf.AsSpan(0, len), reliable: false);
+            }
+        }
     }
 }
 
@@ -431,6 +486,7 @@ public sealed class SimClient
     public int LatestCount;
     public uint LastSnapshotTick;
     public int SkillCasts;
+    public int AmbientSyncs;
     public Vector2 PredictedPos, PredictedVel;
     public readonly byte LocalId;
     public ILog? Logger;
@@ -438,6 +494,7 @@ public sealed class SimClient
     private readonly SingularitySnapshot[] _tmp = new SingularitySnapshot[32];
     private readonly ConsumeDelta[] _dtmp = new ConsumeDelta[1024];
     private readonly SkillCastEvent[] _stmp = new SkillCastEvent[64];
+    private readonly AmbientBodySync[] _atmp = new AmbientBodySync[64];
     private readonly int _bodies;
 
     public SimClient(ulong seed, byte localId, int bodies = TierSpawner.DefaultCount)
@@ -454,7 +511,7 @@ public sealed class SimClient
         if (w != null) return w;
         w = new GravityWorld(tier, WorldSeed);
         if (tier == 2) w.BindAbyssalMap(Accretion.Core.World.AbyssalTrenchGenerator.Generate(WorldSeed, ScaleTiers.WorldExtent));
-        w.LoadSpawn(TierSpawner.Generate(WorldSeed, tier, _bodies));
+        w.LoadTopology(TierSpawner.GenerateTopology(WorldSeed, tier, _bodies));
         Worlds[tier] = w;
         return w;
     }
@@ -509,6 +566,35 @@ public sealed class SimClient
                     return;
                 }
                 SkillCasts += sc;
+                break;
+            case PacketType.AmbientSync:
+                if (!PacketCodec.TryDecodeAmbientSync(pkt, _atmp, out uint ambTick, out int ac, logger))
+                {
+                    RejectedPackets++;
+                    return;
+                }
+                AmbientSyncs += ac;
+                for (int i = 0; i < ac; i++)
+                {
+                    uint id = _atmp[i].EntityId;
+                    int tier = TierSpawner.TierOfId(id), idx = (int)(id & 0xFFFFFF);
+                    if (!ScaleTiers.IsValid(tier) || idx < 0 || idx >= _bodies) continue;
+                    if (Worlds[tier] is { } aw && idx < aw.BodyCount && aw.Bodies[idx].Alive != 0)
+                    {
+                        ref var b = ref aw.Bodies[idx];
+                        if (Vector2.DistanceSquared(b.Position, _atmp[i].Pos) > 60f * 60f)
+                        {
+                            b.Position = _atmp[i].Pos;
+                            b.Velocity = _atmp[i].Vel;
+                        }
+                        else
+                        {
+                            b.Position = Vector2.Lerp(b.Position, _atmp[i].Pos, 0.35f);
+                            b.Velocity = Vector2.Lerp(b.Velocity, _atmp[i].Vel, 0.35f);
+                        }
+                        b.OrbitState = _atmp[i].OrbitState;
+                    }
+                }
                 break;
             default:
                 logger.Warn("Net", $"Rejected packet with unknown PacketType 0x{pkt[0]:X2} (len={pkt.Length}).", tick: LastSnapshotTick, playerId: LocalId);
