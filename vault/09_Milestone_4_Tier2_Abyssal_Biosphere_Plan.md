@@ -216,3 +216,107 @@ new(5, "Hadal Cavitation Core", new Mods { RailDamageInc = 0.8f, SpinAdd = 6f, T
 - [x] `dotnet build Game\Accretion.Game.csproj` (0 Warnings, 0 Errors)
 - [x] `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj` (100% Passing: 74/74)
 - [x] `C:\Godot\godot_console.exe --path Game --headless -- --smoke` (`SMOKE OK ticks=600 tier=1 mass=-12.444 level=5 consumed=470`)
+
+---
+
+## Design Revision (2026-11-14)
+
+> **Specification Source:** [2026-11-14-tier1-tier2-design-review-v2.md](file:///c:/Users/User/Desktop/Devour_The_Game/docs/superpowers/specs/2026-11-14-tier1-tier2-design-review-v2.md)  
+> **Verification Basis:** [2026-11-14-sim-assumption-findings.md](file:///c:/Users/User/Desktop/Devour_The_Game/docs/superpowers/specs/2026-11-14-sim-assumption-findings.md)  
+> **Status:** Design Approved; Documentation Updated; Implementation Pending (`M4.9`)
+
+This revision incorporates the four foundational design decisions approved on 2026-11-14 to ensure Tier 2 non-boss content remains meaningful, establish robust dash and status-effect mechanics, and standardize fixed spawn anchors across all tiers.
+
+---
+
+### 1. Ascension Threshold Rebasing (Rule B) & Tier 2 Resistance Bands
+
+#### 1.1 Progression Formula & Findings Baseline
+Verification against `Game/Accretion.Core` confirmed that `PullThreshold` is **quadratic in logarithmic tier progress** $p = \log_{10}(r)$ (rather than linear in local radius $r$) and has **no multiplicative `Increased`/`More` build scaling** in code:
+$$\text{PullThreshold} = \left(1.2 + 26 p^2 + \text{Mods.ThresholdAdd}\right) \times (\text{jetActive} ? 6 : 1)$$
+where $p = \text{clamp}\left(\frac{\log_{10} M - \text{FloorLog10Mass}(\text{TierIndex})}{8.0},\, 0,\, 1\right) = \log_{10}(r) \in [0, 1]$.
+
+- **Fresh Tier 2 Entry ($p = 0.0, r = 1.0$):** Baseline threshold is $P_0 = 1.2$ (or $2.2$ with Hadal Cavitation Core `ThresholdAdd = 1.0f`).
+- **Mid-Tier ($p = 0.5, r \approx 3.16$):** Base threshold reaches $1.2 + 26(0.25) = 7.7$.
+- **Tier 2 Exit ($p = 1.0, r = 10.0$):** Base threshold reaches $27.2$ ($163.2$ during Quasar Jet Beam `R`, which multiplies by $6\times$).
+- **Rule B Adoption:** Base `PullThreshold` automatically rebases with local radius ($p$ resets to $0.0$ when `TierIndex` increments). Build modifiers persist. Flat bonuses (e.g. `ThresholdAdd = 1.0f`) are scaled per tier or rewritten as `Increased` modifiers to prevent early-tier trivialization.
+
+#### 1.2 Tier 2 Matter Resistance Bands (Adjusted per Sim Findings)
+
+| Matter Entity (`VisualType`) | Role | Actual Code Value | Review-v2 Proposal | Status / Finding | Progression Mapping ($r = 10^{\sqrt{\frac{R_{\text{mass}} - 1.2 - \text{ThresholdAdd}}{26}}}$) |
+|---|---|---|---|---|---|
+| **Schooling Krill** (`10`) | Staple food swarm | `0.05–0.40` (`rng.Range(0.05f, 0.40f)`) | `0.2–1.0` | Approved (`0.05–0.40` or `0.2–1.0`) | Opens on entry ($< P_0 = 1.2$) |
+| **Vent Pyrite** (`20`) | Burst food + 5-nugget surge | `0.4–0.8` (`rng.Range(0.4f, 0.8f)`) | Keep (`0.4–0.8`) | Approved | Opens on entry ($< P_0 = 1.2$) |
+| **Armored Isopod** (`70`) | Carapace armor buff | `2.5–4.5` (`rng.Range(2.5f, 4.5f)`) | `1.6–3.6` | ⚠️ Needs re-tune | Under actual base $P_0 = 1.2$, $0\%$ open on bare entry. With Hadal Core ($P_0 = 2.2$), lower band opens. Under $1.2 + 26p^2$, current `2.5–4.5` opens at $r \approx 1.67–2.27$; proposed `1.6–3.6` opens at $r \approx 1.33–2.01$. |
+| **Coral Barrier Nodes** (`55`) | Zone gating; fissure traversal | `2.5–4.0` (break test fixed at `2.5f` or `InvulnTicks > 0`) | `4–8`, tested per node | ⚠️ Needs re-tune | Requires per-node testing and elimination of the `InvulnTicks > 0` instant-break bypass. Under actual curve, $4–8$ opens at $r \approx 2.13–3.25$ ($p \approx 0.33–0.51$). |
+| **Behemoth Tentacles** (`203` tethers) | Boss phase 1 tethers | `6.0f` (`Mass = 2.0f`) | Omitted in review-v2 | Approved (in code) | Opens at $p \approx 0.43, r \approx 2.69$ |
+| **Siphonophore Bell** (`130`) | Middle hazard & essence reward | `8.0–14.0` (`rng.Range(8.0f, 14.0f)`) | `6–12` | ⚠️ Needs re-tune | Already implemented at `8.0–14.0` in code. Opens at $p \approx 0.51–0.70$ ($r \approx 3.25–5.04$). Gravitational Surge ($W$) does NOT multiply threshold by $3\times$. |
+| **Siphonophore Stinging Nodes** | Paralysis nematocyst hazard | Not spawned in code | `3–6` (half bell) | ⚠️ Needs re-tune | Must be newly spawned as tethered child bodies in `TierSpawner.GenerateTier2`. Cut by Ram Dash. |
+| **Containment Drone** (`204`) | Boss phase 2 | `65f` | Keep (`65f`) | Approved | Requires Quasar Jet Beam (`R`, $\times 6$): opens when base threshold $\ge 10.83$ ($p \ge 0.608, r \ge 4.06$). |
+| **Abyssal Behemoth** (`203`) | Boss phase 1 apex | `120f` | Keep (`120f`) | Approved | Defeated via strain accumulation ($b.\text{Strain} \ge 0.5\text{f}$), not direct threshold pull. |
+
+---
+
+### 2. Fixed Spawn Anchors & Pelagic Nursery
+
+To prevent players from spawning inside the hazardous central Hadal Trench or directly atop the `AbyssalBehemoth` at `(0, 0)` (which occurred under the legacy single-tier `LocalPos * 0.1f` projection), spawn points are unified across all tiers:
+
+- **Per-Slot Deterministic Anchors:** Each tier generator outputs 4 fixed spawn anchors for player slots `0–3`, deterministically computed from the world seed.
+- **Pelagic Nursery Ring (Tier 2):** Four anchors placed with 4-fold rotational symmetry on an outer perimeter ring at $\sim 0.8 \times \text{extent}$ ($960\text{f}$ radius for `WorldExtent = 1200f`), safely cleared of hydrothermal vents, coral barriers, and siphonophores.
+- **Fairness & Resource Balancing:** Each anchor is seeded with an identical starter resource cluster (equal mass: 1 starter krill school + 1 pyrite cluster) and guaranteed roughly equal navigable path distance to the central Hadal Abyss.
+- **Spawn Sanctuary (~80f Radius):** Surrounding each anchor is an $\sim 80\text{f}$ sanctuary zone. While inside, PvP consumption is disabled during `IsolationTicks`. Isolation is extended until the player moves outside the sanctuary radius or 10 seconds elapse. A gentle deterministic radial outward impulse prevents floating hazards from drifting into the sanctuary.
+- **Ascension & Respawn Reset:**
+  - `Velocity` $\rightarrow 0$
+  - `DashTicks` $\rightarrow 0$
+  - Tier-local buffs and debuffs cleared: ATP Surge (`AtpSurgeTicks`), Chitin Carapace (`CarapaceTicks`), Pyrite Surge and nugget counter, Paralysis debuff, and Viral Capsid tethers.
+  - Persistent state preserved: Player build modifiers (`Mods`), Exotic Cores, player level, and mutation drafts.
+
+---
+
+### 3. Ram Dash & Three-Timer Split
+
+`AccretionRailSlingshot` is confirmed as a **tactical repositioning dash ("Ram Dash")**. To resolve the architectural defect where `InvulnTicks` was overloaded to represent dashing, mass-shedding damage immunity, and post-ascension grace simultaneously, the simulation state is split into three distinct timers:
+
+| Timer | Set By | Gameplay Meaning & Authority |
+|---|---|---|
+| **`DashTicks`** | Ram Dash (`AccretionRailSlingshot`) | Player is actively dashing. Enables coral node weakening, cutting Siphonophore stinging nodes, and knockback resistance. Does NOT grant damage immunity against hazards. |
+| **`InvulnTicks`** | Explicit i-frame sources (post-`ShedHit` recovery = 60 ticks) | Immunity against mass-shedding damage (`ShedHit`). **Status effects (paralysis, slows) still apply.** Does NOT trigger coral breaking. |
+| **`IsolationTicks`** | Ascension or Emergency Grace Respawn (180 ticks = 3.0 s) | Complete immunity against PvP duels and environmental hazards (shockwaves, convective plumes, hazard status effects). Extended inside the 80f Spawn Sanctuary. |
+
+---
+
+### 4. Coral Weakening & Break Mechanics
+
+- **Plain Ram Dash Weakening:** Hitting a coral barrier node during `DashTicks` does NOT instantly shatter the barrier. Instead, it weakens the struck node (`MassResistance *= 0.55f`) and cascades strain to adjacent nodes (`Strain += 0.65f * MassResistance`), mirroring the Tier 1 lipid rupture mechanic.
+- **Hadal Cavitation Core Exclusivity:** Instant $60\text{f}$ radial corridor shattering is exclusive to the **Hadal Cavitation Core** (`TriggerCavitationDash`), restoring the relic's distinct tactical identity.
+- **Removal of Legacy Bypass:** The legacy check `at.PullThreshold >= 2.5f || at.InvulnTicks > 0` in `GravityWorld.cs` is replaced with per-node resistance validation and explicit `DashTicks` handling.
+
+---
+
+### 5. Stinging Siphonophore & Paralysis Mechanics
+
+- **Paralysis Shock:** Grazing trailing stinging nematocyst nodes without meeting `PullThreshold` inflicts `ParalysisShock` (`DriftInc - 0.40f` and velocity damping).
+- **Refresh, Never Stack:** Multiple stinging node contacts refresh the duration; they **never stack**. Total drift reduction is strictly capped at $-0.40$ so that the increased modifier sum cannot drop below $-1.0$.
+- **Post-Paralysis Immunity:** Upon expiration, the singularity receives **60 ticks (1.0 s) of paralysis immunity** to eliminate inescapable lock loops.
+- **Counterplay:** Ram Dash speed scales with Drift Thrust, so dashing while paralyzed suffers a 40% speed reduction. Hitting a stinging node during `DashTicks` cuts the node into consumable Sub matter if dash impact $\ge$ node resistance.
+
+---
+
+### 6. Ram Dash Edge-Case Rulings (D1–D12)
+
+The following 12 authoritative rulings govern all physics and combat interactions for the Ram Dash:
+
+| # | Edge Case | Authoritative Ruling |
+|---|---|---|
+| **D1** | Dashing into Siphonophore stinging nodes | If dash impact $\ge$ node resistance, **cut the node** (converts to edible `Sub` matter, no paralysis). If impact < node resistance, paralysis applies and **ends the dash immediately**. |
+| **D2** | Multiple stinging nodes in one pass | Paralysis **refreshes duration; it does not stack**. Drift reduction is hard-capped at $-0.40$ (`DriftInc - 0.40f`). |
+| **D3** | Paralysis lock loops | Singularity receives **60 ticks of paralysis immunity** immediately after paralysis wears off. |
+| **D4** | Dashing while paralyzed | Permitted. Dash speed scales with Drift Thrust, so paralysis reduces dash speed by 40% (intended counterplay cost). |
+| **D5** | High-speed dash tunnelling between ticks | All dash collision checks (coral, stinging nodes, Behemoth) use a deterministic **swept-capsule test** identical to the Hadal shockwave check. |
+| **D6** | Ram Dash into Behemoth or tentacles | Adds structural strain (`Strain`), mirroring Leviathan rail interactions. Body contact inflicts knockback unless `InvulnTicks > 0`. |
+| **D7** | Concurrent shockwave, vent plume, and dash on same tick | All impulse sources **add** into a single velocity accumulator integrated in a deterministic order. Ram Dash never overwrites existing velocity. A single global velocity cap is applied after summing. |
+| **D8** | Vent plume + Ram Dash overshoot | High-velocity stacking from plume ejection + dash is contained by the post-sum velocity cap (D7), preventing out-of-bounds tunnelling. |
+| **D9** | Hadal Core suction wake vs. hazards | Cavitation wake pulls only `BodyClass.Sub` matter or entities at or below player `PullThreshold`. Hazardous entities and stinging nodes are never pulled into the player. |
+| **D10** | Hadal Core vs. tethered structures | Equipping Hadal Cavitation Core enables instant 60-unit shattering of coral barriers; generalized across future tiers to shatter all tethered barrier structures (e.g. Tier 3 containment pylons). |
+| **D11** | Containment Drone damping tethers vs. dash | Drone velocity damping applies to passive drift velocity but is **disabled during `DashTicks`**. Ram Dash is the authoritative tactical escape skill. |
+| **D12** | Ascending mid-dash | Crossing the ascension threshold immediately clears `DashTicks` and zeroes velocity (`Vector2.Zero`). |

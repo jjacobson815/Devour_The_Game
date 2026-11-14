@@ -31,6 +31,7 @@
 > - [x] **M4.6**: Procedural 3D Mesh Landmarks (Chimneys, Shelf Cliffs, Behemoth Model) (`AbyssalLandmarks.cs`)
 > - [x] **M4.7**: Sonar Echo Radar with Bathymetric Isolines & Sweeping Sonar Pings (`HudOverlay.MiniMap`)
 > - [x] **M4.8**: Core Unit Tests & Headless Smoke Verification Suite (74/74 unit tests, `SMOKE OK`)
+> - [ ] **M4.9**: Design Revision — threshold rebasing, Ram Dash timer split, per-slot spawn anchors (docs done, implementation pending) ([2026-11-14-tier1-tier2-design-review-v2.md](file:///c:/Users/User/Desktop/Devour_The_Game/docs/superpowers/specs/2026-11-14-tier1-tier2-design-review-v2.md))
 
 ### AI & Workflow Governance
 - **[[_Agent_Instructions/00_System_Context]]** — Living rulebook and operational protocol for AI coding/production assistants working in this repository.

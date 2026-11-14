@@ -1,7 +1,7 @@
 # 08 - Milestone 3 Roadmap: Tier 1 Level Design Overhaul ("Primordial Cellular Matrix")
 
 > **Status:** Complete & Verified (`main` commit `fd993fb`)  
-> **Target Scale Tier:** Tier 1 (`ScaleTiers.WorldExtent = 2000f` / `[-2000, 2000]^2` tissue coordinate space)  
+> **Target Scale Tier:** Tier 1 (`ScaleTiers.WorldExtent = 1200f` / `[-1200, 1200]^2` tissue coordinate space; corrected from stale `2000f` baseline per sim findings)  
 > **Prompt Execution Split:**  
 > - **Prompt 1A (Gemini 4 Argon — Medium):** Phases 1–3 (`Accretion.Core` Voronoi Tissue Generator, Chained Lipid Wall Physics, Organelle Taxonomy & ATP Surge / Phage Drain, Mitotic Leviathan Cleavage Encounter) + Phase 6 Core Unit Tests.  
 > - **Prompt 1B (Gemini 3.8 Flash):** Phases 4–5 (`Godot` Presentation SDF Shaders, Cytoplasm Depth Backdrop, Bio-Chemical Radar in `HudOverlay.MiniMap`) + Headless Smoke Verification & Vault Status Update.
@@ -42,7 +42,7 @@ flowchart TD
 
 ### 1.1 Files to Create / Modify
 - **[NEW]** `Game/Accretion.Core/World/VoronoiTissueGenerator.cs`
-- **[MODIFY]** `Game/Accretion.Core/Scale/ScaleTiers.cs` (`WorldExtent = 2000f`)
+- **[MODIFY]** `Game/Accretion.Core/Scale/ScaleTiers.cs` (`WorldExtent = 1200f` uniform global constant across all tiers)
 - **[MODIFY]** `Game/Accretion.Core/World/TierSpawner.cs`
 - **[MODIFY]** `Game/Accretion.Core/Physics/Types.cs`
 - **[MODIFY]** `Game/Accretion.Core/Physics/GravityWorld.cs`
@@ -55,7 +55,7 @@ namespace Accretion.Core.World;
 public enum ChamberArchetype : byte
 {
     ApexCore = 0,         // Central chamber [0,0]: houses Mitotic Leviathan
-    Nursery = 1,          // 2-4 peripheral safe chambers for player/rival spawns
+    Nursery = 1,          // 4 peripheral safe chambers; centres serve as fixed spawn anchors 0–3
     MitochondrialHub = 2, // High concentration of ATP-yielding Mitochondria
     LysosomePocket = 3,   // Dense volatile acid hazards + rich essence vesicles
     ViralSwarm = 4        // Parasitic Viral Capsid nests
@@ -103,9 +103,9 @@ public sealed class TissueMap
 
 ### 1.3 Generator & Physics Mechanics
 1. **Lloyd-Relaxed Deterministic Voronoi (`VoronoiTissueGenerator.Generate`)**:
-   - Seed `12–16` sites in `[-E, E]^2` (`E = 2000f`) using `DetRng`. Force Site 0 at `(0, 0)` for the `ApexCore`.
+   - Seed `12–16` sites in `[-E, E]^2` (`E = 1200f`, `ScaleTiers.WorldExtent`) using `DetRng`. Force Site 0 at `(0, 0)` for the `ApexCore`.
    - Perform **2 deterministic Lloyd relaxation steps** over a fixed `64 x 64` grid sample in `[-E, E]^2` using `stackalloc` accumulators (keeping Site 0 pinned at `(0, 0)`) so chambers form uniform, organic polygons.
-   - Classify the 4 most peripheral cells (closest to the 4 quadrant corners) as `ChamberArchetype.Nursery`, Site 0 as `ApexCore`, and remaining intermediate cells deterministically cycled across `MitochondrialHub`, `LysosomePocket`, and `ViralSwarm`.
+   - Classify the 4 most peripheral cells (closest to the 4 quadrant corners) as `ChamberArchetype.Nursery` (whose chamber centres serve as the authoritative fixed spawn anchors 0–3 for player slots 0–3 on run start and grace respawn), Site 0 as `ApexCore`, and remaining intermediate cells deterministically cycled across `MitochondrialHub`, `LysosomePocket`, and `ViralSwarm`.
 2. **Chained Lipid Wall Borders & Ion Pores**:
    - Extract shared Voronoi ridges between adjacent cells $(A, B)$ and discretize each ridge into chained lipid nodes (`MatterClass.Tethered`, `VisualType = BioVisual.LipidMembrane`, `MassResistance = rng.Range(3.0f, 5.0f)`, `RelativeMass = 0.45f`).
    - Each lipid node sets `AnchorIndex` to the previous node in the same wall segment (forming a contiguous linked chain).
@@ -141,7 +141,9 @@ public sealed class TissueMap
 
 ## Phase 4: Procedural SDF Biological Shaders & Cytoplasm Backdrop (`Godot Presentation`)
 
-- **`Game/src/MultiMeshBridge.cs`**: Encode `BioVisual` into distinct `COLOR.a` bands (`0.95` Vesicle, `0.80` Lipid Membrane, `0.65` Mitochondrion with `1.6x` X-scale elongation, `0.50` Edible Hazard/Apex, `0.35` Lysosome, `0.18` Viral Capsid / Mitotic Boss) and update `CustomAabb` for `E = 2000f`.
+- **`Game/src/MultiMeshBridge.cs`**: Encode `BioVisual` into distinct `COLOR.a` bands (`0.95` Vesicle, `0.80` Lipid Membrane, `0.65` Mitochondrion with `1.6x` X-scale elongation, `0.50` Edible Hazard/Apex, `0.35` Lysosome, `0.18` Viral Capsid / Mitotic Boss) and update `CustomAabb` for `E = 1200f` (`ScaleTiers.WorldExtent`). When `skipOrganisms = true` on Tier 1, `MultiMeshBridge.Upload()` zeroes the transforms of `OrganismVisual`-rendered bodies (`MitoticLeviathan`, `MitoticDaughter`, `Lysosome`, `ViralCapsid`, `Mitochondrion`) while keeping ambient `NutrientVesicle`, `LipidMembrane`, `Debris`, and `Ballistic` GPU-instanced.
+- **`Game/src/OrganismVisual.cs` & `Game/scenes/organisms/`**: Pooled 2.5D `.tscn` prefabs (`AmoebaVisual.tscn`, `RotiferVisual.tscn`, `CiliateVisual.tscn`) managed by `ArenaView` (`32` Amoebas, `128` Rotifers, `256` Ciliates) with zero per-frame heap allocations.
+- **`Game/shaders/amoeba_membrane.gdshader`, `rotifer_cilia.gdshader`, `flagella.gdshader`**: Multi-harmonic pseudopod wobble, spinning anterior cilia crowns, undulating flagella, and a building **spaghettification siphon** deformation (`pull_dir` / `pull_strength` driven by `b.Strain` and `InfluenceRadius` proximity) that tapers the cell neck and streams organelles toward the singularity.
 - **`Game/shaders/matter_disc.gdshader`**: Implement procedural 2D SDFs per `COLOR.a` band (shimmering lipid vesicles, bridged membrane nodes, cristae-folded capsules, bubbling lysosomes, icosahedral phages).
 - **`Game/shaders/cytoplasm_depth.gdshader` & `Game/src/ArenaView.cs`**: Replace `depth_grid.gdshader` on Tier 1 with an undulating Voronoi cytoplasmic fluid backdrop featuring caustics and out-of-focus bokeh cells (`PlaneMesh` size `8000x8000`).
 
