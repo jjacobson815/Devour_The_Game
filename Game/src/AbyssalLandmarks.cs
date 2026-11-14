@@ -83,28 +83,31 @@ public partial class AbyssalLandmarks : Node3D
             AddChild(chimneyRoot);
         }
 
-        // 3. Build 3D Coral Shelf Cliffs along barriers
-        for (int b = 0; b < map.BarrierCount; b++)
+        // 3. Build 3D Coral Shelf Cliffs along barriers (only when Topology is absent; ArenaView renders dynamic _wallMeshes)
+        if (world.Topology == null)
         {
-            var barrier = map.Barriers[b];
-            System.Numerics.Vector2 delta = barrier.End - barrier.Start;
-            float len = delta.Length();
-            if (len < 1e-4f) continue;
-
-            System.Numerics.Vector2 mid = (barrier.Start + barrier.End) * 0.5f;
-            float angle = MathF.Atan2(delta.Y, delta.X);
-
-            var cliff = new MeshInstance3D
+            for (int b = 0; b < map.BarrierCount; b++)
             {
-                Mesh = new BoxMesh
+                var barrier = map.Barriers[b];
+                System.Numerics.Vector2 delta = barrier.End - barrier.Start;
+                float len = delta.Length();
+                if (len < 1e-4f) continue;
+
+                System.Numerics.Vector2 mid = (barrier.Start + barrier.End) * 0.5f;
+                float angle = MathF.Atan2(delta.Y, delta.X);
+
+                var cliff = new MeshInstance3D
                 {
-                    Size = new Vector3(len, 10.0f, 8.0f)
-                },
-                MaterialOverride = coralShelfMat,
-                Position = new Vector3(mid.X, -4f, mid.Y),
-                Rotation = new Vector3(0f, -angle, 0f)
-            };
-            AddChild(cliff);
+                    Mesh = new BoxMesh
+                    {
+                        Size = new Vector3(len, 10.0f, 8.0f)
+                    },
+                    MaterialOverride = coralShelfMat,
+                    Position = new Vector3(mid.X, -4f, mid.Y),
+                    Rotation = new Vector3(0f, -angle, 0f)
+                };
+                AddChild(cliff);
+            }
         }
 
         // 4. Build 3D Behemoth / Containment Drone model
@@ -127,7 +130,7 @@ public partial class AbyssalLandmarks : Node3D
             Roughness = 0.2f
         };
 
-        _bossNode = new Node3D { Name = "AbyssalBoss3D" };
+        _bossNode = new Node3D { Name = "AbyssalBoss3D", Visible = false };
         _bossCore = new MeshInstance3D
         {
             Mesh = new SphereMesh
@@ -170,7 +173,7 @@ public partial class AbyssalLandmarks : Node3D
             return;
         }
 
-        _bossNode.Visible = true;
+        _bossNode.Visible = false;
         _bossNode.Position = new Vector3(b0.Position.X, 0f, b0.Position.Y);
         _bossNode.RotateY((float)(delta * 0.75));
 

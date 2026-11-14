@@ -125,4 +125,4 @@ draft_3={
 
 [rendering]
 
-renderer/rendering_method="mobile"
+renderer/rendering_method="forward_plus"

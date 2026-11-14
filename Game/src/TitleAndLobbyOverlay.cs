@@ -22,6 +22,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     };
 
     public event Action<bool>? OpenLobbyRequested;
+    public event Action? StartTutorialDemoRequested;
     public event Action? OpenCodexRequested;
     public event Action? QuitRequested;
     public event Action? BackToTitleRequested;
@@ -189,7 +190,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         var container = new ColorRect
         {
             Name = "TitleView",
-            Color = new Color(0.02f, 0.03f, 0.06f, 0.78f),
+            Color = new Color(0.02f, 0.03f, 0.06f, 0.25f),
         };
         container.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 
@@ -198,6 +199,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         container.AddChild(center);
 
         var panel = new PanelContainer { CustomMinimumSize = new Vector2(680, 520) };
+        panel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(new Color(0.28f, 0.72f, 1.0f, 0.55f)));
         center.AddChild(panel);
 
         var margin = new MarginContainer();
@@ -229,6 +231,15 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         };
         vbox.AddChild(singleBtn);
 
+        var demoBtn = MakeButton("Tutorial / Demo", 520);
+        demoBtn.Modulate = new Color(0.65f, 0.95f, 1.0f);
+        demoBtn.Pressed += () =>
+        {
+            IsP2PMode = false;
+            StartTutorialDemoRequested?.Invoke();
+        };
+        vbox.AddChild(demoBtn);
+
         var mpBtn = MakeButton("Multiplayer Lobby (P2P Preview)", 520);
         mpBtn.Pressed += () =>
         {
@@ -253,7 +264,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         var container = new ColorRect
         {
             Name = "LobbyView",
-            Color = new Color(0.02f, 0.03f, 0.06f, 0.86f),
+            Color = new Color(0.02f, 0.03f, 0.06f, 0.35f),
             Visible = false,
         };
         container.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -267,6 +278,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         container.AddChild(outerMargin);
 
         var mainPanel = new PanelContainer();
+        mainPanel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(new Color(0.28f, 0.72f, 1.0f, 0.45f)));
         outerMargin.AddChild(mainPanel);
 
         var innerMargin = new MarginContainer();
@@ -569,6 +581,41 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
             CustomMinimumSize = new Vector2(minWidth, 54),
         };
         b.AddThemeFontSizeOverride("font_size", FontSize);
+        b.AddThemeStyleboxOverride("normal", BuildGlassButtonStyle(new Color(0.06f, 0.10f, 0.19f, 0.78f), new Color(0.28f, 0.62f, 0.95f, 0.55f)));
+        b.AddThemeStyleboxOverride("hover", BuildGlassButtonStyle(new Color(0.11f, 0.19f, 0.34f, 0.90f), new Color(0.45f, 0.88f, 1.0f, 0.90f)));
+        b.AddThemeStyleboxOverride("pressed", BuildGlassButtonStyle(new Color(0.15f, 0.28f, 0.48f, 0.95f), new Color(0.65f, 0.95f, 1.0f, 1.0f)));
         return b;
+    }
+
+    private static StyleBoxFlat BuildGlassPanelStyle(Color borderColor)
+    {
+        var sb = new StyleBoxFlat
+        {
+            BgColor = new Color(0.03f, 0.05f, 0.10f, 0.64f),
+            BorderColor = borderColor,
+            CornerRadiusTopLeft = 14,
+            CornerRadiusTopRight = 14,
+            CornerRadiusBottomLeft = 14,
+            CornerRadiusBottomRight = 14,
+        };
+        sb.SetBorderWidthAll(2);
+        return sb;
+    }
+
+    private static StyleBoxFlat BuildGlassButtonStyle(Color bg, Color border)
+    {
+        var sb = new StyleBoxFlat
+        {
+            BgColor = bg,
+            BorderColor = border,
+            CornerRadiusTopLeft = 8,
+            CornerRadiusTopRight = 8,
+            CornerRadiusBottomLeft = 8,
+            CornerRadiusBottomRight = 8,
+            ContentMarginLeft = 14,
+            ContentMarginRight = 14,
+        };
+        sb.SetBorderWidthAll(2);
+        return sb;
     }
 }

@@ -18,6 +18,7 @@ public partial class TitleState : State<GameRoot>
 
     public override void Update(double delta)
     {
+        Actor.StepAttractModePhysics(delta);
         Actor.UpdateRunVisuals(delta);
     }
 

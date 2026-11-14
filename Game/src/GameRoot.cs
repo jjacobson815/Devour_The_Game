@@ -8,6 +8,7 @@ using Accretion.Core.Physics;
 using Accretion.Core.Save;
 using Accretion.Core.Scale;
 using Accretion.Core.Sim;
+using Accretion.Core.World;
 using Accretion.Game.Fsm;
 using Accretion.Game.States;
 
@@ -39,12 +40,17 @@ public partial class GameRoot : Node3D
     private Camera3D _cam = null!;
     private ArenaView _arena = null!;
     private HudOverlay _hud = null!;
+    private AudioManager _audio = null!;
     private TitleAndLobbyOverlay _titleLobby = null!;
     private CodexOverlay _codex = null!;
     private StateMachine<GameRoot> _fsm = null!;
 
     private ushort _draftPressed;
     private ushort _skillLatch;
+    private int _autoDraftDelayTicks;
+    private RivalBrain? _attractBrain;
+    private double _attractAccum;
+    private float _shakeTrauma;
     private float _camDistance = 520f; // doubled start height
     private float _zoom = 2f;          // doubled start height; mouse wheel adjusts
     private const float MinZoom = 0.5f, MaxZoom = 4f;
@@ -57,6 +63,65 @@ public partial class GameRoot : Node3D
     private bool _smoke;
     private int _smokeTicks;
     private long _gcStart;
+
+    private const double TutorialFreezeDurationSeconds = 7.5;
+    private RivalBrain? _demoBrain;
+    private bool _tutorialFrozen;
+    private int _tutorialStep;
+    private int _tutorialStepTicks;
+    private int _tutorialPendingFreezeTicks = -1;
+    private ushort _tutorialForcedButtons;
+    private double _tutorialFreezeRemainingSeconds;
+
+    private readonly struct TutorialStepDef
+    {
+        public readonly int WaitTicks;
+        public readonly int CooldownIndex;
+        public readonly ushort ForcedButton;
+        public readonly int ActionDelayTicks;
+        public readonly bool TriggersDraft;
+        public readonly string Title;
+        public readonly string Body;
+
+        public TutorialStepDef(int waitTicks, int cooldownIndex, ushort forcedButton, int actionDelayTicks, bool triggersDraft, string title, string body)
+        {
+            WaitTicks = waitTicks;
+            CooldownIndex = cooldownIndex;
+            ForcedButton = forcedButton;
+            ActionDelayTicks = actionDelayTicks;
+            TriggersDraft = triggersDraft;
+            Title = title;
+            Body = body;
+        }
+    }
+
+    private static readonly TutorialStepDef[] TutorialSteps =
+    {
+        new(150, -1, 0, 0, false,
+            "TUTORIAL [1 / 7]  \u2014  GRAVITATIONAL ACCRETION & ORBIT RING",
+            "Your singularity pulls nearby matter into a captured Orbit Ring before consuming it across your Event Horizon. Consuming matter increases your Mass (10^x toward the next Cosmic Scale Tier) and harvests Dark Essence (XP toward Level-Up Mutation Drafts)."),
+        new(150, 0, InputCmd.BtnMobility, 8, false,
+            "TUTORIAL [2 / 7]  \u2014  SKILL [Q / LB]: PHASE-SHEAR BLINK",
+            "Teleports your singularity forward along your aim vector, carrying your entire captured Orbit Ring with you, shearing wake matter, and granting a brief 12-tick Phase Parry window against incoming impacts."),
+        new(150, 1, InputCmd.BtnPrimary, 10, false,
+            "TUTORIAL [3 / 7]  \u2014  SKILL [W / RB]: IMPLOSION PULSE",
+            "Surges gravitational pull (3x Pull Strength, 1.5x Influence Radius for 1.5s) and violently collapses all captured Orbit Ring bodies into your horizon for an instant burst of Mass and Essence. Warning: casting with 0 orbiting bodies destabilizes your Shed Resistance!"),
+        new(150, 2, InputCmd.BtnOffensive, 8, false,
+            "TUTORIAL [4 / 7]  \u2014  SKILL [E / LT]: KINETIC RAIL HURL",
+            "Blasts your captured Orbit Ring forward as a relativistic shotgun salvo while propelling your horizon ahead. Skimming a larger rival's gravity well grants a tangential Slingshot speed boost, and striking the Mass Leader strips bonus Hyper-Mass!"),
+        new(150, 3, InputCmd.BtnUltimate, 16, false,
+            "TUTORIAL [5 / 7]  \u2014  SKILL [R / RT]: QUASAR LANCE",
+            "Channels a sweeping relativistic plasma beam for 3 seconds that melts high-resistance Hazards and Apex bosses while boosting your Pull Threshold by 6x and Mass Gain by 1.5x."),
+        new(120, -1, 0, 2, true,
+            "TUTORIAL [6 / 7]  \u2014  MUTATION DRAFTS & TAG SYNERGIES",
+            "Leveling up opens a live 3-card Mutation Draft [Keys 1 / 2 / 3]. Each mutation carries a tag (Gravity, Spin, Mobility, Economy, Defense)\u2014stacking 3 mutations of the same tag unlocks a multiplicative Tag Synergy bonus. Press [F7] in single-player to toggle 0.25x Draft Slow-Mo."),
+        new(180, -1, 0, 0, false,
+            "TUTORIAL [7 / 7]  \u2014  RIVALS, EXOTIC CORES & TIER ASCENSION",
+            "Edge Threat Arrows and the Minimap mark larger rivals in RED (flee) and smaller rivals in GREEN (devour). Consuming Hazards and Tier Apexes sockets up to 3 Exotic Cores. Reaching 100% tier mass ascends your singularity through Tiers 1\u20135 toward The Great Attractor! The AI will now continue playing\u2014watch or press [ESC] anytime to exit.")
+    };
+
+    public bool IsTutorialDemoMode { get; private set; }
+    public bool IsTutorialFrozen => IsTutorialDemoMode && _tutorialFrozen;
 
     public SimHost Host => _host;
     public HudOverlay Hud => _hud;
@@ -73,12 +138,23 @@ public partial class GameRoot : Node3D
         string[] userArgs = OS.GetCmdlineUserArgs();
         _smoke = System.Array.IndexOf(userArgs, "--smoke") >= 0;
         bool captureDocs = System.Array.IndexOf(userArgs, "--capture-docs") >= 0;
+        bool captureTutorial = System.Array.IndexOf(userArgs, "--capture-tutorial") >= 0;
+        int previewTier = 0;
+        for (int i = 0; i < userArgs.Length; i++)
+        {
+            if (userArgs[i] == "--preview-tier" && i + 1 < userArgs.Length && int.TryParse(userArgs[i + 1], out int parsedTier))
+                previewTier = System.Math.Clamp(parsedTier, ScaleTiers.MinTier, ScaleTiers.MaxTier);
+            else if (userArgs[i].StartsWith("--preview-tier=") && int.TryParse(userArgs[i].Substring("--preview-tier=".Length), out int parsedEqTier))
+                previewTier = System.Math.Clamp(parsedEqTier, ScaleTiers.MinTier, ScaleTiers.MaxTier);
+        }
 
         _cam = CameraNode ?? GetNode<Camera3D>("Camera3D");
         _cam.Fov = CameraFov;
         _cam.RotationDegrees = CameraAnglesDeg; // Diablo/PoE isometric angle (-40 pitch, 45 yaw)
         _arena = ArenaNode ?? GetNode<ArenaView>("Arena");
         _hud = HudNode ?? GetNode<HudOverlay>("Hud");
+        _audio = new AudioManager { Name = "AudioManager" };
+        AddChild(_audio);
 
         _titleLobby = TitleLobbyNode ?? GetNodeOrNull<TitleAndLobbyOverlay>("TitleAndLobby") ?? CreateTitleLobbyOverlay();
         _codex = CodexNode ?? GetNodeOrNull<CodexOverlay>("Codex") ?? CreateCodexOverlay();
@@ -106,6 +182,16 @@ public partial class GameRoot : Node3D
         {
             _fsm.TransitionTo<InRunState>();
             CheckDocScreenshotMode();
+        }
+        else if (previewTier > 0)
+        {
+            _fsm.TransitionTo<InRunState>();
+            SetupTierPreview(previewTier, dualDuel: true);
+        }
+        else if (captureTutorial)
+        {
+            _fsm.TransitionTo<TitleState>();
+            _ = RunTutorialCaptureSuiteAsync();
         }
         else
         {
@@ -135,6 +221,11 @@ public partial class GameRoot : Node3D
             _fsm.TransitionTo<LobbyState>();
         };
         _titleLobby.OpenCodexRequested += () => _codex.ShowCodex();
+        _titleLobby.StartTutorialDemoRequested += () =>
+        {
+            StartTutorialDemoRun();
+            _fsm.TransitionTo<InRunState>();
+        };
         _titleLobby.QuitRequested += () => GetTree().Quit(0);
         _titleLobby.BackToTitleRequested += () => _fsm.TransitionTo<TitleState>();
         _titleLobby.LaunchRunRequested += (arch, rivalCount, seed, rivalMovement) =>
@@ -161,15 +252,45 @@ public partial class GameRoot : Node3D
 
         _simFaulted = false;
         _lastSavedTier = 1;
+        IsTutorialDemoMode = false;
+        _tutorialFrozen = false;
+        _demoBrain = null;
+        _tutorialStep = 0;
+        _tutorialStepTicks = 0;
+        _tutorialPendingFreezeTicks = -1;
+        _tutorialForcedButtons = 0;
+        _tutorialFreezeRemainingSeconds = 0;
         _hasMoveTarget = false;
         _moveTargetTier = -1;
         _draftPressed = 0;
         _skillLatch = 0;
+        _autoDraftDelayTicks = 0;
 
-        _host = new SimHost(WorldSeed) { Mode = IntegratorMode.Pooled, AllowRivalMovement = AllowRivalMovement };
+        _host = new SimHost(WorldSeed) { Mode = IntegratorMode.Pooled, AllowRivalMovement = AllowRivalMovement, TutorialLeashMode = false };
         _host.AddSingularity(PlayerArchetype, false);
         for (int i = 0; i < RivalCount; i++)
             _host.AddSingularity((Archetype)((i + 1) % 3), true);
+
+        if (_host.Singularities.Count > PlayerId)
+        {
+            var p0 = _host.Singularities[PlayerId];
+            p0.Log10Mass = ScaleTiers.FloorLog10Mass(1) + 0.1516 * ScaleTiers.DecadesPerTier;
+            p0.Level = 1;
+            var (pa, pi) = _host.SlotOf(PlayerId);
+            p0.ToAttractor(ref pa.World.Attractors[pi]);
+        }
+        if (_host.Singularities.Count > 1)
+        {
+            var r0 = _host.Singularities[1];
+            r0.Log10Mass = ScaleTiers.FloorLog10Mass(1) + 0.2510 * ScaleTiers.DecadesPerTier;
+            r0.Level = 1;
+            var (ra, ri) = _host.SlotOf(1);
+            r0.ToAttractor(ref ra.World.Attractors[ri]);
+        }
+
+        _attractBrain = new RivalBrain(_host.Singularities[PlayerId], DetRng.Mix(WorldSeed, 31337UL));
+        _attractAccum = 0.0;
+        _shakeTrauma = 0f;
 
         if (LobbyP2PMode)
         {
@@ -186,6 +307,7 @@ public partial class GameRoot : Node3D
 
         _arena.Init(_host);
         _hud.Bind(_host, PlayerId);
+        _hud.SetTutorialDemoMode(false);
         _hud.Camera = _cam;
         _arena.Capture();
         SetPhysicsProcess(true);
@@ -198,6 +320,49 @@ public partial class GameRoot : Node3D
     {
         if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture-docs") >= 0)
             _ = RunOnboardingScreenshotSuiteAsync();
+    }
+
+    private async Task RunTutorialCaptureSuiteAsync()
+    {
+        string outDir = Path.Combine(OS.GetUserDataDir(), "tutorial_capture");
+        Directory.CreateDirectory(outDir);
+        GD.Print($"[TutorialCapture] Saving tutorial screenshots to: {outDir}");
+
+        await WaitFramesAsync(10);
+        await CaptureViewportPngAsync(Path.Combine(outDir, "00-title-menu.png"));
+
+        StartTutorialDemoRun();
+        _fsm.TransitionTo<InRunState>();
+
+        for (int step = 0; step < TutorialSteps.Length; step++)
+        {
+            int guardFrames = 0;
+            while (!IsTutorialFrozen && guardFrames < 1800)
+            {
+                await WaitFramesAsync(1);
+                guardFrames++;
+            }
+
+            if (!IsTutorialFrozen)
+            {
+                GD.PrintErr($"[TutorialCapture] Timeout waiting for step {step + 1} freeze.");
+                break;
+            }
+
+            await WaitFramesAsync(3);
+            var s = _host.Singularities[PlayerId];
+            GD.Print($"[TutorialCapture] Step {step + 1}/7 frozen at tick={_host.Tick} tier={s.TierIndex} mass={s.Log10Mass:0.000} level={s.Level} draftOpen={s.DraftOpen}");
+            await CaptureViewportPngAsync(Path.Combine(outDir, $"0{step + 1}-tutorial-step-{step + 1}.png"));
+            ResumeTutorialFromFreeze();
+        }
+
+        await WaitPhysicsTicksAsync(30);
+        var finalS = _host.Singularities[PlayerId];
+        GD.Print($"[TutorialCapture] Post-tutorial autonomous tick={_host.Tick} step={_tutorialStep} draftOpen={finalS.DraftOpen} mutations={finalS.MutationCount}");
+        await CaptureViewportPngAsync(Path.Combine(outDir, "08-post-tutorial-autonomous.png"));
+
+        GD.Print("[TutorialCapture] Complete. Exiting.");
+        GetTree().Quit(0);
     }
 
     private async Task RunOnboardingScreenshotSuiteAsync()
@@ -235,14 +400,16 @@ public partial class GameRoot : Node3D
         await WaitFramesAsync(5);
         await CaptureViewportPngAsync(Path.Combine(outDir, "step-04-tier-ascension-parallax.png"));
 
-        // Checkpoint 5: Ascend through Tiers 3, 4, and 5 to Galactic Climax (The Great Attractor & 2 receding depth layers)
-        TriggerDebugTierAscensionIfAvailable(); // Ascend to Tier 3
-        await WaitPhysicsTicksAsync(20);
-        TriggerDebugTierAscensionIfAvailable(); // Ascend to Tier 4
-        await WaitPhysicsTicksAsync(20);
-        TriggerDebugTierAscensionIfAvailable(); // Ascend to Tier 5
-        await WaitPhysicsTicksAsync(30);
-        await WaitFramesAsync(5);
+        // Checkpoint 5: Stellar/Galactic duel showcase (Player vs VoidSeeker + gas giants + combat text)
+        SetupTierPreview(4, dualDuel: true, spawnPopups: false);
+        await WaitPhysicsTicksAsync(18);
+        _hud.ClearNotification();
+        _hud.ClearCombatText();
+        _hud.PushSystemLog($"[System] SingularityPrime has reached {TierClassTitleForLog(4)}!", new Color(0.86f, 0.94f, 1.0f));
+        _hud.PushSystemLog("VoidSeeker: Get away from my star system!", new Color(0.45f, 0.85f, 1.0f));
+        _hud.PushSystemLog("[System] Collapse imminent in Sector 4", new Color(1.0f, 0.36f, 0.30f));
+        SpawnPreviewCombatPopups();
+        await WaitFramesAsync(3);
         await CaptureViewportPngAsync(Path.Combine(outDir, "step-05-tier3-to-tier5-galactic-climax.png"));
 
         GD.Print("[DocsCapture] All 5 onboarding screenshots captured. Exiting.");
@@ -274,6 +441,121 @@ public partial class GameRoot : Node3D
     }
 
     /// <summary>Grants exactly enough Dark Essence for the next level so the player's draft opens.</summary>
+    /// <summary>
+    /// Launches an AI-controlled Tutorial / Demo run with the camera centered on PlayerId 0,
+    /// stepping through the 7-stage Freeze -> Explain -> Resume showcase.
+    /// </summary>
+    public void StartTutorialDemoRun()
+    {
+        StartNewRun(PlayerArchetype, RivalCount, WorldSeed, p2pMode: false, rivalMovement: true);
+        _host.TutorialLeashMode = true;
+        IsTutorialDemoMode = true;
+        _demoBrain = new RivalBrain(_host.Singularities[PlayerId], DetRng.Mix(WorldSeed, 777UL));
+        _tutorialStep = 0;
+        _tutorialStepTicks = 0;
+        _tutorialPendingFreezeTicks = -1;
+        _tutorialForcedButtons = 0;
+        _tutorialFrozen = false;
+        _tutorialFreezeRemainingSeconds = 0;
+        _hud.SetTutorialDemoMode(true);
+        _hud.HideTutorialCallout();
+    }
+
+    private void AdvanceTutorialDirector()
+    {
+        if (_tutorialStep >= TutorialSteps.Length) return;
+
+        if (_tutorialPendingFreezeTicks > 0)
+        {
+            _tutorialPendingFreezeTicks--;
+            if (_tutorialPendingFreezeTicks == 0)
+            {
+                _tutorialPendingFreezeTicks = -1;
+                FreezeTutorialForCurrentStep();
+            }
+            return;
+        }
+
+        _tutorialStepTicks++;
+        ref readonly var step = ref TutorialSteps[_tutorialStep];
+        var s = _host.Singularities[PlayerId];
+        bool ready = _tutorialStepTicks >= step.WaitTicks || (step.TriggersDraft && s.DraftOpen);
+        if (!ready) return;
+
+        if (step.ForcedButton != 0)
+        {
+            s.Cooldowns[step.CooldownIndex] = 0;
+            _tutorialForcedButtons = step.ForcedButton;
+            _tutorialPendingFreezeTicks = step.ActionDelayTicks;
+        }
+        else if (step.TriggersDraft)
+        {
+            if (!s.DraftOpen)
+            {
+                TriggerDebugDraftIfAvailable();
+            }
+            _tutorialPendingFreezeTicks = step.ActionDelayTicks;
+        }
+        else
+        {
+            FreezeTutorialForCurrentStep();
+        }
+    }
+
+    private void FreezeTutorialForCurrentStep()
+    {
+        ref readonly var step = ref TutorialSteps[_tutorialStep];
+        _tutorialFrozen = true;
+        _tutorialFreezeRemainingSeconds = TutorialFreezeDurationSeconds;
+        _hud.ShowTutorialCallout(step.Title, step.Body, TutorialFreezeDurationSeconds);
+    }
+
+    private void ResumeTutorialFromFreeze()
+    {
+        if (!IsTutorialFrozen) return;
+        _tutorialFrozen = false;
+        _tutorialFreezeRemainingSeconds = 0;
+        _hud.HideTutorialCallout();
+        _tutorialStep++;
+        _tutorialStepTicks = 0;
+        _tutorialPendingFreezeTicks = -1;
+    }
+
+    private void ExitTutorialDemoToTitle()
+    {
+        IsTutorialDemoMode = false;
+        _tutorialFrozen = false;
+        _tutorialForcedButtons = 0;
+        _tutorialPendingFreezeTicks = -1;
+        _tutorialFreezeRemainingSeconds = 0;
+        _demoBrain = null;
+        Engine.TimeScale = 1.0;
+        _hud.SetTutorialDemoMode(false);
+        _fsm.TransitionTo<TitleState>();
+    }
+
+    private static ushort PickBestDemoDraftButton(Singularity s)
+    {
+        int best = 0;
+        int bestScore = int.MinValue;
+        for (int i = 0; i < 3; i++)
+        {
+            var def = Defs.Mutations[s.DraftChoices[i]];
+            int score = def.Tag is MutationTag.Gravity or MutationTag.Economy ? 2 : 1;
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = i;
+            }
+        }
+        return best switch
+        {
+            0 => InputCmd.BtnDraft1,
+            1 => InputCmd.BtnDraft2,
+            _ => InputCmd.BtnDraft3
+        };
+    }
+
     private void TriggerDebugDraftIfAvailable()
     {
         var s = _host.Singularities[PlayerId];
@@ -293,10 +575,177 @@ public partial class GameRoot : Node3D
         s.Log10Mass = ScaleTiers.FloorLog10Mass(s.TierIndex + 1) + 0.05 * ScaleTiers.DecadesPerTier;
     }
 
+    /// <summary>Stages a clean cosmic preview at the given tier with an optional close-range rival duel and combat popups.</summary>
+    private void SetupTierPreview(int targetTier, bool dualDuel = true, bool spawnPopups = true)
+    {
+        if (_host == null || _host.Singularities.Count <= PlayerId) return;
+        targetTier = System.Math.Clamp(targetTier, ScaleTiers.MinTier, ScaleTiers.MaxTier);
+        var player = _host.Singularities[PlayerId];
+        if (!player.Alive) return;
+
+        float playerProgress = targetTier switch
+        {
+            1 => 0.1516f,
+            4 => 0.542f,
+            5 => 0.620f,
+            _ => 0.480f,
+        };
+        int playerLevel = targetTier switch
+        {
+            1 => 1,
+            2 => 14,
+            3 => 26,
+            4 => 42,
+            _ => 58,
+        };
+
+        player.TierIndex = targetTier;
+        player.Log10Mass = ScaleTiers.FloorLog10Mass(targetTier) + playerProgress * ScaleTiers.DecadesPerTier;
+        player.Level = playerLevel;
+        player.SurgeTicks = 0;
+        player.JetTicks = 0;
+        player.RecomputeStats();
+
+        var (curArena, curIdx) = _host.SlotOf(PlayerId);
+        System.Numerics.Vector2 basePos = curIdx >= 0 && curIdx < curArena.World.Attractors.Length
+            ? curArena.World.Attractors[curIdx].Position
+            : System.Numerics.Vector2.Zero;
+        System.Numerics.Vector2 playerPos = new(
+            System.Math.Clamp(basePos.X, -ScaleTiers.WorldExtent * 0.45f, ScaleTiers.WorldExtent * 0.45f),
+            System.Math.Clamp(basePos.Y, -ScaleTiers.WorldExtent * 0.45f, ScaleTiers.WorldExtent * 0.45f));
+
+        _host.Place(PlayerId, targetTier, playerPos);
+        var (pArena, pIdx) = _host.SlotOf(PlayerId);
+        player.ToAttractor(ref pArena.World.Attractors[pIdx]);
+        pArena.World.Attractors[pIdx].Velocity = System.Numerics.Vector2.Zero;
+        float pHorizon = pArena.World.Attractors[pIdx].HorizonRadius;
+
+        if (dualDuel && _host.Singularities.Count > 1 && _host.Singularities[1].Alive)
+        {
+            var rival1 = _host.Singularities[1];
+            float rivalProgress = targetTier switch
+            {
+                1 => 0.2510f,
+                4 => 0.820f,
+                _ => System.Math.Clamp(playerProgress + 0.14f, 0.25f, 0.92f),
+            };
+            rival1.TierIndex = targetTier;
+            rival1.Log10Mass = ScaleTiers.FloorLog10Mass(targetTier) + rivalProgress * ScaleTiers.DecadesPerTier;
+            rival1.Level = targetTier == 1 ? 1 : System.Math.Max(1, playerLevel - 3);
+            rival1.SurgeTicks = 0;
+            rival1.JetTicks = 0;
+            rival1.RecomputeStats();
+
+            float sep = System.MathF.Max(pHorizon * 17.5f, 320f);
+            System.Numerics.Vector2 rivalPos = playerPos + new System.Numerics.Vector2(-0.32f * sep, 0.94f * sep);
+            _host.Place(1, targetTier, rivalPos);
+            var (r1Arena, r1Idx) = _host.SlotOf(1);
+            rival1.ToAttractor(ref r1Arena.World.Attractors[r1Idx]);
+            r1Arena.World.Attractors[r1Idx].Velocity = System.Numerics.Vector2.Zero;
+        }
+
+        if (_host.Singularities.Count > 2 && _host.Singularities[2].Alive)
+        {
+            var rival2 = _host.Singularities[2];
+            rival2.TierIndex = targetTier;
+            rival2.Log10Mass = ScaleTiers.FloorLog10Mass(targetTier) + (targetTier == 1 ? 0.085f : 0.310f) * ScaleTiers.DecadesPerTier;
+            rival2.Level = System.Math.Max(1, playerLevel - 6);
+            rival2.RecomputeStats();
+            _host.Place(2, targetTier, playerPos + new System.Numerics.Vector2(520f, -340f));
+            var (r2Arena, r2Idx) = _host.SlotOf(2);
+            rival2.ToAttractor(ref r2Arena.World.Attractors[r2Idx]);
+            r2Arena.World.Attractors[r2Idx].Velocity = System.Numerics.Vector2.Zero;
+        }
+
+        if (targetTier == 1)
+        {
+            for (int bi = 0; bi < pArena.World.BodyCount; bi++)
+            {
+                ref var b = ref pArena.World.Bodies[bi];
+                if (b.Alive != 0 && b.VisualType == BioVisual.MitoticLeviathan)
+                {
+                    b.Position = playerPos + new System.Numerics.Vector2(-155f, 35f);
+                    b.Velocity = System.Numerics.Vector2.Zero;
+                    b.Strain = 0f;
+                    break;
+                }
+            }
+        }
+
+        _lastSavedTier = targetTier;
+        _hasMoveTarget = false;
+        _camDistance = (220f + 42f * player.Stats.Radius) * _zoom;
+        _arena.Capture();
+        _hud.ClearNotification();
+        _hud.ClearCombatText();
+        if (targetTier == 1)
+        {
+            _hud.PushSystemLog("[System] SingularityPrime has entered Microscopic Matrix!", new Color(0.86f, 0.94f, 1.0f));
+            _hud.PushSystemLog("VoidSeeker: First to the mitotic source wins!", new Color(0.45f, 0.85f, 1.0f));
+            _hud.PushSystemLog("[System] Mitotic Leviathan attempts to engulf!", new Color(1.0f, 0.42f, 0.36f));
+        }
+        else
+        {
+            _hud.PushSystemLog($"[System] SingularityPrime has reached {TierClassTitleForLog(targetTier)}!", new Color(0.86f, 0.94f, 1.0f));
+            if (dualDuel)
+            {
+                _hud.PushSystemLog("VoidSeeker: Get away from my star system!", new Color(0.45f, 0.85f, 1.0f));
+                _hud.PushSystemLog($"[System] Collapse imminent in Sector {targetTier}", new Color(1.0f, 0.36f, 0.30f));
+                if (spawnPopups) SpawnPreviewCombatPopups();
+            }
+        }
+    }
+
+    private void SpawnPreviewCombatPopups()
+    {
+        if (_host == null || _host.Singularities.Count <= PlayerId) return;
+        var (pArena, pIdx) = _host.SlotOf(PlayerId);
+        var playerPos = pArena.World.Attractors[pIdx].Position;
+        float h = System.MathF.Max(pArena.World.Attractors[pIdx].HorizonRadius, 12f);
+        _hud.SpawnCombatText(playerPos + new System.Numerics.Vector2(h * 1.9f, -h * 0.2f), "+4.2e18 Tons\n+Mass Absorbed", new Color(0.96f, 0.98f, 1.0f), 15);
+        _hud.SpawnCombatText(playerPos + new System.Numerics.Vector2(h * 2.2f, h * 2.1f), "GRAVITY CRIT!", new Color(1.0f, 0.84f, 0.32f), 20);
+    }
+
+    private static string TierClassTitleForLog(int tier) => tier switch
+    {
+        1 => "Cellular Class",
+        2 => "Abyssal Class",
+        3 => "Planetary Class",
+        4 => "Stellar Class",
+        _ => "Supermassive Class",
+    };
+
     /// <summary>Handles in-run input events forwarded by <see cref="InRunState"/>.</summary>
     public void HandleRunInput(InputEvent e)
     {
         if (_codex.Visible) return;
+
+        if (IsTutorialDemoMode)
+        {
+            if (e.IsActionPressed("ui_cancel") || e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape })
+            {
+                GetViewport().SetInputAsHandled();
+                ExitTutorialDemoToTitle();
+                return;
+            }
+            if (IsTutorialFrozen && (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Space or Key.Enter or Key.KpEnter } ||
+                                     e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }))
+            {
+                GetViewport().SetInputAsHandled();
+                ResumeTutorialFromFreeze();
+                return;
+            }
+            if (e is InputEventMouseButton { Pressed: true } demoMb && (demoMb.ButtonIndex == MouseButton.WheelUp || demoMb.ButtonIndex == MouseButton.WheelDown))
+            {
+                float step = demoMb.ButtonIndex == MouseButton.WheelUp ? 0.9f : 1f / 0.9f;
+                _zoom = Mathf.Clamp(_zoom * step, MinZoom, MaxZoom);
+            }
+            else if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Tab or Key.C })
+            {
+                _codex.ShowCodex();
+            }
+            return;
+        }
 
         if (e.IsActionPressed("draft_1")) _draftPressed |= InputCmd.BtnDraft1;
         else if (e.IsActionPressed("draft_2")) _draftPressed |= InputCmd.BtnDraft2;
@@ -342,6 +791,55 @@ public partial class GameRoot : Node3D
                     2.5);
             }
         }
+        else if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F3 })
+        {
+            _hud.ShowRawLogMass = !_hud.ShowRawLogMass;
+            _hud.ShowNotification(
+                _hud.ShowRawLogMass ? "MASS UNITS: RAW SCIENTIFIC (10^X)" : "MASS UNITS: COSMIC (pg / kg / Mt / M\u2295 / M\u2609)",
+                2.5);
+        }
+        else if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F4 })
+        {
+            int curTier = _host.Singularities[PlayerId].TierIndex;
+            int nextTier = curTier >= ScaleTiers.MaxTier ? ScaleTiers.MinTier : curTier + 1;
+            SetupTierPreview(nextTier, dualDuel: true);
+            _hud.ShowNotification($"PREVIEW TIER {nextTier}: {TierClassTitleForLog(nextTier)}", 2.0);
+        }
+        else if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.F8 })
+        {
+            _hud.AutoDraftEnabled = !_hud.AutoDraftEnabled;
+            _hud.ShowNotification(
+                _hud.AutoDraftEnabled ? "AUTO-DRAFT: ENABLED (Auto-Select Best Card)" : "AUTO-DRAFT: DISABLED (Manual [1/2/3])",
+                2.5);
+        }
+    }
+
+    /// <summary>Drives autonomous AI simulation behind the Title and Lobby overlays.</summary>
+    public void StepAttractModePhysics(double delta)
+    {
+        if (_simFaulted || _smoke || _host == null || _attractBrain == null) return;
+        _attractAccum += System.Math.Min(delta, 0.05);
+        int steps = 0;
+        while (_attractAccum >= GravityWorld.Dt && steps < 2)
+        {
+            _attractAccum -= GravityWorld.Dt;
+            steps++;
+            var p0 = _host.Singularities[PlayerId];
+            if (!p0.Alive || _host.Outcome != MatchOutcome.Ongoing)
+            {
+                StartNewRun(PlayerArchetype, RivalCount, WorldSeed, LobbyP2PMode, AllowRivalMovement);
+                return;
+            }
+            _arena.Capture();
+            var (arena, idx) = _host.SlotOf(PlayerId);
+            var cmd = _attractBrain.Decide(arena, idx);
+            cmd.Tick = _host.Tick;
+            cmd.PlayerId = PlayerId;
+            if (p0.DraftOpen) cmd.Buttons |= PickBestDemoDraftButton(p0);
+            _host.SubmitInput(cmd);
+            _host.Step();
+            _audio?.SetSimState(p0.TierIndex, p0.Progress, arena.World.Attractors[idx].OrbitCount, p0.SurgeTicks > 0, p0.JetTicks > 0, muted: true);
+        }
     }
 
     /// <summary>Steps one 60 Hz simulation tick when driven by <see cref="InRunState"/>.</summary>
@@ -350,18 +848,56 @@ public partial class GameRoot : Node3D
         if (_simFaulted) return;
         try
         {
+            if (IsTutorialFrozen) return;
             if (_host.Transport is SteamNetTransport steamNet)
             {
                 steamNet.PumpToHost(_host);
             }
 
+            int prevTier = _host.Singularities[PlayerId].TierIndex;
             _arena.Capture();
             _host.SubmitInput(BuildInput());
             _draftPressed = 0;
             _host.Step();
+            if (IsTutorialDemoMode)
+            {
+                AdvanceTutorialDirector();
+            }
 
             var s = _host.Singularities[PlayerId];
-            if (!_smoke && !LobbyP2PMode && s.Alive && s.TierIndex > _lastSavedTier)
+            var (myArena, myIdx) = _host.SlotOf(PlayerId);
+            if (_audio != null)
+            {
+                int evCount = myArena.World.EventCount;
+                for (int i = 0; i < evCount; i++)
+                {
+                    ref readonly var ev = ref myArena.World.Events[i];
+                    if (ev.AttractorIndex != myIdx) continue;
+                    if (ev.Kind == PhysEventKind.Consumed) _audio.PlayConsume(ev.Mass);
+                    else if (ev.Kind == PhysEventKind.ShedHit)
+                    {
+                        _audio.PlayShedHit();
+                        _shakeTrauma = Mathf.Min(1f, _shakeTrauma + 0.55f);
+                    }
+                }
+                for (int i = 0; i < myArena.SkillEventCount; i++)
+                {
+                    ref readonly var sk = ref myArena.SkillEvents[i];
+                    if (sk.PlayerId == PlayerId)
+                    {
+                        _audio.PlaySkill(sk.Slot);
+                        if (sk.Slot == 1 || sk.Slot == 2)
+                            _shakeTrauma = Mathf.Min(1f, _shakeTrauma + 0.18f);
+                    }
+                }
+                if (s.TierIndex > prevTier)
+                {
+                    _audio.PlayAscension();
+                    _shakeTrauma = Mathf.Min(1f, _shakeTrauma + 0.75f);
+                }
+                _audio.SetSimState(s.TierIndex, s.Progress, myArena.World.Attractors[myIdx].OrbitCount, s.SurgeTicks > 0, s.JetTicks > 0);
+            }
+            if (!_smoke && !LobbyP2PMode && !IsTutorialDemoMode && s.Alive && s.TierIndex > _lastSavedTier)
             {
                 _lastSavedTier = s.TierIndex;
                 TrySaveSession();
@@ -389,16 +925,33 @@ public partial class GameRoot : Node3D
     public void UpdateRunVisuals(double delta)
     {
         if (_simFaulted) return;
-        float alpha = (float)Engine.GetPhysicsInterpolationFraction();
+        float alpha = IsTutorialFrozen ? 1.0f : (float)Engine.GetPhysicsInterpolationFraction();
         var focus = _arena.GetFocus(PlayerId, alpha, out int tier);
         _arena.Refresh(tier, alpha);
 
         // Camera zoom follows the normalized singularity radius [1,10] along the isometric view vector.
         var s = _host.Singularities[PlayerId];
-        Engine.TimeScale = (!LobbyP2PMode && !_smoke && DraftSlowMoInSinglePlayer && s.DraftOpen) ? 0.25 : 1.0;
+        Engine.TimeScale = (!IsTutorialDemoMode && !LobbyP2PMode && !_smoke && DraftSlowMoInSinglePlayer && s.DraftOpen) ? 0.25 : 1.0;
         float targetDist = (220f + 42f * s.Stats.Radius) * _zoom;
         _camDistance = Mathf.Lerp(_camDistance, targetDist, 1f - Mathf.Exp(-3f * (float)delta));
-        _cam.GlobalPosition = focus + _cam.GlobalBasis.Z * _camDistance;
+        _shakeTrauma = Mathf.Max(0f, _shakeTrauma - (float)delta * 1.8f);
+        Vector3 shakeOff = Vector3.Zero;
+        if (_shakeTrauma > 0.001f)
+        {
+            float t = (float)(Time.GetTicksMsec() * 0.045);
+            float amp = _shakeTrauma * _shakeTrauma * (s.Stats.Radius * 1.4f + 5f);
+            shakeOff = _cam.GlobalBasis.X * (Mathf.Sin(t * 2.3f) * amp) + _cam.GlobalBasis.Y * (Mathf.Cos(t * 3.1f) * amp);
+        }
+        _cam.GlobalPosition = focus + _cam.GlobalBasis.Z * _camDistance + shakeOff;
+        if (IsTutorialFrozen)
+        {
+            _tutorialFreezeRemainingSeconds -= delta;
+            _hud.UpdateTutorialCalloutTimer(_tutorialFreezeRemainingSeconds, TutorialFreezeDurationSeconds);
+            if (_tutorialFreezeRemainingSeconds <= 0)
+            {
+                ResumeTutorialFromFreeze();
+            }
+        }
     }
 
     private void HandleTickException(System.Exception ex)
@@ -522,6 +1075,7 @@ public partial class GameRoot : Node3D
         _lastSavedTier = _host.Singularities.Count > PlayerId ? _host.Singularities[PlayerId].TierIndex : 1;
         _arena.Init(_host);
         _hud.Bind(_host, PlayerId);
+        _hud.SetTutorialDemoMode(false);
         _hud.Camera = _cam;
         _arena.Capture();
         SetPhysicsProcess(true);
@@ -541,6 +1095,32 @@ public partial class GameRoot : Node3D
         }
 
         var s = _host.Singularities[PlayerId];
+        if (IsTutorialDemoMode)
+        {
+            var (demoArena, demoIdx) = _host.SlotOf(PlayerId);
+            cmd = _demoBrain!.Decide(demoArena, demoIdx);
+            cmd.Tick = _host.Tick;
+            cmd.PlayerId = PlayerId;
+
+            if (_tutorialStep < 5)
+            {
+                cmd.Buttons = 0;
+            }
+
+            if (_tutorialForcedButtons != 0)
+            {
+                cmd.Buttons |= _tutorialForcedButtons;
+                _tutorialForcedButtons = 0;
+            }
+
+            var demoSingularity = _host.Singularities[PlayerId];
+            if (demoSingularity.DraftOpen && _tutorialStep > 5)
+            {
+                cmd.Buttons |= PickBestDemoDraftButton(demoSingularity);
+            }
+            return cmd;
+        }
+
         if (_moveTargetTier != s.TierIndex) _hasMoveTarget = false;
 
         bool holdingClick = Input.IsActionPressed("move_click") || Input.IsMouseButtonPressed(MouseButton.Left);
@@ -587,6 +1167,19 @@ public partial class GameRoot : Node3D
 
         ushort b = (ushort)(_draftPressed | _skillLatch);
         _skillLatch = 0;
+        if (_hud.AutoDraftEnabled && s.DraftOpen)
+        {
+            _autoDraftDelayTicks++;
+            if (_autoDraftDelayTicks >= 75) // 1.25s at 60 Hz
+            {
+                b |= PickBestDemoDraftButton(s);
+                _autoDraftDelayTicks = 0;
+            }
+        }
+        else
+        {
+            _autoDraftDelayTicks = 0;
+        }
         if (Input.IsActionPressed("skill_mobility")) b |= InputCmd.BtnMobility;
         if (Input.IsActionPressed("skill_primary")) b |= InputCmd.BtnPrimary;
         if (Input.IsActionPressed("skill_offensive")) b |= InputCmd.BtnOffensive;

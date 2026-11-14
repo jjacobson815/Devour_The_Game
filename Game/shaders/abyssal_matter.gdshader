@@ -9,15 +9,24 @@ render_mode unshaded, cull_disabled, shadows_disabled;
 // > 0.42: Armored Isopod
 // > 0.26: Stinging Siphonophore
 // <= 0.26: Abyssal Behemoth / Containment Drone
+uniform float layer_alpha : hint_range(0.0, 1.0) = 1.0;
+varying vec4 v_custom;
 
 void vertex() {
+	v_custom = INSTANCE_CUSTOM;
 	float sx = length(MODEL_MATRIX[0].xyz);
 	float sz = length(MODEL_MATRIX[2].xyz);
-	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(
-		vec4(normalize(INV_VIEW_MATRIX[0].xyz) * sx, 0.0),
-		vec4(normalize(INV_VIEW_MATRIX[2].xyz), 0.0),
-		vec4(-normalize(INV_VIEW_MATRIX[1].xyz) * sz, 0.0),
-		MODEL_MATRIX[3]
+	vec2 stretch_dir = sx > 1e-4 ? normalize(vec2(MODEL_MATRIX[0].x, MODEL_MATRIX[0].z)) : vec2(1.0, 0.0);
+	vec3 view_pos = (VIEW_MATRIX * MODEL_MATRIX[3]).xyz;
+	vec2 vr = (VIEW_MATRIX * vec4(stretch_dir.x, 0.0, stretch_dir.y, 0.0)).xy;
+	float vlen = length(vr);
+	vec2 rx = vlen > 1e-4 ? vr / vlen : vec2(1.0, 0.0);
+	vec2 rz = vec2(rx.y, -rx.x);
+	MODELVIEW_MATRIX = mat4(
+		vec4(rx.x * sx, rx.y * sx, 0.0, 0.0),
+		vec4(0.0, 0.0, 1.0, 0.0),
+		vec4(rz.x * sz, rz.y * sz, 0.0, 0.0),
+		vec4(view_pos, 1.0)
 	);
 }
 
@@ -26,21 +35,22 @@ void fragment() {
 	float d = length(c);
 
 	if (COLOR.a > 0.88) {
-		// Schooling Krill: streamlined oval body + swimming caudal tail beat
-		float fin_wave = sin(c.x * 12.0 + TIME * 12.0) * 0.18;
-		vec2 p = vec2(c.x * 0.75, (c.y + fin_wave) * 1.35);
+		// Schooling Krill: streamlined fish/krill silhouette contained cleanly inside the UV quad
+		float fin_wave = sin(c.x * 9.0 + TIME * 12.0) * 0.10 * smoothstep(1.0, 0.25, abs(c.x));
+		float taper = mix(1.25, 2.1, smoothstep(-0.3, 0.9, c.x));
+		vec2 p = vec2(c.x * 1.08, (c.y + fin_wave) * taper);
 		float kd = length(p);
-		float a = smoothstep(1.0, 0.80, kd);
-		float eye = smoothstep(0.18, 0.0, length(c - vec2(0.45, 0.12)));
-		vec3 body_col = mix(COLOR.rgb * 0.9, vec3(0.9, 0.95, 1.0), eye * 0.8);
-		float rim = smoothstep(0.45, 0.9, kd) * 0.6;
+		float a = smoothstep(0.96, 0.72, kd);
+		float eye = smoothstep(0.14, 0.0, length(vec2(c.x + 0.42, c.y - 0.10)));
+		vec3 body_col = mix(COLOR.rgb * 0.95, vec3(0.95, 1.0, 1.0), eye * 0.85);
+		float rim = smoothstep(0.38, 0.86, kd) * 0.65;
 		ALBEDO = body_col + rim * COLOR.rgb;
-		ALPHA = a * (0.75 + 0.25 * eye);
+		ALPHA = a * (0.72 + 0.28 * eye);
 	} else if (COLOR.a > 0.72) {
 		// Pyrite Mineral Nugget: faceted angular crystal SDF with metallic gold specular sheen
 		float angle = atan(c.y, c.x);
-		float facet = cos(angle * 6.0) * 0.15;
-		float r = 0.82 + facet;
+		float facet = cos(angle * 6.0) * 0.12;
+		float r = 0.78 + facet;
 		float a = smoothstep(r + 0.04, r - 0.04, d);
 		float spec = smoothstep(0.7, 0.0, length(c - vec2(-0.25, -0.25)));
 		vec3 gold = mix(vec3(0.85, 0.65, 0.15), vec3(1.0, 0.92, 0.45), spec);
@@ -48,20 +58,20 @@ void fragment() {
 		ALPHA = a;
 	} else if (COLOR.a > 0.58) {
 		// Coral Barrier Node: porous calcified skeletal node with bilateral ridges
-		float ridges = abs(sin(c.y * 14.0 + c.x * 6.0)) * 0.2;
-		float r = 0.85 + ridges;
-		float a = smoothstep(r + 0.05, r - 0.05, d);
+		float ridges = abs(sin(c.y * 12.0 + c.x * 6.0)) * 0.14;
+		float r = 0.76 + ridges;
+		float a = smoothstep(r + 0.04, r - 0.04, d);
 		float core = smoothstep(0.45, 0.15, d);
 		vec3 calcified = mix(vec3(0.35, 0.45, 0.55), COLOR.rgb * 1.2, core);
 		ALBEDO = calcified;
 		ALPHA = a;
 	} else if (COLOR.a > 0.42) {
 		// Armored Isopod: segmented overlapping carapace plates with lateral eyes
-		vec2 p = vec2(c.x * 0.85, c.y * 1.25);
+		vec2 p = vec2(c.x * 1.08, c.y * 1.45);
 		float id = length(p);
-		float a = smoothstep(1.0, 0.82, id);
+		float a = smoothstep(0.96, 0.78, id);
 		float segments = step(0.12, abs(fract(c.y * 4.5) - 0.5));
-		float eyes = smoothstep(0.15, 0.0, length(abs(c) - vec2(0.35, 0.45)));
+		float eyes = smoothstep(0.15, 0.0, length(abs(c) - vec2(0.32, 0.35)));
 		vec3 chitin = mix(vec3(0.2, 0.12, 0.08), COLOR.rgb * 1.1, segments * 0.65);
 		chitin += vec3(0.2, 0.85, 0.95) * eyes;
 		ALBEDO = chitin;
@@ -145,11 +155,27 @@ void fragment() {
 		ALBEDO = final_col;
 		ALPHA = alpha_total;
 	} else {
-		// Abyssal Behemoth / Containment Drone fallback
-		float a = smoothstep(1.0, 0.80, d);
+		// Abyssal Behemoth / Containment Drone: pulsing bioluminescent cephalopod mantle + orbital shield arcs
+		float phi = atan(c.y, c.x);
+		float tentacles = 0.72 + 0.16 * cos(phi * 6.0 - TIME * 2.5 + d * 4.0);
+		float a = smoothstep(tentacles + 0.05, tentacles - 0.05, d);
 		float pulse = 0.5 + 0.5 * sin(TIME * 6.0);
-		vec3 boss_col = mix(COLOR.rgb, vec3(0.1, 0.8, 1.0), pulse * 0.5);
+		float core = smoothstep(0.42, 0.08, d);
+		float ring = exp(-pow((d - 0.58) * 18.0, 2.0));
+		vec3 boss_col = mix(COLOR.rgb, vec3(0.15, 0.92, 1.15), pulse * 0.45) * (0.7 + 0.8 * core) + vec3(0.3, 0.95, 1.0) * ring;
 		ALBEDO = boss_col;
 		ALPHA = a;
 	}
+
+	float strain = clamp(v_custom.z, 0.0, 1.0);
+	if (strain > 0.05) {
+		float phi = atan(c.y, c.x);
+		float cracks = smoothstep(0.75, 0.98, abs(sin(phi * 6.0 + d * 12.0 + v_custom.y * 25.0))) * strain;
+		ALBEDO = mix(ALBEDO, vec3(0.35, 1.35, 1.5), cracks * 0.85);
+	}
+	float threat = v_custom.w;
+	float rim = smoothstep(0.70, 0.92, d) * smoothstep(1.0, 0.86, d);
+	vec3 rim_col = threat < 0.25 ? vec3(0.2, 1.1, 0.8) : (threat < 0.75 ? vec3(1.05, 0.75, 0.2) : vec3(1.25, 0.2, 0.28));
+	ALBEDO += rim_col * rim * (threat > 0.75 ? 0.8 : 0.35);
+	ALPHA *= layer_alpha;
 }
