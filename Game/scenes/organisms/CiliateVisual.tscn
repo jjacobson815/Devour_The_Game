@@ -1,0 +1,70 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/OrganismVisual.cs" id="1"]
+[ext_resource type="Shader" path="res://shaders/amoeba_membrane.gdshader" id="2"]
+[ext_resource type="Shader" path="res://shaders/flagella.gdshader" id="3"]
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_ciliate"]
+size = Vector2(0.85, 0.48)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_ciliate"]
+resource_local_to_scene = true
+render_priority = 0
+shader = ExtResource("2")
+shader_parameter/membrane_color = Color(0.28, 0.92, 1, 0.88)
+shader_parameter/core_color = Color(0.18, 0.55, 0.85, 0.4)
+shader_parameter/wobble_speed = 3.0
+shader_parameter/wobble_amp = 0.03
+shader_parameter/pseudopod_lobes = 2.0
+shader_parameter/pull_dir = Vector2(1, 0)
+shader_parameter/pull_strength = 0.0
+shader_parameter/edible_mix = 0.0
+shader_parameter/hit_flash = 0.0
+shader_parameter/seed = 0.0
+shader_parameter/layer_alpha = 1.0
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_flagellum"]
+size = Vector2(0.65, 0.22)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_flagellum1"]
+resource_local_to_scene = true
+render_priority = 0
+shader = ExtResource("3")
+shader_parameter/base_color = Color(0.35, 0.95, 1, 0.85)
+shader_parameter/swim_speed = 7.0
+shader_parameter/wave_amp = 0.28
+shader_parameter/seed = 0.0
+shader_parameter/layer_alpha = 1.0
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_flagellum2"]
+resource_local_to_scene = true
+render_priority = 0
+shader = ExtResource("3")
+shader_parameter/base_color = Color(0.35, 0.95, 1, 0.85)
+shader_parameter/swim_speed = 7.5
+shader_parameter/wave_amp = 0.24
+shader_parameter/seed = 0.5
+shader_parameter/layer_alpha = 1.0
+
+[node name="CiliateVisual" type="Node3D" node_paths=PackedStringArray("PrimaryMesh", "SecondaryMeshes")]
+script = ExtResource("1")
+Kind = 2
+PrimaryMesh = NodePath("Body")
+SecondaryMeshes = [NodePath("Flagellum1"), NodePath("Flagellum2")]
+
+[node name="Body" type="MeshInstance3D" parent="."]
+mesh = SubResource("PlaneMesh_ciliate")
+material_override = SubResource("ShaderMaterial_ciliate")
+cast_shadow = 0
+
+[node name="Flagellum1" type="MeshInstance3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, 1, -0.6, 0.02, -0.06)
+mesh = SubResource("PlaneMesh_flagellum")
+material_override = SubResource("ShaderMaterial_flagellum1")
+cast_shadow = 0
+
+[node name="Flagellum2" type="MeshInstance3D" parent="."]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, 1, -0.6, 0.02, 0.06)
+mesh = SubResource("PlaneMesh_flagellum")
+material_override = SubResource("ShaderMaterial_flagellum2")
+cast_shadow = 0

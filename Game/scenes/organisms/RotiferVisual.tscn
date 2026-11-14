@@ -1,0 +1,72 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://src/OrganismVisual.cs" id="1"]
+[ext_resource type="Shader" path="res://shaders/rotifer_cilia.gdshader" id="2"]
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_torso"]
+size = Vector2(1.15, 0.65)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_torso"]
+resource_local_to_scene = true
+render_priority = 0
+shader = ExtResource("2")
+shader_parameter/mode = 0.0
+shader_parameter/primary_color = Color(0.25, 0.95, 0.85, 0.9)
+shader_parameter/core_color = Color(0.15, 0.75, 0.45, 0.45)
+shader_parameter/spin_speed = 6.0
+shader_parameter/edible_mix = 0.0
+shader_parameter/hit_flash = 0.0
+shader_parameter/seed = 0.0
+shader_parameter/layer_alpha = 1.0
+
+[sub_resource type="PlaneMesh" id="PlaneMesh_cilia"]
+size = Vector2(0.32, 0.32)
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_cilia_l"]
+resource_local_to_scene = true
+render_priority = 1
+shader = ExtResource("2")
+shader_parameter/mode = 1.0
+shader_parameter/primary_color = Color(0.45, 1, 0.95, 0.95)
+shader_parameter/core_color = Color(0.2, 0.9, 0.8, 0.5)
+shader_parameter/spin_speed = 8.0
+shader_parameter/edible_mix = 0.0
+shader_parameter/hit_flash = 0.0
+shader_parameter/seed = 0.0
+shader_parameter/layer_alpha = 1.0
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_cilia_r"]
+resource_local_to_scene = true
+render_priority = 1
+shader = ExtResource("2")
+shader_parameter/mode = 1.0
+shader_parameter/primary_color = Color(0.45, 1, 0.95, 0.95)
+shader_parameter/core_color = Color(0.2, 0.9, 0.8, 0.5)
+shader_parameter/spin_speed = -8.0
+shader_parameter/edible_mix = 0.0
+shader_parameter/hit_flash = 0.0
+shader_parameter/seed = 0.35
+shader_parameter/layer_alpha = 1.0
+
+[node name="RotiferVisual" type="Node3D" node_paths=PackedStringArray("PrimaryMesh", "SecondaryMeshes")]
+script = ExtResource("1")
+Kind = 1
+PrimaryMesh = NodePath("Torso")
+SecondaryMeshes = [NodePath("CiliaLeft"), NodePath("CiliaRight")]
+
+[node name="Torso" type="MeshInstance3D" parent="."]
+mesh = SubResource("PlaneMesh_torso")
+material_override = SubResource("ShaderMaterial_torso")
+cast_shadow = 0
+
+[node name="CiliaLeft" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.48, 0.05, -0.14)
+mesh = SubResource("PlaneMesh_cilia")
+material_override = SubResource("ShaderMaterial_cilia_l")
+cast_shadow = 0
+
+[node name="CiliaRight" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.48, 0.05, 0.14)
+mesh = SubResource("PlaneMesh_cilia")
+material_override = SubResource("ShaderMaterial_cilia_r")
+cast_shadow = 0
