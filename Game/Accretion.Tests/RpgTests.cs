@@ -206,8 +206,17 @@ public class RpgTests
     public void Collapse_Grace_Respawn_Tier2_Then_Sudden_Death_Tier3()
     {
         var rng = new DetRng(1);
-        var a = new Singularity(0, Archetype.KerrVortex, false, 1) { TierIndex = 2 };
+        var a = new Singularity(0, Archetype.KerrVortex, false, 1)
+        {
+            TierIndex = 2,
+            PhaseParryTicks = 5,
+            DestabilizedTicks = 10,
+            PrevButtons = 3,
+        };
         Assert.True(a.Collapse(ref rng)); Assert.True(a.Alive);
+        Assert.Equal(0, a.PhaseParryTicks);
+        Assert.Equal(0, a.DestabilizedTicks);
+        Assert.Equal(0u, a.PrevButtons);
         Assert.False(a.Collapse(ref rng)); Assert.False(a.Alive);
         var b = new Singularity(1, Archetype.KerrVortex, false, 1) { TierIndex = 3 };
         Assert.False(b.Collapse(ref rng)); Assert.False(b.Alive);
@@ -478,5 +487,200 @@ public class RpgTests
         s.RecomputeStats();
         Assert.Equal(baseSpeed, s.Stats.MaxSpeed, 0.5f);
         Assert.Equal(basePull, s.Stats.PullStrength, 50f);
+    }
+
+    [Fact]
+    public void OrbitalRing_CapturesAndImplodesWithComboBonus()
+    {
+        var s = new Singularity(0, Archetype.SchwarzschildMaw, false, 7);
+        var arena = new Arena(1, 7, 100);
+        arena.Join(s, Vector2.Zero);
+
+        var spawn = new SpawnEntity[8];
+        for (int i = 0; i < 8; i++)
+        {
+            float ang = i * (MathF.Tau / 8f);
+            Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
+            Vector2 tan = new(-dir.Y, dir.X);
+            spawn[i] = new SpawnEntity
+            {
+                Position = dir * 26f,
+                Velocity = tan * 35f,
+                MassResistance = 0.2f,
+                RelativeMass = 1.0f,
+                Class = MatterClass.SubThreshold,
+                AnchorIndex = -1,
+                EntityId = (uint)(100 + i),
+                VisualType = 0,
+            };
+        }
+        arena.World.LoadSpawn(spawn);
+
+        for (int t = 0; t < 5; t++)
+        {
+            arena.Step();
+        }
+
+        int orbitCountBefore = arena.World.Attractors[0].OrbitCount;
+        Assert.True(orbitCountBefore > 0, $"Expected OrbitCount > 0 after 5 ticks, got {orbitCountBefore}");
+
+        int aliveBefore = arena.World.AliveCount();
+        Assert.Equal(8, aliveBefore);
+        double massBefore = s.Log10Mass;
+
+        float r = ScaleRebaser.RadiusFor(1, massBefore);
+        float taper = MathF.Max(0.5f, 1f - 0.05f * (r - 1f));
+        double singleGainNoCombo = 1.0f * GravityWorld.MassGainPerRel * s.Stats.GainMult * taper;
+        double expectedComboMult = 1.0 + 0.06 * aliveBefore;
+
+        arena.Inputs[0].Buttons = InputCmd.BtnPrimary;
+        arena.Step();
+
+        Assert.Equal(0, arena.World.AliveCount());
+        double actualGain = s.Log10Mass - massBefore;
+        Assert.True(actualGain > singleGainNoCombo * aliveBefore * 1.35, $"Expected combo bonus gain > {singleGainNoCombo * aliveBefore * 1.35}, got {actualGain} (expected ~{singleGainNoCombo * aliveBefore * expectedComboMult})");
+    }
+
+    [Fact]
+    public void KineticRailHurl_LaunchesOrbitingBodiesAndStripsHazardArmor()
+    {
+        var s = new Singularity(0, Archetype.QuasarEngine, false, 11);
+        var arena = new Arena(1, 11, 100);
+        arena.Join(s, Vector2.Zero);
+
+        var spawn = new SpawnEntity[]
+        {
+            new() { Position = new Vector2(22f, 0f), Velocity = new Vector2(0f, 30f), MassResistance = 0.2f, RelativeMass = 1.0f, Class = MatterClass.SubThreshold, AnchorIndex = 0, EntityId = 201u, VisualType = 0 },
+            new() { Position = new Vector2(120f, 0f), Velocity = Vector2.Zero, MassResistance = 8.0f, RelativeMass = 16.0f, Class = MatterClass.Hazard, AnchorIndex = -1, EntityId = 202u, VisualType = 0 },
+        };
+        arena.World.LoadSpawn(spawn);
+        arena.World.Bodies[0].OrbitState = 1;
+        arena.World.Bodies[0].Anchor = 0;
+        arena.World.Attractors[0].OrbitCount = 1;
+        Assert.Equal(2, arena.World.Bodies[1].ArmorPlates);
+
+        arena.Inputs[0].Aim = new Vector2(1f, 0f);
+        arena.Inputs[0].Buttons = InputCmd.BtnOffensive;
+        arena.Step();
+        Assert.Equal(BodyClass.Ballistic, arena.World.Bodies[0].Class);
+
+        arena.Inputs[0].Buttons = 0;
+        bool sawArmorStripped = false;
+        bool sawBallisticHit = false;
+        for (int t = 0; t < 15; t++)
+        {
+            arena.Step();
+            for (int e = 0; e < arena.World.EventCount; e++)
+            {
+                if (arena.World.Events[e].Kind == PhysEventKind.ArmorStripped) sawArmorStripped = true;
+                if (arena.World.Events[e].Kind == PhysEventKind.BallisticHit) sawBallisticHit = true;
+            }
+        }
+
+        Assert.True(sawArmorStripped, "Expected ArmorStripped event");
+        Assert.True(sawBallisticHit, "Expected BallisticHit event");
+        Assert.Equal(1, arena.World.Bodies[1].ArmorPlates);
+    }
+
+    [Fact]
+    public void SkillCast_RequiresEdgeTransition_DoesNotAutoRepeatOnHold()
+    {
+        var s = new Singularity(0, Archetype.KerrVortex, false, 13);
+        var arena = new Arena(1, 13, 100);
+        arena.Join(s, Vector2.Zero);
+
+        arena.Inputs[0].Aim = new Vector2(1f, 0f);
+        arena.Inputs[0].Buttons = InputCmd.BtnMobility;
+
+        arena.Step();
+        Assert.Equal(1, arena.SkillEventCount);
+        Assert.True(s.Cooldowns[0] > 0);
+
+        for (int t = 1; t < 250; t++)
+        {
+            arena.Step();
+            Assert.Equal(0, arena.SkillEventCount);
+        }
+
+        Assert.Equal(0, s.Cooldowns[0]);
+
+        // Release for 1 tick
+        arena.Inputs[0].Buttons = 0;
+        arena.Step();
+        Assert.Equal(0, arena.SkillEventCount);
+
+        // Press again -> fires on rising edge
+        arena.Inputs[0].Buttons = InputCmd.BtnMobility;
+        arena.Step();
+        Assert.Equal(1, arena.SkillEventCount);
+    }
+
+    [Fact]
+    public void DualPathAscension_RequiresApexOrStabilization_AndResetsBuffs()
+    {
+        var host = new SimHost(701UL) { BodiesPerTier = 64 };
+        var p0 = host.AddSingularity(Archetype.SchwarzschildMaw, false, 1, new Vector2(900f, 900f));
+        p0.Log10Mass = ScaleTiers.FloorLog10Mass(1) + 0.99 * ScaleTiers.DecadesPerTier;
+
+        // Stabilization path requires 180 consecutive ticks at >= 0.98 progress without ShedHit
+        for (int t = 0; t < 179; t++)
+        {
+            if (t == 170)
+            {
+                p0.SurgeTicks = 50;
+                p0.JetTicks = 50;
+                p0.AtpSurgeTicks = 50;
+            }
+            host.Step();
+            Assert.Equal(1, p0.TierIndex);
+        }
+        host.Step();
+        Assert.Equal(2, p0.TierIndex);
+        Assert.Equal(0, p0.SurgeTicks);
+        Assert.Equal(0, p0.JetTicks);
+        Assert.Equal(0, p0.AtpSurgeTicks);
+        Assert.Equal(0, p0.StabilizationTicks);
+        Assert.False(p0.ApexConsumedInTier);
+
+        // Apex path unlocks immediately at >= 0.85 progress
+        var p1 = host.AddSingularity(Archetype.KerrVortex, false, 1, new Vector2(100f, 0f));
+        p1.ApexConsumedInTier = true;
+        p1.Log10Mass = ScaleTiers.FloorLog10Mass(1) + 0.86 * ScaleTiers.DecadesPerTier;
+        host.Step();
+        Assert.Equal(2, p1.TierIndex);
+    }
+
+    [Fact]
+    public void TutorialLeashMode_ClampsRivalMassAndPreventsOvertake()
+    {
+        var host = new SimHost(702UL) { BodiesPerTier = 64, TutorialLeashMode = true };
+        var p0 = host.AddSingularity(Archetype.SchwarzschildMaw, false, 1, Vector2.Zero);
+        var rival = host.AddSingularity(Archetype.KerrVortex, true, 1, new Vector2(200f, 0f));
+
+        rival.Log10Mass = p0.Log10Mass + 2.5;
+        host.Step();
+
+        Assert.Equal(1, rival.TierIndex);
+        Assert.True(rival.Log10Mass <= p0.Log10Mass + 0.35 + 1e-6);
+    }
+
+    [Fact]
+    public void ThreeTagSynergy_SetsSynergyFlags_AndActivatesKeystones()
+    {
+        var s = new Singularity(0, Archetype.QuasarEngine, false, 99UL);
+        // Pick 3 Gravity mutations: Id 1, 2, 10
+        s.MutationMask = (1u << 1) | (1u << 2) | (1u << 10);
+        s.RecomputeMods();
+        Assert.True(s.HasSynergy(MutationTag.Gravity));
+        Assert.False(s.HasSynergy(MutationTag.Spin));
+
+        // Add 3 Spin mutations: Id 3, 11, 13
+        s.MutationMask |= (1u << 3) | (1u << 11) | (1u << 13);
+        s.RecomputeMods();
+        Assert.True(s.HasSynergy(MutationTag.Spin));
+
+        Attractor at = default;
+        s.ToAttractor(ref at);
+        Assert.Equal(s.SynergyFlags, at.SynergyFlags);
     }
 }

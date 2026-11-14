@@ -344,6 +344,14 @@ public class PhysicsTests
         att.PullThreshold = 85f;
         w.AddAttractor(att);
 
+        using (var warm = new GravityWorld(1, 202, capacity: 16) { Mode = IntegratorMode.Sequential })
+        {
+            warm.LoadSpawn(new[] { leviathan });
+            warm.AddAttractor(att);
+            for (int t = 0; t < 120 && warm.Bodies[0].VisualType != BioVisual.MitoticDaughter; t++)
+                warm.Step();
+        }
+
         w.Step(); // warm up
 
         long allocBefore = GC.GetAllocatedBytesForCurrentThread();
@@ -379,5 +387,419 @@ public class PhysicsTests
         for (int t = 0; t < 30; t++) w.Step();
         Assert.NotEqual(posA0, w.Bodies[0].Position);
         Assert.NotEqual(posB0, w.Bodies[1].Position);
+    }
+
+    [Fact]
+    public void AllFiveTiers_SpawnDeterministicWallsZonesAndPoIs_ZeroAllocStep()
+    {
+        const ulong seed = 20261114UL;
+        for (int tier = 1; tier <= 5; tier++)
+        {
+            var topoA = TierSpawner.GenerateTopology(seed, tier);
+            var topoB = TierSpawner.GenerateTopology(seed, tier);
+
+            Assert.Equal(TierSpawner.StructuredTopologyCount, topoA.Entities.Length);
+            Assert.Equal(TierSpawner.Hash(topoA.Entities), TierSpawner.Hash(topoB.Entities));
+            Assert.True(topoA.WallCount > 0, $"Tier {tier} should spawn walls");
+            Assert.True(topoA.ZoneCount > 0, $"Tier {tier} should spawn zones");
+            Assert.True(topoA.PoICount >= 6, $"Tier {tier} should spawn PoIs");
+
+            int nurseries = 0, vaults = 0, rifts = 0;
+            for (int p = 0; p < topoA.PoICount; p++)
+            {
+                if (topoA.PoIs[p].Kind == PoIKind.HighDensityNursery) nurseries++;
+                else if (topoA.PoIs[p].Kind == PoIKind.GuardedCoreVault) vaults++;
+                else if (topoA.PoIs[p].Kind == PoIKind.CentralSingularityRift) rifts++;
+            }
+            Assert.True(nurseries >= 4, $"Tier {tier} expected >= 4 nurseries, got {nurseries}");
+            Assert.True(vaults >= 2, $"Tier {tier} expected >= 2 vaults, got {vaults}");
+            Assert.Equal(1, rifts);
+
+            if (tier == 2)
+            {
+                bool hasTrenchBasalt = false;
+                for (int wIdx = 0; wIdx < topoA.WallCount; wIdx++)
+                {
+                    if (topoA.Walls[wIdx].Kind == WallKind.SolidBasalt && MathF.Abs(topoA.Walls[wIdx].Height3D - 28f) < 1e-3f)
+                        hasTrenchBasalt = true;
+                }
+                Assert.True(hasTrenchBasalt, "Tier 2 should spawn SolidBasalt trench walls with Height3D = 28f");
+            }
+
+            var arena = new Arena(tier, seed, TierSpawner.StructuredTopologyCount, IntegratorMode.Sequential);
+            var player = new Singularity(0, Archetype.SchwarzschildMaw, false, seed)
+            {
+                TierIndex = tier,
+                Log10Mass = Accretion.Core.Scale.ScaleTiers.FloorLog10Mass(tier) + 0.5,
+            };
+            arena.Join(player, new Vector2(220f, 0f));
+
+            // Warm up JIT
+            for (int i = 0; i < 30; i++) arena.Step();
+
+            long alloc0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 120; i++) arena.Step();
+            long alloc1 = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Equal(0, alloc1 - alloc0);
+        }
+    }
+
+    [Fact]
+    public void BallisticProjectile_RicochetsOffSolidWall_AndShattersDestructibleCrust()
+    {
+        using var w = new GravityWorld(3, 777UL, capacity: 32) { Mode = IntegratorMode.Sequential };
+        var tetheredCrust = new SpawnEntity
+        {
+            EntityId = TierSpawner.MakeId(3, 0),
+            Class = MatterClass.Tethered,
+            VisualType = CosmicVisual.TectonicPlate,
+            Position = new Vector2(0f, 100f),
+            Velocity = Vector2.Zero,
+            MassResistance = 3.0f,
+            RelativeMass = 0.6f,
+            AnchorIndex = -1,
+        };
+        var proj1 = new SpawnEntity
+        {
+            EntityId = TierSpawner.MakeId(3, 1),
+            Class = MatterClass.SubThreshold,
+            Position = new Vector2(-50f, 0f),
+            Velocity = new Vector2(600f, 0f),
+            MassResistance = 0.2f,
+            RelativeMass = 1.5f,
+            AnchorIndex = 0,
+        };
+        var proj2 = new SpawnEntity
+        {
+            EntityId = TierSpawner.MakeId(3, 2),
+            Class = MatterClass.SubThreshold,
+            Position = new Vector2(0f, 50f),
+            Velocity = new Vector2(0f, 600f),
+            MassResistance = 0.2f,
+            RelativeMass = 3.0f,
+            AnchorIndex = 0,
+        };
+        w.LoadSpawn(new[] { tetheredCrust, proj1, proj2 });
+        w.AddAttractor(Player(new Vector2(-400f, -400f)));
+
+        // Configure proj1 and proj2 as Ballistic projectiles
+        w.Bodies[1].Class = BodyClass.Ballistic;
+        w.Bodies[1].OrbitState = 2;
+        w.Bodies[1].Strain = 2.0f;
+
+        w.Bodies[2].Class = BodyClass.Ballistic;
+        w.Bodies[2].OrbitState = 2;
+        w.Bodies[2].Strain = 2.0f;
+
+        // Wall 0: Vertical ReflectiveCrystal at X = 0 (blocks proj1 moving +X)
+        w.Walls[0] = new TerrainWallSegment
+        {
+            Start = new Vector2(0f, -60f),
+            End = new Vector2(0f, 30f),
+            Thickness = 16f,
+            Height3D = 20f,
+            Strain = 0f,
+            BreakThreshold = 999f,
+            FirstBodyIndex = -1,
+            BodySpanCount = 0,
+            Kind = WallKind.ReflectiveCrystal,
+            Broken = 0,
+        };
+        // Wall 1: Horizontal DestructibleCrust at Y = 100 (hit by proj2 with mass 3.0 -> +36 strain >= 30 threshold)
+        w.Walls[1] = new TerrainWallSegment
+        {
+            Start = new Vector2(-60f, 100f),
+            End = new Vector2(60f, 100f),
+            Thickness = 16f,
+            Height3D = 20f,
+            Strain = 0f,
+            BreakThreshold = 30f,
+            FirstBodyIndex = 0,
+            BodySpanCount = 1,
+            Kind = WallKind.DestructibleCrust,
+            Broken = 0,
+        };
+        w.WallCount = 2;
+
+        bool ricocheted = false;
+        bool shatteredEvent = false;
+        for (int t = 0; t < 15; t++)
+        {
+            w.Step();
+            if (w.Bodies[1].Alive != 0 && w.Bodies[1].Velocity.X < -100f)
+                ricocheted = true;
+            for (int e = 0; e < w.EventCount; e++)
+            {
+                if (w.Events[e].Kind == PhysEventKind.WallShattered)
+                    shatteredEvent = true;
+            }
+        }
+
+        Assert.True(ricocheted, "Ballistic projectile should reflect elastically off ReflectiveCrystal/SolidBasalt wall");
+        Assert.True(shatteredEvent, "Ballistic projectile should shatter DestructibleCrust wall and emit WallShattered");
+        Assert.Equal(1, w.Walls[1].Broken);
+        Assert.Equal(BodyClass.Sub, w.Bodies[0].Class);
+    }
+
+    [Fact]
+    public void SolarFlareSweep_BlockedByPlanetaryCoreShadow()
+    {
+        using var w = new GravityWorld(4, 888UL, capacity: 32) { Mode = IntegratorMode.Sequential };
+        var bodyShadowed = new SpawnEntity
+        {
+            EntityId = TierSpawner.MakeId(4, 0),
+            Class = MatterClass.SubThreshold,
+            Position = new Vector2(300f, 0f),
+            Velocity = Vector2.Zero,
+            MassResistance = 0.5f,
+            RelativeMass = 1.0f,
+            AnchorIndex = -1,
+        };
+        var bodyExposed = new SpawnEntity
+        {
+            EntityId = TierSpawner.MakeId(4, 1),
+            Class = MatterClass.SubThreshold,
+            Position = new Vector2(-300f, 0f),
+            Velocity = Vector2.Zero,
+            MassResistance = 0.5f,
+            RelativeMass = 1.0f,
+            AnchorIndex = -1,
+        };
+        w.LoadSpawn(new[] { bodyShadowed, bodyExposed });
+
+        // Attractor 0: Behind SolidBasalt planetary core wall at X = +150
+        var atShadowed = Player(new Vector2(350f, 0f));
+        atShadowed.PullStrength = 0f;
+        atShadowed.InfluenceRadius = 10f;
+        atShadowed.Log10Mass = Accretion.Core.Scale.ScaleTiers.FloorLog10Mass(4) + 2.0;
+        w.AddAttractor(atShadowed);
+
+        // Attractor 1: Exposed on -X side with no wall blocking line of sight from (0, 0)
+        var atExposed = Player(new Vector2(-350f, 0f));
+        atExposed.PullStrength = 0f;
+        atExposed.InfluenceRadius = 10f;
+        atExposed.Log10Mass = Accretion.Core.Scale.ScaleTiers.FloorLog10Mass(4) + 2.0;
+        w.AddAttractor(atExposed);
+
+        // SolidBasalt planetary iron core wall at X = 150, Y in [-100, 100]
+        w.Walls[0] = new TerrainWallSegment
+        {
+            Start = new Vector2(150f, -100f),
+            End = new Vector2(150f, 100f),
+            Thickness = 24f,
+            Height3D = 30f,
+            Strain = 0f,
+            BreakThreshold = 999f,
+            FirstBodyIndex = -1,
+            BodySpanCount = 0,
+            Kind = WallKind.SolidBasalt,
+            Broken = 0,
+        };
+        w.WallCount = 1;
+
+        // SolarFlareSweep zone centered at (0, 0) firing on tick 0
+        w.Zones[0] = new EnvironmentalZone
+        {
+            Center = Vector2.Zero,
+            Direction = Vector2.UnitX,
+            Radius = 1000f,
+            ForceMagnitude = 60f,
+            PulsePeriodTicks = 10,
+            PhaseOffsetTicks = 0,
+            Kind = HazardZoneKind.SolarFlareSweep,
+            Active = 1,
+        };
+        w.ZoneCount = 1;
+
+        Assert.False(w.HasLineOfSight(Vector2.Zero, new Vector2(350f, 0f)));
+        Assert.True(w.HasLineOfSight(Vector2.Zero, new Vector2(-350f, 0f)));
+
+        double shadowMassBefore = w.Attractors[0].Log10Mass;
+        double exposedMassBefore = w.Attractors[1].Log10Mass;
+
+        w.Step();
+
+        // Shadowed attractor & body are protected from the SolarFlareSweep wave
+        Assert.Equal(shadowMassBefore, w.Attractors[0].Log10Mass, 1e-6);
+        Assert.True(w.Attractors[0].Velocity.Length() < 1f);
+
+        // Exposed attractor & body are pushed outward and stripped of mass
+        Assert.True(w.Attractors[1].Log10Mass < exposedMassBefore);
+        Assert.True(w.Attractors[1].Velocity.X < -50f);
+        Assert.True(w.Bodies[1].Velocity.X < -50f);
+
+        // Segment passing through StealthPocket interior is occluded even when both endpoints are outside
+        w.Zones[1] = new EnvironmentalZone
+        {
+            Center = new Vector2(0f, -250f),
+            Direction = Vector2.Zero,
+            Radius = 40f,
+            ForceMagnitude = 0f,
+            PulsePeriodTicks = 1,
+            PhaseOffsetTicks = 0,
+            Kind = HazardZoneKind.StealthPocket,
+            Active = 1,
+        };
+        w.ZoneCount = 2;
+        Assert.False(w.HasLineOfSight(new Vector2(-100f, -250f), new Vector2(100f, -250f)));
+        Assert.True(w.HasLineOfSight(new Vector2(-100f, -350f), new Vector2(100f, -350f)));
+    }
+
+    [Fact]
+    public void Tier2_Arena_NoDoubleVentForce_And_ShatteredCoralBarrierAllowsPassage()
+    {
+        const ulong seed = 12345UL;
+        var arena = new Arena(2, seed, TierSpawner.StructuredTopologyCount, IntegratorMode.Sequential);
+        Assert.NotNull(arena.World.Topology);
+        Assert.NotNull(arena.World.AbyssalMap);
+        Assert.True(arena.World.AbyssalMap!.VentCount > 0);
+
+        // Compare vent force against a Topology-only GravityWorld to ensure vents are not applied twice
+        var vent = arena.World.AbyssalMap.Vents[0];
+        Vector2 testPos = vent.Position + new Vector2(10f, 0f);
+
+        using var topoOnly = new GravityWorld(2, seed, capacity: 1600) { Mode = IntegratorMode.Sequential };
+        topoOnly.LoadTopology(arena.World.Topology!);
+
+        var atA = Player(testPos);
+        atA.PullStrength = 0f;
+        atA.InfluenceRadius = 5f;
+        atA.Log10Mass = Accretion.Core.Scale.ScaleTiers.FloorLog10Mass(2) + 0.5;
+        var atB = atA;
+
+        int idxA = arena.World.AddAttractor(atA);
+        int idxB = topoOnly.AddAttractor(atB);
+
+        arena.World.Step();
+        topoOnly.Step();
+
+        Assert.True(arena.World.Attractors[idxA].Velocity.Length() > 0f);
+        Assert.Equal(topoOnly.Attractors[idxB].Velocity.X, arena.World.Attractors[idxA].Velocity.X, 1e-4f);
+        Assert.Equal(topoOnly.Attractors[idxB].Velocity.Y, arena.World.Attractors[idxA].Velocity.Y, 1e-4f);
+
+        // Shatter a Tier 2 DestructibleCrust barrier and verify an attractor with PullThreshold < 2.5f passes through
+        int wallIdx = -1;
+        for (int w = 0; w < arena.World.WallCount; w++)
+        {
+            if (arena.World.Walls[w].Kind == WallKind.DestructibleCrust && arena.World.Walls[w].Broken == 0)
+            {
+                wallIdx = w;
+                break;
+            }
+        }
+        Assert.True(wallIdx >= 0, "Expected at least one DestructibleCrust barrier in Tier 2");
+
+        var wall = arena.World.Walls[wallIdx];
+        Vector2 mid = (wall.Start + wall.End) * 0.5f;
+        Vector2 segDir = Vector2.Normalize(wall.End - wall.Start);
+        Vector2 normal = new(-segDir.Y, segDir.X);
+
+        arena.World.TriggerCavitationDash(mid - normal * 20f, normal, 40f, 60f, idxA);
+        Assert.Equal(1, arena.World.Walls[wallIdx].Broken);
+
+        var passer = Player(mid - normal * 25f);
+        passer.PullThreshold = 1.0f; // < 2.5f
+        passer.Velocity = normal * 300f;
+        passer.PullStrength = 0f;
+        passer.InfluenceRadius = 5f;
+        passer.Log10Mass = Accretion.Core.Scale.ScaleTiers.FloorLog10Mass(2) + 0.5;
+        int passerIdx = arena.World.AddAttractor(passer);
+
+        for (int t = 0; t < 12; t++) arena.World.Step();
+
+        // Should have crossed past the barrier plane along +normal without bouncing back
+        Assert.True(Vector2.Dot(arena.World.Attractors[passerIdx].Position - mid, normal) > 0f,
+            "Attractor with PullThreshold < 2.5f should pass through shattered Tier 2 barrier without bouncing off ghost AbyssalMap barrier");
+        Assert.True(Vector2.Dot(arena.World.Attractors[passerIdx].Velocity, normal) > 0f);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void Simulation_WithLoadTopology_Is_Deterministic_And_Mode_Independent(int tier)
+    {
+        const ulong seed = 99UL;
+        var topo = TierSpawner.GenerateTopology(seed, tier, TierSpawner.StructuredTopologyCount);
+        ulong h0 = 0;
+
+        foreach (var mode in new[] { IntegratorMode.Sequential, IntegratorMode.ParallelFor, IntegratorMode.Pooled })
+        {
+            using var w = new GravityWorld(tier, seed, capacity: 2048) { Mode = mode };
+            if (tier == 2) w.BindAbyssalMap(AbyssalTrenchGenerator.Generate(seed, Accretion.Core.Scale.ScaleTiers.WorldExtent));
+            w.LoadTopology(topo);
+            var p = Player(new Vector2(200f, 0f));
+            p.Log10Mass = Accretion.Core.Scale.ScaleTiers.FloorLog10Mass(tier) + 0.5;
+            w.AddAttractor(p);
+            for (int i = 0; i < 120; i++) w.Step();
+            ulong h = w.StateHash();
+            if (h0 == 0) h0 = h; else Assert.Equal(h0, h);
+        }
+
+        using var again = new GravityWorld(tier, seed, capacity: 2048) { Mode = IntegratorMode.Sequential };
+        if (tier == 2) again.BindAbyssalMap(AbyssalTrenchGenerator.Generate(seed, Accretion.Core.Scale.ScaleTiers.WorldExtent));
+        again.LoadTopology(topo);
+        var pAgain = Player(new Vector2(200f, 0f));
+        pAgain.Log10Mass = Accretion.Core.Scale.ScaleTiers.FloorLog10Mass(tier) + 0.5;
+        again.AddAttractor(pAgain);
+        for (int i = 0; i < 120; i++) again.Step();
+        Assert.Equal(h0, again.StateHash());
+    }
+
+    [Fact]
+    public void Tier1_LargerOrganismDensity_And_SiphonPullStrain_AccumulatesAndDecays()
+    {
+        var topo = TierSpawner.GenerateTopology(20261114UL, 1, TierSpawner.StructuredTopologyCount);
+        Assert.Equal(BioVisual.MitoticLeviathan, topo.Entities[0].VisualType);
+        Assert.Equal(Vector2.Zero, topo.Entities[0].Position);
+
+        int amoebaCount = 0, rotiferCount = 0, viralCapsidCount = 0, mitoCount = 0;
+        for (int i = 0; i < topo.Entities.Length; i++)
+        {
+            byte vt = topo.Entities[i].VisualType;
+            if (vt == BioVisual.MitoticLeviathan || vt == BioVisual.MitoticDaughter) amoebaCount++;
+            else if (vt == BioVisual.Lysosome) rotiferCount++;
+            else if (vt == BioVisual.ViralCapsid) viralCapsidCount++;
+            else if (vt == BioVisual.Mitochondrion) mitoCount++;
+        }
+
+        Assert.Equal(23, amoebaCount);       // 1 Leviathan + 22 roaming MitoticDaughter (24 max after cleavage)
+        Assert.Equal(95, rotiferCount);      // 95 Lysosome / Rotifers
+        Assert.Equal(85, viralCapsidCount);  // 85 ViralCapsid / Ciliates
+        Assert.Equal(138, mitoCount);        // 78 chamber + 60 spawn-ring Mitochondria (223 total Ciliate visuals)
+
+        using var w = new GravityWorld(1, 303UL, capacity: 16) { Mode = IntegratorMode.Sequential };
+        var organisms = new[]
+        {
+            new SpawnEntity { EntityId = TierSpawner.MakeId(1, 1), Class = MatterClass.Hazard, VisualType = BioVisual.MitoticDaughter, Position = new Vector2(80f, 0f), MassResistance = 18f, RelativeMass = 16f, AnchorIndex = -1 },
+            new SpawnEntity { EntityId = TierSpawner.MakeId(1, 2), Class = MatterClass.Hazard, VisualType = BioVisual.Lysosome, Position = new Vector2(0f, 70f), MassResistance = 15f, RelativeMass = 12f, AnchorIndex = -1 },
+            new SpawnEntity { EntityId = TierSpawner.MakeId(1, 3), Class = MatterClass.Hazard, VisualType = BioVisual.ViralCapsid, Position = new Vector2(-60f, 0f), MassResistance = 10f, RelativeMass = 6f, AnchorIndex = -1 },
+        };
+        w.LoadSpawn(organisms);
+
+        var att = Player(Vector2.Zero);
+        att.InfluenceRadius = 220f;
+        att.HorizonRadius = 8f;
+        att.PullThreshold = 25f;
+        w.AddAttractor(att);
+
+        for (int t = 0; t < 20; t++) w.Step();
+
+        float s0 = w.Bodies[0].Strain;
+        float s1 = w.Bodies[1].Strain;
+        float s2 = w.Bodies[2].Strain;
+        Assert.True(s0 > 0.1f && s0 <= 1.5f, $"Expected Amoeba strain in (0.1, 1.5], got {s0}");
+        Assert.True(s1 > 0.1f && s1 <= 1.5f, $"Expected Rotifer strain in (0.1, 1.5], got {s1}");
+        Assert.True(s2 > 0.1f && s2 <= 1.5f, $"Expected Ciliate strain in (0.1, 1.5], got {s2}");
+
+        // Move attractor far outside InfluenceRadius and verify smooth decay
+        w.Attractors[0].Position = new Vector2(900f, 900f);
+        for (int t = 0; t < 30; t++) w.Step();
+
+        Assert.True(w.Bodies[0].Strain < s0, "Amoeba strain should decay when outside InfluenceRadius");
+        Assert.True(w.Bodies[1].Strain < s1, "Rotifer strain should decay when outside InfluenceRadius");
+        Assert.True(w.Bodies[2].Strain < s2, "Ciliate strain should decay when outside InfluenceRadius");
     }
 }

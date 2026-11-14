@@ -730,4 +730,53 @@ public class NetAndSaveTests
         Assert.Null(cloud.FileRead("valid.sav"));
         Assert.False(cloud.FileWrite("valid.sav", new byte[] { 1, 2 }));
     }
+
+    [Fact]
+    public void AmbientSync_RoundTrips_AndSoftCorrectsClientDrift()
+    {
+        Span<byte> buf = stackalloc byte[PacketCodec.MaxPacket];
+        var src = new[]
+        {
+            new AmbientBodySync { EntityId = TierSpawner.MakeId(1, 3), Pos = new Vector2(12.5f, -44.25f), Vel = new Vector2(1.5f, -2.5f), OrbitState = 1 },
+            new AmbientBodySync { EntityId = TierSpawner.MakeId(1, 7), Pos = new Vector2(-100f, 80f), Vel = new Vector2(0f, 4f), OrbitState = 0 },
+        };
+        int len = PacketCodec.WriteAmbientSync(buf, 42u, src);
+        var dst = new AmbientBodySync[4];
+        Assert.True(PacketCodec.TryDecodeAmbientSync(buf[..len], dst, out uint tick, out int count));
+        Assert.Equal(42u, tick);
+        Assert.Equal(2, count);
+        Assert.Equal(src[0].EntityId, dst[0].EntityId);
+        Assert.Equal(src[0].Pos, dst[0].Pos);
+        Assert.Equal(src[1].Vel, dst[1].Vel);
+        Assert.Equal((byte)1, dst[0].OrbitState);
+
+        var transport = new LoopbackTransport();
+        var host = new SimHost(77UL) { BodiesPerTier = 16, Transport = transport };
+        host.AddSingularity(Archetype.SchwarzschildMaw, false, 1, Vector2.Zero);
+        var client = new SimClient(77UL, 0, 16);
+        var cw = client.WorldFor(1);
+
+        // Introduce bounded ambient drift (< 60u) on client body index 5
+        var hostBodyPosBefore = host.GetArena(1).World.Bodies[5].Position;
+        cw.Bodies[5].Position = hostBodyPosBefore + new Vector2(18f, 0f);
+        float driftBefore = Vector2.Distance(cw.Bodies[5].Position, host.GetArena(1).World.Bodies[5].Position);
+
+        for (int t = 0; t < 4; t++) host.Step();
+        while (transport.TryReceive(out byte[] pkt)) client.Receive(pkt);
+
+        Assert.True(client.AmbientSyncs > 0);
+        float driftAfter = Vector2.Distance(cw.Bodies[5].Position, host.GetArena(1).World.Bodies[5].Position);
+        Assert.True(driftAfter < driftBefore, $"Expected client ambient drift to shrink ({driftBefore} -> {driftAfter}).");
+    }
+
+    [Fact]
+    public void DetMath_SinCos_MatchesStandardMathFWithinTolerance()
+    {
+        for (int i = -100; i <= 100; i++)
+        {
+            float a = i * (DetMath.Pi / 25f);
+            Assert.True(MathF.Abs(DetMath.Sin(a) - MathF.Sin(a)) < 1e-4f, $"Sin mismatch at {a}");
+            Assert.True(MathF.Abs(DetMath.Cos(a) - MathF.Cos(a)) < 1e-4f, $"Cos mismatch at {a}");
+        }
+    }
 }
