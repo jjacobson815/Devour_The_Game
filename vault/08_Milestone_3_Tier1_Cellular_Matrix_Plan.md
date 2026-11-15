@@ -20,9 +20,11 @@ flowchart TD
     end
 
     subgraph Presentation ["Godot 4 Presentation (Game/src & Game/shaders)"]
-        MMB["MultiMeshBridge.cs\n(VisualType SDF Encoding & Non-Uniform Scale)"]
-        MDS["matter_disc.gdshader\n(5 Biological SDFs via COLOR.a)"]
-        CDS["cytoplasm_depth.gdshader\n(Voronoi Cytoplasm, Caustics & Bokeh)"]
+        MMB["MultiMeshBridge.cs\n(3D SphereMesh, Contact Shadows & 10-Part Boss)"]
+        O3D["organelle_3d.gdshader\n(3D Lighting, SSS, Specular & Wobble)"]
+        DGS["depth_grid.gdshader\n(Parallax Hex Matrix, Voronoi Caustics & Bokeh)"]
+        SV["SingularityVisual.cs + accretion_disk_3d\n(3D Horizon Sphere, Warped Funnel & 192 Bubbles)"]
+        SUB["ArenaView + submerged_camera + foreground_bokeh\n(CanvasLayer Lens, God-Rays & 96 Micro-Bubbles)"]
         HUD["HudOverlay.MiniMap\n(Chamber Outlines, Pore Gaps, Bio-Radar Blips)"]
     end
 
@@ -30,10 +32,12 @@ flowchart TD
     TS --> GW
     GW --> AR
     GW --> MMB
-    MMB --> MDS
+    MMB --> O3D
+    AR --> SV
     VG --> HUD
     AR --> HUD
-    CDS --> Presentation
+    DGS --> Presentation
+    SUB --> Presentation
 ```
 
 ---
@@ -139,13 +143,21 @@ public sealed class TissueMap
 
 ---
 
-## Phase 4: Procedural SDF Biological Shaders & Cytoplasm Backdrop (`Godot Presentation`)
+## Phase 4: 3D Volumetric Organelles, Parallax Hex Matrix & Submerged Camera (`Godot Presentation`)
 
-- **`Game/src/MultiMeshBridge.cs`**: Encode `BioVisual` into distinct `COLOR.a` bands (`0.95` Vesicle, `0.80` Lipid Membrane, `0.65` Mitochondrion with `1.6x` X-scale elongation, `0.50` Edible Hazard/Apex, `0.35` Lysosome, `0.18` Viral Capsid / Mitotic Boss) and update `CustomAabb` for `E = 1200f` (`ScaleTiers.WorldExtent`). When `skipOrganisms = true` on Tier 1, `MultiMeshBridge.Upload()` zeroes the transforms of `OrganismVisual`-rendered bodies (`MitoticLeviathan`, `MitoticDaughter`, `Lysosome`, `ViralCapsid`, `Mitochondrion`) while keeping ambient `NutrientVesicle`, `LipidMembrane`, `Debris`, and `Ballistic` GPU-instanced.
-- **`Game/src/OrganismVisual.cs` & `Game/scenes/organisms/`**: Pooled 2.5D `.tscn` prefabs (`AmoebaVisual.tscn`, `RotiferVisual.tscn`, `CiliateVisual.tscn`) managed by `ArenaView` (`32` Amoebas, `128` Rotifers, `256` Ciliates) with zero per-frame heap allocations.
-- **`Game/shaders/amoeba_membrane.gdshader`, `rotifer_cilia.gdshader`, `flagella.gdshader`**: Multi-harmonic pseudopod wobble, spinning anterior cilia crowns, undulating flagella, and a building **spaghettification siphon** deformation (`pull_dir` / `pull_strength` driven by `b.Strain` and `InfluenceRadius` proximity) that tapers the cell neck and streams organelles toward the singularity.
-- **`Game/shaders/matter_disc.gdshader`**: Implement procedural 2D SDFs per `COLOR.a` band (shimmering lipid vesicles, bridged membrane nodes, cristae-folded capsules, bubbling lysosomes, icosahedral phages).
-- **`Game/shaders/cytoplasm_depth.gdshader` & `Game/src/ArenaView.cs`**: Replace `depth_grid.gdshader` on Tier 1 with an undulating Voronoi cytoplasmic fluid backdrop featuring caustics and out-of-focus bokeh cells (`PlaneMesh` size `8000x8000`).
+- **`Game/src/MultiMeshBridge.cs` & `Game/shaders/organelle_3d.gdshader`**:
+  - On Tiers 1–2 (`world.TierIndex <= 2`), `MultiMeshBridge.Bind()` sets `_is3DOrganelleLayer = true` (exposed via `Is3DOrganelleLayer`), instantiates a 3D `SphereMesh` (`RadialSegments = 24`, `Rings = 16`, `RenderPriority = -1`) driven by `organelle_3d.gdshader` (view-space directional key lighting, hemisphere ambient shading, subsurface scattering `sss_strength = 0.65f`, wet specular highlights, flagellar undulation, and organic jelly wobble `wobble_amp = 0.08f`), plus a dedicated `QuadMesh` ground contact-shadow `MultiMeshInstance3D` (`ContactShadowShaderSource`, `RenderPriority = -2`).
+  - `MitoticLeviathan` is assembled directly inside the GPU MultiMesh buffer (`LeviathanSubInstanceHeadroom = 128`) as a 10-part 3D volumetric cell (translucent outer dome membrane, raised 3D pink chromatin nucleus, orbiting mitochondria, and glossy vacuoles).
+  - `ArenaView` disables `useOrganismPool` whenever `layer.Bridge.Is3DOrganelleLayer` is `true`, keeping `OrganismVisual` (`.tscn` scene pools `AmoebaVisual.tscn`, `RotiferVisual.tscn`, `CiliateVisual.tscn` + `amoeba_membrane.gdshader`, `rotifer_cilia.gdshader`, `flagella.gdshader`) strictly as a dormant fallback if `organelle_3d.gdshader` is unavailable.
+  - `Game/shaders/matter_disc.gdshader` remains active for `PlaneMesh` billboards on cosmic Tiers 3–5; `cytoplasm_depth.gdshader` is superseded.
+- **`Game/src/SingularityVisual.cs`, `Game/shaders/accretion_disk_3d.gdshader` & `Game/shaders/gravitational_lensing.gdshader`**:
+  - Renders the singularity as a 3D pitch-black `HorizonMesh` sphere with a Fresnel Einstein photon ring and top-left specular dome reflection (`HorizonShaderCode`, `RenderPriority = 2`), a 48×48 subdivided `FunnelMesh` (`accretion_disk_3d.gdshader`, `RenderPriority = 2`) displacing a 1/r gravitational well and 3D spiral wave crests with Voronoi caustics, `VortexShell`, quad-footprint-compensated `gravitational_lensing.gdshader` (`v_screen_scale`, `RenderPriority = 1`), and `192` pooled `CavitationBubbles` (`MultiMeshInstance3D`).
+  - Includes boss-mode 3D volumetric dome (`BossDomeMesh`, `RenderPriority = 3`) and dual inner nuclei (`BossNucleusA`/`B`) for `MitoticLeviathan` / `MitoticDaughter` encounter visuals.
+- **`Game/shaders/depth_grid.gdshader`, `Game/src/ArenaView.cs`, `Game/shaders/submerged_camera.gdshader` & `Game/shaders/foreground_bokeh_debris.gdshader`**:
+  - `ArenaView.ConfigureWorldEnvironment()` disables top-down camera-blackout distance fog (`_env.FogEnabled = false`), activates bright aqueous ambient lighting (`AmbientLightEnergy = 1.25f`) and `SunKeyLight`, and drives `aqueous_factor` (`1.0` across Tiers 1–2, fading to `0.0` at Tier 5).
+  - `depth_grid.gdshader` (`RenderPriority = -2`, opaque, `PlaneMesh` size `8000x8000`) renders dark biological fluid layers, Voronoi cytoskeleton strands, animated Voronoi caustic ripples, and a 3-layer 3D parallax-occluded sunken hexagonal extracellular matrix pit computed from `(INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz`.
+  - `foreground_bokeh_debris.gdshader` (`RenderPriority = 3`) renders `96` camera-space microscopic bokeh particulates and rising refractive micro-bubbles on `_cam` (`QuadMesh` size `0.28x0.28`) reacting to camera velocity and skill turbulence impulses.
+  - `SubmergedLensLayer` (`CanvasLayer` at `Layer = -1`) renders a full-rect `ColorRect` (`MouseFilter = Ignore`) with `submerged_camera.gdshader` (`shader_type canvas_item;`) so `hint_screen_texture` samples the complete composited 3D viewport (opaque + transparent passes) for fluid `SCREEN_UV` refraction, diagonal volumetric god-rays, and an abyssal teal perimeter vignette below `HudOverlay` (`Layer = 1`).
 
 ---
 
@@ -162,7 +174,8 @@ public sealed class TissueMap
 - [x] `dotnet build Game\Accretion.Game.csproj` (0 Warnings, 0 Errors)
 - [x] `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj` (65/65 Passed)
 - [x] `C:\Godot\godot_console.exe --path Game --headless -- --smoke` (`SMOKE OK ticks=600 tier=1 mass=-12.444 level=5 consumed=470`)
-- [x] `C:\Godot\godot_console.exe --path Game -- --capture-docs` (5 onboarding screenshots refreshed)
+- [x] `C:\Godot\godot_console.exe --path Game -- --capture-docs` (5 onboarding screenshots refreshed — prior 2D baseline)
+- [ ] **2026-11-14 3D Volumetric & Submerged Camera Overhaul — Verification Pending:** Run `dotnet build Game/Accretion.sln`, `dotnet test Game/Accretion.Tests` (Debug + Release), `godot_console.exe --path Game --headless -- --smoke`, and `--capture-docs` after the latest shader/presentation edits.
 
 ---
 

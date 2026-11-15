@@ -20,11 +20,13 @@ flowchart TD
     end
 
     subgraph Presentation ["Godot 4 Presentation (Game/src & Game/shaders)"]
-        MMB["MultiMeshBridge.cs\n(Abyssal Visual Encoding & Elongation)"]
-        AMS["abyssal_matter.gdshader\n(Krill, Isopod, Siphonophore, Pyrite SDFs)"]
-        ADS["abyssal_depth.gdshader\n(Bathymetric Shading, Caustics, Thermal Shimmer)"]
-        HUD["HudOverlay.MiniMap\n(Bathymetric Isolines, Vent Signatures, Sonar Pings)"]
-        MESH["3D Landmarks\n(Chimney Spires, Shelf Cliffs, Behemoth Model)"]
+        MMB["MultiMeshBridge.cs\n(3D SphereMesh, Contact Shadows & Tier 2 Tint)"]
+        O3D["organelle_3d.gdshader\n(3D Lighting, SSS, Specular & Wobble)"]
+        DGS["depth_grid.gdshader\n(Aqueous Parallax Hex Matrix & Caustics)"]
+        TER["TerrainMeshBuilder.cs + terrain_arpg.gdshader\n(Opaque Barriers, Caustics & Per-Chasm Mist)"]
+        SUB["ArenaView + submerged_camera + foreground_bokeh\n(CanvasLayer Lens, God-Rays & Micro-Bubbles)"]
+        HUD["HudOverlay (MiniMap + Tier 2 ng Units)\n(Bathymetric Sonar, ng Popups)"]
+        MESH["AbyssalLandmarks.cs\n(Chimney Spires, Shelf Cliffs, Behemoth Model)"]
     end
 
     ATG --> TS
@@ -32,10 +34,12 @@ flowchart TD
     GW --> AR
     GW --> TESTS
     GW --> MMB
-    MMB --> AMS
+    MMB --> O3D
     ATG --> HUD
     AR --> HUD
-    ADS --> Presentation
+    DGS --> Presentation
+    TER --> Presentation
+    SUB --> Presentation
     MESH --> Presentation
 ```
 
@@ -160,31 +164,33 @@ public static class AbyssalTrenchGenerator
 
 ---
 
-## Phase 3: Godot 4 Presentation, Shaders & 3D Assets (`Game/src` & `Game/shaders`)
+## Phase 3: Godot 4 Presentation, 3D Volumetric Shaders, Submerged Terrain & Tier 2 `ng` HUD (`Game/src` & `Game/shaders`)
 
-### 3.1 Files to Create / Modify
-- **[NEW]** `Game/shaders/abyssal_depth.gdshader`
-- **[NEW]** `Game/shaders/abyssal_matter.gdshader`
-- **[NEW]** `Game/src/AbyssalLandmarks.cs` (Procedural 3D CSG/Mesh chimneys, shelf cliffs, Behemoth/Drone model)
-- **[MODIFY]** `Game/src/MultiMeshBridge.cs`
-- **[MODIFY]** `Game/src/ArenaView.cs`
-- **[MODIFY]** `Game/src/HudOverlay.cs`
+### 3.1 Active Presentation Files (3D Volumetric Overhaul)
+- **[NEW]** `Game/shaders/organelle_3d.gdshader`
+- **[NEW]** `Game/shaders/accretion_disk_3d.gdshader`
+- **[NEW]** `Game/shaders/submerged_camera.gdshader`
+- **[NEW]** `Game/shaders/foreground_bokeh_debris.gdshader`
+- **[ACTIVE]** `Game/shaders/depth_grid.gdshader`, `Game/shaders/terrain_arpg.gdshader`, `Game/shaders/gravitational_lensing.gdshader`
+- **[SUPERSEDED]** `Game/shaders/abyssal_depth.gdshader`, `Game/shaders/abyssal_matter.gdshader` (unreferenced by C#; replaced on Tiers 1–2 by the unified 3D aqueous pipeline below)
+- **[ACTIVE]** `Game/src/AbyssalLandmarks.cs` (Procedural 3D CSG/Mesh chimneys, shelf cliffs, Behemoth/Drone model)
+- **[MODIFY]** `Game/src/MultiMeshBridge.cs`, `Game/src/ArenaView.cs`, `Game/src/TerrainMeshBuilder.cs`, `Game/src/SingularityVisual.cs`, `Game/src/HudOverlay.cs`
 
-### 3.2 Shaders & Visual Encoding
-1. **`abyssal_depth.gdshader` (Seafloor Backdrop)**:
-   - Deep bathymetric navy-to-cyan gradient shading with depth parallax.
-   - Animated light caustics refracting through water layers (`TIME * 0.8`).
-   - Thermal vent heat shimmer distortion around vent coordinate uniforms.
-2. **`abyssal_matter.gdshader` (MultiMesh Biological SDFs via `COLOR.a`)**:
-   - `COLOR.a > 0.88`: Schooling Krill (streamlined oval body with sinusoidal caudal fin animation).
-   - `COLOR.a > 0.72`: Pyrite Mineral Nugget (faceted angular crystal SDF with specular metallic sheen).
-   - `COLOR.a > 0.58`: Coral Barrier Node (calcified porous node with bilateral skeletal ridges).
-   - `COLOR.a > 0.42`: Armored Isopod (segmented overlapping carapace plates with bioluminescent lateral eyes).
-   - `COLOR.a > 0.26`: Stinging Siphonophore (translucent pulsing bell with waving sine-wave nematocyst tendrils).
-3. **`AbyssalLandmarks.cs` (3D Mesh Landmarks)**:
+### 3.2 Unified 3D Volumetric, Submerged Terrain & HUD Visual Pipeline
+1. **`organelle_3d.gdshader` & `MultiMeshBridge.cs` (3D SphereMesh Fauna & Contact Shadows)**:
+   - On Tier 2 (`world.TierIndex <= 2`), `MultiMeshBridge` renders schooling krill, vent pyrite, coral barrier nodes, armored isopods, and stinging siphonophores onto 3D `SphereMesh` (`24x16`) instances (`RenderPriority = -1`, `wobble_amp = 0.03f`, `sss_strength = 0.45f`) paired with a `QuadMesh` contact-shadow pass (`RenderPriority = -2`).
+2. **`depth_grid.gdshader`, `submerged_camera.gdshader` & `foreground_bokeh_debris.gdshader` (Aqueous Seafloor & Submerged Camera)**:
+   - `ArenaView` sets `aqueous_factor = 1.0f` for Tier 2, disables exponential distance fog (`_env.FogEnabled = false`), enables bright aqueous ambient + `SunKeyLight`, renders the 3-layer parallax sunken hexagonal matrix + Voronoi caustics via `depth_grid.gdshader` (`RenderPriority = -2`), layers `96` camera-space bokeh particulates & rising micro-bubbles (`foreground_bokeh_debris.gdshader`, `RenderPriority = 3`), and applies fluid `SCREEN_UV` distortion, diagonal volumetric god-rays, and an abyssal teal vignette over the composited 3D viewport via `SubmergedLensLayer` (`CanvasLayer`, `Layer = -1`).
+3. **`TerrainMeshBuilder.cs` & `terrain_arpg.gdshader` (Submerged 3D Terrain & Chasms)**:
+   - Corrected outward-facing triangle winding across floor, ramp, bridge, ridge, and extruded barrier quads (`EmitQuad` / `EmitTri`) with opaque barrier walls (`RenderPriority = -1`, `ALPHA` removed from `terrain_arpg.gdshader`).
+   - Flat `LowerBasin` terrain floor quads without `Ramp`/`Bridge` flags are skipped so `depth_grid.gdshader` renders visible beneath open abyssal water; `ChasmMist` planes are emitted per `ElevationBand.Chasm` plateau rather than as a single arena-wide sheet.
+   - `terrain_arpg.gdshader` projects dual-layer animated Voronoi caustics and directional wet specular sheen scaled by `aq_factor` across plateau tops and vertical cliff/coral barrier faces.
+4. **`AbyssalLandmarks.cs` (3D Mesh Landmarks)**:
    - Instantiates procedural 3D chimney spires at `HydrothermalVent` coordinates with rising particle bubbles.
    - Generates stylized 3D low-poly rock shelf cliff meshes bounding the trench edges.
    - Instantiates the 3D Behemoth / Containment Drone model at `Bodies[0].Position`.
+5. **Tier 2 `ng` HUD & Floating Combat Text (`Game/src/HudOverlay.cs`)**:
+   - Unified Tier 2 mass readout, next-tier target (`Tier2MaxMassNg = 100.0f`), and floating absorbed-mass popups (`FormatScientificKg`, `FormatNextTierMass`, `FormatAbsorbedMassPopup`) to display nanograms (`ng`) for Tier 2 (alongside `pg` in Tier 1 and scientific `kg` in Tiers 3–5), eliminating the legacy `"Tons"` popup fallback.
 
 ### 3.3 Sonar Echo Radar (`HudOverlay.MiniMap`)
 - Displays trench bathymetric depth isolines as dark blue/teal contour rings.
@@ -213,9 +219,10 @@ new(5, "Hadal Cavitation Core", new Mods { RailDamageInc = 0.8f, SpinAdd = 6f, T
 
 ## Phase 5: Verification Checklist & Quality Gates
 
-- [x] `dotnet build Game\Accretion.Game.csproj` (0 Warnings, 0 Errors)
-- [x] `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj` (100% Passing: 74/74)
-- [x] `C:\Godot\godot_console.exe --path Game --headless -- --smoke` (`SMOKE OK ticks=600 tier=1 mass=-12.444 level=5 consumed=470`)
+- [x] `dotnet build Game\Accretion.Game.csproj` (0 Warnings, 0 Errors — prior M4 baseline)
+- [x] `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj` (100% Passing: 74/74 — prior M4 baseline)
+- [x] `C:\Godot\godot_console.exe --path Game --headless -- --smoke` (`SMOKE OK ticks=600 tier=1 mass=-12.444 level=5 consumed=470` — prior M4 baseline)
+- [ ] **2026-11-14 3D Volumetric, Submerged Camera & Tier 2 `ng` HUD Overhaul — Verification Pending:** Code and shader changes are applied; run `dotnet build Game/Accretion.sln`, `dotnet test Game/Accretion.Tests` (Debug + Release), `godot_console.exe --path Game --headless -- --smoke`, and `--capture-docs` to verify the complete build and visual output.
 
 ---
 
