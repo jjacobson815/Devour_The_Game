@@ -18,7 +18,7 @@ public partial class MatchSummaryState : State<GameRoot>
 
     public override void Update(double delta)
     {
-        Actor.UpdateRunVisuals(delta);
+        Actor.UpdateRunVisuals(delta, frozen: true);
     }
 
     public override void Exit()

@@ -7,7 +7,8 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 uniform vec3 disk_primary_color : source_color = vec3(0.10, 0.92, 0.76);
 uniform vec3 disk_secondary_color : source_color = vec3(0.45, 0.98, 0.92);
 uniform float horizon_radius : hint_range(0.0, 1.0) = 0.17;
-uniform float spin_speed = 1.8;
+uniform float spin_speed = 0.22;
+uniform float spin_phase = 0.0;
 uniform float arms = 3.0;
 uniform float intensity = 2.0;
 uniform float pull_ring_strength : hint_range(0.0, 1.0) = 0.25;
@@ -153,20 +154,25 @@ void render_mitotic_leviathan(vec2 uv, out vec3 out_col, out float out_alpha) {
 
 float compute_disk_height(vec2 uv) {
 	float r = length(uv);
-	float safe_r = max(r, 0.14);
-	float raw_well = 1.0 / safe_r - 1.0;
-	float max_well = 1.0 / 0.14 - 1.0;
-	float well = clamp(raw_well / max_well, 0.0, 1.0) * smoothstep(1.0, 0.20, r);
+	float inner_r = max(horizon_radius, 0.04);
+	float tuck_r = inner_r * 0.72;
 
+	float t_in = clamp((r - tuck_r) / max(1.0 - tuck_r, 0.05), 0.0, 1.0);
+	float fall_k = 0.16;
+	float raw_well = (fall_k / (t_in + fall_k)) - (fall_k / (1.0 + fall_k));
+	float max_well = 1.0 - (fall_k / (1.0 + fall_k));
+	float well = clamp(raw_well / max_well, 0.0, 1.0) * smoothstep(1.0, 0.32, r);
+
+	float breath = 1.0 + 0.06 * sin(TIME * 0.7854 - r * 2.0 + 0.35 * sin(TIME * 0.648));
 	float theta = atan(uv.y, uv.x);
-	float log_r = log(max(r, 0.06));
+	float log_r = log(max(r, 0.04));
 	float is_bio = 1.0 - smoothstep(1.25, 2.0, tier_index);
 	float eff_arms = mix(arms, 4.0, is_bio);
-	float crest_wave = sin(theta * eff_arms + log_r * 8.5 - TIME * spin_speed);
-	float crest_mask = smoothstep(0.08, 0.24, r) * smoothstep(0.98, 0.24, r);
+	float crest_wave = sin(theta * eff_arms + log_r * 8.5 - spin_phase) + 0.32 * sin(theta * (eff_arms + 1.0) - log_r * 10.7 + TIME * 0.095);
+	float crest_mask = smoothstep(inner_r * 0.85, inner_r * 1.65, r) * smoothstep(0.98, 0.24, r);
 	float crest = crest_wave * funnel_depth * (0.14 + 0.06 * surge_strength) * crest_mask;
 
-	return -well * funnel_depth * (0.65 + 0.35 * surge_strength) + crest;
+	return -well * funnel_depth * (0.65 + 0.35 * surge_strength) * breath + crest;
 }
 
 void vertex() {
@@ -204,7 +210,7 @@ void fragment() {
 		float r = length(uv);
 		float min_r = max(horizon_radius, 0.04);
 
-		if (r < min_r || r > 1.0) {
+		if (r < min_r * 0.72 || r > 1.0) {
 			ALBEDO = vec3(0.0);
 			ALPHA = 0.0;
 		} else {
@@ -213,26 +219,35 @@ void fragment() {
 			float is_bio = 1.0 - smoothstep(1.25, 2.0, tier_index);
 			float eff_arms = mix(arms, 4.0, is_bio);
 
-			// 2-octave FBM turbulence in rotating polar/log space
-			float shear = TIME * spin_speed / pow(max(r, 0.12), 0.9);
+			// Seamless domain-warped 2-octave FBM turbulence with slow non-repeating drift
+			float shear = spin_phase / pow(max(r, 0.12), 0.72);
 			float log_r = log(max(r, 0.001));
-			vec2 turb_uv_a = vec2(theta * 2.0 + log_r * 3.8 - TIME * spin_speed * 0.55, r * 7.5 - TIME * 0.25);
-			vec2 turb_uv_b = vec2(theta * 3.0 - log_r * 5.2 - TIME * spin_speed * 0.85, r * 12.0 + TIME * 0.18);
+			float ang_a = theta + log_r * 2.3 - spin_phase * 0.35;
+			float ang_b = theta - log_r * 3.2 + TIME * 0.085;
+			vec2 turb_uv_a = vec2(cos(ang_a), sin(ang_a)) * (1.2 + r * 3.8) + vec2(TIME * 0.043, -TIME * 0.031);
+			vec2 turb_uv_b = vec2(cos(ang_b), sin(ang_b)) * (1.7 + r * 5.6) + vec2(-TIME * 0.029, TIME * 0.053);
 			float turb_a = fbm2(turb_uv_a);
-			float turb_b = fbm2(turb_uv_b);
-			float warp = (turb_a - 0.5) * 2.2 + (turb_b - 0.5) * 1.25;
+			float turb_b = fbm2(turb_uv_b + (turb_a - 0.5) * 0.85);
+			float warp = (turb_a - 0.5) * 2.1 + (turb_b - 0.5) * 1.25;
 
-			// High-contrast logarithmic spiral arms warped by 2-octave FBM turbulence
-			float spiral_phase = theta * eff_arms + log_r * 8.5 - TIME * spin_speed + warp;
+			// Gentle 6-10s radial breathing (~8.0s period modulated by ~9.7s harmonic)
+			float breath_phase = TIME * 0.7854 + 0.35 * sin(TIME * 0.648);
+			float radial_breath = 0.5 + 0.5 * sin(breath_phase - r * 2.4);
+
+			// Layered primary spiral arms, slow counter-rotating arms, and inner shear
+			float spiral_phase = theta * eff_arms + log_r * 8.5 - spin_phase + warp;
 			float spiral_wave = 0.5 + 0.5 * sin(spiral_phase);
-			float sub_spiral = 0.5 + 0.5 * sin(theta * (eff_arms * 2.0) + log_r * 13.0 - shear * 0.35 + turb_b * 3.0);
-			float raw_arm = clamp(spiral_wave * 0.68 + sub_spiral * 0.32, 0.0, 1.0);
-			float filaments = pow(smoothstep(0.14, 0.96, raw_arm), 2.75);
-			float plasma_density = mix(turb_a * 0.16, filaments * (0.40 + 1.20 * turb_a), 0.94);
+			float counter_phase = theta * (eff_arms + 1.0) - log_r * 10.9 + TIME * 0.095 + warp * 0.85;
+			float counter_wave = 0.5 + 0.5 * sin(counter_phase);
+			float sub_spiral = 0.5 + 0.5 * sin(theta * (eff_arms * 2.0) + log_r * 13.0 - shear * 0.35 - TIME * 0.073 + turb_b * 2.6);
+			float raw_arm = clamp(spiral_wave * 0.52 + counter_wave * 0.28 + sub_spiral * 0.20, 0.0, 1.0);
+			float filaments = pow(smoothstep(0.14, 0.96, raw_arm), 2.55);
+			float plasma_density = mix(turb_a * 0.18, filaments * (0.42 + 1.18 * turb_a), 0.93) * (0.90 + 0.22 * radial_breath);
 
-			// Inner edge smooth ramp + outer exponential corona decay
-			float inner_cut = smoothstep(min_r, min_r + 0.022, r);
-			float outer_fade = smoothstep(1.0, 0.26, r) * exp(-r_norm * 1.35);
+			// Inner edge tucks cleanly into sphere equator + breathing outer corona decay
+			float inner_cut = smoothstep(min_r * 0.72, min_r * 1.15, r);
+			float outer_reach = 0.96 + 0.04 * radial_breath;
+			float outer_fade = smoothstep(outer_reach, 0.26, r) * exp(-r_norm * (1.35 - 0.14 * radial_breath));
 			float radial = inner_cut * outer_fade;
 
 			// Relativistic Doppler / vortex current illumination
@@ -245,16 +260,17 @@ void fragment() {
 				vec3 irid = 0.55 + 0.45 * cos(spiral_phase * 0.65 + r_norm * 4.2 + vec3(0.2, 2.2, 4.1));
 				float sheen_mask = smoothstep(0.55, 0.92, sub_spiral) * (1.0 - r_norm * 0.65);
 				grad_col = mix(grad_col, mix(grad_col, irid, 0.48), sheen_mask * is_bio * 0.75);
-				// Fine bioluminescent micro-speckles spiraling inward inside siphon vortex
-				float bio_specks = smoothstep(0.76, 0.96, value_noise(vec2(theta * 6.0 + log_r * 10.0 - TIME * 1.4, r * 24.0)));
-				plasma_density += bio_specks * 0.32 * is_bio;
+				// Fine bioluminescent micro-speckles drifting calmly inside siphon vortex
+				float speck_ang = theta + log_r * 2.0 - spin_phase * 0.45;
+				float bio_specks = smoothstep(0.76, 0.96, value_noise(vec2(cos(speck_ang), sin(speck_ang)) * (3.0 + r * 12.0) + vec2(TIME * 0.08, -TIME * 0.11)));
+				plasma_density += bio_specks * 0.28 * is_bio;
 			}
 			vec3 hot_core = mix(grad_col, disk_secondary_color * 1.25 + vec3(0.22), exp(-r_norm * 8.5) * 0.52);
 
-			// Crisp inner photon/siphon ring hugging the event horizon without washing out the central black core
-			float photon_r = min_r + 0.010;
-			float photon_ring = exp(-pow((r - photon_r) * 85.0, 2.0)) * 1.15;
-			float soft_corona = exp(-pow((r - 0.50) * 3.8, 2.0)) * pull_ring_strength * 0.14;
+			// Crisp inner photon/siphon ring hugging the sunken 3D sphere equator
+			float photon_r = min_r * 1.16;
+			float photon_ring = exp(-pow((r - photon_r) * 80.0, 2.0)) * (1.10 + 0.18 * sin(breath_phase));
+			float soft_corona = exp(-pow((r - 0.50) * 3.8, 2.0)) * pull_ring_strength * 0.14 * (0.9 + 0.2 * radial_breath);
 
 			// 3D directional shading & spiral-crest normal perturbation
 			float r_safe = max(r, 0.08);
@@ -276,10 +292,14 @@ void fragment() {
 			float sphere_mask = 1.0;
 			if (shadow_radius_world > 0.001) {
 				vec3 rel_view = VERTEX - v_center_view;
+				float dist3 = length(rel_view);
+				float inside_mask = smoothstep(shadow_radius_world * 0.92, shadow_radius_world * 1.04, dist3);
+				float behind_mask = 1.0;
 				if (rel_view.z < 0.0) {
 					float screen_d = length(rel_view.xy);
-					sphere_mask = smoothstep(shadow_radius_world * 0.94, shadow_radius_world * 1.06, screen_d);
+					behind_mask = smoothstep(shadow_radius_world * 0.94, shadow_radius_world * 1.06, screen_d);
 				}
+				sphere_mask = min(inside_mask, behind_mask);
 			}
 
 			float tier_boost = 1.0 + clamp((tier_index - 1.0) * 0.04, 0.0, 0.16);

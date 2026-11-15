@@ -29,6 +29,7 @@ public partial class SingularityVisual : Node3D
     private static readonly StringName ParamRingTint = "ring_tint";
     private static readonly StringName ParamArms = "arms";
     private static readonly StringName ParamSpinSpeed = "spin_speed";
+    private static readonly StringName ParamSpinPhase = "spin_phase";
     private static readonly StringName ParamIntensity = "intensity";
     private static readonly StringName ParamDiskPrimaryColor = "disk_primary_color";
     private static readonly StringName ParamDiskSecondaryColor = "disk_secondary_color";
@@ -87,12 +88,29 @@ public partial class SingularityVisual : Node3D
     private int _prevParryTicks;
     private int _prevSurgeTicks;
     private int _prevJetTicks;
-    private int _prevOrbitCount;
-    private float _prevHorizonRadius;
     private Vector3 _prevWorldPos;
-    private float _prevSpeed;
     private bool _hasPrevPos;
     private bool _hasPrevState;
+    private bool _hasSmoothedState;
+    private int _prevTierIndex = -1;
+    private double _spinPhase;
+    private float _smoothHorizon;
+    private float _smoothInfluence;
+    private float _smoothSpin;
+    private float _smoothOrbitCount;
+    private float _smoothSurge;
+    private float _smoothJet;
+    private float _smoothParry;
+    private float _smoothConsume;
+    private float _smoothSpeed;
+    private float _speedBaseline;
+    private float _fastHorizon;
+    private float _slowHorizon;
+    private float _fastOrbit;
+    private float _slowOrbit;
+    private float _shedCooldown;
+    private float _hurlCooldown;
+    private float _speedImpulseCooldown;
     private float _bubbleEmitAccum;
     private uint _rngState = 0x9E3779B9u;
     private bool _initialized;
@@ -140,15 +158,17 @@ render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, 
 
 uniform vec3 shell_color : source_color = vec3(0.10, 0.92, 0.76);
 uniform float shell_alpha : hint_range(0.0, 1.0) = 0.24;
-uniform float spin_speed = 1.8;
+uniform float spin_speed = 0.22;
+uniform float spin_phase = 0.0;
 
 void fragment() {
     float ndotv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
     float rim = pow(1.0 - ndotv, 4.2);
     float rim_mask = smoothstep(0.48, 0.96, 1.0 - ndotv);
-    float wave = 0.60 + 0.40 * sin(UV.x * 18.84955 + UV.y * 12.56637 - TIME * spin_speed * 2.5);
-    ALBEDO = mix(shell_color, vec3(0.85, 0.98, 1.0), 0.35) * (rim * 1.45) * wave;
-    ALPHA = clamp(rim_mask * rim * shell_alpha * wave, 0.0, 0.80);
+    float breath = 0.88 + 0.12 * sin(TIME * 0.7854);
+    float wave = 0.60 + 0.40 * sin(UV.x * 18.84955 + UV.y * 12.56637 - spin_phase * 1.8 - TIME * 0.25);
+    ALBEDO = mix(shell_color, vec3(0.85, 0.98, 1.0), 0.35) * (rim * 1.45) * wave * breath;
+    ALPHA = clamp(rim_mask * rim * shell_alpha * wave * breath, 0.0, 0.80);
 }
 ";
 
@@ -274,7 +294,8 @@ void fragment() {
                 _diskMat.RenderPriority = 2;
                 _diskMat.SetShaderParameter(ParamHorizonRadius, 0.17f);
                 _diskMat.SetShaderParameter(ParamArms, 3.0f);
-                _diskMat.SetShaderParameter(ParamSpinSpeed, 1.8f);
+                _diskMat.SetShaderParameter(ParamSpinSpeed, 0.22f);
+                _diskMat.SetShaderParameter(ParamSpinPhase, 0.0f);
                 _diskMat.SetShaderParameter(ParamIntensity, 2.0f);
                 _diskMat.SetShaderParameter(ParamDiskPrimaryColor, _primaryColor);
                 _diskMat.SetShaderParameter(ParamDiskSecondaryColor, _secondaryColor);
@@ -314,7 +335,8 @@ void fragment() {
             _funnelMat.SetShaderParameter(ParamDiskPrimaryColor, _primaryColor);
             _funnelMat.SetShaderParameter(ParamDiskSecondaryColor, _secondaryColor);
             _funnelMat.SetShaderParameter(ParamHorizonRadius, BaseHorizonUv);
-            _funnelMat.SetShaderParameter(ParamSpinSpeed, 1.8f);
+            _funnelMat.SetShaderParameter(ParamSpinSpeed, 0.22f);
+            _funnelMat.SetShaderParameter(ParamSpinPhase, 0.0f);
             _funnelMat.SetShaderParameter(ParamArms, 3.0f);
             _funnelMat.SetShaderParameter(ParamIntensity, 2.0f);
             _funnelMat.SetShaderParameter(ParamTierIndex, 1.0f);
@@ -346,6 +368,8 @@ void fragment() {
                 RenderPriority = 2,
             };
             _vortexShellMat.SetShaderParameter(ParamShellColor, _primaryColor);
+            _vortexShellMat.SetShaderParameter(ParamSpinSpeed, 0.22f);
+            _vortexShellMat.SetShaderParameter(ParamSpinPhase, 0.0f);
             _vortexShell = new MeshInstance3D
             {
                 Name = "VortexShell",
@@ -405,7 +429,7 @@ void fragment() {
                 Name = "CavitationBubbles",
                 Multimesh = _bubbleMultiMesh,
                 MaterialOverride = bubbleMat,
-                Position = new Vector3(0f, 0.25f, 0f),
+                Position = Vector3.Zero,
                 CustomAabb = new Aabb(new Vector3(-350f, -80f, -350f), new Vector3(700f, 600f, 700f)),
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             };
@@ -475,12 +499,29 @@ void fragment() {
         _prevParryTicks = 0;
         _prevSurgeTicks = 0;
         _prevJetTicks = 0;
-        _prevOrbitCount = 0;
-        _prevHorizonRadius = 0f;
         _prevWorldPos = Vector3.Zero;
-        _prevSpeed = 0f;
         _hasPrevPos = false;
         _hasPrevState = false;
+        _hasSmoothedState = false;
+        _prevTierIndex = -1;
+        _spinPhase = 0.0;
+        _smoothHorizon = 0f;
+        _smoothInfluence = 0f;
+        _smoothSpin = 0f;
+        _smoothOrbitCount = 0f;
+        _smoothSurge = 0f;
+        _smoothJet = 0f;
+        _smoothParry = 0f;
+        _smoothConsume = 0f;
+        _smoothSpeed = 0f;
+        _speedBaseline = 0f;
+        _fastHorizon = 0f;
+        _slowHorizon = 0f;
+        _fastOrbit = 0f;
+        _slowOrbit = 0f;
+        _shedCooldown = 0f;
+        _hurlCooldown = 0f;
+        _speedImpulseCooldown = 0f;
         _bubbleEmitAccum = 0f;
         if (_bubbleMultiMesh != null)
         {
@@ -538,17 +579,22 @@ void fragment() {
             _lanceBeam.Visible = false;
     }
 
+    private static float DampFactor(float k, float dt) => dt > 0f ? 1f - MathF.Exp(-k * dt) : 0f;
+
     public void UpdateMitoticBossVisual(Vector3 pos, float diameter, float strain)
     {
         if (!_isBoss) SetBossMode(true);
         Position = pos;
         if (_lanceBeam != null) _lanceBeam.Visible = false;
+        float dt = Mathf.Clamp((float)GetProcessDeltaTime(), 0f, 0.05f);
+        _spinPhase += 0.22 * dt;
+
         float bossR = MathF.Max(diameter * 0.5f, 1.0f);
         float lensDia = diameter * 0.92f;
         _lens.Scale = new Vector3(lensDia, 1f, lensDia);
         _disk.Scale = new Vector3(diameter, 1f, diameter);
         _funnelMesh.Scale = new Vector3(diameter * 0.96f, 1f, diameter * 0.96f);
-        _lens.Position = new Vector3(0f, 0.15f, 0f);
+        _lens.Position = new Vector3(0f, bossR * 0.42f, 0f);
         _disk.Position = new Vector3(0f, 0.45f, 0f);
         _funnelMesh.Position = new Vector3(0f, 0.35f, 0f);
 
@@ -560,8 +606,9 @@ void fragment() {
         float ca = MathF.Cos(-0.68f);
         float sa = MathF.Sin(-0.68f);
 
+        float domeElevation = bossR * 0.42f;
         _bossDomeMesh.Visible = true;
-        _bossDomeMesh.Position = new Vector3(0f, bossR * 0.42f, 0f);
+        _bossDomeMesh.Position = new Vector3(0f, domeElevation, 0f);
         _bossDomeMesh.Scale = new Vector3(bossR * 0.86f, bossR * 0.68f, bossR * 0.86f);
         _bossDomeMesh.Rotation = new Vector3(0f, 0.68f, 0f);
         _bossDomeMat?.SetShaderParameter(ParamBossStrain, strain);
@@ -577,79 +624,144 @@ void fragment() {
         _diskMat?.SetShaderParameter(ParamBossMode, 1.0f);
         _diskMat?.SetShaderParameter(ParamBossStrain, strain);
         _diskMat?.SetShaderParameter(ParamTierIndex, 1.0f);
+        _diskMat?.SetShaderParameter(ParamSpinSpeed, 0.22f);
+        _diskMat?.SetShaderParameter(ParamSpinPhase, (float)_spinPhase);
+        _diskMat?.SetShaderParameter(ParamShadowRadiusWorld, 0.0f);
+        _diskMat?.SetShaderParameter(ParamShadowHeightOffset, domeElevation - _disk.Position.Y);
+
         _funnelMat?.SetShaderParameter(ParamBossMode, 1.0f);
         _funnelMat?.SetShaderParameter(ParamBossStrain, strain);
         _funnelMat?.SetShaderParameter(ParamTierIndex, 1.0f);
+        _funnelMat?.SetShaderParameter(ParamHorizonRadius, 0.18f);
+        _funnelMat?.SetShaderParameter(ParamSpinSpeed, 0.22f);
+        _funnelMat?.SetShaderParameter(ParamSpinPhase, (float)_spinPhase);
+        _funnelMat?.SetShaderParameter(ParamShadowRadiusWorld, 0.0f);
+        _funnelMat?.SetShaderParameter(ParamShadowHeightOffset, domeElevation - _funnelMesh.Position.Y);
         _funnelMat?.SetShaderParameter(ParamFunnelDepth, bossR * 0.35f);
+
         _lensMat?.SetShaderParameter(ParamBossMode, 1.0f);
         _lensMat?.SetShaderParameter(ParamTierIndex, 1.0f);
 
-        float dt = Mathf.Clamp((float)GetProcessDeltaTime(), 1f / 240f, 0.05f);
         EmitBossOrganelles(dt, bossR, strain);
         UpdateBubbles(dt, bossR * 0.35f);
     }
 
     /// <summary>Positions on the XZ gameplay plane and sizes 3D horizon, lensing (12 * R), warped accretion funnel, and cavitation bubbles.</summary>
-    public void UpdateVisual(Vector3 pos, float horizonRadius, float spin, int surgeTicks = 0, int jetTicks = 0, float influenceRadius = 0f, float consumePulse = 0f, System.Numerics.Vector2 lanceDir = default, int orbitCount = 0, int phaseParryTicks = 0, int tierIndex = 1)
+    public void UpdateVisual(Vector3 pos, float horizonRadius, float spin, int surgeTicks = 0, int jetTicks = 0, float influenceRadius = 0f, float consumePulse = 0f, System.Numerics.Vector2 lanceDir = default, int orbitCount = 0, int phaseParryTicks = 0, int tierIndex = 1, float frameDt = -1f)
     {
         if (_isBoss) SetBossMode(false);
         Position = pos;
-        float effectiveHorizon = MathF.Max(horizonRadius, 0.1f);
-        float baseLensSize = MathF.Max(effectiveHorizon * 12f, 1e-3f);
-        float baseDiskSize = Mathf.Max(baseLensSize, influenceRadius * 0.85f);
+        float dt = frameDt >= 0f ? Mathf.Min(frameDt, 0.05f) : Mathf.Clamp((float)GetProcessDeltaTime(), 0f, 0.05f);
 
-        float surgeStrength = surgeTicks > 0 ? Mathf.Clamp(surgeTicks / 90f, 0f, 1f) : 0f;
-        float jetStrength = jetTicks > 0 ? Mathf.Clamp(jetTicks / 180f, 0f, 1f) : 0f;
+        float rawHorizon = MathF.Max(horizonRadius, 0.1f);
+        float rawInfluence = MathF.Max(influenceRadius, 0f);
+        float rawSurge = surgeTicks > 0 ? Mathf.Clamp(surgeTicks / 90f, 0f, 1f) : 0f;
+        float rawJet = jetTicks > 0 ? Mathf.Clamp(jetTicks / 180f, 0f, 1f) : 0f;
+        float rawParry = phaseParryTicks > 0 ? Mathf.Clamp(phaseParryTicks / 18f, 0.35f, 1f) : 0f;
+        float rawOrbit = Math.Max(orbitCount, 0);
+        float rawConsume = MathF.Max(consumePulse, 0f);
 
-        // Gravitational Surge (W): visibly expand and brighten the accretion disk / funnel
+        bool tierChanged = _hasSmoothedState && tierIndex != _prevTierIndex;
+        if (!_hasSmoothedState)
+        {
+            _smoothHorizon = rawHorizon;
+            _smoothInfluence = rawInfluence;
+            _smoothSpin = spin;
+            _smoothOrbitCount = rawOrbit;
+            _smoothSurge = rawSurge;
+            _smoothJet = rawJet;
+            _smoothParry = rawParry;
+            _smoothConsume = rawConsume;
+            _fastHorizon = rawHorizon;
+            _slowHorizon = rawHorizon;
+            _fastOrbit = rawOrbit;
+            _slowOrbit = rawOrbit;
+            _hasSmoothedState = true;
+        }
+        else
+        {
+            _smoothHorizon = Mathf.Lerp(_smoothHorizon, rawHorizon, DampFactor(14f, dt));
+            _smoothInfluence = Mathf.Lerp(_smoothInfluence, rawInfluence, DampFactor(10f, dt));
+            _smoothSpin = Mathf.Lerp(_smoothSpin, spin, DampFactor(8f, dt));
+            _smoothOrbitCount = Mathf.Lerp(_smoothOrbitCount, rawOrbit, DampFactor(8f, dt));
+            _smoothSurge = Mathf.Lerp(_smoothSurge, rawSurge, DampFactor(12f, dt));
+            _smoothJet = Mathf.Lerp(_smoothJet, rawJet, DampFactor(12f, dt));
+            _smoothParry = Mathf.Lerp(_smoothParry, rawParry, DampFactor(14f, dt));
+            _smoothConsume = Mathf.Lerp(_smoothConsume, rawConsume, DampFactor(18f, dt));
+        }
+
+        if (tierChanged)
+        {
+            _fastHorizon = rawHorizon;
+            _slowHorizon = rawHorizon;
+            _fastOrbit = rawOrbit;
+            _slowOrbit = rawOrbit;
+            _hasPrevPos = false;
+            _hasPrevState = false;
+            _smoothSpeed = 0f;
+            _speedBaseline = 0f;
+        }
+        _prevTierIndex = tierIndex;
+
+        float sHorizon = MathF.Max(_smoothHorizon, 0.1f);
+        float sInfluence = _smoothInfluence;
+        float sSurge = _smoothSurge;
+        float sJet = _smoothJet;
+        float sParry = _smoothParry;
+        float sConsume = _smoothConsume;
+
+        float baseLensSize = MathF.Max(sHorizon * 12f, 1e-3f);
+        float baseDiskSize = MathF.Max(baseLensSize, sInfluence * 0.85f);
+
+        // Gravitational Surge (W): smoothly expand and brighten the accretion disk / funnel
         float diskSize = baseDiskSize;
         float lensSize = baseLensSize;
-        float intensity = 2.0f;
-        if (orbitCount > 0)
+        float intensity = 2.0f + 0.08f * MathF.Min(_smoothOrbitCount, 12f);
+        if (sSurge > 0.001f)
         {
-            intensity += 0.08f * Math.Min(orbitCount, 12);
-        }
-        if (surgeTicks > 0)
-        {
-            float targetSurgeSize = Mathf.Max(baseDiskSize * 1.22f, influenceRadius * 1.05f);
-            diskSize = Mathf.Lerp(baseDiskSize, targetSurgeSize, 0.5f + 0.5f * surgeStrength);
-            lensSize = Mathf.Max(baseLensSize * 1.15f, diskSize * 0.96f);
-            intensity = 2.45f;
+            float targetSurgeSize = Mathf.Max(baseDiskSize * 1.22f, sInfluence * 1.05f);
+            diskSize = Mathf.Lerp(baseDiskSize, targetSurgeSize, sSurge * (0.5f + 0.5f * sSurge));
+            lensSize = Mathf.Max(baseLensSize, Mathf.Lerp(baseLensSize, MathF.Max(baseLensSize * 1.15f, diskSize * 0.96f), sSurge));
+            intensity = Mathf.Lerp(intensity, MathF.Max(intensity, 2.45f), sSurge);
         }
 
         // Swirl / Absorption pulse on consuming matter
-        if (consumePulse > 0f)
+        if (sConsume > 0.001f)
         {
-            intensity += consumePulse * 1.4f;
-            diskSize *= 1f + 0.06f * consumePulse;
-            lensSize *= 1f + 0.04f * consumePulse;
+            intensity += sConsume * 1.4f;
+            diskSize *= 1f + 0.06f * sConsume;
+            lensSize *= 1f + 0.04f * sConsume;
         }
 
-        float effectiveSpin = 0.7f + spin * 0.055f + (consumePulse > 0f ? consumePulse * 2.2f : 0f);
+        // Slow, hypnotic idle swirl (~0.15 to 0.30 rad/s) integrated monotonically into spin_phase
+        float baseSpin = 0.16f + MathF.Min(MathF.Abs(_smoothSpin), 12f) * 0.012f;
+        float spinSign = _smoothSpin < -0.001f ? -1f : 1f;
+        float spinBoost = 1.0f + sSurge * 0.55f + sJet * 1.45f + sConsume * 0.65f;
+        float effectiveSpin = baseSpin * spinBoost * spinSign;
+        _spinPhase += effectiveSpin * dt;
+
         Color basePrimary = (tierIndex == 1 && !_isRival) ? BioPlayerPrimaryColor : _primaryColor;
         Color baseSecondary = (tierIndex == 1 && !_isRival) ? BioPlayerSecondaryColor : _secondaryColor;
         Color curPrimary = basePrimary;
         Color curSecondary = baseSecondary;
-        if (consumePulse > 0f)
+        if (sConsume > 0.001f)
         {
-            curSecondary = curSecondary.Lerp(Colors.White, consumePulse * 0.35f);
+            curSecondary = curSecondary.Lerp(Colors.White, MathF.Min(sConsume * 0.35f, 1f));
         }
-        if (phaseParryTicks > 0)
+        if (sParry > 0.001f)
         {
-            float parryRatio = Mathf.Clamp(phaseParryTicks / 18f, 0.35f, 1f);
-            curSecondary = curSecondary.Lerp(new Color(0.85f, 1.0f, 1.0f), parryRatio * 0.65f);
-            curPrimary = curPrimary.Lerp(new Color(0.25f, 0.9f, 1.0f), parryRatio * 0.55f);
-            intensity = Mathf.Max(intensity, 2.5f);
+            curSecondary = curSecondary.Lerp(new Color(0.85f, 1.0f, 1.0f), sParry * 0.65f);
+            curPrimary = curPrimary.Lerp(new Color(0.25f, 0.9f, 1.0f), sParry * 0.55f);
+            intensity = Mathf.Max(intensity, Mathf.Lerp(intensity, 2.5f, sParry));
+        }
+        if (sJet > 0.001f)
+        {
+            curSecondary = curSecondary.Lerp(new Color(1.0f, 1.25f, 1.55f), 0.32f * sJet);
+            curPrimary = curPrimary.Lerp(new Color(0.95f, 0.72f, 0.28f), 0.25f * sJet);
+            intensity = Mathf.Max(intensity, Mathf.Lerp(intensity, 2.3f + 0.55f * sJet, sJet));
         }
         if (jetTicks > 0)
         {
-            effectiveSpin *= 3.2f;
-            curSecondary = baseSecondary.Lerp(new Color(1.0f, 1.25f, 1.55f), 0.32f);
-            curPrimary = basePrimary.Lerp(new Color(0.95f, 0.72f, 0.28f), 0.25f);
-            intensity = Mathf.Max(intensity, 2.3f + 0.55f * jetStrength);
-            _lensMat?.SetShaderParameter(ParamStrength, 0.22f);
-            _lensMat?.SetShaderParameter(ParamChromatic, 0.013f);
-
             float lenSq = lanceDir.LengthSquared();
             var dir = lenSq > 1e-6f ? lanceDir / MathF.Sqrt(lenSq) : new System.Numerics.Vector2(1f, 0f);
             _lanceBeam.Visible = true;
@@ -659,54 +771,57 @@ void fragment() {
         else
         {
             _lanceBeam.Visible = false;
-            _lensMat?.SetShaderParameter(ParamStrength, 0.16f + consumePulse * 0.06f);
-            _lensMat?.SetShaderParameter(ParamChromatic, 0.008f + consumePulse * 0.005f);
         }
+        _lensMat?.SetShaderParameter(ParamStrength, 0.16f + sConsume * 0.06f + sJet * 0.06f);
+        _lensMat?.SetShaderParameter(ParamChromatic, 0.008f + sConsume * 0.005f + sJet * 0.005f);
 
-        // Volumetric 3D hierarchy transforms: elevated 3D Event Horizon Sphere (radius = 1.15 * R, y = 0.8 * R)
-        float horizonSphereRadius = 1.15f * effectiveHorizon;
-        float horizonElevation = 0.8f * effectiveHorizon;
+        // Volumetric 3D hierarchy: sphere center sunk into disk equator (y = 0.14 * R)
+        float horizonSphereRadius = 1.15f * sHorizon;
+        float horizonElevation = 0.14f * sHorizon;
         _horizonMesh.Visible = true;
         _horizonMesh.Scale = Vector3.One * horizonSphereRadius;
         _horizonMesh.Position = new Vector3(0f, horizonElevation, 0f);
 
-        float shellRadius = effectiveHorizon * (1.28f + 0.14f * surgeStrength + 0.08f * consumePulse);
+        float shellRadius = sHorizon * (1.28f + 0.14f * sSurge + 0.08f * sConsume);
         _vortexShell.Visible = true;
         _vortexShell.Scale = new Vector3(shellRadius, shellRadius * 0.92f, shellRadius);
         _vortexShell.Position = new Vector3(0f, horizonElevation, 0f);
 
         _lens.Scale = new Vector3(lensSize, 1f, lensSize);
-        _lens.Position = new Vector3(0f, horizonElevation * 0.5f, 0f);
+        _lens.Position = new Vector3(0f, horizonElevation, 0f);
 
         _disk.Scale = new Vector3(diskSize, 1f, diskSize);
-        _disk.Position = new Vector3(0f, 0.4f, 0f);
+        _disk.Position = new Vector3(0f, horizonElevation + 0.04f * sHorizon, 0f);
 
         float funnelSize = diskSize * 0.94f;
         _funnelMesh.Scale = new Vector3(funnelSize, 1f, funnelSize);
-        _funnelMesh.Position = new Vector3(0f, 0.34f - 0.12f * surgeStrength, 0f);
+        _funnelMesh.Position = new Vector3(0f, horizonElevation + 0.02f * sHorizon - 0.04f * sHorizon * sSurge, 0f);
 
-        // Keep physical event horizon radius aligned around the raised 3D sphere across all scales & Surge
+        // Keep physical event horizon radius aligned around the sunken 3D sphere across all scales & Surge
         float lensHorizonUv = Mathf.Clamp(BaseHorizonUv * (baseLensSize / Math.Max(lensSize, 1e-3f)), 0.055f, BaseHorizonUv);
-        float diskHorizonUv = Mathf.Clamp((2.0f * effectiveHorizon) / MathF.Max(diskSize, 1e-3f), 0.04f, 0.25f);
-        float funnelHorizonUv = Mathf.Clamp((2.0f * effectiveHorizon) / MathF.Max(funnelSize, 1e-3f), 0.04f, 0.25f);
+        float diskHorizonUv = Mathf.Clamp((2.0f * sHorizon) / MathF.Max(diskSize, 1e-3f), 0.04f, 0.25f);
+        float funnelHorizonUv = Mathf.Clamp((2.0f * sHorizon) / MathF.Max(funnelSize, 1e-3f), 0.04f, 0.25f);
         float arms = tierIndex == 1 ? 4.0f : 3.0f;
-        float funnelDepth = effectiveHorizon * (0.95f + 0.45f * surgeStrength + 0.25f * consumePulse);
+        float funnelDepth = sHorizon * (0.78f + 0.36f * sSurge + 0.20f * sConsume);
+        float spinPhaseF = (float)_spinPhase;
 
         _horizonMat?.SetShaderParameter(ParamRingTint, curSecondary);
-        _horizonMat?.SetShaderParameter(ParamRimIntensity, 2.8f + consumePulse * 1.8f + jetStrength * 1.2f);
+        _horizonMat?.SetShaderParameter(ParamRimIntensity, 2.8f + sConsume * 1.8f + sJet * 1.2f);
 
         _vortexShellMat?.SetShaderParameter(ParamShellColor, curPrimary);
-        _vortexShellMat?.SetShaderParameter(ParamShellAlpha, tierIndex <= 2 ? 0.22f + 0.14f * surgeStrength : 0.14f);
+        _vortexShellMat?.SetShaderParameter(ParamShellAlpha, tierIndex <= 2 ? 0.22f + 0.14f * sSurge : 0.14f);
         _vortexShellMat?.SetShaderParameter(ParamSpinSpeed, effectiveSpin);
+        _vortexShellMat?.SetShaderParameter(ParamSpinPhase, spinPhaseF);
 
         _diskMat?.SetShaderParameter(ParamBossMode, 0.0f);
         _diskMat?.SetShaderParameter(ParamArms, arms);
         _diskMat?.SetShaderParameter(ParamHorizonRadius, diskHorizonUv);
         _diskMat?.SetShaderParameter(ParamShadowRadiusWorld, horizonSphereRadius * 0.96f);
         _diskMat?.SetShaderParameter(ParamShadowHeightOffset, horizonElevation - _disk.Position.Y);
-        _diskMat?.SetShaderParameter(ParamFunnelDepth, effectiveHorizon * (0.45f + 0.25f * surgeStrength));
-        _diskMat?.SetShaderParameter(ParamSurgeStrength, surgeStrength);
+        _diskMat?.SetShaderParameter(ParamFunnelDepth, sHorizon * (0.28f + 0.16f * sSurge));
+        _diskMat?.SetShaderParameter(ParamSurgeStrength, sSurge);
         _diskMat?.SetShaderParameter(ParamSpinSpeed, effectiveSpin);
+        _diskMat?.SetShaderParameter(ParamSpinPhase, spinPhaseF);
         _diskMat?.SetShaderParameter(ParamIntensity, intensity);
         _diskMat?.SetShaderParameter(ParamDiskPrimaryColor, curPrimary);
         _diskMat?.SetShaderParameter(ParamDiskSecondaryColor, curSecondary);
@@ -719,12 +834,13 @@ void fragment() {
         _funnelMat?.SetShaderParameter(ParamShadowRadiusWorld, horizonSphereRadius * 0.96f);
         _funnelMat?.SetShaderParameter(ParamShadowHeightOffset, horizonElevation - _funnelMesh.Position.Y);
         _funnelMat?.SetShaderParameter(ParamSpinSpeed, effectiveSpin);
+        _funnelMat?.SetShaderParameter(ParamSpinPhase, spinPhaseF);
         _funnelMat?.SetShaderParameter(ParamIntensity, intensity * 0.85f);
         _funnelMat?.SetShaderParameter(ParamDiskPrimaryColor, curPrimary);
         _funnelMat?.SetShaderParameter(ParamDiskSecondaryColor, curSecondary);
         _funnelMat?.SetShaderParameter(ParamTierIndex, (float)tierIndex);
-        _funnelMat?.SetShaderParameter(ParamSurgeStrength, surgeStrength);
-        _funnelMat?.SetShaderParameter(ParamJetStrength, jetStrength);
+        _funnelMat?.SetShaderParameter(ParamSurgeStrength, sSurge);
+        _funnelMat?.SetShaderParameter(ParamJetStrength, sJet);
         _funnelMat?.SetShaderParameter(ParamFunnelDepth, funnelDepth);
 
         _lensMat?.SetShaderParameter(ParamBossMode, 0.0f);
@@ -733,25 +849,45 @@ void fragment() {
         _lensMat?.SetShaderParameter(ParamRingTint, curSecondary);
 
         // Cavitation & Reaction Bubbles (zero-alloc pooled 3D vertical plume)
-        float dt = Mathf.Clamp((float)GetProcessDeltaTime(), 1f / 240f, 0.05f);
-        float moveSpeed = 0f;
+        float moveSpeed = _smoothSpeed;
         bool speedImpulse = false;
-        if (_hasPrevPos)
+        if (_speedImpulseCooldown > 0f)
+        {
+            _speedImpulseCooldown = MathF.Max(0f, _speedImpulseCooldown - dt);
+        }
+        if (_hasPrevPos && dt > 1e-5f)
         {
             float dx = pos.X - _prevWorldPos.X;
             float dz = pos.Z - _prevWorldPos.Z;
-            moveSpeed = MathF.Sqrt(dx * dx + dz * dz) / dt;
-            if (moveSpeed > _prevSpeed + effectiveHorizon * 4.5f)
+            float dist = MathF.Sqrt(dx * dx + dz * dz);
+            if (dist < rawHorizon * 20f)
             {
-                speedImpulse = true;
+                float instantSpeed = dist / dt;
+                _smoothSpeed = Mathf.Lerp(_smoothSpeed, instantSpeed, DampFactor(14f, dt));
+                _speedBaseline = Mathf.Lerp(_speedBaseline, _smoothSpeed, DampFactor(4f, dt));
+                moveSpeed = _smoothSpeed;
+                if (_speedImpulseCooldown <= 0f && _smoothSpeed > _speedBaseline + sHorizon * 10f && _smoothSpeed > sHorizon * 12f)
+                {
+                    speedImpulse = true;
+                    _speedImpulseCooldown = 0.30f;
+                }
+            }
+            else
+            {
+                _smoothSpeed = 0f;
+                _speedBaseline = 0f;
             }
         }
+        else if (!_hasPrevPos)
+        {
+            _smoothSpeed = 0f;
+            _speedBaseline = 0f;
+        }
         _prevWorldPos = pos;
-        _prevSpeed = moveSpeed;
         _hasPrevPos = true;
 
-        EmitCavitationBubbles(dt, effectiveHorizon, influenceRadius, effectiveSpin, moveSpeed, speedImpulse, surgeTicks, jetTicks, consumePulse, orbitCount, phaseParryTicks, tierIndex, lanceDir, curSecondary);
-        UpdateBubbles(dt, effectiveHorizon);
+        EmitCavitationBubbles(dt, sHorizon, rawHorizon, horizonElevation, sInfluence, effectiveSpin, moveSpeed, speedImpulse, surgeTicks, jetTicks, rawConsume, orbitCount, phaseParryTicks, tierIndex, lanceDir, curSecondary);
+        UpdateBubbles(dt, sHorizon);
     }
 
     private void EmitBossOrganelles(float dt, float bossRadius, float strain)
@@ -788,6 +924,8 @@ void fragment() {
     private void EmitCavitationBubbles(
         float dt,
         float horizonRadius,
+        float rawHorizonRadius,
+        float horizonElevation,
         float influenceRadius,
         float spin,
         float moveSpeed,
@@ -803,6 +941,13 @@ void fragment() {
     {
         float spinSign = spin >= 0f ? 1f : -1f;
 
+        if (_shedCooldown > 0f) _shedCooldown = MathF.Max(0f, _shedCooldown - dt);
+        if (_hurlCooldown > 0f) _hurlCooldown = MathF.Max(0f, _hurlCooldown - dt);
+        _fastHorizon = Mathf.Lerp(_fastHorizon, rawHorizonRadius, DampFactor(16f, dt));
+        _slowHorizon = Mathf.Lerp(_slowHorizon, rawHorizonRadius, DampFactor(4f, dt));
+        _fastOrbit = Mathf.Lerp(_fastOrbit, orbitCount, DampFactor(16f, dt));
+        _slowOrbit = Mathf.Lerp(_slowOrbit, orbitCount, DampFactor(4f, dt));
+
         // 1. Burst when absorbing mass across the event horizon (consumePulse spike)
         if (consumePulse > _prevConsumePulse + 0.02f)
         {
@@ -814,7 +959,7 @@ void fragment() {
                 SpawnBubble(
                     ang,
                     r,
-                    horizonRadius * (0.05f + NextFloat() * 0.25f),
+                    horizonElevation + horizonRadius * (0.05f + NextFloat() * 0.25f),
                     -0.75f * horizonRadius,
                     (3.4f + NextFloat() * 3.0f) * spinSign,
                     horizonRadius * (5.2f + NextFloat() * 4.8f),
@@ -824,12 +969,15 @@ void fragment() {
             }
         }
 
-        // 2. MASS SHED! collision / sudden horizon drop
-        bool shedDetected = _hasPrevState &&
-            (horizonRadius < _prevHorizonRadius - 0.05f ||
-             (_prevOrbitCount - orbitCount >= 2 && surgeTicks == 0 && !speedImpulse));
+        // 2. MASS SHED! collision / sudden horizon drop (damped frame-rate independent delta)
+        bool horizonDrop = _hasPrevState && _shedCooldown <= 0f &&
+            (_slowHorizon - _fastHorizon) > MathF.Max(0.10f, _slowHorizon * 0.03f);
+        bool orbitShed = _hasPrevState && _shedCooldown <= 0f &&
+            (_slowOrbit - _fastOrbit) >= 1.8f && surgeTicks == 0 && !speedImpulse;
+        bool shedDetected = horizonDrop || orbitShed;
         if (shedDetected)
         {
+            _shedCooldown = 0.35f;
             int shedCount = 22;
             Color shedTint = tint.Lerp(new Color(1.0f, 0.68f, 0.35f), 0.45f);
             for (int i = 0; i < shedCount; i++)
@@ -838,7 +986,7 @@ void fragment() {
                 SpawnBubble(
                     ang,
                     horizonRadius * (1.10f + NextFloat() * 0.45f),
-                    horizonRadius * (0.10f + NextFloat() * 0.30f),
+                    horizonElevation + horizonRadius * (0.10f + NextFloat() * 0.30f),
                     horizonRadius * (1.6f + NextFloat() * 1.4f),
                     (2.8f + NextFloat() * 2.2f) * spinSign,
                     horizonRadius * (6.2f + NextFloat() * 5.2f),
@@ -858,7 +1006,7 @@ void fragment() {
                 SpawnBubble(
                     ang,
                     horizonRadius * 1.25f,
-                    horizonRadius * 0.15f,
+                    horizonElevation + horizonRadius * 0.15f,
                     horizonRadius * 1.4f,
                     3.8f * spinSign,
                     horizonRadius * (5.6f + NextFloat() * 4.4f),
@@ -878,7 +1026,7 @@ void fragment() {
                 SpawnBubble(
                     ang,
                     horizonRadius * 1.35f + NextFloat() * MathF.Max(outerRef - horizonRadius * 1.35f, horizonRadius),
-                    horizonRadius * 0.08f,
+                    horizonElevation + horizonRadius * 0.08f,
                     -1.15f * horizonRadius,
                     4.6f * spinSign,
                     horizonRadius * (5.8f + NextFloat() * 4.8f),
@@ -888,11 +1036,12 @@ void fragment() {
             }
         }
 
-        // E (Kinetic Rail Hurl): sudden velocity impulse or orbit salvo launch
-        bool railHurlTriggered = _hasPrevState && surgeTicks == 0 &&
-            (speedImpulse || _prevOrbitCount - orbitCount >= 1);
+        // E (Kinetic Rail Hurl): sudden velocity impulse or smoothed orbit salvo launch
+        bool railHurlTriggered = _hasPrevState && _hurlCooldown <= 0f && surgeTicks == 0 &&
+            (speedImpulse || (_slowOrbit - _fastOrbit) >= 1.2f);
         if (railHurlTriggered)
         {
+            _hurlCooldown = 0.30f;
             int railBurst = 16;
             for (int i = 0; i < railBurst; i++)
             {
@@ -900,7 +1049,7 @@ void fragment() {
                 SpawnBubble(
                     ang,
                     horizonRadius * (1.10f + NextFloat() * 0.85f),
-                    horizonRadius * 0.12f,
+                    horizonElevation + horizonRadius * 0.12f,
                     horizonRadius * (1.2f + NextFloat() * 1.3f),
                     3.6f * spinSign,
                     horizonRadius * (6.0f + NextFloat() * 5.0f),
@@ -919,7 +1068,7 @@ void fragment() {
                 SpawnBubble(
                     ang,
                     horizonRadius * (1.05f + NextFloat() * 0.55f),
-                    horizonRadius * 0.12f,
+                    horizonElevation + horizonRadius * 0.12f,
                     horizonRadius * 1.1f,
                     4.2f * spinSign,
                     horizonRadius * (6.4f + NextFloat() * 5.4f),
@@ -933,8 +1082,6 @@ void fragment() {
         _prevParryTicks = phaseParryTicks;
         _prevSurgeTicks = surgeTicks;
         _prevJetTicks = jetTicks;
-        _prevOrbitCount = orbitCount;
-        _prevHorizonRadius = horizonRadius;
         _hasPrevState = true;
 
         // 4. Continuous cavitation plume when idle, moving, pulling organisms, absorbing mass, or channeling skills
@@ -970,7 +1117,7 @@ void fragment() {
                     SpawnBubble(
                         ang,
                         horizonRadius * (1.1f + NextFloat() * 0.9f),
-                        horizonRadius * (0.10f + NextFloat() * 0.25f),
+                        horizonElevation + horizonRadius * (0.10f + NextFloat() * 0.25f),
                         horizonRadius * (1.8f + NextFloat() * 1.8f),
                         (NextFloat() - 0.5f) * 2.0f,
                         horizonRadius * (5.5f + NextFloat() * 5.0f),
@@ -987,7 +1134,7 @@ void fragment() {
                     SpawnBubble(
                         ang,
                         r,
-                        horizonRadius * (0.04f + NextFloat() * 0.22f),
+                        horizonElevation + horizonRadius * (0.04f + NextFloat() * 0.22f),
                         surgeTicks > 0 ? -1.05f * horizonRadius : -0.60f * horizonRadius,
                         (2.8f + NextFloat() * 3.4f) * (surgeTicks > 0 ? 1.5f : 1.0f) * spinSign,
                         horizonRadius * (4.2f + NextFloat() * 4.8f),

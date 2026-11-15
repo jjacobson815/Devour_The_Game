@@ -49,7 +49,6 @@ public partial class GameRoot : Node3D
     private ushort _skillLatch;
     private int _autoDraftDelayTicks;
     private RivalBrain? _attractBrain;
-    private double _attractAccum;
     private float _shakeTrauma;
     private float _camDistance = 520f; // doubled start height
     private float _zoom = 2f;          // doubled start height; mouse wheel adjusts
@@ -289,7 +288,6 @@ public partial class GameRoot : Node3D
         }
 
         _attractBrain = new RivalBrain(_host.Singularities[PlayerId], DetRng.Mix(WorldSeed, 31337UL));
-        _attractAccum = 0.0;
         _shakeTrauma = 0f;
 
         if (LobbyP2PMode)
@@ -805,32 +803,25 @@ public partial class GameRoot : Node3D
         }
     }
 
-    /// <summary>Drives autonomous AI simulation behind the Title and Lobby overlays.</summary>
+    /// <summary>Drives autonomous AI simulation behind the Title and Lobby overlays on the fixed 60 Hz physics tick.</summary>
     public void StepAttractModePhysics(double delta)
     {
         if (_simFaulted || _smoke || _host == null || _attractBrain == null) return;
-        _attractAccum += System.Math.Min(delta, 0.05);
-        int steps = 0;
-        while (_attractAccum >= GravityWorld.Dt && steps < 2)
+        var p0 = _host.Singularities[PlayerId];
+        if (!p0.Alive || _host.Outcome != MatchOutcome.Ongoing)
         {
-            _attractAccum -= GravityWorld.Dt;
-            steps++;
-            var p0 = _host.Singularities[PlayerId];
-            if (!p0.Alive || _host.Outcome != MatchOutcome.Ongoing)
-            {
-                StartNewRun(PlayerArchetype, RivalCount, WorldSeed, LobbyP2PMode, AllowRivalMovement);
-                return;
-            }
-            _arena.Capture();
-            var (arena, idx) = _host.SlotOf(PlayerId);
-            var cmd = _attractBrain.Decide(arena, idx);
-            cmd.Tick = _host.Tick;
-            cmd.PlayerId = PlayerId;
-            if (p0.DraftOpen) cmd.Buttons |= PickBestDemoDraftButton(p0);
-            _host.SubmitInput(cmd);
-            _host.Step();
-            _audio?.SetSimState(p0.TierIndex, p0.Progress, arena.World.Attractors[idx].OrbitCount, p0.SurgeTicks > 0, p0.JetTicks > 0, muted: true);
+            StartNewRun(PlayerArchetype, RivalCount, WorldSeed, LobbyP2PMode, AllowRivalMovement);
+            return;
         }
+        _arena.Capture();
+        var (arena, idx) = _host.SlotOf(PlayerId);
+        var cmd = _attractBrain.Decide(arena, idx);
+        cmd.Tick = _host.Tick;
+        cmd.PlayerId = PlayerId;
+        if (p0.DraftOpen) cmd.Buttons |= PickBestDemoDraftButton(p0);
+        _host.SubmitInput(cmd);
+        _host.Step();
+        _audio?.SetSimState(p0.TierIndex, p0.Progress, arena.World.Attractors[idx].OrbitCount, p0.SurgeTicks > 0, p0.JetTicks > 0, muted: true);
     }
 
     /// <summary>Steps one 60 Hz simulation tick when driven by <see cref="InRunState"/>.</summary>
@@ -913,12 +904,13 @@ public partial class GameRoot : Node3D
     }
 
     /// <summary>Updates 3D arena interpolation and camera tracking.</summary>
-    public void UpdateRunVisuals(double delta)
+    public void UpdateRunVisuals(double delta, bool frozen = false)
     {
         if (_simFaulted) return;
-        float alpha = IsTutorialFrozen ? 1.0f : (float)Engine.GetPhysicsInterpolationFraction();
+        float alpha = (frozen || IsTutorialFrozen) ? 1.0f : Mathf.Clamp((float)Engine.GetPhysicsInterpolationFraction(), 0f, 1f);
+        float dt = Mathf.Clamp((float)delta, 0f, 0.05f);
         var focus = _arena.GetFocus(PlayerId, alpha, out int tier);
-        _arena.Refresh(tier, alpha);
+        _arena.Refresh(tier, alpha, dt);
 
         // Camera zoom follows the normalized singularity radius [1,10] along the isometric view vector.
         var s = _host.Singularities[PlayerId];

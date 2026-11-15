@@ -92,6 +92,7 @@ public partial class ArenaView : Node3D
     private readonly List<int> _staleLayerKeys = new(8);
     private readonly List<int> _reparentVisualKeys = new(8);
     private System.Numerics.Vector2[] _prevPos = System.Array.Empty<System.Numerics.Vector2>();
+    private int[] _prevSimTier = System.Array.Empty<int>();
     private int[] _prevConsumed = System.Array.Empty<int>();
     private float[] _consumePulses = System.Array.Empty<float>();
     private int _focusTier = -1;
@@ -124,6 +125,8 @@ public partial class ArenaView : Node3D
     {
         _host = host;
         _prevPos = new System.Numerics.Vector2[64];
+        _prevSimTier = new int[64];
+        System.Array.Fill(_prevSimTier, -1);
         _prevConsumed = new int[64];
         _consumePulses = new float[64];
         _focusTier = -1;
@@ -278,14 +281,28 @@ public partial class ArenaView : Node3D
         return l;
     }
 
+    private void EnsureSingularitySlotCapacity(int id)
+    {
+        if (id < _prevPos.Length) return;
+        int newSize = Math.Max(_prevPos.Length * 2, id + 16);
+        int oldLen = _prevSimTier.Length;
+        System.Array.Resize(ref _prevPos, newSize);
+        System.Array.Resize(ref _prevSimTier, newSize);
+        System.Array.Resize(ref _prevConsumed, newSize);
+        System.Array.Resize(ref _consumePulses, newSize);
+        for (int i = oldLen; i < newSize; i++) _prevSimTier[i] = -1;
+    }
+
     /// <summary>Call before each sim tick.</summary>
     public void Capture()
     {
         foreach (var l in _layers.Values) l.Bridge.Capture();
         foreach (var s in _host.Singularities)
         {
+            EnsureSingularitySlotCapacity(s.Id);
             var (a, i) = _host.SlotOf(s.Id);
             _prevPos[s.Id] = a.World.Attractors[i].Position;
+            _prevSimTier[s.Id] = a.TierIndex;
         }
         var t1World = _host.GetArena(ScaleTiers.MinTier).World;
         for (int i = 0; i < t1World.BodyCount; i++)
@@ -298,8 +315,10 @@ public partial class ArenaView : Node3D
         }
     }
 
-    public void Refresh(int focusTier, float alpha)
+    public void Refresh(int focusTier, float alpha, float dt = -1f)
     {
+        float clampedAlpha = Mathf.Clamp(alpha, 0f, 1f);
+        float frameDt = dt >= 0f ? Mathf.Min(dt, 0.05f) : Mathf.Clamp((float)GetProcessDeltaTime(), 0f, 0.05f);
         if (focusTier != _focusTier)
         {
             _focusTier = focusTier;
@@ -380,11 +399,11 @@ public partial class ArenaView : Node3D
             }
             Color tierLight = tier == 1 ? Tier1BioAccretionLight : PrimaryAccretionLight;
             bool useOrganismPool = tier == ScaleTiers.MinTier && _poolsInitialized && !layer.Bridge.Is3DOrganelleLayer;
-            layer.Bridge.Upload(alpha, pullThreshold, FocusPos, focusHorizon, tierLight, useOrganismPool);
+            layer.Bridge.Upload(clampedAlpha, pullThreshold, FocusPos, focusHorizon, tierLight, useOrganismPool);
 
             if (useOrganismPool && k == 0)
             {
-                UpdateTier1Organisms(_host.GetArena(tier).World, layer.Root, alpha, pullThreshold, focusHorizon, focusInfluence, layerAlpha);
+                UpdateTier1Organisms(_host.GetArena(tier).World, layer.Root, clampedAlpha, pullThreshold, focusHorizon, focusInfluence, layerAlpha);
                 tier1OrganismsUpdated = true;
             }
         }
@@ -395,6 +414,7 @@ public partial class ArenaView : Node3D
 
         foreach (var s in _host.Singularities)
         {
+            EnsureSingularitySlotCapacity(s.Id);
             var (arena, idx) = _host.SlotOf(s.Id);
             int tier = arena.TierIndex;
             int displayTier = Math.Clamp(tier, focusTier - BackgroundLayers, focusTier);
@@ -410,14 +430,18 @@ public partial class ArenaView : Node3D
             }
             v.Visible = visible;
             if (!visible) continue;
+            ref var at = ref arena.World.Attractors[idx];
+            if (_prevSimTier[s.Id] != tier)
+            {
+                _prevPos[s.Id] = at.Position;
+                _prevSimTier[s.Id] = tier;
+            }
             if (_visualTier[s.Id] != displayTier)
             {
                 _visualTier[s.Id] = displayTier;
-                _prevPos[s.Id] = arena.World.Attractors[idx].Position;
                 v.Reparent(EnsureLayer(displayTier).Root, false);
             }
-            ref var at = ref arena.World.Attractors[idx];
-            var rawPos = System.Numerics.Vector2.Lerp(_prevPos[s.Id], at.Position, alpha);
+            var rawPos = System.Numerics.Vector2.Lerp(_prevPos[s.Id], at.Position, clampedAlpha);
             var p = tier != displayTier ? ScaleRebaser.ProjectPosition(rawPos, tier, displayTier) : rawPos;
             float rScale = tier > displayTier ? 10f : 1f;
 
@@ -428,20 +452,27 @@ public partial class ArenaView : Node3D
             }
             else if (_consumePulses[s.Id] > 0f)
             {
-                _consumePulses[s.Id] = Mathf.Max(0f, _consumePulses[s.Id] - (1f / 60f) * 4.5f);
+                _consumePulses[s.Id] = Mathf.Max(0f, _consumePulses[s.Id] - frameDt * 4.5f);
             }
             float pulse = _consumePulses[s.Id];
 
-            v.UpdateVisual(new Vector3(p.X, 1.2f, p.Y), at.HorizonRadius * rScale, at.Spin, s.SurgeTicks, s.JetTicks, at.InfluenceRadius * rScale, pulse, s.LanceDir, at.OrbitCount, s.PhaseParryTicks, displayTier);
+            v.UpdateVisual(new Vector3(p.X, 1.2f, p.Y), at.HorizonRadius * rScale, at.Spin, s.SurgeTicks, s.JetTicks, at.InfluenceRadius * rScale, pulse, s.LanceDir, at.OrbitCount, s.PhaseParryTicks, displayTier, frameDt);
         }
     }
 
     /// <summary>Interpolated focus (local-tier coordinates) for the camera on the flat 2.5D plane.</summary>
     public Vector3 GetFocus(int playerId, float alpha, out int tier)
     {
+        EnsureSingularitySlotCapacity(playerId);
         var (arena, idx) = _host.SlotOf(playerId);
         tier = arena.TierIndex;
-        var p = System.Numerics.Vector2.Lerp(_prevPos[playerId], arena.World.Attractors[idx].Position, alpha);
+        ref var at = ref arena.World.Attractors[idx];
+        if (_prevSimTier[playerId] != tier)
+        {
+            _prevPos[playerId] = at.Position;
+            _prevSimTier[playerId] = tier;
+        }
+        var p = System.Numerics.Vector2.Lerp(_prevPos[playerId], at.Position, Mathf.Clamp(alpha, 0f, 1f));
         FocusPos = p;
         return new Vector3(p.X, 0f, p.Y);
     }

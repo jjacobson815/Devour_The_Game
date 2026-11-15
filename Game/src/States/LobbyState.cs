@@ -20,9 +20,13 @@ public partial class LobbyState : State<GameRoot>
         }
     }
 
-    public override void Update(double delta)
+    public override void PhysicsUpdate(double delta)
     {
         Actor.StepAttractModePhysics(delta);
+    }
+
+    public override void Update(double delta)
+    {
         Actor.UpdateRunVisuals(delta);
     }
 

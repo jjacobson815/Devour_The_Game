@@ -46,7 +46,7 @@ void fragment() {
 		// Soft translucent membrane fluid refraction behind the Mitotic Leviathan super-cell
 		float env = smoothstep(0.86, 0.22, d);
 		vec2 dir = delta_uv / max(r_uv, 1e-4);
-		float wave = 0.5 + 0.5 * sin(atan(delta_uv.y, delta_uv.x) * 6.0 + TIME * 1.4);
+		float wave = 0.5 + 0.5 * sin(atan(delta_uv.y, delta_uv.x) * 6.0 + TIME * 0.75);
 		vec2 bend_uv = dir * (0.18 * env * (0.7 + 0.3 * wave)) * v_screen_scale;
 		vec2 sample_uv = clamp(SCREEN_UV - bend_uv, vec2(0.002), vec2(0.998));
 		vec3 bg_col = textureLod(screen_tex, sample_uv, 0.0).rgb;
@@ -72,7 +72,7 @@ void fragment() {
 		float radial_pull = (strength * 2.4) * lens_profile + (strength * 0.65) * falloff * falloff / max(dist_norm * 2.5 + 0.22, 0.22);
 		float is_bio = 1.0 - smoothstep(1.25, 2.0, tier_index);
 		float inner_swirl = is_bio * swirl_strength * exp(-dist_norm * 6.5) * falloff;
-		float siphon_twist = inner_swirl * (0.75 + 0.25 * sin(atan(delta_uv.y, delta_uv.x) * 4.0 - TIME * 3.2));
+		float siphon_twist = inner_swirl * (0.75 + 0.25 * sin(atan(delta_uv.y, delta_uv.x) * 4.0 - TIME * 0.85));
 		vec2 offset_uv = (dir * min(radial_pull, 0.45) - tang * siphon_twist * 0.28) * v_screen_scale;
 		vec2 sample_uv = clamp(SCREEN_UV - offset_uv, vec2(0.002), vec2(0.998));
 

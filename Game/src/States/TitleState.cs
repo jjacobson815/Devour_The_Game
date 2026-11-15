@@ -16,9 +16,13 @@ public partial class TitleState : State<GameRoot>
         Actor.TitleLobbyOverlay.ShowTitleView();
     }
 
-    public override void Update(double delta)
+    public override void PhysicsUpdate(double delta)
     {
         Actor.StepAttractModePhysics(delta);
+    }
+
+    public override void Update(double delta)
+    {
         Actor.UpdateRunVisuals(delta);
     }
 
