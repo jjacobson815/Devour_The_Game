@@ -44,7 +44,7 @@ void vertex() {
 
 	// Organic membrane jelly wobble / nuclear bumpiness (clamped so SphereMesh faces never invert)
 	float safe_wobble = clamp(wobble_amp, 0.0, 0.14);
-	if (archetype >= 4.5) {
+	if (archetype >= 4.5 && archetype < 5.5) {
 		float nuc_bump = sin(v_local_pos.x * 14.0 + phase)
 			* cos(v_local_pos.y * 14.0 - phase * 0.7)
 			* sin(v_local_pos.z * 14.0 + seed * 12.0) * 0.035;
@@ -136,6 +136,16 @@ void fragment() {
 		inner_emission = cytoplasm_color * (membrane_waves * 0.22);
 		alpha_base = 0.26;
 		spec_scale = 1.30;
+	} else if (archetype >= 5.5) {
+		// Solid Apex / Hazard body (archetype 6.0): opaque banded sphere with an emissive core and rim glow.
+		// Hue comes from instance COLOR (palette chosen in MultiMeshBridge).
+		float bands = 0.5 + 0.5 * sin(v_local_pos.y * 22.0 + sin(v_local_pos.x * 7.0 + seed * 6.28318) * 0.9 + TIME * 0.35);
+		float core = smoothstep(0.55, 0.98, ndotv);
+		nucleus_color = base_rgb * (0.55 + 0.35 * bands);
+		cytoplasm_color = mix(base_rgb, primary_light_color, 0.18);
+		inner_emission = mix(base_rgb, vec3(1.0, 0.86, 0.62), 0.45) * (core * (0.55 + 0.35 * bands));
+		alpha_base = 0.98;
+		spec_scale = 1.10;
 	} else {
 		// Raised 3D Inner Nucleus (Mitotic Leviathan core): bumped chromatin sphere with internal glow
 		float chrom = pow(max(1e-4, 0.5 + 0.5 * sin(v_local_pos.x * 18.0 + v_local_pos.y * 14.0 + TIME * 0.8) * cos(v_local_pos.z * 18.0 - TIME * 0.6)), 2.0);

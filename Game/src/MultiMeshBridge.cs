@@ -95,6 +95,13 @@ void fragment() {
         new(0.82f, 0.58f, 0.38f), // banded copper dwarf
     };
 
+    private const float SolidBodyArchetype = 6.0f; // organelle_3d.gdshader: opaque banded sphere w/ emissive core
+    private static readonly Color[] HazardPalette =
+    {
+        new(0.95f, 0.32f, 0.18f), // molten red-orange
+        new(0.90f, 0.20f, 0.30f), // crimson
+        new(0.98f, 0.52f, 0.14f), // amber
+    };
     private static readonly Color[] GasGiantPalette =
     {
         new(0.88f, 0.72f, 0.54f), // banded Jovian gold-cream
@@ -359,7 +366,7 @@ void fragment() {
                 else if (b.Class == BodyClass.Tethered)
                 {
                     visualTypeCode = 0.78f;
-                    encoded3DType = 4.0f;
+                    encoded3DType = 0.0f; // solid mitochondria-style super-cell (4.0 is reserved for the Leviathan dome)
                     baseW = size * 1.28f;
                     baseY = use3D ? size * 1.05f : 1f;
                     baseH = size * 1.22f;
@@ -419,11 +426,13 @@ void fragment() {
             else if (b.Class == BodyClass.Apex || b.Class == BodyClass.Hazard)
             {
                 visualTypeCode = b.Class == BodyClass.Apex ? 0.92f : 0.82f;
-                encoded3DType = b.Class == BodyClass.Apex ? 4.0f : 0.0f;
+                encoded3DType = SolidBodyArchetype;
                 baseW = size * 1.25f;
                 baseY = use3D ? size * 0.98f : 1f;
                 baseH = size * 1.25f;
-                c = GasGiantPalette[(int)(idHash % (uint)GasGiantPalette.Length)];
+                c = b.Class == BodyClass.Hazard
+                    ? HazardPalette[(int)(idHash % (uint)HazardPalette.Length)]
+                    : GasGiantPalette[(int)(idHash % (uint)GasGiantPalette.Length)];
             }
             else if (b.Class == BodyClass.Tethered && (idHash & 7u) == 0u)
             {

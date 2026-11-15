@@ -630,6 +630,18 @@ public partial class ArenaView : Node3D
         UpdateSubmergedLens();
     }
 
+    public override void _ExitTree()
+    {
+        if (_debrisMmi != null && GodotObject.IsInstanceValid(_debrisMmi))
+        {
+            _debrisMmi.GetParent()?.RemoveChild(_debrisMmi);
+            _debrisMmi.QueueFree();
+        }
+        _debrisMmi = null;
+        _debrisMm = null;
+        _debrisMat = null;
+    }
+
     private void InitSubmergedLens()
     {
         if (_submergedLensLayer != null && GodotObject.IsInstanceValid(_submergedLensLayer))
