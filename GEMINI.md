@@ -92,6 +92,8 @@ Before completing any task or claiming code is ready:
 
 ## 7. Prompt Authoring Protocol (Model, Effort & Argon Quota Optimization)
 
+> **Temporary Quota Notice (remove after 2026-11-21 03:13 EST / 6d 7h from 2026-11-14 20:13 EST):** Weekly **Gemini 4 Argon** quota is nearly exhausted until then. Do **not** recommend **Gemini 4 Argon** or **Orchestrator (Argon)** in prompts until the reset; substitute **Claude Opus 4.6** / **Claude Sonnet 4.6** for heavy architectural/sim work and **Gemini 4 Hydrogen** or **Gemini 3.8 Flash** for presentation, CLI, and docs. This note can be deleted once quota resets.
+
 Whenever the user asks you to write, generate, or prepare a prompt for another agent or session, you **MUST** always include **Model** and **Reasoning Effort** recommendations alongside the prompt, and **optimize all prompts to conserve weekly Gemini 4 Argon quota**:
 1. **Current Antigravity Model Lineup Only** (never recommend deprecated models like `Gemini 3.1 Pro`):
    - **Multi-Step Orchestration / Delegating to Subagents & Workflows:** Recommend **Orchestrator (Argon)** when a task spans multiple subsystems or benefits from an orchestrator delegating mechanical/research steps to lighter subagents while reserving Argon reasoning for high-level coordination.
