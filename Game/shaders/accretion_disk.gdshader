@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
 // Tier 1 (normal): Whirling iridescent biological siphon / gravity vortex.
 // Tier 1 (boss_mode > 0.5): Dividing "Mitotic Leviathan" dual-nucleus super-cell w/ spindle fibers, chromatids & pseudopodia.
@@ -13,10 +13,15 @@ uniform float intensity = 2.0;
 uniform float pull_ring_strength : hint_range(0.0, 1.0) = 0.25;
 uniform float tier_index = 1.0;
 uniform float shadow_radius_world = 0.0;
+uniform float shadow_height_offset = 0.0;
+uniform float funnel_depth = 0.35;
+uniform float surge_strength : hint_range(0.0, 2.0) = 0.0;
 uniform float boss_mode = 0.0;
 uniform float boss_strain = 0.0;
 
 varying vec3 v_center_view;
+varying vec3 v_axis_x_view;
+varying vec3 v_axis_z_view;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(234.34, 435.345));
@@ -146,8 +151,44 @@ void render_mitotic_leviathan(vec2 uv, out vec3 out_col, out float out_alpha) {
 	out_alpha = alpha;
 }
 
+float compute_disk_height(vec2 uv) {
+	float r = length(uv);
+	float safe_r = max(r, 0.14);
+	float raw_well = 1.0 / safe_r - 1.0;
+	float max_well = 1.0 / 0.14 - 1.0;
+	float well = clamp(raw_well / max_well, 0.0, 1.0) * smoothstep(1.0, 0.20, r);
+
+	float theta = atan(uv.y, uv.x);
+	float log_r = log(max(r, 0.06));
+	float is_bio = 1.0 - smoothstep(1.25, 2.0, tier_index);
+	float eff_arms = mix(arms, 4.0, is_bio);
+	float crest_wave = sin(theta * eff_arms + log_r * 8.5 - TIME * spin_speed);
+	float crest_mask = smoothstep(0.08, 0.24, r) * smoothstep(0.98, 0.24, r);
+	float crest = crest_wave * funnel_depth * (0.14 + 0.06 * surge_strength) * crest_mask;
+
+	return -well * funnel_depth * (0.65 + 0.35 * surge_strength) + crest;
+}
+
 void vertex() {
-	v_center_view = (VIEW_MATRIX * vec4(MODEL_MATRIX[3].xyz, 1.0)).xyz;
+	vec2 uv = (UV - vec2(0.5)) * 2.0;
+	if (boss_mode < 0.5) {
+		float h_c = compute_disk_height(uv);
+		VERTEX.y += h_c;
+
+		float eps = 0.015;
+		float h_px = compute_disk_height(uv + vec2(eps, 0.0));
+		float h_nx = compute_disk_height(uv - vec2(eps, 0.0));
+		float h_pz = compute_disk_height(uv + vec2(0.0, eps));
+		float h_nz = compute_disk_height(uv - vec2(0.0, eps));
+		float dh_dx = (h_px - h_nx) / eps;
+		float dh_dz = (h_pz - h_nz) / eps;
+		NORMAL = normalize(vec3(-dh_dx, 1.0, -dh_dz));
+	}
+
+	v_axis_x_view = normalize((VIEW_MATRIX * vec4(MODEL_MATRIX[0].xyz, 0.0)).xyz);
+	v_axis_z_view = normalize((VIEW_MATRIX * vec4(MODEL_MATRIX[2].xyz, 0.0)).xyz);
+	vec3 sphere_world = MODEL_MATRIX[3].xyz + vec3(0.0, shadow_height_offset, 0.0);
+	v_center_view = (VIEW_MATRIX * vec4(sphere_world, 1.0)).xyz;
 }
 
 void fragment() {
@@ -161,36 +202,37 @@ void fragment() {
 		ALPHA = boss_alpha;
 	} else {
 		float r = length(uv);
-		float min_r = max(horizon_radius, 0.17);
+		float min_r = max(horizon_radius, 0.04);
 
 		if (r < min_r || r > 1.0) {
 			ALBEDO = vec3(0.0);
 			ALPHA = 0.0;
 		} else {
 			float theta = atan(uv.y, uv.x);
-			float r_norm = clamp((r - min_r) / (1.0 - min_r), 0.0, 1.0);
+			float r_norm = clamp((r - min_r) / max(1.0 - min_r, 0.001), 0.0, 1.0);
 			float is_bio = 1.0 - smoothstep(1.25, 2.0, tier_index);
 			float eff_arms = mix(arms, 4.0, is_bio);
 
 			// 2-octave FBM turbulence in rotating polar/log space
-			float shear = TIME * spin_speed / pow(max(r, 0.14), 0.9);
+			float shear = TIME * spin_speed / pow(max(r, 0.12), 0.9);
 			float log_r = log(max(r, 0.001));
 			vec2 turb_uv_a = vec2(theta * 2.0 + log_r * 3.8 - TIME * spin_speed * 0.55, r * 7.5 - TIME * 0.25);
 			vec2 turb_uv_b = vec2(theta * 3.0 - log_r * 5.2 - TIME * spin_speed * 0.85, r * 12.0 + TIME * 0.18);
 			float turb_a = fbm2(turb_uv_a);
 			float turb_b = fbm2(turb_uv_b);
-			float warp = (turb_a - 0.5) * 2.4 + (turb_b - 0.5) * 1.4;
+			float warp = (turb_a - 0.5) * 2.2 + (turb_b - 0.5) * 1.25;
 
-			// Logarithmic spiral arms warped by 2-octave FBM turbulence
+			// High-contrast logarithmic spiral arms warped by 2-octave FBM turbulence
 			float spiral_phase = theta * eff_arms + log_r * 8.5 - TIME * spin_speed + warp;
 			float spiral_wave = 0.5 + 0.5 * sin(spiral_phase);
-			float sub_spiral = 0.5 + 0.5 * sin(theta * (eff_arms * 2.0) + log_r * 13.0 - shear * 0.35 + turb_b * 3.2);
-			float filaments = pow(clamp(spiral_wave * 0.72 + sub_spiral * 0.38, 0.0, 1.0), 1.95);
-			float plasma_density = mix(turb_a * 0.65, filaments * (0.35 + 0.85 * turb_a), 0.86);
+			float sub_spiral = 0.5 + 0.5 * sin(theta * (eff_arms * 2.0) + log_r * 13.0 - shear * 0.35 + turb_b * 3.0);
+			float raw_arm = clamp(spiral_wave * 0.68 + sub_spiral * 0.32, 0.0, 1.0);
+			float filaments = pow(smoothstep(0.14, 0.96, raw_arm), 2.75);
+			float plasma_density = mix(turb_a * 0.16, filaments * (0.40 + 1.20 * turb_a), 0.94);
 
 			// Inner edge smooth ramp + outer exponential corona decay
-			float inner_cut = smoothstep(min_r, min_r + 0.032, r);
-			float outer_fade = smoothstep(1.0, 0.28, r) * exp(-r_norm * 1.45);
+			float inner_cut = smoothstep(min_r, min_r + 0.022, r);
+			float outer_fade = smoothstep(1.0, 0.26, r) * exp(-r_norm * 1.35);
 			float radial = inner_cut * outer_fade;
 
 			// Relativistic Doppler / vortex current illumination
@@ -207,28 +249,47 @@ void fragment() {
 				float bio_specks = smoothstep(0.76, 0.96, value_noise(vec2(theta * 6.0 + log_r * 10.0 - TIME * 1.4, r * 24.0)));
 				plasma_density += bio_specks * 0.32 * is_bio;
 			}
-			vec3 hot_core = mix(grad_col, disk_secondary_color * 1.18 + vec3(0.16), exp(-r_norm * 8.5) * 0.45);
+			vec3 hot_core = mix(grad_col, disk_secondary_color * 1.25 + vec3(0.22), exp(-r_norm * 8.5) * 0.52);
 
-			// Crisp inner photon/siphon ring at r ~ 0.19 without washing out the central void
-			float photon_r = max(min_r + 0.020, 0.190);
-			float photon_ring = exp(-pow((r - photon_r) * 76.0, 2.0)) * 0.92;
-			float soft_corona = exp(-pow((r - 0.52) * 3.8, 2.0)) * pull_ring_strength * 0.14;
+			// Crisp inner photon/siphon ring hugging the event horizon without washing out the central black core
+			float photon_r = min_r + 0.010;
+			float photon_ring = exp(-pow((r - photon_r) * 85.0, 2.0)) * 1.15;
+			float soft_corona = exp(-pow((r - 0.50) * 3.8, 2.0)) * pull_ring_strength * 0.14;
+
+			// 3D directional shading & spiral-crest normal perturbation
+			float r_safe = max(r, 0.08);
+			float dphase = cos(spiral_phase);
+			vec2 radial_dir = uv / r_safe;
+			vec2 tang_dir = vec2(-uv.y, uv.x) / r_safe;
+			vec2 wave_grad = dphase * (radial_dir * (8.5 / r_safe) + tang_dir * (eff_arms / r_safe)) * 0.026 * smoothstep(1.0, 0.18, r);
+			vec3 N = normalize(NORMAL);
+			if (!FRONT_FACING) {
+				N = -N;
+			}
+			N = normalize(N - v_axis_x_view * wave_grad.x - v_axis_z_view * wave_grad.y);
+			vec3 V = normalize(VIEW);
+			vec3 L_key = normalize(vec3(-0.52, 0.76, 0.38));
+			vec3 H_key = normalize(L_key + V);
+			float crest_lit = 0.60 + 0.72 * clamp(dot(N, L_key), 0.0, 1.0);
+			float crest_spec = pow(max(dot(N, H_key), 0.0), 40.0);
 
 			float sphere_mask = 1.0;
 			if (shadow_radius_world > 0.001) {
 				vec3 rel_view = VERTEX - v_center_view;
 				if (rel_view.z < 0.0) {
 					float screen_d = length(rel_view.xy);
-					sphere_mask = smoothstep(shadow_radius_world * 0.92, shadow_radius_world * 1.08, screen_d);
+					sphere_mask = smoothstep(shadow_radius_world * 0.94, shadow_radius_world * 1.06, screen_d);
 				}
 			}
 
 			float tier_boost = 1.0 + clamp((tier_index - 1.0) * 0.04, 0.0, 0.16);
-			float eff_int = (intensity * tier_boost) / (1.0 + intensity * 0.32);
-			vec3 emitted = (hot_core * plasma_density * radial * doppler * 1.48
-			              + mix(disk_secondary_color, vec3(1.15), 0.35) * photon_ring
+			float eff_int = (intensity * tier_boost) / (1.0 + intensity * 0.25);
+			vec3 spec_col = mix(disk_secondary_color, vec3(1.0), 0.72) * crest_spec * (0.42 + 0.85 * plasma_density) * radial;
+			vec3 emitted = (hot_core * plasma_density * radial * doppler * crest_lit * 1.85
+			              + spec_col
+			              + mix(disk_secondary_color, vec3(1.25), 0.48) * photon_ring
 			              + disk_primary_color * soft_corona) * eff_int * sphere_mask;
-			float alpha = clamp((radial * plasma_density * 1.15 + photon_ring * 0.80 + soft_corona) * sphere_mask, 0.0, 0.95);
+			float alpha = clamp((radial * plasma_density * 1.25 + crest_spec * 0.40 * radial + photon_ring * 0.88 + soft_corona) * sphere_mask, 0.0, 0.96);
 
 			ALBEDO = emitted;
 			ALPHA = alpha;

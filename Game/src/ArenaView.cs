@@ -24,6 +24,44 @@ public partial class ArenaView : Node3D
     private static readonly Color PrimaryAccretionLight = new(1.0f, 0.55f, 0.12f);
     private static readonly Color Tier1BioAccretionLight = new(0.18f, 0.96f, 0.82f);
 
+    private static readonly Color AqueousBgColor = new(0.016f, 0.055f, 0.059f, 1.0f);
+    private static readonly Color CosmicBgColor = new(0.012f, 0.016f, 0.038f, 1.0f);
+    private static readonly Color AqueousAmbientColor = new(0.22f, 0.78f, 0.85f, 1.0f);
+    private static readonly Color CosmicAmbientColor = new(0.42f, 0.54f, 0.78f, 1.0f);
+    private static readonly Color DebrisTintColor = new(0.28f, 0.88f, 0.82f, 0.22f);
+
+    private static readonly StringName ParamAqueousFactor = new("aqueous_factor");
+    private static readonly StringName ParamTierIndex = new("tier_index");
+    private static readonly StringName ParamFocus = new("focus");
+    private static readonly StringName ParamDebrisTint = new("debris_tint");
+    private static readonly StringName ParamFocalDistance = new("focal_distance");
+    private static readonly StringName ParamLayerAlpha = new("layer_alpha");
+    private static readonly StringName ParamCamVelocity = new("cam_velocity");
+    private static readonly StringName ParamTurbulenceStrength = new("turbulence_strength");
+
+    private const int DebrisCount = 96;
+    private const int DebrisStride = 20;
+    private const float DebrisSpanX = 4.2f;
+    private const float DebrisSpanY = 2.6f;
+    private const float DebrisNearZ = -2.0f;
+    private const float DebrisWrapNearZ = -1.6f;
+    private const float DebrisFarZ = -6.0f;
+
+    private struct DebrisParticle
+    {
+        public float X;
+        public float Y;
+        public float Z;
+        public float Parallax;
+        public float Scale;
+        public float PhaseX;
+        public float PhaseY;
+        public float FreqX;
+        public float FreqY;
+        public float Seed;
+        public float Kind;
+    }
+
     private sealed class Layer
     {
         public Node3D Root = null!;
@@ -59,6 +97,29 @@ public partial class ArenaView : Node3D
     private int _focusTier = -1;
     public System.Numerics.Vector2 FocusPos;
 
+    private Camera3D? _cam;
+    private WorldEnvironment? _worldEnv;
+    private Godot.Environment? _env;
+    private float _currentAqueousFactor = 1.0f;
+
+    private MultiMeshInstance3D? _debrisMmi;
+    private MultiMesh? _debrisMm;
+    private ShaderMaterial? _debrisMat;
+    private CanvasLayer? _submergedLensLayer;
+    private ColorRect? _submergedLensRect;
+    private ShaderMaterial? _submergedLensMat;
+    private readonly DebrisParticle[] _debris = new DebrisParticle[DebrisCount];
+    private readonly float[] _debrisBuffer = new float[DebrisCount * DebrisStride];
+    private Vector3 _lastCamPos;
+    private bool _hasLastCamPos;
+    private Vector2 _smoothedCamVel;
+    private float _debrisTime;
+    private float _turbulenceImpulse;
+    private int _prevSurgeTicks;
+    private int _prevJetTicks;
+    private int _prevPhaseParryTicks;
+    private int _prevDebrisTier = 1;
+
     public void Init(SimHost host)
     {
         _host = host;
@@ -67,7 +128,32 @@ public partial class ArenaView : Node3D
         _consumePulses = new float[64];
         _focusTier = -1;
 
+        _cam = GetViewport()?.GetCamera3D() ?? GetParent()?.GetNodeOrNull<Camera3D>("Camera3D");
+        _hasLastCamPos = false;
+        _smoothedCamVel = Vector2.Zero;
+        _debrisTime = 0f;
+        _turbulenceImpulse = 0f;
+
+        int initialTier = _host.Singularities.Count > 0 ? _host.Singularities[0].TierIndex : 1;
+        _currentAqueousFactor = ComputeTargetAqueousFactor(initialTier);
+        _prevDebrisTier = initialTier;
+        if (_host.Singularities.Count > 0)
+        {
+            var s0 = _host.Singularities[0];
+            _prevSurgeTicks = s0.SurgeTicks;
+            _prevJetTicks = s0.JetTicks;
+            _prevPhaseParryTicks = s0.PhaseParryTicks;
+        }
+        else
+        {
+            _prevSurgeTicks = 0;
+            _prevJetTicks = 0;
+            _prevPhaseParryTicks = 0;
+        }
+
         ConfigureWorldEnvironment();
+        InitForegroundDebris();
+        InitSubmergedLens();
 
         // Clean up visual singularity instances from prior host
         foreach (var v in _visuals.Values)
@@ -108,13 +194,46 @@ public partial class ArenaView : Node3D
 
     private void ConfigureWorldEnvironment()
     {
-        var worldEnv = GetTree()?.Root?.FindChild("WorldEnvironment", true, false) as WorldEnvironment;
-        if (worldEnv?.Environment == null) return;
-        worldEnv.Environment.BackgroundMode = Godot.Environment.BGMode.Color;
-        worldEnv.Environment.BackgroundColor = new Color(0.016f, 0.055f, 0.059f, 1.0f);
-        worldEnv.Environment.GlowEnabled = true;
-        worldEnv.Environment.GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive;
-        worldEnv.Environment.GlowHdrThreshold = 1.15f;
+        _worldEnv = GetTree()?.Root?.FindChild("WorldEnvironment", true, false) as WorldEnvironment;
+        _env = _worldEnv?.Environment;
+        if (_env != null)
+        {
+            _env.BackgroundMode = Godot.Environment.BGMode.Color;
+            _env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
+            _env.AmbientLightColor = AqueousAmbientColor;
+            _env.AmbientLightEnergy = 1.25f;
+            _env.GlowEnabled = true;
+            _env.GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive;
+            _env.GlowHdrThreshold = 1.15f;
+
+            // Top-down camera sits ~220-520+ units above the gameplay plane; exponential depth fog blacks out the arena.
+            _env.FogEnabled = false;
+            _env.FogDensity = 0f;
+            ApplyAqueousEnvironment(_currentAqueousFactor);
+        }
+
+        var sun = GetTree()?.Root?.FindChild("SunKeyLight", true, false) as DirectionalLight3D;
+        if (sun != null)
+        {
+            sun.Visible = true;
+            sun.LightEnergy = Mathf.Max(sun.LightEnergy, 1.45f);
+            sun.LightColor = new Color(0.88f, 0.96f, 1.0f);
+            sun.LightCullMask = uint.MaxValue;
+        }
+    }
+
+    private static float ComputeTargetAqueousFactor(int tierIndex)
+    {
+        if (tierIndex <= 2) return 1.0f;
+        return Math.Clamp(1.0f - (tierIndex - 2) / 3.0f, 0.0f, 1.0f);
+    }
+
+    private void ApplyAqueousEnvironment(float aqueous)
+    {
+        if (_env == null) return;
+        _env.BackgroundColor = CosmicBgColor.Lerp(AqueousBgColor, aqueous);
+        _env.AmbientLightColor = CosmicAmbientColor.Lerp(AqueousAmbientColor, aqueous);
+        _env.AmbientLightEnergy = 1.25f;
     }
 
     private Layer EnsureLayer(int tier)
@@ -138,6 +257,7 @@ public partial class ArenaView : Node3D
         mat.SetShaderParameter("tier_color", TierColors[tier]);
         mat.SetShaderParameter("tier_index", (float)tier);
         mat.SetShaderParameter("grid_scale", 25f + tier * 6f);
+        mat.SetShaderParameter(ParamAqueousFactor, _currentAqueousFactor);
         bg.MaterialOverride = mat;
         l.Plane = bg;
         l.Material = mat;
@@ -240,9 +360,10 @@ public partial class ArenaView : Node3D
             float layerAlpha = k == 0 ? 1.0f : 0.04f;
             layer.Plane.Visible = (k == 0);
             if (layer.TerrainRoot != null) layer.TerrainRoot.Visible = (k == 0);
-            layer.Material.SetShaderParameter("layer_alpha", layerAlpha);
-            layer.Material.SetShaderParameter("tier_index", (float)tier);
-            layer.Material.SetShaderParameter("focus", new Vector2(FocusPos.X * sc, FocusPos.Y * sc));
+            layer.Material.SetShaderParameter(ParamLayerAlpha, layerAlpha);
+            layer.Material.SetShaderParameter(ParamTierIndex, (float)tier);
+            layer.Material.SetShaderParameter(ParamFocus, new Vector2(FocusPos.X * sc, FocusPos.Y * sc));
+            layer.Material.SetShaderParameter(ParamAqueousFactor, _currentAqueousFactor);
             layer.Bridge.SetLayerAlpha(layerAlpha);
             float pullThreshold = k == 0 && _host.Singularities.Count > 0 ? _host.Singularities[0].Stats.PullThreshold : 0f;
             float focusHorizon = 0f;
@@ -258,7 +379,7 @@ public partial class ArenaView : Node3D
                 }
             }
             Color tierLight = tier == 1 ? Tier1BioAccretionLight : PrimaryAccretionLight;
-            bool useOrganismPool = tier == ScaleTiers.MinTier && _poolsInitialized;
+            bool useOrganismPool = tier == ScaleTiers.MinTier && _poolsInitialized && !layer.Bridge.Is3DOrganelleLayer;
             layer.Bridge.Upload(alpha, pullThreshold, FocusPos, focusHorizon, tierLight, useOrganismPool);
 
             if (useOrganismPool && k == 0)
@@ -483,5 +604,341 @@ public partial class ArenaView : Node3D
                 _prevOrganismPos.Remove(id);
             }
         }
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_host == null) return;
+        float dt = (float)Math.Min(delta, 0.1);
+        if (dt <= 0f) return;
+
+        int activeTier = _focusTier > 0
+            ? _focusTier
+            : (_host.Singularities.Count > 0 ? _host.Singularities[0].TierIndex : 1);
+        float targetAqueous = ComputeTargetAqueousFactor(activeTier);
+        if (MathF.Abs(_currentAqueousFactor - targetAqueous) > 1e-4f)
+        {
+            _currentAqueousFactor = Mathf.Lerp(_currentAqueousFactor, targetAqueous, 1f - Mathf.Exp(-2.2f * dt));
+        }
+        else
+        {
+            _currentAqueousFactor = targetAqueous;
+        }
+        ApplyAqueousEnvironment(_currentAqueousFactor);
+
+        UpdateForegroundDebris(dt);
+        UpdateSubmergedLens();
+    }
+
+    private void InitSubmergedLens()
+    {
+        if (_submergedLensLayer != null && GodotObject.IsInstanceValid(_submergedLensLayer))
+        {
+            if (_submergedLensLayer.GetParent() != null)
+            {
+                _submergedLensLayer.GetParent().RemoveChild(_submergedLensLayer);
+            }
+            _submergedLensLayer.QueueFree();
+        }
+        _submergedLensLayer = null;
+        _submergedLensRect = null;
+        _submergedLensMat = null;
+
+        if (_cam != null && GodotObject.IsInstanceValid(_cam))
+        {
+            var legacyCamLens = _cam.GetNodeOrNull<Node>("SubmergedCameraLens");
+            if (legacyCamLens != null && GodotObject.IsInstanceValid(legacyCamLens))
+            {
+                _cam.RemoveChild(legacyCamLens);
+                legacyCamLens.QueueFree();
+            }
+        }
+
+        var existingLayer = GetNodeOrNull<CanvasLayer>("SubmergedLensLayer");
+        if (existingLayer != null && GodotObject.IsInstanceValid(existingLayer))
+        {
+            RemoveChild(existingLayer);
+            existingLayer.QueueFree();
+        }
+
+        const string submergedShaderPath = "res://shaders/submerged_camera.gdshader";
+        var mat = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>(submergedShaderPath),
+        };
+        mat.SetShaderParameter(ParamLayerAlpha, _currentAqueousFactor);
+        _submergedLensMat = mat;
+
+        // Render after the full 3D opaque + transparent scene and beneath HudOverlay (Layer 1) / CodexOverlay (Layer 20).
+        _submergedLensLayer = new CanvasLayer
+        {
+            Name = "SubmergedLensLayer",
+            Layer = -1,
+            Visible = _currentAqueousFactor > 0.01f,
+        };
+
+        _submergedLensRect = new ColorRect
+        {
+            Name = "SubmergedCameraLens",
+            Material = mat,
+            Color = Colors.White,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        _submergedLensRect.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+
+        _submergedLensLayer.AddChild(_submergedLensRect);
+        AddChild(_submergedLensLayer);
+    }
+
+    private void UpdateSubmergedLens()
+    {
+        if (_submergedLensLayer == null || _submergedLensRect == null || _submergedLensMat == null) return;
+        bool visible = _currentAqueousFactor > 0.01f;
+        _submergedLensLayer.Visible = visible;
+        _submergedLensRect.Visible = visible;
+        if (visible)
+        {
+            _submergedLensMat.SetShaderParameter(ParamLayerAlpha, _currentAqueousFactor);
+        }
+    }
+
+    private void InitForegroundDebris()
+    {
+        if (_debrisMmi != null && GodotObject.IsInstanceValid(_debrisMmi))
+        {
+            if (_debrisMmi.GetParent() != null)
+            {
+                _debrisMmi.GetParent().RemoveChild(_debrisMmi);
+            }
+            _debrisMmi.QueueFree();
+        }
+        _debrisMmi = null;
+        _debrisMm = null;
+        _debrisMat = null;
+
+        if (_cam == null || !GodotObject.IsInstanceValid(_cam)) return;
+
+        var existing = _cam.GetNodeOrNull<MultiMeshInstance3D>("ForegroundAqueousDebris");
+        if (existing != null && GodotObject.IsInstanceValid(existing))
+        {
+            _cam.RemoveChild(existing);
+            existing.QueueFree();
+        }
+
+        const string debrisShaderPath = "res://shaders/foreground_bokeh_debris.gdshader";
+        var mat = new ShaderMaterial
+        {
+            Shader = ResourceLoader.Exists(debrisShaderPath) ? GD.Load<Shader>(debrisShaderPath) : null,
+            RenderPriority = 3,
+        };
+        mat.SetShaderParameter(ParamDebrisTint, DebrisTintColor);
+        mat.SetShaderParameter(ParamFocalDistance, 4.0f);
+        mat.SetShaderParameter(ParamLayerAlpha, _currentAqueousFactor);
+        mat.SetShaderParameter(ParamCamVelocity, Vector2.Zero);
+        mat.SetShaderParameter(ParamTurbulenceStrength, 0.25f);
+        _debrisMat = mat;
+
+        var quad = new QuadMesh
+        {
+            Size = new Vector2(0.28f, 0.28f),
+            Material = mat,
+        };
+
+        _debrisMm = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true,
+            UseCustomData = true,
+            Mesh = quad,
+            InstanceCount = DebrisCount,
+            VisibleInstanceCount = DebrisCount,
+        };
+
+        _debrisMmi = new MultiMeshInstance3D
+        {
+            Name = "ForegroundAqueousDebris",
+            Multimesh = _debrisMm,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            CustomAabb = new Aabb(new Vector3(-60f, -60f, -20f), new Vector3(120f, 120f, 25f)),
+            Visible = _currentAqueousFactor > 0.01f,
+        };
+        _cam.AddChild(_debrisMmi);
+
+        uint rng = 0x9E3779B9u;
+        for (int i = 0; i < DebrisCount; i++)
+        {
+            float rx = NextUnitFloat(ref rng);
+            float ry = NextUnitFloat(ref rng);
+            float rz = NextUnitFloat(ref rng);
+            float rScale = NextUnitFloat(ref rng);
+            float rPhaseX = NextUnitFloat(ref rng);
+            float rPhaseY = NextUnitFloat(ref rng);
+            float rFreqX = NextUnitFloat(ref rng);
+            float rFreqY = NextUnitFloat(ref rng);
+            float rSeed = NextUnitFloat(ref rng);
+            float rKind = NextUnitFloat(ref rng);
+
+            float maxSpawnZ = rKind >= 0.65f ? DebrisWrapNearZ : DebrisNearZ;
+            float z = Mathf.Lerp(DebrisFarZ, maxSpawnZ, rz);
+            float nearT = (z - DebrisFarZ) / (maxSpawnZ - DebrisFarZ); // 0 far (-6), 1 near
+            float edgeBias = MathF.Max(MathF.Abs(rx * 2f - 1f), MathF.Abs(ry * 2f - 1f));
+            float debrisScale = (rScale > 0.88f && edgeBias > 0.55f)
+                ? Mathf.Lerp(1.10f, 1.45f, (rScale - 0.88f) / 0.12f)
+                : Mathf.Lerp(0.35f, 1.10f, MathF.Min(rScale / 0.88f, 1.0f));
+            _debris[i] = new DebrisParticle
+            {
+                X = (rx * 2f - 1f) * DebrisSpanX,
+                Y = (ry * 2f - 1f) * DebrisSpanY,
+                Z = z,
+                Parallax = Mathf.Lerp(1.4f, 2.2f, nearT),
+                Scale = debrisScale,
+                PhaseX = rPhaseX * MathF.Tau,
+                PhaseY = rPhaseY * MathF.Tau,
+                FreqX = Mathf.Lerp(0.35f, 0.95f, rFreqX),
+                FreqY = Mathf.Lerp(0.30f, 0.85f, rFreqY),
+                Seed = rSeed,
+                Kind = rKind,
+            };
+        }
+
+        UploadDebrisBuffer(0f);
+    }
+
+    private void UpdateForegroundDebris(float dt)
+    {
+        if (_debrisMmi == null || _debrisMm == null || _debrisMat == null || _cam == null || !GodotObject.IsInstanceValid(_cam))
+            return;
+
+        bool visible = _currentAqueousFactor > 0.01f;
+        _debrisMmi.Visible = visible;
+        if (!visible)
+        {
+            _hasLastCamPos = false;
+            return;
+        }
+
+        _debrisTime += dt;
+
+        // Detect skill activation or tier ascension impulses from focused player
+        if (_host.Singularities.Count > 0)
+        {
+            var s = _host.Singularities[0];
+            if (s.SurgeTicks > _prevSurgeTicks || s.JetTicks > _prevJetTicks || s.PhaseParryTicks > _prevPhaseParryTicks)
+            {
+                _turbulenceImpulse = MathF.Min(2.0f, _turbulenceImpulse + 0.85f);
+            }
+            if (s.TierIndex > _prevDebrisTier)
+            {
+                _turbulenceImpulse = MathF.Min(2.0f, _turbulenceImpulse + 1.5f);
+            }
+            _prevSurgeTicks = s.SurgeTicks;
+            _prevJetTicks = s.JetTicks;
+            _prevPhaseParryTicks = s.PhaseParryTicks;
+            _prevDebrisTier = s.TierIndex;
+        }
+        _turbulenceImpulse = MathF.Max(0f, _turbulenceImpulse - dt * 2.4f);
+
+        Vector3 camPos = _cam.GlobalPosition;
+        Vector3 worldDelta = _hasLastCamPos ? (camPos - _lastCamPos) : Vector3.Zero;
+        _lastCamPos = camPos;
+        _hasLastCamPos = true;
+
+        var camBasis = _cam.GlobalBasis;
+        float localDx = worldDelta.Dot(camBasis.X);
+        float localDy = worldDelta.Dot(camBasis.Y);
+
+        Vector2 instVel = new(localDx / dt, localDy / dt);
+        _smoothedCamVel = _smoothedCamVel.Lerp(instVel, 1f - MathF.Exp(-10f * dt));
+
+        float turbulence = 0.25f + _turbulenceImpulse;
+        _debrisMat.SetShaderParameter(ParamLayerAlpha, _currentAqueousFactor);
+        _debrisMat.SetShaderParameter(ParamCamVelocity, _smoothedCamVel);
+        _debrisMat.SetShaderParameter(ParamTurbulenceStrength, turbulence);
+
+        float swirlStrength = _turbulenceImpulse * 1.35f;
+        for (int i = 0; i < DebrisCount; i++)
+        {
+            ref var p = ref _debris[i];
+            float driftX = MathF.Sin(_debrisTime * p.FreqX + p.PhaseX) * 0.28f * dt;
+            float driftY = MathF.Cos(_debrisTime * p.FreqY + p.PhaseY) * 0.24f * dt;
+
+            if (p.Kind >= 0.65f)
+            {
+                // Rising refractive water bubbles drift upward (+Y) and toward the camera lens (+Z)
+                float riseSpeed = Mathf.Lerp(0.35f, 0.75f, p.Seed);
+                float approachSpeed = Mathf.Lerp(0.30f, 0.65f, (p.Kind - 0.65f) / 0.35f);
+                driftY += riseSpeed * dt;
+                p.Z += approachSpeed * dt;
+                if (p.Z > DebrisWrapNearZ)
+                {
+                    p.Z = DebrisFarZ + (p.Z - DebrisWrapNearZ);
+                    if (p.Z > DebrisWrapNearZ) p.Z = DebrisFarZ;
+                }
+            }
+
+            if (swirlStrength > 0.01f)
+            {
+                driftX += MathF.Cos(_debrisTime * 3.7f + p.Seed * MathF.Tau) * swirlStrength * dt;
+                driftY += MathF.Sin(_debrisTime * 3.3f + p.Seed * MathF.Tau) * swirlStrength * dt;
+            }
+
+            p.X = WrapCoord(p.X - localDx * p.Parallax + driftX, DebrisSpanX);
+            p.Y = WrapCoord(p.Y - localDy * p.Parallax + driftY, DebrisSpanY);
+        }
+
+        UploadDebrisBuffer(_debrisTime);
+    }
+
+    private void UploadDebrisBuffer(float time)
+    {
+        if (_debrisMm == null) return;
+        var buf = _debrisBuffer;
+        for (int i = 0; i < DebrisCount; i++)
+        {
+            ref readonly var p = ref _debris[i];
+            int o = i * DebrisStride;
+
+            bool isBubble = p.Kind >= 0.65f;
+            float maxZ = isBubble ? DebrisWrapNearZ : DebrisNearZ;
+            float nearT = Math.Clamp((p.Z - DebrisFarZ) / (maxZ - DebrisFarZ), 0f, 1f);
+            float pulse = 0.88f + 0.12f * MathF.Sin(time * 1.4f + p.PhaseX);
+            float approachExpand = isBubble ? Mathf.Lerp(0.85f, 1.65f, nearT) : 1.0f;
+            float sc = p.Scale * pulse * approachExpand;
+
+            buf[o + 0] = sc;  buf[o + 1] = 0f; buf[o + 2] = 0f;  buf[o + 3] = p.X;
+            buf[o + 4] = 0f;  buf[o + 5] = sc; buf[o + 6] = 0f;  buf[o + 7] = p.Y;
+            buf[o + 8] = 0f;  buf[o + 9] = 0f; buf[o + 10] = sc; buf[o + 11] = p.Z;
+
+            float tintMix = p.Kind;
+            float zFade = isBubble
+                ? Mathf.SmoothStep(0.0f, 0.10f, nearT) * Mathf.SmoothStep(1.0f, 0.90f, nearT)
+                : 1.0f;
+            buf[o + 12] = Mathf.Lerp(0.18f, 0.55f, tintMix);
+            buf[o + 13] = Mathf.Lerp(0.86f, 0.96f, tintMix);
+            buf[o + 14] = isBubble ? Mathf.Lerp(0.84f, 1.0f, tintMix) : Mathf.Lerp(0.76f, 0.92f, 1f - tintMix);
+            buf[o + 15] = Mathf.Lerp(0.60f, 1.0f, nearT) * zFade;
+
+            buf[o + 16] = p.Seed;
+            buf[o + 17] = p.Kind;
+            buf[o + 18] = 1f - nearT;
+            buf[o + 19] = p.Parallax;
+        }
+        RenderingServer.MultimeshSetBuffer(_debrisMm.GetRid(), buf);
+    }
+
+    private static float WrapCoord(float v, float halfSpan)
+    {
+        float span = halfSpan * 2f;
+        float shifted = v + halfSpan;
+        shifted -= MathF.Floor(shifted / span) * span;
+        return shifted - halfSpan;
+    }
+
+    private static float NextUnitFloat(ref uint state)
+    {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        return (state & 0x00FFFFFFu) / 16777216f;
     }
 }

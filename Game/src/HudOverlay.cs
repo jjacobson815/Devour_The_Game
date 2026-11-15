@@ -874,19 +874,65 @@ public partial class HudOverlay : CanvasLayer
 
     private static string NextTierShortTitle(int tier) => GetTierMeta(tier).NextShortTitle;
 
+    private const float Tier2MaxMassNg = 100.0f;
+
+    private static int TierScientificExponent(int tier) =>
+        18 + Math.Clamp(tier, ScaleTiers.MinTier, ScaleTiers.MaxTier) * 2;
+
+    private static string FormatTierMicroMass(double scaledVal, string unit, bool twoDecimals)
+    {
+        if (twoDecimals) return $"{scaledVal:0.00} {unit}";
+        double floor1 = Math.Floor(scaledVal * 10.0 + 1e-6) * 0.1;
+        return $"{floor1:0.0} {unit}";
+    }
+
     private static string FormatScientificKg(int tier, double log10Mass, float progress, bool raw, bool twoDecimals)
     {
         if (raw) return $"10^{log10Mass:0.00}";
         if (tier == 1)
         {
             double pg = Math.Clamp(progress * Singularity.Tier1MaxMassPg, 0.01, Singularity.Tier1MaxMassPg);
-            if (twoDecimals) return $"{pg:0.00} pg";
-            double pgFloor1 = Math.Floor(pg * 10.0 + 1e-6) * 0.1;
-            return $"{pgFloor1:0.0} pg";
+            return FormatTierMicroMass(pg, "pg", twoDecimals);
         }
-        int exp = 18 + Math.Clamp(tier, ScaleTiers.MinTier, ScaleTiers.MaxTier) * 2;
+        if (tier == 2)
+        {
+            double ng = Math.Clamp(progress * Tier2MaxMassNg, 0.01, Tier2MaxMassNg);
+            return FormatTierMicroMass(ng, "ng", twoDecimals);
+        }
+        int exp = TierScientificExponent(tier);
         double mantissa = Math.Clamp(progress * 10.0, 0.5, 9.99);
         return twoDecimals ? $"{mantissa:0.00}e{exp} kg" : $"{mantissa:0.0}e{exp} kg";
+    }
+
+    private static string FormatNextTierMass(int tier, bool raw)
+    {
+        if (raw)
+            return $"10^{ScaleTiers.FloorLog10Mass(Math.Min(tier + 1, ScaleTiers.MaxTier)):0.00}";
+        if (tier == 1) return $"{Singularity.Tier1MaxMassPg:0.00} pg";
+        if (tier == 2) return $"{Tier2MaxMassNg:0.00} ng";
+        return $"10.0e{TierScientificExponent(tier)} kg";
+    }
+
+    private static string FormatAbsorbedMassPopup(int tier, float accumMass, bool raw)
+    {
+        if (raw)
+        {
+            double dexGain = Math.Clamp(accumMass * 0.04, 0.01, 0.25);
+            return $"+{dexGain:0.00} dex\n+Mass Absorbed";
+        }
+        if (tier == 1)
+        {
+            double pgGain = Math.Clamp(accumMass * 0.45, 0.2, 4.8);
+            return $"+{pgGain:0.0} pg\n+Mass Absorbed";
+        }
+        if (tier == 2)
+        {
+            double ngGain = Math.Clamp(accumMass * 0.45, 0.2, 4.8);
+            return $"+{ngGain:0.0} ng\n+Mass Absorbed";
+        }
+        int exp = TierScientificExponent(tier) - 1;
+        double kgDelta = Math.Clamp(accumMass * 0.85, 1.1, 9.8);
+        return $"+{kgDelta:0.0}e{exp} kg\n+Mass Absorbed";
     }
 
     private static Color TagColor(MutationTag tag) => tag switch
@@ -1021,17 +1067,17 @@ public partial class HudOverlay : CanvasLayer
         _absorbBatchTimer += delta;
         if (_absorbAccumMass >= 2.0f && _absorbBatchTimer >= 0.40)
         {
-            if (s.TierIndex == 1 && !ShowRawLogMass)
+            Color popupCol = s.TierIndex switch
             {
-                double pgGain = Math.Clamp(_absorbAccumMass * 0.45, 0.2, 4.8);
-                SpawnCombatText(myPos + new System.Numerics.Vector2(24f, 8f), $"+{pgGain:0.0} pg\n+Mass Absorbed", new Color(0.75f, 1.0f, 0.94f), 15);
-            }
-            else
-            {
-                int exp = 14 + s.TierIndex;
-                double tons = Math.Clamp(_absorbAccumMass * 0.85, 1.1, 9.8);
-                SpawnCombatText(myPos + new System.Numerics.Vector2(24f, 8f), $"+{tons:0.0}e{exp} Tons\n+Mass Absorbed", new Color(0.95f, 0.98f, 1.0f), 15);
-            }
+                1 => new Color(0.75f, 1.0f, 0.94f),
+                2 => new Color(0.72f, 0.96f, 1.0f),
+                _ => new Color(0.95f, 0.98f, 1.0f),
+            };
+            SpawnCombatText(
+                myPos + new System.Numerics.Vector2(24f, 8f),
+                FormatAbsorbedMassPopup(s.TierIndex, _absorbAccumMass, ShowRawLogMass),
+                popupCol,
+                15);
             _absorbAccumMass = 0f;
             _absorbBatchTimer = 0.0;
         }
@@ -1064,14 +1110,10 @@ public partial class HudOverlay : CanvasLayer
         if (massBucket != _lastMassBucket || s.TierIndex != _lastTier || _lastRawMass != ShowRawLogMass)
         {
             _lastMassBucket = massBucket;
-            _lastRawMass = ShowRawLogMass;
             float prog = Mathf.Clamp(s.Progress, 0f, 1f);
             _massBar.Value = prog;
-            int exp = 18 + Math.Clamp(s.TierIndex, ScaleTiers.MinTier, ScaleTiers.MaxTier) * 2;
             string curMass = FormatScientificKg(s.TierIndex, s.Log10Mass, prog, ShowRawLogMass, twoDecimals: true);
-            string nextMass = ShowRawLogMass
-                ? $"10^{ScaleTiers.FloorLog10Mass(Math.Min(s.TierIndex + 1, ScaleTiers.MaxTier)):0.00}"
-                : (s.TierIndex == 1 ? $"{Singularity.Tier1MaxMassPg:0.00} pg" : $"10.0e{exp} kg");
+            string nextMass = FormatNextTierMass(s.TierIndex, ShowRawLogMass);
             _massBarLabel.Text = $"MASS: {curMass} / {nextMass} (NEXT EVOLUTION)";
         }
 
@@ -1129,6 +1171,7 @@ public partial class HudOverlay : CanvasLayer
         _lastTier = s.TierIndex;
         _lastLevel = s.Level;
         _lastConsumed = s.ConsumedCount;
+        _lastRawMass = ShowRawLogMass;
         _lastOutcome = _host.Outcome;
 
         // 9. Animate Zone 5 Pooled Floating Combat Text (zero allocations)
@@ -1504,8 +1547,9 @@ public partial class HudOverlay : CanvasLayer
             }
 
             // Rival singularity blips
-            foreach (var r in Host.Singularities)
+            for (int i = 0; i < Host.Singularities.Count; i++)
             {
+                var r = Host.Singularities[i];
                 if (r.Id == PlayerId || !r.Alive) continue;
                 var (ra, ri) = Host.SlotOf(r.Id);
                 var rp = ra.World.Attractors[ri].Position;

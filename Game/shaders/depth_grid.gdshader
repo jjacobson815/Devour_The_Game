@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode unshaded, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
 // Tier 1: Primordial Cellular Matrix biological fluid backdrop (#040E0F, #05201A, #0B3029),
 // out-of-focus background cells, extracellular matrix / cytoskeleton fiber web, and molecular noise.
@@ -12,6 +12,13 @@ uniform float layer_alpha : hint_range(0.0, 1.0) = 1.0;
 uniform float glow = 1.0;
 uniform vec2 focus = vec2(0.0);
 uniform float tier_index = 1.0;
+uniform float aqueous_factor : hint_range(0.0, 1.0) = 1.0;
+
+varying vec3 v_world_pos;
+
+void vertex() {
+	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
@@ -91,7 +98,7 @@ void voronoi_web(vec2 p, float cell_size, float warp_amt, out float edge_dist, o
 	}
 
 	edge_dist = max(0.0, md_edge);
-	node_prox = smoothstep(0.45, 0.04, sqrt(md2) - sqrt(md));
+	node_prox = 1.0 - smoothstep(0.04, 0.45, sqrt(md2) - sqrt(md));
 	cell_id = cid;
 }
 
@@ -106,7 +113,7 @@ float bokeh_cell_layer(vec2 p, float cell_size, float density) {
 	vec2 dvec = local - (rnd - 0.5) * 0.48 + drift;
 	float radius = mix(0.14, 0.30, fract(rnd.x * 17.3));
 	float dist = length(dvec);
-	float body = smoothstep(radius + 0.10, radius - 0.04, dist) * 0.35;
+	float body = (1.0 - smoothstep(radius - 0.04, radius + 0.10, dist)) * 0.35;
 	float membrane = exp(-pow((dist - radius) / 0.065, 2.0)) * 0.72;
 	float nucleus = exp(-dot(dvec - (rnd - 0.5) * 0.08, dvec - (rnd - 0.5) * 0.08) / (radius * radius * 0.18)) * 0.55;
 	return (body + membrane + nucleus) * smoothstep(density, 1.0, rnd.x);
@@ -124,7 +131,18 @@ float molecular_speckles(vec2 p, float cell_size, float density, out vec3 tint) 
 	float d = length(local - (rnd - 0.5) * 0.55 + brownian);
 	float sz = mix(0.025, 0.065, fract(rnd.y * 31.7));
 	float pulse = 0.65 + 0.35 * sin(TIME * (1.2 + rnd.x * 2.0) + rnd.y * 19.0);
-	return smoothstep(sz * 1.9, sz * 0.2, d) * pulse * smoothstep(density, 1.0, rnd.x);
+	return (1.0 - smoothstep(sz * 0.2, sz * 1.9, d)) * pulse * smoothstep(density, 1.0, rnd.x);
+}
+
+// Hexagonal extracellular matrix membrane distance to cell border
+float hex_membrane_edge(vec2 p, float scale) {
+	vec2 q = p / max(scale, 1.0);
+	vec2 s = vec2(1.0, 1.7320508);
+	vec2 a = mod(q, s) - s * 0.5;
+	vec2 b = mod(q - s * 0.5, s) - s * 0.5;
+	vec2 gv = dot(a, a) < dot(b, b) ? a : b;
+	float hex_d = max(abs(gv.x), dot(abs(gv), normalize(s)));
+	return max(0.0, 0.5 - hex_d);
 }
 
 float star_layer(vec2 p, float cell_size, float density, float min_sz, float max_sz, float flare_amt, out vec3 tint) {
@@ -193,8 +211,8 @@ void fragment() {
 		float fine_strand = exp(-edge2 * edge2 * 380.0) * 0.36;
 		float junction_glow = (node1 * thick_strand * 0.9 + node2 * fine_strand * 0.6) * 0.65;
 
-		vec3 strand_col = mix(vec3(0.03, 0.22, 0.19), vec3(0.11, 0.56, 0.48), clamp(thick_strand + junction_glow, 0.0, 1.0));
-		bio_bg += strand_col * (thick_strand * 0.62 + halo_strand + fine_strand * 0.42 + junction_glow * 0.55) * glow;
+		vec3 strand_col = mix(vec3(0.05, 0.32, 0.28), vec3(0.16, 0.78, 0.72), clamp(thick_strand + junction_glow, 0.0, 1.0));
+		bio_bg += strand_col * (thick_strand * 0.85 + halo_strand * 1.25 + fine_strand * 0.55 + junction_glow * 0.75) * glow;
 
 		// 4. Molecular noise: suspended microscopic particulates & wet-lens refractive shimmer + subtle film grain
 		vec3 sp_tint_a, sp_tint_b;
@@ -245,6 +263,58 @@ void fragment() {
 		cosmic_col += tint_near * (s_near * 1.15) * glow;
 
 		col += cosmic_col * cosmic_mix;
+	}
+
+	if (aqueous_factor > 0.001) {
+		// Dual-scrolling sinusoidal & Voronoi underwater caustic ripples
+		vec2 c_uv1 = (world_p - focus * 0.36) * 0.0065 + vec2(TIME * 0.08, -TIME * 0.06);
+		vec2 c_uv2 = (world_p - focus * 0.48) * 0.0085 + vec2(-TIME * 0.07, TIME * 0.09);
+		float wave_a = sin(c_uv1.x * 3.1 + sin(c_uv1.y * 2.7 + TIME * 0.4)) * cos(c_uv1.y * 2.9 - TIME * 0.35);
+		float wave_b = sin(c_uv2.x * 2.6 - cos(c_uv2.y * 3.3 - TIME * 0.3)) * cos(c_uv2.y * 2.4 + TIME * 0.42);
+		float caustic_ripples = pow(clamp(0.5 + 0.5 * (wave_a * 0.55 + wave_b * 0.45), 0.0, 1.0), 3.0);
+
+		float c_edge, c_node, c_cid;
+		voronoi_web(world_p - focus * 0.38 + vec2(TIME * 12.0, -TIME * 9.0), 155.0, 0.42, c_edge, c_node, c_cid);
+		float voronoi_caustic = exp(-c_edge * c_edge * 95.0) * (0.5 + 0.5 * caustic_ripples);
+
+		// Multi-layer 3D parallax occlusion sunken hexagonal extracellular matrix pit
+		vec3 cam_world = (INV_VIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+		vec3 to_cam = cam_world - v_world_pos;
+		vec3 view_dir_world = to_cam / max(length(to_cam), 1e-4);
+		vec2 parallax_dir = view_dir_world.xz / max(abs(view_dir_world.y), 0.35);
+
+		float hex_scale = max(grid_scale * 3.0, 96.0);
+		float pit_depth = hex_scale * 0.36;
+		vec2 hex_base_p = world_p - focus * 0.45;
+
+		vec3 aq_tint = mix(tier_color, vec3(0.16, 0.92, 0.96), 0.55);
+		vec3 deep_navy_tint = vec3(0.035, 0.30, 0.54);
+		vec3 hex_accum = vec3(0.0);
+		float pit_visibility = 1.0;
+
+		for (int layer = 0; layer < 3; layer++) {
+			float flayer = float(layer);
+			float depth = flayer * 0.5; // 0.0, 0.5, 1.0
+			float absorb = exp(-flayer * 0.75);
+
+			vec2 layer_p = hex_base_p - parallax_dir * (depth * pit_depth);
+			float hex_edge = hex_membrane_edge(layer_p, hex_scale);
+
+			float rim_sharpness = mix(320.0, 190.0, depth);
+			float hex_core = exp(-hex_edge * hex_edge * rim_sharpness);
+			float hex_halo = exp(-hex_edge * hex_edge * 42.0) * (0.36 - depth * 0.14);
+			float pit_caustic = smoothstep(0.02, 0.36, hex_edge) * caustic_ripples * (0.12 + 0.18 * depth);
+
+			vec3 layer_col = mix(deep_navy_tint, aq_tint, absorb);
+			float caustic_mod = 0.55 + 0.45 * caustic_ripples;
+			float layer_energy = (hex_core * 0.78 * caustic_mod + hex_halo * 0.30 + pit_caustic) * absorb;
+
+			hex_accum += layer_col * layer_energy * pit_visibility;
+			pit_visibility *= smoothstep(0.012, 0.085, hex_edge);
+		}
+
+		vec3 aq_overlay = (aq_tint * (caustic_ripples * 0.24 + voronoi_caustic * 0.44) + hex_accum) * glow;
+		col += aq_overlay * aqueous_factor;
 	}
 
 	ALBEDO = col * layer_alpha;

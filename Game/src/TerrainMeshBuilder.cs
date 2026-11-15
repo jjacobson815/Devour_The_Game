@@ -85,7 +85,7 @@ public static class TerrainMeshBuilder
             });
         }
 
-        root.AddChild(BuildChasmMistPlane(tier));
+        AddChasmMistPlanes(root, topo, tier);
         BuildBiomeProps(root, topo, tier);
 
         return root;
@@ -94,7 +94,7 @@ public static class TerrainMeshBuilder
     private static ShaderMaterial CreateTerrainMaterial(int tier)
     {
         var shader = GD.Load<Shader>("res://shaders/terrain_arpg.gdshader");
-        var mat = new ShaderMaterial { Shader = shader };
+        var mat = new ShaderMaterial { Shader = shader, RenderPriority = -1 };
         mat.SetShaderParameter("tier_index", tier);
 
         switch (tier)
@@ -127,7 +127,6 @@ public static class TerrainMeshBuilder
     private static ShaderMaterial CreateBarrierMaterial(int tier)
     {
         var mat = CreateTerrainMaterial(tier);
-        mat.RenderPriority = 0;
         mat.SetShaderParameter("show_walls", true);
 
         Color wallColor = tier switch
@@ -166,6 +165,7 @@ public static class TerrainMeshBuilder
                 float x0 = -extent + cx * cs;
                 float x1 = x0 + cs;
                 var myBand = grid.BandField[idx];
+                if (myBand == ElevationBand.LowerBasin && (flags & (CellWalkFlags.Ramp | CellWalkFlags.Bridge)) == 0) continue;
                 float myH = grid.HeightField[idx];
 
                 float h00 = SampleCornerHeight(grid, cx, cy, -1, -1, myBand, myH, flags);
@@ -190,8 +190,8 @@ public static class TerrainMeshBuilder
                 if (n1.Y < 0f) n1 = -n1;
                 if (n2.Y < 0f) n2 = -n2;
 
-                EmitTri(st, v00, v01, v11, n1, col);
-                EmitTri(st, v00, v11, v10, n2, col);
+                EmitTri(st, v00, v10, v11, n2, col);
+                EmitTri(st, v00, v11, v01, n1, col);
                 any = true;
             }
         }
@@ -361,7 +361,7 @@ public static class TerrainMeshBuilder
                         float rim = s <= 1 ? 1.0f : 0.20f;
                         var col = new Color(bandNorm, rim, 0f, ao);
 
-                        EmitQuad(st, prevA, prevB, nextB, nextA, n, col);
+                        EmitQuad(st, prevB, prevA, nextA, nextB, n, col);
 
                         prevA = nextA;
                         prevB = nextB;
@@ -545,7 +545,7 @@ public static class TerrainMeshBuilder
         return st.Commit();
     }
 
-    private static MeshInstance3D BuildChasmMistPlane(int tier)
+    private static void AddChasmMistPlanes(Node3D root, BiomeTopology topo, int tier)
     {
         var shader = GD.Load<Shader>("res://shaders/chasm_mist.gdshader");
         var mat = new ShaderMaterial { Shader = shader, RenderPriority = -1 };
@@ -555,14 +555,21 @@ public static class TerrainMeshBuilder
         mat.SetShaderParameter("ray_color", tc * 0.75f);
         mat.SetShaderParameter("opacity", 0.62f);
 
-        return new MeshInstance3D
+        for (int i = 0; i < topo.PlateauCount; i++)
         {
-            Name = "ChasmMist",
-            Mesh = new PlaneMesh { Size = new Vector2(ScaleTiers.WorldExtent * 2.4f, ScaleTiers.WorldExtent * 2.4f) },
-            Position = new Vector3(0f, -14f, 0f),
-            MaterialOverride = mat,
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
-        };
+            ref readonly var pl = ref topo.Plateaus[i];
+            if (pl.Band != ElevationBand.Chasm) continue;
+
+            root.AddChild(new MeshInstance3D
+            {
+                Name = $"ChasmMist{i}",
+                Mesh = new PlaneMesh { Size = new Vector2(pl.HalfExtents.X * 2.15f, pl.HalfExtents.Y * 2.15f) },
+                Position = new Vector3(pl.Center.X, -14f, pl.Center.Y),
+                Rotation = new Vector3(0f, -pl.RotationRad, 0f),
+                MaterialOverride = mat,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off
+            });
+        }
     }
 
     private static void BuildBiomeProps(Node3D root, BiomeTopology topo, int tier)
@@ -755,10 +762,10 @@ public static class TerrainMeshBuilder
         Vector3 b01 = b - side * r + up * r;
         Vector3 b11 = b + side * r + up * r;
 
-        EmitQuad(st, a01, a11, b11, b01, up, Colors.White);
-        EmitQuad(st, a10, a00, b00, b10, -up, Colors.White);
-        EmitQuad(st, a11, a10, b10, b11, side, Colors.White);
-        EmitQuad(st, a00, a01, b01, b00, -side, Colors.White);
+        EmitQuad(st, a01, b01, b11, a11, up, Colors.White);
+        EmitQuad(st, a10, b10, b00, a00, -up, Colors.White);
+        EmitQuad(st, a11, b11, b10, a10, side, Colors.White);
+        EmitQuad(st, a00, b00, b01, a01, -side, Colors.White);
     }
 
     private static void EmitOrientedSlab(SurfaceTool st, NVec2 p0, NVec2 p1, NVec2 perp, float halfW, float topY, float botY, Color col)
@@ -799,10 +806,10 @@ public static class TerrainMeshBuilder
         Vector3 t00 = new(x0, yTop, z0), t10 = new(x1, yTop, z0), t11 = new(x1, yTop, z1), t01 = new(x0, yTop, z1);
         Vector3 b00 = new(x0, bottomY, z0), b10 = new(x1, bottomY, z0), b11 = new(x1, bottomY, z1), b01 = new(x0, bottomY, z1);
 
-        EmitQuad(st, t10, t11, b11, b10, Vector3.Right, col);
-        EmitQuad(st, t01, t00, b00, b01, Vector3.Left, col);
-        EmitQuad(st, t11, t01, b01, b11, Vector3.Back, col);
-        EmitQuad(st, t00, t10, b10, b00, Vector3.Forward, col);
+        EmitQuad(st, t11, t10, b10, b11, Vector3.Right, col);
+        EmitQuad(st, t00, t01, b01, b00, Vector3.Left, col);
+        EmitQuad(st, t01, t11, b11, b01, Vector3.Back, col);
+        EmitQuad(st, t10, t00, b00, b10, Vector3.Forward, col);
     }
 
     private static void EmitQuad(SurfaceTool st, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal, Color col)

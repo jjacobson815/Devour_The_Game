@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
+render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx, fog_disabled;
 
 uniform int tier_index = 1;
 uniform vec3 tier_color : source_color = vec3(0.1, 0.9, 0.7);
@@ -65,6 +65,30 @@ float cobble_pattern(vec2 p) {
 	return smoothstep(0.04, 0.14, min_d2 - min_d1);
 }
 
+float voronoi_caustic(vec2 p, float t) {
+	vec2 g = floor(p);
+	vec2 f = fract(p);
+	float min_d1 = 8.0;
+	float min_d2 = 8.0;
+	for (int y = -1; y <= 1; y++) {
+		for (int x = -1; x <= 1; x++) {
+			vec2 off = vec2(float(x), float(y));
+			float h1 = hash21(g + off);
+			float h2 = hash21(g + off + vec2(19.7, 43.1));
+			vec2 pt = off + 0.5 + 0.36 * sin(t + 6.2831 * vec2(h1, h2)) - f;
+			float d = length(pt);
+			if (d < min_d1) {
+				min_d2 = min_d1;
+				min_d1 = d;
+			} else if (d < min_d2) {
+				min_d2 = d;
+			}
+		}
+	}
+	float edge = max(0.0, min_d2 - min_d1);
+	return exp(-edge * edge * 52.0);
+}
+
 float triplanar_fbm(vec3 p, vec3 blend, float scale) {
 	float fx = fbm(p.zy * scale);
 	float fy = fbm(p.xz * scale);
@@ -128,36 +152,64 @@ void fragment() {
 	float vein_noise = 1.0 - abs(fbm(v_world_pos.xz * 0.045 + vec2(v_world_pos.y * 0.08)) * 2.0 - 1.0);
 	float vein_ridge = pow(clamp(vein_noise, 0.0, 1.0), 6.0);
 	float vein_mask = vein_ridge * mix(0.22, 1.0, 1.0 - crevice_ao);
-	float tier_boost = (tier_index == 2) ? 1.15 : 0.85;
-	vec3 emissive_veins = tier_color * vein_mask * 0.55 * tier_boost;
+	float tier_boost = (tier_index == 2) ? 1.25 : 1.0;
+	vec3 emissive_veins = tier_color * vein_mask * 0.78 * tier_boost + rim_color * trim_mask * 0.22;
 
 	// Perturb view-space normal using world-space FBM gradient
 	float bump_strength = mix(0.38, 0.62, cliff_w) * mix(1.0, 0.55, path_w);
 	vec3 view_grad = (VIEW_MATRIX * vec4(world_grad * bump_strength, 0.0)).xyz;
 	NORMAL = normalize(NORMAL + view_grad);
 
+	// Submerged fluid factor matching ArenaView.ComputeTargetAqueousFactor (Tiers 1-2: 1.0, fading to 0 at Tier 5)
+	float aq_factor = clamp(1.0 - max(float(tier_index) - 2.0, 0.0) / 3.0, 0.0, 1.0);
+
+	// Animated submerged Voronoi caustics projected across both plateau tops and 3D vertical cliff walls
+	vec2 c_uv1 = v_world_pos.xz * 0.055 + vec2(v_world_pos.y * 0.036, -v_world_pos.y * 0.030) + vec2(TIME * 0.14, -TIME * 0.10);
+	vec2 c_uv2 = v_world_pos.xz * 0.078 + vec2(-v_world_pos.y * 0.032, v_world_pos.y * 0.038) + vec2(-TIME * 0.11, TIME * 0.13);
+	float c1 = voronoi_caustic(c_uv1, TIME * 0.90);
+	float c2 = voronoi_caustic(c_uv2, -TIME * 0.75);
+	float caustic_pattern = pow(clamp(c1 * 0.55 + c2 * 0.45 + c1 * c2 * 0.65, 0.0, 1.4), 1.6);
+	float caustic_mask = mix(0.52, 1.0, clamp(wn.y * 0.5 + 0.5, 0.0, 1.0)) * mix(0.35, 1.0, crevice_ao);
+	vec3 caustic_tint = mix(tier_color, vec3(0.24, 0.95, 0.98), 0.55);
+	vec3 submerged_caustics = caustic_tint * (caustic_pattern * caustic_mask * 0.46) * aq_factor;
+
+	// Top-left directional specular wet sheen in view space
+	vec3 view_dir = normalize(VIEW);
+	vec3 wet_light_dir = normalize(vec3(-0.55, 0.68, 0.48));
+	vec3 wet_half = normalize(wet_light_dir + view_dir);
+	float wet_ndoth = clamp(dot(NORMAL, wet_half), 0.0, 1.0);
+	float wet_spec = pow(wet_ndoth, 42.0) * 0.85 + pow(wet_ndoth, 10.0) * 0.20;
+	float wet_fresnel = pow(1.0 - clamp(dot(NORMAL, view_dir), 0.0, 1.0), 3.0);
+	float wet_facing = clamp(dot(NORMAL, wet_light_dir) * 0.5 + 0.5, 0.0, 1.0);
+	vec3 wet_sheen_col = mix(vec3(0.62, 0.94, 1.0), caustic_tint, 0.30);
+	vec3 wet_sheen = wet_sheen_col * (wet_spec * 0.52 + wet_fresnel * wet_facing * 0.22) * mix(0.45, 1.0, crevice_ao) * aq_factor;
+
 	if (show_walls) {
 		float v_height = clamp(UV.y, 0.0, 1.0);
-		float crest_glow = smoothstep(0.60, 1.0, v_height);
-		float fresnel = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 2.2);
-		vec3 wall_base = mix(albedo_cliff * 0.85, wall_color.rgb, 0.45 + 0.55 * v_height);
-		wall_base *= (0.78 + 0.36 * strata) * (0.82 + 0.36 * detail);
-		wall_base = mix(wall_base, rim_color * 1.25, crest_glow * 0.55);
+		float crest_glow = smoothstep(0.55, 1.0, v_height);
+		float fresnel = pow(1.0 - clamp(abs(dot(NORMAL, view_dir)), 0.0, 1.0), 2.2);
+		vec3 wall_base = mix(albedo_cliff * 0.85, wall_color.rgb, 0.50 + 0.50 * v_height);
+		wall_base *= (0.82 + 0.36 * strata) * (0.84 + 0.32 * detail);
+		wall_base = mix(wall_base, rim_color * 1.35, crest_glow * 0.55);
+		wall_base += submerged_caustics * 0.35 + wet_sheen * 0.45;
 
-		float wall_rim = clamp(crest_glow * 0.85 + fresnel * 0.55, 0.0, 1.0) * max(rim_w, 0.5);
-		vec3 wall_emission = mix(wall_color.rgb, tier_color, 0.45) * (wall_rim * 0.95 + vein_ridge * 0.35);
+		float wall_rim = clamp(crest_glow * 0.90 + fresnel * 0.60, 0.0, 1.0) * max(rim_w, 0.55);
+		vec3 wall_emission = mix(wall_color.rgb, tier_color, 0.45) * (wall_rim * 1.25 + vein_ridge * 0.42);
+		wall_emission += submerged_caustics * (0.65 + 0.55 * v_height) + wet_sheen * (0.55 + 0.45 * v_height);
 
+		float base_rough = mix(0.70, 0.28, crest_glow);
 		ALBEDO = wall_base;
-		ROUGHNESS = mix(0.75, 0.32, crest_glow);
+		ROUGHNESS = mix(base_rough, min(base_rough, 0.24), aq_factor * 0.65);
 		METALLIC = 0.12;
-		SPECULAR = 0.55;
+		SPECULAR = mix(0.55, 0.82, aq_factor * 0.70);
 		EMISSION = wall_emission;
-		ALPHA = wall_color.a;
 	} else {
-		ALBEDO = base_col;
-		ROUGHNESS = mix(mix(0.68, 0.45, path_w), 0.85, cliff_w);
+		float base_rough = mix(mix(0.68, 0.45, path_w), 0.85, cliff_w);
+		float base_spec = mix(0.35, 0.55, path_w);
+		ALBEDO = base_col + submerged_caustics * 0.30 + wet_sheen * 0.38;
+		ROUGHNESS = mix(base_rough, min(base_rough, 0.28), aq_factor * 0.55);
 		METALLIC = 0.06;
-		SPECULAR = mix(0.35, 0.55, path_w);
-		EMISSION = emissive_veins;
+		SPECULAR = mix(base_spec, 0.78, aq_factor * 0.65);
+		EMISSION = emissive_veins + submerged_caustics * 0.55 + wet_sheen * 0.42;
 	}
 }
