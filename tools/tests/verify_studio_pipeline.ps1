@@ -31,6 +31,52 @@ function Test-RuleHygiene {
     Write-Host "RULES OK"
 }
 
+function Test-SyncAccretionHq {
+    $configPath = Join-Path $RepoRoot 'repomix.config.json'
+    $syncScript = Join-Path $RepoRoot 'tools\sync_accretion_hq.ps1'
+    Assert-True (Test-Path $configPath) "Missing repomix.config.json"
+    Assert-True (Test-Path $syncScript) "Missing tools/sync_accretion_hq.ps1"
+
+    $tempHq = Join-Path $env:TEMP ("accretion_hq_test_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    try {
+        $env:ACCRETION_HQ_DIR = $tempHq
+        & powershell -ExecutionPolicy Bypass -File $syncScript -TargetRoot $tempHq
+        Assert-True ($LASTEXITCODE -eq 0) "sync_accretion_hq.ps1 failed with exit code $LASTEXITCODE"
+
+        $bundlePath = Join-Path $tempHq '01_Codebase\repomix-accretion-core-and-game.md'
+        Assert-True (Test-Path $bundlePath) "Missing synced repomix bundle at $bundlePath"
+        $bundleLen = (Get-Item $bundlePath).Length
+        Assert-True ($bundleLen -gt 51200) "Repomix bundle suspiciously small ($bundleLen bytes)"
+        Assert-True ($bundleLen -lt 2097152) "Repomix bundle exceeds 2 MB ($bundleLen bytes)"
+        $bundleText = [System.IO.File]::ReadAllText($bundlePath)
+        Assert-True ($bundleText -match 'SimHost\.cs') "Repomix bundle missing SimHost.cs"
+        Assert-True ($bundleText -match 'BeautyArpgHud\.cs') "Repomix bundle missing BeautyArpgHud.cs"
+        Assert-True (-not ($bundleText -match '(?m)^## File: .+\.(png|uid)\b')) "Repomix bundle leaked .png or .uid files"
+
+        $ingDir = Join-Path $tempHq '03_Flow_Ingredients'
+        foreach ($img in @('pass2_lookdev_vfx.png', 'pass3_hero.png', 'trabecular_iridescent_albedo.png', 'crystal_shards.png')) {
+            Assert-True (Test-Path (Join-Path $ingDir $img)) "Missing Flow ingredient: $img"
+        }
+
+        $targetsLocal = Join-Path $RepoRoot '.agents\artifacts\area1_targets'
+        Assert-True (Test-Path $targetsLocal) "Missing local .agents/artifacts/area1_targets/"
+
+        $hqTargetsDir = Join-Path $tempHq '04_Flow_Targets'
+        $dummyTarget = Join-Path $hqTargetsDir 'flow_isometric_field_target.png'
+        [System.IO.File]::WriteAllBytes($dummyTarget, [byte[]](0x89, 0x50, 0x4E, 0x47))
+        & powershell -ExecutionPolicy Bypass -File $syncScript -TargetRoot $tempHq -SkipRepomix
+        Assert-True ($LASTEXITCODE -eq 0) "sync_accretion_hq.ps1 -SkipRepomix failed"
+        $localCopied = Join-Path $targetsLocal 'flow_isometric_field_target.png'
+        Assert-True (Test-Path $localCopied) "Flow target did not sync back to .agents/artifacts/area1_targets/"
+        Remove-Item $localCopied -Force
+        Write-Host "SYNC OK (bundle=$bundleLen bytes)"
+    }
+    finally {
+        Remove-Item Env:ACCRETION_HQ_DIR -ErrorAction SilentlyContinue
+        if (Test-Path $tempHq) { Remove-Item $tempHq -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 if ($Check -eq 'Rules' -or $Check -eq 'All') { Test-RuleHygiene }
-if ($Check -eq 'Sync' -or $Check -eq 'All') { throw "Sync check not yet implemented" }
+if ($Check -eq 'Sync' -or $Check -eq 'All') { Test-SyncAccretionHq }
 if ($Check -eq 'Workflow' -or $Check -eq 'All') { throw "Workflow check not yet implemented" }
