@@ -60,8 +60,14 @@ if ($bundleLen -ge 2097152) {
 
 Copy-Item -Path $BundlePath -Destination (Join-Path $DirCodebase 'repomix-accretion-core-and-game.md') -Force
 
-# Mirror vault/*.md and docs/superpowers/specs/*.md
+# Mirror root design plan, vault/*.md, and docs/superpowers/specs/*.md
 $specSources = @()
+foreach ($rootDoc in @('Accretion_2_0_Overhaul_Plan.md', 'docs\walkthrough.md')) {
+    $p = Join-Path $RepoRoot $rootDoc
+    if (Test-Path $p) {
+        $specSources += Get-Item $p
+    }
+}
 $vaultDir = Join-Path $RepoRoot 'vault'
 if (Test-Path $vaultDir) {
     $specSources += Get-ChildItem -Path $vaultDir -Filter '*.md' -File
