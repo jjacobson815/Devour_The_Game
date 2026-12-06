@@ -31,6 +31,7 @@ public sealed class Arena
     public const int MaxMembers = GravityWorld.MaxAttractors;
     public const double CriticalMassMargin = 0.20; // fraction of a tier band below the floor => collapse
     public const double EssenceGainScale = 0.22; // paces Dark Essence level-ups across a 12-15 min run
+    private static readonly int[] CampaignBaseCooldownTicks = { 180, 300, 360, 1200 };
 
     /// <summary>Minimum Log10Mass before a singularity in <paramref name="tier"/> collapses.</summary>
     public static double CriticalMassFloor(int tier) =>
@@ -201,6 +202,12 @@ public sealed class Arena
             }
             ApplyMovement(i, s, cmd);
             s.TickTimers();
+            if ((justPressed & InputCmd.BtnLash) != 0 && s.LashCooldownTicks == 0)
+            {
+                Vector2 lashDir = DirOf(cmd, World.Attractors[i]);
+                World.StepGravitationalLash(i, lashDir);
+                s.LashCooldownTicks = Math.Max(1, (int)(Singularity.BaseLashCooldownTicks * s.Stats.CooldownMult));
+            }
             if (s.HasSynergy(MutationTag.Defense) && Tick % 300 == 0 && s.PhaseParryTicks == 0)
                 s.PhaseParryTicks = 120;
             s.ToAttractor(ref World.Attractors[i]);
@@ -468,7 +475,9 @@ public sealed class Arena
             case SkillId.WarpBlink:
                 if (s.IsRival && !AllowRivalMovement) break;
                 Vector2 oldPos = at.Position;
-                Vector2 newPos = Vector2.Clamp(oldPos + dir * (240f * s.Stats.Agility + 100f), new Vector2(-ScaleTiers.WorldExtent), new Vector2(ScaleTiers.WorldExtent));
+                Vector2 newPos = Ruleset == ArenaRuleset.CampaignStadium
+                    ? World.ResolveBlinkEndpoint(oldPos, oldPos + dir * 180f, at.HorizonRadius)
+                    : Vector2.Clamp(oldPos + dir * (240f * s.Stats.Agility + 100f), new Vector2(-ScaleTiers.WorldExtent), new Vector2(ScaleTiers.WorldExtent));
                 World.TranslateOrbitRingAndShearWake(i, oldPos, newPos);
                 at.Position = newPos;
                 s.PhaseParryTicks = 12;
@@ -512,11 +521,14 @@ public sealed class Arena
                 }
                 break;
             case SkillId.QuasarJetBeam:
-                s.JetTicks = (int)(180 * s.Stats.JetDurationMult);
+                int baseJetTicks = Ruleset == ArenaRuleset.CampaignStadium ? 90 : 180;
+                s.JetTicks = (int)(baseJetTicks * s.Stats.JetDurationMult);
                 s.LanceDir = cmd.Aim.LengthSquared() < 1e-4f ? ResolveLanceTargetDir(i, cmd) : dir;
                 break;
         }
-        s.Cooldowns[slot] = s.CooldownFor(slot);
+        s.Cooldowns[slot] = Ruleset == ArenaRuleset.CampaignStadium
+            ? (int)(CampaignBaseCooldownTicks[slot] * s.Stats.CooldownMult)
+            : s.CooldownFor(slot);
         if (SkillEventCount < SkillEvents.Length)
             SkillEvents[SkillEventCount++] = new SkillCastEvent { Tick = Tick, PlayerId = (byte)i, Slot = (byte)slot, Aim = dir };
     }

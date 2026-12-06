@@ -154,7 +154,7 @@ public static class Defs
 /// <summary>Per-tick player/AI intent (also the network InputCmd payload).</summary>
 public struct InputCmd
 {
-    public const ushort BtnMobility = 1, BtnPrimary = 2, BtnOffensive = 4, BtnUltimate = 8, BtnDraft1 = 16, BtnDraft2 = 32, BtnDraft3 = 64;
+    public const ushort BtnMobility = 1, BtnPrimary = 2, BtnOffensive = 4, BtnUltimate = 8, BtnDraft1 = 16, BtnDraft2 = 32, BtnDraft3 = 64, BtnLash = 128;
     public uint Tick;
     public byte PlayerId;
     public Vector2 Move;

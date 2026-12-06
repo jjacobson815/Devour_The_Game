@@ -401,6 +401,9 @@ public sealed class GravityWorld : IDisposable
     private DetRng _rng;
     private ulong _eventsTick = ulong.MaxValue;
     private ulong _cleaveTick;
+    private readonly TidalShearSegment[] _lashShearLines = new TidalShearSegment[MaxAttractors];
+    private int _lashShearLineCount;
+    private ulong _lashShearTick = ulong.MaxValue;
 
     public GravityWorld(int tier, ulong worldSeed, int capacity = 4000, int workers = 0)
     {
@@ -942,7 +945,6 @@ public sealed class GravityWorld : IDisposable
                 if (StadiumMap != null && !StadiumMap.BossAwakened && b.VisualType == BioVisual.MitoticLeviathan)
                 {
                     b.Velocity = Vector2.Zero;
-                    b.Position = CellularStadiumGenerator.DefaultBossPosition;
                     continue;
                 }
                 if (b.VisualType == BioVisual.MitoticDaughter && b.Class == BodyClass.Apex)
@@ -1035,7 +1037,7 @@ public sealed class GravityWorld : IDisposable
                 Vector2 prevHazPos = b.Position;
                 b.Position += b.Velocity * Dt;
                 BounceInBounds(ref b);
-                if (Topology != null && !Topology.Elevation.CanTraverseStep(prevHazPos, b.Position, (b.Class == BodyClass.Apex ? 1.5f : 1f) * HazardRadius(b.Mass), out var hCliffN, out var hClampedP))
+                if (!CanBodyTraverseElevation(in b, prevHazPos, b.Position, (b.Class == BodyClass.Apex ? 1.5f : 1f) * HazardRadius(b.Mass), out var hCliffN, out var hClampedP))
                 {
                     float vdn = Vector2.Dot(b.Velocity, hCliffN);
                     if (vdn < 0f) b.Velocity -= 2f * vdn * hCliffN;
@@ -1298,7 +1300,7 @@ public sealed class GravityWorld : IDisposable
             b.Velocity = v;
             b.Position += v * Dt;
             BounceInBounds(ref b);
-            if (Topology != null && !Topology.Elevation.CanTraverseStep(prevBodyPos, b.Position, 4f, out var bCliffNormal, out var bClampedPos))
+            if (!CanBodyTraverseElevation(in b, prevBodyPos, b.Position, 4f, out var bCliffNormal, out var bClampedPos))
             {
                 float vDotN = Vector2.Dot(b.Velocity, bCliffNormal);
                 if (vDotN < 0f)
@@ -1517,7 +1519,7 @@ public sealed class GravityWorld : IDisposable
                 int hj = _query[k];
                 if (hj == bi) continue;
                 ref var hz = ref Bodies[hj];
-                if (hz.Alive == 0 || (hz.Class != BodyClass.Hazard && hz.Class != BodyClass.Apex)) continue;
+                if (hz.Alive == 0 || (hz.Class != BodyClass.Hazard && hz.Class != BodyClass.Apex && hz.VisualType != BioVisual.BioticGenerator)) continue;
 
                 float hitR = HazardRadius(hz.Mass) + 10f;
                 float hitRSq = hitR * hitR;
@@ -2223,6 +2225,226 @@ public sealed class GravityWorld : IDisposable
         }
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool CanBodyTraverseElevation(in AttractableBody b, Vector2 from, Vector2 to, float radius, out Vector2 normal, out Vector2 clampedPos)
+    {
+        if (Topology == null)
+        {
+            normal = Vector2.Zero;
+            clampedPos = to;
+            return true;
+        }
+        if (b.VisualType == BioVisual.FlagellateSwimmer)
+        {
+            ElevationBand toBand = Topology.Elevation.GetBand(to, out CellWalkFlags toFlags);
+            Topology.Elevation.GetBand(from, out CellWalkFlags fromFlags);
+            if (((toFlags | fromFlags) & CellWalkFlags.ChasmVoid) != 0 && toBand <= ElevationBand.LowerBasin)
+            {
+                normal = Vector2.Zero;
+                clampedPos = to;
+                return true;
+            }
+        }
+        return Topology.Elevation.CanTraverseStep(from, to, radius, out normal, out clampedPos);
+    }
+
+    /// <summary>
+    /// Resolves a Phase-Shear Blink endpoint: allows crossing narrow ChasmVoid gaps (&lt;= 140f) onto a walkable deck
+    /// within +/-1 elevation band, and clamps mid-chasm or invalid landings safely back to the launch cliff edge.
+    /// </summary>
+    public Vector2 ResolveBlinkEndpoint(Vector2 start, Vector2 desiredEnd, float radius)
+    {
+        Vector2 end = ClampToBounds(desiredEnd);
+        if (Topology == null) return end;
+
+        var grid = Topology.Elevation;
+        ElevationBand startBand = grid.GetBand(start, out _);
+        ElevationBand endBand = grid.GetBand(end, out CellWalkFlags endFlags);
+
+        bool endWalkable = (endFlags & CellWalkFlags.Walkable) != 0
+            && ((endFlags & CellWalkFlags.ChasmVoid) == 0 || (endFlags & CellWalkFlags.Bridge) != 0);
+        bool bandOk = Math.Abs((int)endBand - (int)startBand) <= 1;
+
+        if (endWalkable && bandOk)
+        {
+            if (StadiumMap == null || !ExceedsMaxChasmSpan(grid, start, end, 148f))
+            {
+                return end;
+            }
+        }
+
+        // Clamp safely back to the furthest walkable point on the launch bank before the chasm/cliff edge
+        Vector2 delta = end - start;
+        float dist = delta.Length();
+        if (dist < 1e-4f) return start;
+
+        int steps = Math.Max(16, (int)MathF.Ceiling(dist / (ElevationGrid.CellSize * 0.35f)));
+        Vector2 lastSafe = start;
+        for (int s = 1; s <= steps; s++)
+        {
+            float t = (float)s / steps;
+            Vector2 p = start + delta * t;
+            ElevationBand pBand = grid.GetBand(p, out CellWalkFlags pFlags);
+            bool pSafe = (pFlags & CellWalkFlags.Walkable) != 0
+                && ((pFlags & CellWalkFlags.ChasmVoid) == 0 || (pFlags & CellWalkFlags.Bridge) != 0)
+                && Math.Abs((int)pBand - (int)startBand) <= 1;
+            if (!pSafe)
+            {
+                break;
+            }
+            lastSafe = p;
+        }
+        return lastSafe;
+    }
+
+    private static bool ExceedsMaxChasmSpan(ElevationGrid grid, Vector2 start, Vector2 end, float maxChasmWidth)
+    {
+        Vector2 delta = end - start;
+        float dist = delta.Length();
+        if (dist <= maxChasmWidth) return false;
+
+        const int samples = 32;
+        float stepLen = dist / samples;
+        float curRun = 0f;
+        for (int s = 1; s < samples; s++)
+        {
+            Vector2 p = start + delta * ((float)s / samples);
+            grid.GetBand(p, out CellWalkFlags flags);
+            if ((flags & CellWalkFlags.ChasmVoid) != 0 && (flags & CellWalkFlags.Bridge) == 0)
+            {
+                curRun += stepLen;
+                if (curRun > maxChasmWidth) return true;
+            }
+            else
+            {
+                curRun = 0f;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Gravitational Lash (Slot 1 / BtnLash): yanks nearest target inside a 35-degree aim cone toward the
+    /// orbital capture band, strips 1 ArmorPlate on armored mites/anchors, and records a TidalShearSegment for tether VFX.
+    /// </summary>
+    public int StepGravitationalLash(int attractorIdx, Vector2 aimDir, float range = 165f)
+    {
+        if ((uint)attractorIdx >= (uint)AttractorCount) return -1;
+        ref readonly var at = ref Attractors[attractorIdx];
+        if (at.Active == 0) return -1;
+
+        float aimLen = aimDir.Length();
+        Vector2 dir = aimLen > 1e-5f ? aimDir / aimLen : Vector2.UnitX;
+        const float cosHalfCone = 0.81915204f; // cos(35 degrees)
+        float rangeSq = range * range;
+
+        int bestCombatIdx = -1;
+        float bestCombatDistSq = float.MaxValue;
+        int bestAnyIdx = -1;
+        float bestAnyDistSq = float.MaxValue;
+        for (int bi = 0; bi < BodyCount; bi++)
+        {
+            ref readonly var b = ref Bodies[bi];
+            if (b.Alive == 0 || b.Class == BodyClass.Ballistic) continue;
+            if (StadiumMap != null && !StadiumMap.BossAwakened && b.VisualType == BioVisual.MitoticLeviathan) continue;
+
+            Vector2 toBody = b.Position - at.Position;
+            float dSq = toBody.LengthSquared();
+            if (dSq < 1e-4f || dSq > rangeSq) continue;
+
+            bool isCombat = b.Class == BodyClass.Hazard || b.Class == BodyClass.Tethered || b.Class == BodyClass.Apex || b.ArmorPlates > 0;
+            if (isCombat)
+            {
+                if (dSq >= bestCombatDistSq) continue;
+            }
+            else if (bestCombatIdx >= 0 || dSq >= bestAnyDistSq)
+            {
+                continue;
+            }
+
+            float dist = MathF.Sqrt(dSq);
+            float cosAngle = Vector2.Dot(toBody / dist, dir);
+            if (cosAngle < cosHalfCone) continue;
+
+            if (IsBlockedBySolidBasalt(at.Position, b.Position)) continue;
+
+            if (isCombat)
+            {
+                bestCombatDistSq = dSq;
+                bestCombatIdx = bi;
+            }
+            else
+            {
+                bestAnyDistSq = dSq;
+                bestAnyIdx = bi;
+            }
+        }
+        int bestIdx = bestCombatIdx >= 0 ? bestCombatIdx : bestAnyIdx;
+
+        Vector2 segEnd;
+        if (bestIdx >= 0)
+        {
+            ref var target = ref Bodies[bestIdx];
+            Vector2 toAt = at.Position - target.Position;
+            float dist = toAt.Length();
+            if (dist > 1e-4f)
+            {
+                Vector2 pullDir = toAt / dist;
+                float desiredDist = at.HorizonRadius * 2.2f + 10f;
+                float pullStep = MathF.Max(0f, MathF.Min(dist - desiredDist, range * 0.45f));
+                if (target.Class == BodyClass.Tethered)
+                {
+                    target.Strain += 1.25f;
+                    target.Position = ClampToBounds(target.Position + pullDir * MathF.Min(pullStep, 22f));
+                }
+                else
+                {
+                    target.Position = ClampToBounds(target.Position + pullDir * pullStep);
+                    target.Velocity += pullDir * 180f;
+                }
+            }
+
+            if (target.ArmorPlates > 0)
+            {
+                target.ArmorPlates--;
+                target.MassResistance = MathF.Max(0.35f, target.MassResistance * 0.72f);
+                Emit(PhysEventKind.ArmorStripped, attractorIdx, bestIdx, target.EntityId, target.Class, target.VisualType, target.Mass, target.Position);
+            }
+
+            segEnd = target.Position;
+        }
+        else
+        {
+            segEnd = ClampToBounds(at.Position + dir * range);
+        }
+
+        var lashSeg = new TidalShearSegment
+        {
+            Start = at.Position,
+            End = segEnd,
+            AttractorA = (byte)attractorIdx,
+            AttractorB = (byte)attractorIdx,
+            TensionG = 3.5f,
+            StripRate = 0f,
+        };
+
+        if (_lashShearTick != Tick)
+        {
+            _lashShearLineCount = 0;
+            _lashShearTick = Tick;
+        }
+        if (_lashShearLineCount < _lashShearLines.Length)
+        {
+            _lashShearLines[_lashShearLineCount++] = lashSeg;
+        }
+        if (ShearLineCount < MaxShearLines)
+        {
+            ShearLines[ShearLineCount++] = lashSeg;
+        }
+
+        return bestIdx;
+    }
+
     public void TranslateOrbitRingAndShearWake(int attractorIdx, Vector2 oldPos, Vector2 newPos)
     {
         if ((uint)attractorIdx >= (uint)AttractorCount) return;
@@ -2417,7 +2639,7 @@ public sealed class GravityWorld : IDisposable
         for (int bi = 0; bi < BodyCount; bi++)
         {
             ref var b = ref Bodies[bi];
-            if (b.Alive == 0 || (b.Class != BodyClass.Hazard && b.Class != BodyClass.Apex)) continue;
+            if (b.Alive == 0 || (b.Class != BodyClass.Hazard && b.Class != BodyClass.Apex && b.VisualType != BioVisual.BioticGenerator)) continue;
 
             float dCoronaSq = Vector2.DistanceSquared(b.Position, at.Position);
             bool inside = dCoronaSq <= coronaSq;
@@ -2447,6 +2669,30 @@ public sealed class GravityWorld : IDisposable
                 {
                     Vector2 toAt = (at.Position - b.Position) / MathF.Sqrt(dCoronaSq);
                     b.Position += toAt * (80f * Dt);
+                }
+            }
+        }
+
+        // Quasar Lance also strains DestructibleCrust crystal gates intersected by the beam
+        for (int w = 0; w < WallCount; w++)
+        {
+            ref var wall = ref Walls[w];
+            if (wall.Broken != 0 || wall.Kind != WallKind.DestructibleCrust) continue;
+            Vector2 mid = (wall.Start + wall.End) * 0.5f;
+            bool hitsWall = SegmentsIntersect(at.Position, endPos, wall.Start, wall.End);
+            if (!hitsWall && segLenSq > 1e-4f)
+            {
+                float tw = Math.Clamp(Vector2.Dot(mid - at.Position, seg) / segLenSq, 0f, 1f);
+                Vector2 close = at.Position + seg * tw;
+                float effW = halfWidth + MathF.Max(8f, wall.Thickness * 0.5f);
+                hitsWall = Vector2.DistanceSquared(mid, close) <= effW * effW;
+            }
+            if (hitsWall)
+            {
+                wall.Strain += 42f * MathF.Max(0.1f, damageMult) * Dt;
+                if (wall.Strain >= wall.BreakThreshold)
+                {
+                    ShatterWall(w, ref wall, attractorIdx);
                 }
             }
         }
@@ -2584,6 +2830,17 @@ public sealed class GravityWorld : IDisposable
     private void BuildTidalShearLines()
     {
         ShearLineCount = 0;
+        if (_lashShearTick == Tick)
+        {
+            for (int l = 0; l < _lashShearLineCount && ShearLineCount < MaxShearLines; l++)
+            {
+                ShearLines[ShearLineCount++] = _lashShearLines[l];
+            }
+        }
+        else
+        {
+            _lashShearLineCount = 0;
+        }
         const float minD = 120f;
         const float maxD = 680f;
         const float minDSq = minD * minD;
@@ -2639,6 +2896,7 @@ public sealed class GravityWorld : IDisposable
         for (int s = 0; s < ShearLineCount; s++)
         {
             ref readonly var seg = ref ShearLines[s];
+            if (seg.AttractorA == seg.AttractorB || seg.StripRate <= 0f) continue;
             Vector2 ab = seg.End - seg.Start;
             float abLenSq = ab.LengthSquared();
             if (abLenSq < 1e-4f) continue;

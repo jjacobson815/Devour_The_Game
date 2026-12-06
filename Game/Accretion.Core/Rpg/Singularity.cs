@@ -28,7 +28,9 @@ public sealed class Singularity
     public double DarkEssence;
     public int Level;
     public readonly int[] Attrs = new int[5];
+    public const int BaseLashCooldownTicks = 27;
     public readonly int[] Cooldowns = new int[Defs.SkillSlots];
+    public int LashCooldownTicks;
     public int SurgeTicks, JetTicks, AtpSurgeTicks, CarapaceTicks;
     public int FluxShieldTicks, OverchargeSurgeTicks, CapacitorCount;
     public int DashTicks, ParalysisTicks, ParalysisImmunityTicks;
@@ -99,6 +101,7 @@ public sealed class Singularity
         ParalysisImmunityTicks = 0;
         PhaseParryTicks = 0;
         DestabilizedTicks = 0;
+        LashCooldownTicks = 0;
         _statsDirty = true;
     }
 
@@ -301,6 +304,7 @@ public sealed class Singularity
     public void TickTimers()
     {
         for (int i = 0; i < Cooldowns.Length; i++) if (Cooldowns[i] > 0) Cooldowns[i]--;
+        if (LashCooldownTicks > 0) LashCooldownTicks--;
         if (SurgeTicks > 0) SurgeTicks--;
         if (JetTicks > 0) JetTicks--;
         if (AtpSurgeTicks > 0) AtpSurgeTicks--;
