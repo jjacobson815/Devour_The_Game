@@ -120,34 +120,34 @@ public sealed class IsometricStadiumRenderer
         fgMat.SetShaderParameter("u_backlight_strength", 0.36f);
 
         var acc = new OrganicCavernBuilder.OrganicMeshAccumulator();
-        // Top-left corner overhang
+        // Top-left corner overhang (strictly tucked into extreme viewport corner)
         OrganicCavernBuilder.AppendSweptTube(acc, new[]
         {
-            new Vector3(-5.6f, 3.2f, -6.5f),
-            new Vector3(-4.1f, 2.7f, -6.4f),
-            new Vector3(-2.7f, 3.05f, -6.3f)
-        }, 10, 8, 0.34f, 0.28f, 0.35f, 0.0f, true, seed: 2101);
+            new Vector3(-6.2f, 3.6f, -6.5f),
+            new Vector3(-5.1f, 3.15f, -6.4f),
+            new Vector3(-4.1f, 3.45f, -6.3f)
+        }, 10, 8, 0.28f, 0.22f, 0.25f, 0.0f, true, seed: 2101);
         // Bottom-left corner overhang
         OrganicCavernBuilder.AppendSweptTube(acc, new[]
         {
-            new Vector3(-5.6f, -2.9f, -6.5f),
-            new Vector3(-4.3f, -2.4f, -6.4f),
-            new Vector3(-3.0f, -2.95f, -6.3f)
-        }, 10, 8, 0.36f, 0.26f, 0.40f, 0.0f, true, seed: 2102);
+            new Vector3(-6.2f, -3.4f, -6.5f),
+            new Vector3(-5.2f, -2.95f, -6.4f),
+            new Vector3(-4.2f, -3.45f, -6.3f)
+        }, 10, 8, 0.28f, 0.22f, 0.25f, 0.0f, true, seed: 2102);
         // Top-right corner overhang
         OrganicCavernBuilder.AppendSweptTube(acc, new[]
         {
-            new Vector3(3.1f, 3.05f, -6.3f),
-            new Vector3(4.5f, 2.65f, -6.4f),
-            new Vector3(5.6f, 2.15f, -6.5f)
-        }, 10, 8, 0.32f, 0.25f, 0.35f, 0.0f, true, seed: 2103);
+            new Vector3(4.2f, 3.45f, -6.3f),
+            new Vector3(5.2f, 3.05f, -6.4f),
+            new Vector3(6.2f, 2.65f, -6.5f)
+        }, 10, 8, 0.26f, 0.20f, 0.25f, 0.0f, true, seed: 2103);
         // Bottom-right corner overhang
         OrganicCavernBuilder.AppendSweptTube(acc, new[]
         {
-            new Vector3(3.3f, -3.05f, -6.3f),
-            new Vector3(4.6f, -2.45f, -6.4f),
-            new Vector3(5.6f, -1.85f, -6.5f)
-        }, 10, 8, 0.34f, 0.26f, 0.42f, 0.0f, true, seed: 2104);
+            new Vector3(4.3f, -3.45f, -6.3f),
+            new Vector3(5.3f, -2.95f, -6.4f),
+            new Vector3(6.2f, -2.45f, -6.5f)
+        }, 10, 8, 0.28f, 0.22f, 0.25f, 0.0f, true, seed: 2104);
 
         _fgTendrilRoot = new Node3D { Name = "Area1ForegroundTendrils" };
         var mi = new MeshInstance3D
@@ -266,29 +266,101 @@ public sealed class IsometricStadiumRenderer
         const float minX = -64f, maxX = 64f;
         const float minZ = -36f, maxZ = 36f;
         const float minY = -6.0f, maxY = 4.0f;
-        const int nx = 32, ny = 12, nz = 34;
 
         float colW = (maxX - minX) / cols;
         float rowD = (maxZ - minZ) / rows;
-        float padX = colW / (nx - 3);
-        float padZ = rowD / (nz - 3);
 
         var elev = map.Topology.Elevation;
         var walls = map.Topology.Walls;
         int wallCount = map.Topology.WallCount;
 
+        // Build one unified SurfaceNets mesh across the full stadium so Taubin smoothing,
+        // curvature ridge weights, and shared-edge normals are 100% continuous across 4x2 chunks.
+        ArrayMesh fullMesh = OrganicCavernBuilder.BuildSurfaceNetsMesh(
+            new Vector3(minX, minY, minZ),
+            new Vector3(maxX, maxY, maxZ),
+            nx: 120, ny: 12, nz: 66,
+            p => EvalStadiumSdf(p, map, elev, walls, wallCount),
+            (p, n, curv) => EvalStadiumVertexColor(p, n, curv),
+            smoothIterations: 2);
+
+        if (fullMesh.GetSurfaceCount() == 0) return;
+
+        var arrays = fullMesh.SurfaceGetArrays(0);
+        var verts = (Vector3[])arrays[(int)Mesh.ArrayType.Vertex];
+        var normals = (Vector3[])arrays[(int)Mesh.ArrayType.Normal];
+        var colors = (Color[])arrays[(int)Mesh.ArrayType.Color];
+        var uvs = (Vector2[])arrays[(int)Mesh.ArrayType.TexUV];
+        var indices = (int[])arrays[(int)Mesh.ArrayType.Index];
+
+        var chunkTris = new List<int>[cols * rows];
+        for (int i = 0; i < chunkTris.Length; i++)
+        {
+            chunkTris[i] = new List<int>(indices.Length / 6);
+        }
+
+        for (int i = 0; i < indices.Length; i += 3)
+        {
+            int ia = indices[i];
+            int ib = indices[i + 1];
+            int ic = indices[i + 2];
+            float cxPos = (verts[ia].X + verts[ib].X + verts[ic].X) * (1f / 3f);
+            float czPos = (verts[ia].Z + verts[ib].Z + verts[ic].Z) * (1f / 3f);
+            int cx = Math.Clamp((int)((cxPos - minX) / colW), 0, cols - 1);
+            int rz = Math.Clamp((int)((czPos - minZ) / rowD), 0, rows - 1);
+            var bucket = chunkTris[rz * cols + cx];
+            bucket.Add(ia);
+            bucket.Add(ib);
+            bucket.Add(ic);
+        }
+
+        var remap = new int[verts.Length];
+        var cVerts = new List<Vector3>(verts.Length / 4);
+        var cNormals = new List<Vector3>(verts.Length / 4);
+        var cColors = new List<Color>(verts.Length / 4);
+        var cUvs = new List<Vector2>(verts.Length / 4);
+        var cIndices = new List<int>(indices.Length / 4);
+
         for (int rz = 0; rz < rows; rz++)
         {
             for (int cx = 0; cx < cols; cx++)
             {
-                Vector3 cMin = new(minX + cx * colW - padX, minY, minZ + rz * rowD - padZ);
-                Vector3 cMax = new(minX + (cx + 1) * colW + padX, maxY, minZ + (rz + 1) * rowD + padZ);
+                var tris = chunkTris[rz * cols + cx];
+                if (tris.Count == 0) continue;
 
-                ArrayMesh chunkMesh = OrganicCavernBuilder.BuildSurfaceNetsMesh(
-                    cMin, cMax, nx, ny, nz,
-                    p => EvalStadiumSdf(p, map, elev, walls, wallCount),
-                    (p, n, curv) => EvalStadiumVertexColor(p, n, curv),
-                    smoothIterations: 2);
+                Array.Fill(remap, -1);
+                cVerts.Clear();
+                cNormals.Clear();
+                cColors.Clear();
+                cUvs.Clear();
+                cIndices.Clear();
+
+                for (int i = 0; i < tris.Count; i++)
+                {
+                    int srcIdx = tris[i];
+                    int dstIdx = remap[srcIdx];
+                    if (dstIdx < 0)
+                    {
+                        dstIdx = cVerts.Count;
+                        remap[srcIdx] = dstIdx;
+                        cVerts.Add(verts[srcIdx]);
+                        cNormals.Add(normals[srcIdx]);
+                        cColors.Add(colors[srcIdx]);
+                        cUvs.Add(uvs[srcIdx]);
+                    }
+                    cIndices.Add(dstIdx);
+                }
+
+                var cArrays = new Godot.Collections.Array();
+                cArrays.Resize((int)Mesh.ArrayType.Max);
+                cArrays[(int)Mesh.ArrayType.Vertex] = cVerts.ToArray();
+                cArrays[(int)Mesh.ArrayType.Normal] = cNormals.ToArray();
+                cArrays[(int)Mesh.ArrayType.Color] = cColors.ToArray();
+                cArrays[(int)Mesh.ArrayType.TexUV] = cUvs.ToArray();
+                cArrays[(int)Mesh.ArrayType.Index] = cIndices.ToArray();
+
+                var chunkMesh = new ArrayMesh();
+                chunkMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, cArrays);
 
                 var mi = new MeshInstance3D
                 {
