@@ -420,14 +420,63 @@ public struct Attractor
     public double Log10Mass;
     public double DarkEssence;
     public int InvulnTicks;
+    public int DashTicks;         // Remaining Ram Dash frames (escapes magnetic tether damping)
+    public int IsolationTicks;    // Remaining ascension/respawn sanctuary immunity frames
+    public int ParalysisTicks;    // Remaining non-stacking EMP/siphonophore slow frames (-0.40f DriftInc)
+    public int ParalysisImmunityTicks; // Post-paralysis immunity frames (60 ticks)
     public int OrbitCount;        // Count of live bodies currently in this attractor's Orbital Accretion Ring
     public int PhaseParryTicks;   // Remaining phase-parry frames from Phase-Shear Blink
     public int WallSplatTicks;    // Remaining drag/stun frames from high-speed Wall-Splat
     public byte SynergyFlags;     // Bitmask of active 3-tag Keystones (1 << (int)MutationTag)
+    public byte AbilityFlags;     // Bitmask of active core mutations (FlagNucleusShear, FlagGravitonBurst)
     public byte Active;
+
+    public const byte FlagNucleusShear = 1 << 0;
+    public const byte FlagGravitonBurst = 1 << 1;
 }
 
-public enum PhysEventKind : byte { Consumed = 0, ShedHit = 1, TetherBroken = 2, ArmorStripped = 3, BallisticHit = 4, WallShattered = 5 }
+public struct TidalShearSegment
+{
+    public Vector2 Start;
+    public Vector2 End;
+    public byte AttractorA;
+    public byte AttractorB;
+    public float TensionG;
+    public float StripRate;
+}
+
+public struct LensingWell
+{
+    public Vector2 Position;
+    public float Radius;
+    public float CurvatureStrength;
+    public byte OwnerId;
+    public ushort TicksRemaining;
+}
+
+public struct AnnihilationPoint
+{
+    public Vector2 Position;
+    public float GravityShiftG;
+    public float Radius;
+    public byte AttractorA;
+    public byte AttractorB;
+    public ushort TicksRemaining;
+}
+
+public enum PhysEventKind : byte
+{
+    Consumed = 0,
+    ShedHit = 1,
+    TetherBroken = 2,
+    ArmorStripped = 3,
+    BallisticHit = 4,
+    WallShattered = 5,
+    TidalShearCrit = 6,
+    GravityShift = 7,
+    LensingDeflect = 8,
+    PhaseShiftRebase = 9,
+}
 
 public enum WallKind : byte { SolidBasalt = 0, DestructibleCrust = 1, SemiPermeableGate = 2, ReflectiveCrystal = 3 }
 
@@ -456,6 +505,7 @@ public struct EnvironmentalZone
     public int PulsePeriodTicks;
     public int PhaseOffsetTicks;
     public HazardZoneKind Kind;
+    public ElevationBand Band;
     public byte Active;
 }
 
@@ -468,6 +518,8 @@ public struct PhysEvent
     public BodyClass BodyClass;
     public byte VisualType;
     public float Mass;
+    public Vector2 Position;
+    public float Value;
 }
 
 public enum IntegratorMode { Sequential, ParallelFor, Pooled }

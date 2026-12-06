@@ -219,10 +219,10 @@ new(5, "Hadal Cavitation Core", new Mods { RailDamageInc = 0.8f, SpinAdd = 6f, T
 
 ## Phase 5: Verification Checklist & Quality Gates
 
-- [x] `dotnet build Game\Accretion.Game.csproj` (0 Warnings, 0 Errors — prior M4 baseline)
-- [x] `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj` (100% Passing: 74/74 — prior M4 baseline)
-- [x] `C:\Godot\godot_console.exe --path Game --headless -- --smoke` (`SMOKE OK ticks=600 tier=1 mass=-12.444 level=5 consumed=470` — prior M4 baseline)
-- [ ] **2026-11-14 3D Volumetric, Submerged Camera & Tier 2 `ng` HUD Overhaul — Verification Pending:** Code and shader changes are applied; run `dotnet build Game/Accretion.sln`, `dotnet test Game/Accretion.Tests` (Debug + Release), `godot_console.exe --path Game --headless -- --smoke`, and `--capture-docs` to verify the complete build and visual output.
+- [x] `dotnet build Game/Accretion.sln --nologo -v q` (`0 Warning(s), 0 Error(s)`)
+- [x] `dotnet test Game/Accretion.Tests/Accretion.Tests.csproj` (100% Passing: `106/106` Debug & `106/106` Release, `0 Skipped`)
+- [x] `C:\Godot\godot_console.exe --path Game --headless -- --smoke` (`SMOKE OK ticks=600 tier=1 mass=-13.428 level=1 consumed=280` — Godot 4.7.2.stable.mono)
+- [x] **2026-11-14 3D Volumetric, Submerged Camera & Tier 2 `ng` HUD Overhaul — Verified (2026-11-18):** Executed `run-verification-gate.ps1` (`0` warnings/errors, `106/106` Debug & Release, `SMOKE OK`) and `C:\Godot\godot_console.exe --path Game -- --capture-docs` (5/5 `1920x1080` onboarding PNGs in `vault/Onboarding/assets/screenshots/` inspected with zero shader/runtime errors in `errors.log`, `RenderPriority` ordering confirmed `-2 -> -1 -> 1 -> 2 -> 3`, and Tier 2 `ng` HUD/popups verified in `step-04-tier-ascension-parallax.png`).
 
 ---
 

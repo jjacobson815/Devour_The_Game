@@ -75,6 +75,7 @@ public static class CosmicVisual
     public const byte AegisGridCore = 205;
     public const byte BinaryPulsarDreadnought = 206;
     public const byte GreatAttractor = 207;
+    public const byte OrbitalCoreReactor = 208;
 }
 
 public enum PoIKind : byte
@@ -199,6 +200,11 @@ public static class TierSpawner
             topo.Plateaus.AsSpan(0, topo.PlateauCount),
             topo.Ramps.AsSpan(0, topo.RampCount),
             topo.Bridges.AsSpan(0, topo.BridgeCount));
+        for (int z = 0; z < topo.ZoneCount; z++)
+        {
+            var zBand = topo.Elevation.GetBand(topo.Zones[z].Center, out _);
+            topo.Zones[z].Band = zBand == ElevationBand.Chasm ? ElevationBand.LowerBasin : zBand;
+        }
         return topo;
     }
 
@@ -276,6 +282,7 @@ public static class TierSpawner
 
         if (tier == 1) return GenerateTier1(worldSeed, count, walls, ref wallCount, zones, ref zoneCount, pois, ref poiCount, plateaus, ref plateauCount, ramps, ref rampCount, bridges, ref bridgeCount);
         if (tier == 2) return GenerateTier2(worldSeed, count, walls, ref wallCount, zones, ref zoneCount, pois, ref poiCount, plateaus, ref plateauCount, ramps, ref rampCount, bridges, ref bridgeCount);
+        if (tier == 3) return GenerateTier3(worldSeed, count, walls, ref wallCount, zones, ref zoneCount, pois, ref poiCount, plateaus, ref plateauCount, ramps, ref rampCount, bridges, ref bridgeCount);
         return GenerateCosmicTier(worldSeed, tier, count, walls, ref wallCount, zones, ref zoneCount, pois, ref poiCount, plateaus, ref plateauCount, ramps, ref rampCount, bridges, ref bridgeCount);
     }
 
@@ -826,8 +833,198 @@ public static class TierSpawner
                 AnchorIndex = -1,
             };
         }
-        PopulateElevationLayout(worldSeed, tier, pois, poiCount, plateaus, ref plateauCount, ramps, ref rampCount, bridges, ref bridgeCount);
+        if (tier == 4)
+        {
+            PopulateTier4ElevationLayout(worldSeed, pois, poiCount, plateaus, ref plateauCount, ramps, ref rampCount, bridges, ref bridgeCount);
+        }
+        else if (tier == 5)
+        {
+            PopulateTier5ElevationLayout(worldSeed, pois, poiCount, plateaus, ref plateauCount, ramps, ref rampCount, bridges, ref bridgeCount);
+        }
+        else
+        {
+            PopulateElevationLayout(worldSeed, tier, pois, poiCount, plateaus, ref plateauCount, ramps, ref rampCount, bridges, ref bridgeCount);
+        }
         return list;
+    }
+
+    private static void PopulateTier4ElevationLayout(
+        ulong worldSeed,
+        PointOfInterest[] pois,
+        int poiCount,
+        TerrainPlateau[] plateaus,
+        ref int plateauCount,
+        TerrainRamp[] ramps,
+        ref int rampCount,
+        TerrainBridge[] bridges,
+        ref int bridgeCount)
+    {
+        var elevRng = new DetRng(DetRng.Mix(worldSeed, 0xE1E704UL));
+        float angleJitter = elevRng.Range(-0.04f, 0.04f);
+
+        // Central LowerBasin (0f) around solar flare core at (0, 0)
+        AddPlateau(plateaus, ref plateauCount, Vector2.Zero, new Vector2(250f, 250f), 42f, 0f, ElevationBand.LowerBasin, 0f);
+
+        // 3 Coronal Rift Chasms (-28f) separating radial sectors, spanned by Magnetic Flux-Tube Bridges
+        for (int c = 0; c < 3; c++)
+        {
+            float cAng = c * (MathF.Tau / 3f) + 0.15f + (MathF.Tau / 12f) + angleJitter;
+            Vector2 rad = new(MathF.Cos(cAng), MathF.Sin(cAng));
+            Vector2 tan = new(-rad.Y, rad.X);
+            Vector2 chasmCenter = rad * 540f;
+            AddPlateau(plateaus, ref plateauCount, chasmCenter, new Vector2(125f, 56f), 16f, cAng, ElevationBand.Chasm, -28f);
+            AddBridge(
+                bridges,
+                ref bridgeCount,
+                chasmCenter - tan * 88f,
+                chasmCenter + tan * 88f,
+                32f,
+                ElevationBand.LowerBasin,
+                0f,
+                6f,
+                destructible: (byte)(c == 2 ? 1 : 0));
+        }
+
+        // 6 raised Proto-Planetary Iron Crust plateaus casting elevation shadows against SolarFlareSweep from (0, 0)
+        Span<Vector2> highCenters = stackalloc Vector2[3];
+        Span<Vector2> midCenters = stackalloc Vector2[3];
+        int highIdx = 0;
+        int midIdx = 0;
+
+        for (int p = 0; p < 6; p++)
+        {
+            float ang = p * (MathF.Tau / 6f) + 0.15f;
+            float dist = 390f + (p % 2) * 230f;
+            Vector2 rad = new(MathF.Cos(ang), MathF.Sin(ang));
+            Vector2 tan = new(-rad.Y, rad.X);
+            Vector2 center = rad * dist;
+            float rot = ang + MathF.PI * 0.5f;
+
+            // Broad tangential MidPlateau (+14f) blocking radial CME waves
+            AddPlateau(plateaus, ref plateauCount, center, new Vector2(130f, 92f), 22f, rot, ElevationBand.MidPlateau, 14f);
+
+            // Basaltic forge ramp connecting LowerBasin (0f) <-> MidPlateau (+14f)
+            Vector2 rampLow = center - rad * 124f;
+            Vector2 rampMid = center - rad * 56f;
+            AddRamp(ramps, ref rampCount, rampLow, rampMid, 36f, ElevationBand.LowerBasin, ElevationBand.MidPlateau, 0f, 14f);
+
+            if ((p & 1) == 1)
+            {
+                Vector2 hc = center + rad * 18f;
+                AddPlateau(plateaus, ref plateauCount, hc, new Vector2(72f, 52f), 16f, rot, ElevationBand.HighSanctum, 28f);
+                // Upper forge ramp offset tangentially to stay clear of the lower ramp
+                Vector2 upStart = center + tan * 52f - rad * 44f;
+                Vector2 upEnd = hc + tan * 32f - rad * 4f;
+                AddRamp(ramps, ref rampCount, upStart, upEnd, 34f, ElevationBand.MidPlateau, ElevationBand.HighSanctum, 14f, 28f);
+                if (highIdx < 3) highCenters[highIdx++] = hc;
+            }
+            else if (midIdx < 3)
+            {
+                midCenters[midIdx++] = center;
+            }
+        }
+
+        // Anchor GuardedCoreVault and HighDensityNursery PoIs onto the elevated iron crust terraces
+        int vaultAssigned = 0;
+        int nurseryAssigned = 0;
+        for (int p = 0; p < poiCount; p++)
+        {
+            if (pois[p].Kind == PoIKind.GuardedCoreVault && highIdx > 0)
+            {
+                pois[p].Center = highCenters[vaultAssigned % highIdx];
+                vaultAssigned++;
+            }
+            else if (pois[p].Kind == PoIKind.HighDensityNursery && midIdx > 0)
+            {
+                pois[p].Center = midCenters[nurseryAssigned % midIdx];
+                nurseryAssigned++;
+            }
+        }
+    }
+
+    private static void PopulateTier5ElevationLayout(
+        ulong worldSeed,
+        PointOfInterest[] pois,
+        int poiCount,
+        TerrainPlateau[] plateaus,
+        ref int plateauCount,
+        TerrainRamp[] ramps,
+        ref int rampCount,
+        TerrainBridge[] bridges,
+        ref int bridgeCount)
+    {
+        var elevRng = new DetRng(DetRng.Mix(worldSeed, 0xE1E705UL));
+        float jx = elevRng.Range(-14f, 14f);
+        float jy = elevRng.Range(-14f, 14f);
+
+        // 1. Deep Intergalactic Void Chasms (-28f), clear of (0,0) and (200..220, 0)
+        Vector2 neChasm = new(315f + jx * 0.5f, -255f + jy * 0.5f);
+        Vector2 southChasm = new(-110f + jx * 0.5f, 385f + jy * 0.5f);
+        AddPlateau(plateaus, ref plateauCount, neChasm, new Vector2(82f, 175f), 18f, 0f, ElevationBand.Chasm, -28f);
+        AddPlateau(plateaus, ref plateauCount, southChasm, new Vector2(205f, 68f), 18f, 0f, ElevationBand.Chasm, -28f);
+
+        // 2. Monumental Relic Fortress Spatial Flow (echoing Terrain.png):
+        //    NW Fortress Sanctum (+28f) -> Grand Carved Staircase (55f) -> Central Courtyard (+14f) -> Geodesic Viaduct (38f) -> NE Terrace (+14f/+28f)
+        Vector2 nwSanctum = new(-560f + jx, -520f + jy);
+        Vector2 courtyard = new(-110f, -80f);
+        Vector2 neTerrace = new(625f + jx * 0.5f, -305f + jy * 0.5f);
+        Vector2 neVault = new(680f + jx * 0.5f, -385f + jy * 0.5f);
+        Vector2 swTerrace = new(-575f - jx * 0.5f, 525f - jy * 0.5f);
+        Vector2 seBastion = new(565f - jx * 0.5f, 525f - jy * 0.5f);
+        Vector2 seSanctum = new(605f - jx * 0.5f, 565f - jy * 0.5f);
+
+        AddPlateau(plateaus, ref plateauCount, courtyard, new Vector2(235f, 205f), 30f, 0f, ElevationBand.MidPlateau, 14f);
+        AddPlateau(plateaus, ref plateauCount, nwSanctum, new Vector2(220f, 175f), 26f, 0f, ElevationBand.HighSanctum, 28f);
+        AddPlateau(plateaus, ref plateauCount, neTerrace, new Vector2(215f, 215f), 28f, 0f, ElevationBand.MidPlateau, 14f);
+        AddPlateau(plateaus, ref plateauCount, neVault, new Vector2(102f, 92f), 18f, 0f, ElevationBand.HighSanctum, 28f);
+        AddPlateau(plateaus, ref plateauCount, swTerrace, new Vector2(205f, 175f), 28f, 0f, ElevationBand.MidPlateau, 14f);
+        AddPlateau(plateaus, ref plateauCount, seBastion, new Vector2(215f, 180f), 28f, 0f, ElevationBand.MidPlateau, 14f);
+        AddPlateau(plateaus, ref plateauCount, seSanctum, new Vector2(100f, 88f), 18f, 0f, ElevationBand.HighSanctum, 28f);
+
+        // 3. Grand Carved Staircase (HalfWidth = 55f) descending from NW Fortress Sanctum (+28f) to Central Courtyard (+14f)
+        AddRamp(ramps, ref rampCount, new Vector2(-260f, -235f), new Vector2(-395f + jx * 0.5f, -385f + jy * 0.5f), 55f, ElevationBand.MidPlateau, ElevationBand.HighSanctum, 14f, 28f);
+
+        // Additional carved staircases linking LowerBasin <-> MidPlateau <-> HighSanctum across all 4 quadrants
+        AddRamp(ramps, ref rampCount, new Vector2(165f, 18f), new Vector2(85f, 18f), 42f, ElevationBand.LowerBasin, ElevationBand.MidPlateau, 0f, 14f);
+        AddRamp(ramps, ref rampCount, new Vector2(-110f, 170f), new Vector2(-110f, 90f), 42f, ElevationBand.LowerBasin, ElevationBand.MidPlateau, 0f, 14f);
+        AddRamp(ramps, ref rampCount, new Vector2(neTerrace.X - 35f, neTerrace.Y + 255f), new Vector2(neTerrace.X - 35f, neTerrace.Y + 170f), 38f, ElevationBand.LowerBasin, ElevationBand.MidPlateau, 0f, 14f);
+        AddRamp(ramps, ref rampCount, new Vector2(neTerrace.X - 10f, neTerrace.Y + 60f), new Vector2(neVault.X - 10f, neVault.Y + 55f), 36f, ElevationBand.MidPlateau, ElevationBand.HighSanctum, 14f, 28f);
+        AddRamp(ramps, ref rampCount, new Vector2(swTerrace.X + 20f, swTerrace.Y - 215f), new Vector2(swTerrace.X + 20f, swTerrace.Y - 135f), 36f, ElevationBand.LowerBasin, ElevationBand.MidPlateau, 0f, 14f);
+        AddRamp(ramps, ref rampCount, new Vector2(seBastion.X - 35f, seBastion.Y - 220f), new Vector2(seBastion.X - 35f, seBastion.Y - 140f), 36f, ElevationBand.LowerBasin, ElevationBand.MidPlateau, 0f, 14f);
+        AddRamp(ramps, ref rampCount, new Vector2(seBastion.X - 15f, seBastion.Y - 80f), new Vector2(seSanctum.X - 15f, seSanctum.Y - 50f), 34f, ElevationBand.MidPlateau, ElevationBand.HighSanctum, 14f, 28f);
+
+        // 4. Central Geodesic Viaduct (HalfWidth = 38f) spanning NE Intergalactic Chasm from Courtyard (+14f) to NE Terrace (+14f)
+        AddBridge(bridges, ref bridgeCount, new Vector2(105f, -210f), new Vector2(neTerrace.X - 190f, neTerrace.Y + 45f), 38f, ElevationBand.MidPlateau, 14f, 5.5f, 0);
+        // South Geodesic Viaduct spanning South Void Chasm
+        AddBridge(bridges, ref bridgeCount, new Vector2(southChasm.X, southChasm.Y - 105f), new Vector2(southChasm.X, southChasm.Y + 105f), 38f, ElevationBand.LowerBasin, 0f, 5.0f, 0);
+
+        // 5. Anchor PoIs onto Fortress Sanctum, Vaults, and Terraces
+        int vaultAssigned = 0;
+        int nurseryAssigned = 0;
+        for (int p = 0; p < poiCount; p++)
+        {
+            if (pois[p].Kind == PoIKind.GuardedCoreVault)
+            {
+                pois[p].Center = (vaultAssigned % 3) switch
+                {
+                    0 => nwSanctum,
+                    1 => neVault,
+                    _ => seSanctum,
+                };
+                vaultAssigned++;
+            }
+            else if (pois[p].Kind == PoIKind.HighDensityNursery)
+            {
+                pois[p].Center = (nurseryAssigned % 4) switch
+                {
+                    0 => neTerrace,
+                    1 => swTerrace,
+                    2 => seBastion,
+                    _ => courtyard,
+                };
+                nurseryAssigned++;
+            }
+        }
     }
 
     private static void SpawnDestructibleWallWithBodies(
@@ -1448,6 +1645,343 @@ public static class TierSpawner
 
         PopulateElevationLayout(worldSeed, 2, pois, poiCount, plateaus, ref plateauCount, ramps, ref rampCount, bridges, ref bridgeCount);
         return list;
+    }
+
+    public static SpawnEntity[] GenerateTier3(ulong worldSeed, int count = DefaultCount)
+    {
+        var walls = new TerrainWallSegment[64];
+        var zones = new EnvironmentalZone[32];
+        var pois = new PointOfInterest[24];
+        var plateaus = new TerrainPlateau[32];
+        var ramps = new TerrainRamp[32];
+        var bridges = new TerrainBridge[16];
+        int wc = 0, zc = 0, pc = 0, plc = 0, rc = 0, bc = 0;
+        return GenerateTier3(worldSeed, count, walls, ref wc, zones, ref zc, pois, ref pc, plateaus, ref plc, ramps, ref rc, bridges, ref bc);
+    }
+
+    private static SpawnEntity[] GenerateTier3(
+        ulong worldSeed,
+        int count,
+        TerrainWallSegment[] walls,
+        ref int wallCount,
+        EnvironmentalZone[] zones,
+        ref int zoneCount,
+        PointOfInterest[] pois,
+        ref int poiCount,
+        TerrainPlateau[] plateaus,
+        ref int plateauCount,
+        TerrainRamp[] ramps,
+        ref int rampCount,
+        TerrainBridge[] bridges,
+        ref int bridgeCount)
+    {
+        var rng = new DetRng(DetRng.Mix(worldSeed, 0x71E303UL));
+        var list = new SpawnEntity[count];
+        const float E = ScaleTiers.WorldExtent;
+        var map = OrbitalGridGenerator.Generate(worldSeed, E);
+        int i = 0;
+
+        AddPoI(pois, ref poiCount, PoIKind.CentralSingularityRift, Vector2.Zero, 180f);
+
+        // 0: Planetary Aegis Grid Apex Boss at (0, 0)
+        list[i] = new SpawnEntity
+        {
+            EntityId = MakeId(3, i),
+            Class = MatterClass.Apex,
+            VisualType = OrbitalVisual.PlanetaryAegisGrid,
+            Position = Vector2.Zero,
+            Velocity = Vector2.Zero,
+            MassResistance = 135f,
+            RelativeMass = 95f,
+            AnchorIndex = -1,
+        };
+        i++;
+
+        // 1..8: 8 orbiting Aegis Shield Pylons tethered to the Planetary Aegis Grid
+        int shieldCount = Math.Min(8, Math.Max(0, count / 15));
+        for (int t = 0; t < shieldCount && i < count; t++, i++)
+        {
+            float ang = t * (MathF.Tau / 8f);
+            list[i] = new SpawnEntity
+            {
+                EntityId = MakeId(3, i),
+                Class = MatterClass.Tethered,
+                VisualType = OrbitalVisual.MagneticPylon,
+                Position = new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * 95f,
+                Velocity = Vector2.Zero,
+                MassResistance = 18.0f,
+                RelativeMass = 2.5f,
+                AnchorIndex = 0,
+            };
+        }
+
+        // Reflective orbital laser canyons
+        for (int m = 0; m < 4; m++)
+        {
+            float ang = m * (MathF.PI * 0.5f) + 0.25f;
+            Vector2 center = new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * 620f;
+            Vector2 tan = new Vector2(-MathF.Sin(ang), MathF.Cos(ang));
+            Vector2 n = new Vector2(MathF.Cos(ang), MathF.Sin(ang));
+            const float halfWidth = 95f;
+            AddWall(walls, ref wallCount, center - n * halfWidth - tan * 105f, center - n * halfWidth + tan * 105f, WallKind.ReflectiveCrystal, 16f, 22f, 999f);
+            AddWall(walls, ref wallCount, center + n * halfWidth - tan * 105f, center + n * halfWidth + tan * 105f, WallKind.ReflectiveCrystal, 16f, 22f, 999f);
+            AddPoI(pois, ref poiCount, PoIKind.PinballCanyon, center, 190f);
+        }
+
+        // Tectonic barrier segments along map.Barriers
+        int barrierBudget = count >= 1000 ? Math.Min(360, (int)(count * 0.16f)) : Math.Min(24, Math.Max(8, count / 20));
+        int barrierLimit = i + barrierBudget;
+        for (int b = 0; b < map.BarrierCount && i < barrierLimit && i < count; b++)
+        {
+            ref var barrier = ref map.Barriers[b];
+            Vector2 delta = barrier.End - barrier.Start;
+            float segLen = delta.Length();
+            int steps = Math.Clamp((int)(segLen / 18f), 4, 12);
+            int prevNode = -1;
+            barrier.FirstBodyIndex = i;
+            int spawned = 0;
+
+            for (int s = 0; s < steps && i < barrierLimit && i < count; s++)
+            {
+                if (barrier.HasAirlockGap && s == steps / 2)
+                {
+                    prevNode = -1;
+                    continue;
+                }
+                float frac = (s + 0.5f) / steps;
+                Vector2 pos = Vector2.Clamp(barrier.Start + delta * frac, new Vector2(-E), new Vector2(E));
+                list[i] = new SpawnEntity
+                {
+                    EntityId = MakeId(3, i),
+                    Class = MatterClass.Tethered,
+                    VisualType = OrbitalVisual.TectonicPlateNode,
+                    Position = pos,
+                    Velocity = Vector2.Zero,
+                    MassResistance = rng.Range(2.2f, 3.8f),
+                    RelativeMass = 0.65f,
+                    AnchorIndex = prevNode,
+                };
+                prevNode = i;
+                spawned++;
+                i++;
+            }
+            barrier.BodyCount = spawned;
+            WallKind bKind = barrier.HasAirlockGap ? WallKind.SemiPermeableGate : WallKind.DestructibleCrust;
+            AddWall(walls, ref wallCount, barrier.Start, barrier.End, bKind, 14f, 20f, 32f, spawned > 0 ? barrier.FirstBodyIndex : -1, (ushort)spawned);
+            if (b < 4)
+            {
+                AddPoI(pois, ref poiCount, PoIKind.HighDensityNursery, (barrier.Start + barrier.End) * 0.5f, 155f);
+            }
+            else if (b < 7)
+            {
+                AddPoI(pois, ref poiCount, PoIKind.GuardedCoreVault, (barrier.Start + barrier.End) * 0.5f, 145f);
+            }
+        }
+        AddPoI(pois, ref poiCount, PoIKind.TransitLane, new Vector2(0f, -860f), 240f);
+        AddPoI(pois, ref poiCount, PoIKind.TransitLane, new Vector2(0f, 860f), 240f);
+
+        // Megacity power conduits (LinearCurrent) + Kessler VortexEddy + outer StealthPocket / CrushingPressure
+        for (int c = 0; c < map.ConduitCount; c++)
+        {
+            ref readonly var conduit = ref map.Conduits[c];
+            Vector2 mid = (conduit.Start + conduit.End) * 0.5f;
+            AddZone(zones, ref zoneCount, mid, conduit.FlowDirection, conduit.CorridorWidth, conduit.CurrentForce, HazardZoneKind.LinearCurrent, conduit.PulsePeriodTicks, conduit.PhaseOffsetTicks);
+        }
+        for (int v = 0; v < 4; v++)
+        {
+            float ang = v * (MathF.PI * 0.5f) + 0.4f;
+            Vector2 cPos = new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * 480f;
+            AddZone(zones, ref zoneCount, cPos, new Vector2(-MathF.Sin(ang), MathF.Cos(ang)), 240f, 36f, HazardZoneKind.VortexEddy, 180, v * 45);
+        }
+        AddZone(zones, ref zoneCount, new Vector2(-780f, 780f), Vector2.Zero, 180f, 1f, HazardZoneKind.StealthPocket);
+        AddZone(zones, ref zoneCount, new Vector2(840f, -840f), Vector2.Zero, 240f, 24f, HazardZoneKind.CrushingPressure, 120, 30);
+
+        // Magnetic Containment Pylons along map.Pylons + shelf rims
+        for (int p = 0; p < map.PylonCount && i < count; p++, i++)
+        {
+            ref readonly var pylon = ref map.Pylons[p];
+            list[i] = new SpawnEntity
+            {
+                EntityId = MakeId(3, i),
+                Class = MatterClass.Tethered,
+                VisualType = OrbitalVisual.MagneticPylon,
+                Position = pylon.Position,
+                Velocity = Vector2.Zero,
+                MassResistance = rng.Range(3.5f, 5.5f),
+                RelativeMass = rng.Range(2.4f, 4.2f),
+                AnchorIndex = -1,
+            };
+        }
+
+        // Capacitor Clusters anchored near Megacity Conduits
+        int capsPerConduit = count >= 1000 ? 10 : 3;
+        for (int c = 0; c < map.ConduitCount && i < count; c++)
+        {
+            ref readonly var conduit = ref map.Conduits[c];
+            for (int k = 0; k < capsPerConduit && i < count; k++, i++)
+            {
+                float frac = rng.Range(0.15f, 0.85f);
+                Vector2 basePos = Vector2.Lerp(conduit.Start, conduit.End, frac);
+                Vector2 offset = new(rng.Range(-45f, 45f), rng.Range(-45f, 45f));
+                list[i] = new SpawnEntity
+                {
+                    EntityId = MakeId(3, i),
+                    Class = MatterClass.SubThreshold,
+                    VisualType = OrbitalVisual.CapacitorCluster,
+                    Position = Vector2.Clamp(basePos + offset, new Vector2(-E), new Vector2(E)),
+                    Velocity = conduit.FlowDirection * rng.Range(2f, 6f),
+                    MassResistance = rng.Range(0.35f, 0.85f),
+                    RelativeMass = rng.Range(1.1f, 1.9f),
+                    AnchorIndex = -1,
+                };
+            }
+        }
+
+        // Defense Fleet Interceptors patrolling along OrbitalDefenseRings
+        for (int r = 0; r < map.RingCount && i < count; r++)
+        {
+            ref readonly var ring = ref map.Rings[r];
+            int squad = count >= 1000 ? ring.FleetSquadCount : Math.Max(2, ring.FleetSquadCount / 2);
+            for (int s = 0; s < squad && i < count; s++, i++)
+            {
+                float ang = s * (MathF.Tau / squad) + r * 0.45f;
+                Vector2 pos = Vector2.Clamp(new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * ring.Radius, new Vector2(-E), new Vector2(E));
+                Vector2 tan = new(-MathF.Sin(ang), MathF.Cos(ang));
+                float speed = ring.Radius * MathF.Abs(ring.AngularSpeedRadPerSec) * 0.08f;
+                float dirSign = ring.AngularSpeedRadPerSec >= 0f ? 1f : -1f;
+                list[i] = new SpawnEntity
+                {
+                    EntityId = MakeId(3, i),
+                    Class = MatterClass.Hazard,
+                    VisualType = OrbitalVisual.DefenseFleetInterceptor,
+                    Position = pos,
+                    Velocity = tan * (speed * dirSign),
+                    MassResistance = rng.Range(9.0f, 15.0f),
+                    RelativeMass = rng.Range(4.5f, 8.5f),
+                    AnchorIndex = -1,
+                };
+            }
+        }
+
+        // EMP Containment Mines along ring choke points
+        int mineBudget = count >= 1000 ? 18 : Math.Max(3, count / 90);
+        for (int m = 0; m < mineBudget && i < count; m++, i++)
+        {
+            float ang = m * (MathF.Tau / mineBudget) + 0.19f;
+            float dist = (m % 2 == 0) ? 420f : 720f;
+            Vector2 pos = Vector2.Clamp(new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * dist, new Vector2(-E), new Vector2(E));
+            list[i] = new SpawnEntity
+            {
+                EntityId = MakeId(3, i),
+                Class = MatterClass.Hazard,
+                VisualType = OrbitalVisual.EmpContainmentMine,
+                Position = pos,
+                Velocity = new Vector2(rng.Range(-1.5f, 1.5f), rng.Range(-1.5f, 1.5f)),
+                MassResistance = rng.Range(12.0f, 18.0f),
+                RelativeMass = rng.Range(5.0f, 9.0f),
+                AnchorIndex = -1,
+            };
+        }
+
+        // Remaining slots: Orbital Satellites along concentric rings & debris belts
+        int remaining = count - i;
+        for (int idx = 0; idx < remaining && i < count; idx++, i++)
+        {
+            int ringIdx = idx % map.RingCount;
+            float ringR = map.Rings[ringIdx].Radius;
+            float ang = rng.Range(0f, MathF.Tau);
+            float radialSpread = rng.Range(-145f, 145f);
+            float dist = Math.Clamp(ringR + radialSpread, 175f, E * 0.96f);
+            Vector2 pos = new(MathF.Cos(ang) * dist, MathF.Sin(ang) * dist);
+            Vector2 tan = new(-MathF.Sin(ang), MathF.Cos(ang));
+            float dirSign = map.Rings[ringIdx].AngularSpeedRadPerSec >= 0f ? 1f : -1f;
+
+            list[i] = new SpawnEntity
+            {
+                EntityId = MakeId(3, i),
+                Class = MatterClass.SubThreshold,
+                VisualType = OrbitalVisual.OrbitalSatellite,
+                Position = pos,
+                Velocity = tan * (rng.Range(3f, 8f) * dirSign),
+                MassResistance = rng.Range(0.05f, 0.45f),
+                RelativeMass = rng.Range(0.08f, 0.28f),
+                AnchorIndex = -1,
+            };
+        }
+
+        PopulateTier3ElevationLayout(map, pois, poiCount, plateaus, ref plateauCount, ramps, ref rampCount, bridges, ref bridgeCount);
+        return list;
+    }
+
+    private static void PopulateTier3ElevationLayout(
+        OrbitalGridMap map,
+        PointOfInterest[] pois,
+        int poiCount,
+        TerrainPlateau[] plateaus,
+        ref int plateauCount,
+        TerrainRamp[] ramps,
+        ref int rampCount,
+        TerrainBridge[] bridges,
+        ref int bridgeCount)
+    {
+        // Central Citadel deck + 4 MidPlateau megacity shelves + 4 HighSanctum bastion turrets
+        for (int s = 0; s < map.ShelfCount; s++)
+        {
+            ref readonly var sh = ref map.Shelves[s];
+            AddPlateau(plateaus, ref plateauCount, sh.Center, sh.HalfExtents, sh.CornerRadius, sh.RotationRad, sh.Band, sh.Height3D);
+        }
+
+        // 4 Vacuum Hull Breach Chasms (-28f) flanking the central citadel deck
+        AddPlateau(plateaus, ref plateauCount, new Vector2(-470f, 0f), new Vector2(140f, 70f), 16f, 0f, ElevationBand.Chasm, -28f);
+        AddPlateau(plateaus, ref plateauCount, new Vector2(470f, 0f), new Vector2(140f, 70f), 16f, 0f, ElevationBand.Chasm, -28f);
+        AddPlateau(plateaus, ref plateauCount, new Vector2(0f, -470f), new Vector2(70f, 140f), 16f, 0f, ElevationBand.Chasm, -28f);
+        AddPlateau(plateaus, ref plateauCount, new Vector2(0f, 470f), new Vector2(70f, 140f), 16f, 0f, ElevationBand.Chasm, -28f);
+
+        // 4 Alloy Gantry Bridges spanning the Vacuum Hull Breaches
+        AddBridge(bridges, ref bridgeCount, new Vector2(-470f, -100f), new Vector2(-470f, 100f), 32f, ElevationBand.LowerBasin, 0f, 4f, 0);
+        AddBridge(bridges, ref bridgeCount, new Vector2(470f, -100f), new Vector2(470f, 100f), 32f, ElevationBand.LowerBasin, 0f, 4f, 0);
+        AddBridge(bridges, ref bridgeCount, new Vector2(-100f, -470f), new Vector2(100f, -470f), 32f, ElevationBand.LowerBasin, 0f, 4f, 1);
+        AddBridge(bridges, ref bridgeCount, new Vector2(-100f, 470f), new Vector2(100f, 470f), 32f, ElevationBand.LowerBasin, 0f, 4f, 1);
+
+        // 6 Boarding Ramps connecting LowerBasin <-> MidPlateau <-> HighSanctum
+        Span<Vector2> midCenters = stackalloc Vector2[4];
+        int midIdx = 0;
+        for (int s = 0; s < map.ShelfCount && midIdx < 4; s++)
+        {
+            if (map.Shelves[s].Band == ElevationBand.MidPlateau)
+            {
+                Vector2 mc = map.Shelves[s].Center;
+                Vector2 half = map.Shelves[s].HalfExtents;
+                midCenters[midIdx++] = mc;
+                float signY = mc.Y >= 0f ? 1f : -1f;
+                AddRamp(ramps, ref rampCount, new Vector2(mc.X, mc.Y - signY * (half.Y + 40f)), new Vector2(mc.X, mc.Y - signY * (half.Y - 40f)), 36f, ElevationBand.LowerBasin, ElevationBand.MidPlateau, 0f, 14f);
+
+                if ((midIdx & 1) == 1)
+                {
+                    Vector2 hc = new(mc.X, mc.Y + signY * 42f);
+                    AddRamp(ramps, ref rampCount, new Vector2(hc.X, hc.Y - signY * 120f), new Vector2(hc.X, hc.Y - signY * 44f), 34f, ElevationBand.MidPlateau, ElevationBand.HighSanctum, 14f, 28f);
+                }
+            }
+        }
+
+        int vaultAssigned = 0;
+        int nurseryAssigned = 0;
+        for (int p = 0; p < poiCount && midIdx >= 4; p++)
+        {
+            if (pois[p].Kind == PoIKind.GuardedCoreVault)
+            {
+                Vector2 mc = midCenters[vaultAssigned % 2 == 0 ? 0 : 2];
+                float signY = mc.Y >= 0f ? 1f : -1f;
+                pois[p].Center = new Vector2(mc.X, mc.Y + signY * 42f);
+                vaultAssigned++;
+            }
+            else if (pois[p].Kind == PoIKind.HighDensityNursery)
+            {
+                Vector2 mc = midCenters[(nurseryAssigned & 1) == 0 ? 1 : 3];
+                pois[p].Center = mc;
+                nurseryAssigned++;
+            }
+        }
     }
 
     /// <summary>Order-sensitive FNV-1a style hash for determinism checks.</summary>

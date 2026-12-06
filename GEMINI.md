@@ -90,17 +90,15 @@ Before completing any task or claiming code is ready:
 
 ---
 
-## 7. Prompt Authoring Protocol (Model, Effort & Argon Quota Optimization)
+## 7. Prompt Authoring Protocol (Model, Effort & Quota Optimization)
 
-> **Temporary Quota Notice (remove after 2026-11-21 03:13 EST / 6d 7h from 2026-11-14 20:13 EST):** Weekly **Gemini 4 Argon** quota is nearly exhausted until then. Do **not** recommend **Gemini 4 Argon** or **Orchestrator (Argon)** in prompts until the reset; substitute **Claude Opus 4.6** / **Claude Sonnet 4.6** for heavy architectural/sim work and **Gemini 4 Hydrogen** or **Gemini 3.8 Flash** for presentation, CLI, and docs. This note can be deleted once quota resets.
-
-Whenever the user asks you to write, generate, or prepare a prompt for another agent or session, you **MUST** always include **Model** and **Reasoning Effort** recommendations alongside the prompt, and **optimize all prompts to conserve weekly Gemini 4 Argon quota**:
-1. **Current Antigravity Model Lineup Only** (never recommend deprecated models like `Gemini 3.1 Pro`):
-   - **Multi-Step Orchestration / Delegating to Subagents & Workflows:** Recommend **Orchestrator (Argon)** when a task spans multiple subsystems or benefits from an orchestrator delegating mechanical/research steps to lighter subagents while reserving Argon reasoning for high-level coordination.
-   - **Heavy / Architectural / Multi-File C# & Deterministic Sim Tasks:** Recommend **Gemini 4 Argon** (or **Orchestrator (Argon)** / **Claude Opus 4.6** / **Claude Sonnet 4.6**) with **Medium** (default for well-specified specs) or **High** effort.
-   - **Well-Specified C# Implementation / Godot 3D & Shader Wiring / UI & Presentation (`Game/src/`):** Recommend **Gemini 4 Hydrogen** (**Medium** effort) when you want Gemini 4 coding accuracy on C#, Godot 3D nodes, shaders, or HUD updates while conserving heavy **Gemini 4 Argon** quota.
-   - **Fast / Routine Edits / Web Research Subagents / CLI Verification / Docs:** Recommend **Gemini 3.8 Flash** (or **Gemini 4 Hydrogen** / **Gemini 4 Argon** at **Low** effort).
-2. **Argon Quota-Saving Rules for Prompt Design:**
-   - **Split Multi-Phase Tasks:** Whenever a task mixes complex C# architecture/math with mechanical Godot wiring, CLI test runs, or vault documentation updates, split it into **Prompt A (Gemini 4 Argon — Medium)** for the core simulation/math and **Prompt B (Gemini 4 Hydrogen — Medium, or Gemini 3.8 Flash)** for Godot presentation wiring, shaders, HUD, smoke tests, and doc updates.
-   - **Inline Specs & Restrict File Reads:** Never tell an Argon agent to read broad vault docs, dashboards, or `GEMINI.md` (which is already in the system prompt). Inline the exact requirements, formulas, and struct signatures into the prompt and list the exact target files (and line ranges) to read so Turn-1 context tokens stay minimal.
-   - Explain briefly (1–2 sentences) why that model + effort pairing and split protects Argon quota while matching the task's complexity.
+Whenever the user asks you to write, generate, or prepare a prompt for another agent or session, you **MUST** always include **Model** and **Reasoning Effort** recommendations alongside the prompt, and **optimize all prompts to conserve shared Gemini quota**:
+1. **Current Antigravity Model Lineup Only** (never recommend retiring/legacy models):
+   - **Multi-Step Orchestration / Delegating to Subagents & Workflows:** Recommend **Orchestrator (Neon)** (or **Orchestrator (Carbon)** for deep core) when a task spans multiple subsystems or benefits from an orchestrator delegating mechanical/research steps to lighter subagents.
+   - **Heavy / Architectural / Multi-File C# & Deterministic Sim Tasks:** Recommend **Gemini 4 Carbon** or **Gemini 4 Neon** (or **Claude Opus 5.5** / **Claude Sonnet 5.5** from the separate Claude/GPT quota pool when Gemini quota is tight) with **Medium** (default for well-specified specs) or **High** effort.
+   - **Well-Specified C# Implementation / Godot 3D & Shader Wiring / UI & Presentation (`Game/src/`):** Recommend **Gemini 4 Hydrogen** (**Medium** effort) when you want fast coding accuracy on C#, Godot 3D nodes, shaders, or HUD updates while conserving **Gemini 4 Carbon / Neon** quota.
+   - **Fast / Routine Edits / Read-Only Sweeps / CLI Verification / Docs:** Recommend **Gemini 4 Hydrogen** (**Low** or **Medium** effort; fallback **Claude Sonnet 5.5 (`Low`)**).
+2. **Quota-Saving Rules for Prompt Design:**
+   - **Split Multi-Phase Tasks:** Whenever a task mixes complex C# architecture/math with mechanical Godot wiring, CLI test runs, or vault documentation updates, split it into **Prompt A (Gemini 4 Neon / Carbon — Medium/High)** for the core simulation/math and **Prompt B (Gemini 4 Hydrogen — Medium)** for Godot presentation wiring, shaders, HUD, smoke tests, and doc updates.
+   - **Inline Specs & Restrict File Reads:** Never tell an agent to read broad vault docs, dashboards, or `GEMINI.md` (which is already in the system prompt). Inline the exact requirements, formulas, and struct signatures into the prompt and list the exact target files (and line ranges) to read so Turn-1 context tokens stay minimal.
+   - Explain briefly (1–2 sentences) why that model + effort pairing and split protects shared Gemini quota while matching the task's complexity.

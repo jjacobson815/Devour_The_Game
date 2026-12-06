@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode blend_add, depth_draw_never, cull_disabled, unshaded, shadows_disabled, fog_disabled;
+render_mode blend_mix, depth_draw_never, cull_disabled, unshaded, shadows_disabled, fog_disabled;
 
 uniform vec3 disk_primary_color : source_color = vec3(0.10, 0.92, 0.76);
 uniform vec3 disk_secondary_color : source_color = vec3(0.45, 0.98, 0.92);
@@ -71,11 +71,14 @@ float compute_funnel_height(vec2 uv, out float out_well, out float out_crest) {
 	// Raised 3D spiral wave crests matching primary + slow counter-rotating arms
 	float theta = atan(uv.y, uv.x);
 	float log_r = log(max(r, 0.04));
-	float eff_arms = mix(arms, arms + 1.0, step(0.5, boss_mode));
-	float crest_wave = sin(theta * eff_arms + log_r * 8.2 - spin_phase);
+	float is_boss = step(0.5, boss_mode);
+	float eff_arms = mix(arms, 7.0, is_boss);
+	float spiral_arg = theta * eff_arms + log_r * mix(8.2, 5.2, is_boss) - spin_phase * mix(1.0, 1.45, is_boss);
+	float crest_wave = sin(spiral_arg);
+	float seg_ridge = mix(1.0, 0.65 + 0.35 * sin(r * 40.0 - theta * 4.0 - spin_phase * 2.2), is_boss);
 	float counter_crest = sin(theta * (eff_arms + 1.0) - log_r * 10.7 + TIME * 0.095) * 0.35;
 	float crest_mask = smoothstep(inner_r * 0.85, inner_r * 1.65, r) * smoothstep(0.98, 0.24, r);
-	float crest_disp = (crest_wave + counter_crest) * funnel_depth * wave_crest_amp * (1.0 + 0.45 * surge_strength + 0.30 * jet_strength) * crest_mask;
+	float crest_disp = (crest_wave * seg_ridge + counter_crest * (1.0 - 0.5 * is_boss)) * funnel_depth * wave_crest_amp * (1.0 + 0.45 * surge_strength + 0.30 * jet_strength + 0.65 * is_boss) * crest_mask;
 
 	out_well = well;
 	out_crest = crest_wave * crest_mask;
@@ -115,9 +118,46 @@ void fragment() {
 	float r = length(uv);
 	float min_r = max(horizon_radius, 0.04);
 
-	if (r < min_r * 0.68 || r > 1.0) {
+	if (r < min_r * 0.68 && boss_mode < 0.5 || r > 1.0) {
 		ALBEDO = vec3(0.0);
 		ALPHA = 0.0;
+	} else if (boss_mode > 0.5) {
+		float theta = atan(uv.y, uv.x);
+		float log_r = log(max(r, 0.025));
+		float n1 = fbm2(vec2(cos(theta), sin(theta)) * (1.8 + r * 3.5) + vec2(TIME * 0.08, -TIME * 0.06));
+		float swirl_ang = theta + log_r * 3.45 - spin_phase * 1.35 + (n1 - 0.5) * 0.65;
+		float arm_wave = sin(swirl_ang * 7.0);
+		float arm_body = smoothstep(-0.12, 0.72, arm_wave);
+		float arm_crest = pow(max(0.0, arm_wave), 2.6);
+		float crevice = smoothstep(-0.28, 0.38, arm_wave);
+		float seg_wave = 0.34 + 0.66 * pow(0.5 + 0.5 * sin(r * 54.0 - theta * 5.0 - spin_phase * 2.2), 1.8);
+		float outer_taper = smoothstep(0.95, 0.44, r + 0.16 * arm_wave);
+		float vortex_mask = arm_body * outer_taper * smoothstep(0.02, 0.16, r);
+
+		vec3 deep_valley = vec3(0.005, 0.004, 0.026);
+		vec3 emerald_teal = vec3(0.02, 0.42, 0.46);
+		vec3 cyan_ridge = vec3(0.08, 0.80, 0.78);
+		vec3 violet_vein = vec3(0.50, 0.10, 0.92);
+		vec3 magenta_flare = vec3(0.90, 0.22, 0.82);
+		float vein_mix = smoothstep(0.32, 0.88, sin(swirl_ang * 7.0 + 1.85) * 0.5 + 0.5);
+		vec3 arm_col = mix(deep_valley, emerald_teal, crevice * 0.85);
+		arm_col = mix(arm_col, cyan_ridge, arm_crest * seg_wave * 0.92);
+		arm_col = mix(arm_col, violet_vein, vein_mix * 0.74 * (1.0 - r * 0.30));
+		arm_col += magenta_flare * (pow(max(0.0, sin(r * 54.0 - theta * 5.0 - spin_phase * 2.2)), 6.0) * arm_crest * 0.58 + clamp(boss_strain, 0.0, 1.0) * 0.14);
+
+		vec3 N = normalize(NORMAL);
+		if (!FRONT_FACING) N = -N;
+		vec3 V = normalize(VIEW);
+		vec3 L_key = normalize(vec3(-0.52, 0.76, 0.38));
+		vec3 H_key = normalize(L_key + V);
+		float spec = pow(max(dot(N, H_key), 0.0), 56.0);
+		float lit = 0.28 + 0.62 * clamp(dot(N, L_key), 0.0, 1.0);
+
+		float eye_core = exp(-r * r * 205.0);
+		vec3 eye_col = mix(vec3(0.10, 0.72, 0.88), vec3(0.92, 1.02, 1.12), eye_core);
+		vec3 emitted = arm_col * vortex_mask * lit * 0.78 + vec3(0.50, 0.94, 0.98) * spec * vortex_mask * 0.35 + eye_col * eye_core * 1.05;
+		ALBEDO = emitted;
+		ALPHA = clamp(max(vortex_mask * 0.96, eye_core * 0.98), 0.0, 0.98);
 	} else {
 		float theta = atan(uv.y, uv.x);
 		float r_norm = clamp((r - min_r) / max(1.0 - min_r, 0.001), 0.0, 1.0);

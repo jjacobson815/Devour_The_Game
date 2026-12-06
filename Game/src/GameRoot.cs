@@ -26,7 +26,7 @@ public partial class GameRoot : Node3D
     [Export] public Archetype PlayerArchetype = Archetype.KerrVortex;
     [Export] public bool AllowRivalMovement = true;
     [Export] public bool DraftSlowMoInSinglePlayer = false;
-    [Export] public Vector3 CameraAnglesDeg = new(-40f, 45f, 0f);
+    [Export] public Vector3 CameraAnglesDeg = new(-58f, 0f, 0f);
     [Export] public float CameraFov = 35f;
     [Export] public Camera3D? CameraNode { get; set; }
     [Export] public ArenaView? ArenaNode { get; set; }
@@ -61,6 +61,9 @@ public partial class GameRoot : Node3D
     private int _moveTargetTier = -1;
     private bool _smoke;
     private int _smokeTicks;
+    private bool _showcaseCamOverride;
+    private Vector3 _showcaseFocus;
+    private float _showcaseCamDistance = 560f;
     private long _gcStart;
 
     private const double TutorialFreezeDurationSeconds = 7.5;
@@ -374,7 +377,7 @@ public partial class GameRoot : Node3D
         // Let initial scene, MultiMeshBridge, and shaders warm up
         await WaitFramesAsync(15);
 
-        // Checkpoint 1: Initial Tier 1 Spawn, Depth Grid, Accretion Disk & HUD Overlay
+        // Checkpoint 1: Initial Tier 1 Spawn (now with Abyssal-Indigo Void, 3D Cores & Chamfered HUD)
         await CaptureViewportPngAsync(Path.Combine(outDir, "step-01-tier1-initial-spawn.png"));
 
         // Checkpoint 2: 120 sim ticks (2 s at 60 Hz) of matter pull & lensing + active skill flares
@@ -398,20 +401,176 @@ public partial class GameRoot : Node3D
         await WaitFramesAsync(5);
         await CaptureViewportPngAsync(Path.Combine(outDir, "step-04-tier-ascension-parallax.png"));
 
-        // Checkpoint 5: Stellar/Galactic duel showcase (Player vs VoidSeeker + gas giants + combat text)
-        SetupTierPreview(4, dualDuel: true, spawnPopups: false);
-        await WaitPhysicsTicksAsync(18);
-        _hud.ClearNotification();
-        _hud.ClearCombatText();
-        _hud.PushSystemLog($"[System] SingularityPrime has reached {HudOverlay.TierClassTitle(4)}!", new Color(0.86f, 0.94f, 1.0f));
-        _hud.PushSystemLog("VoidSeeker: Get away from my star system!", new Color(0.45f, 0.85f, 1.0f));
-        _hud.PushSystemLog("[System] Collapse imminent in Sector 4", new Color(1.0f, 0.36f, 0.30f));
-        SpawnPreviewCombatPopups();
-        await WaitFramesAsync(3);
+        // Checkpoint 5 + 3-Frame Showcase Motion Burst matching @ideal.jpg
+        SetupShowcaseBattle();
+        await WaitFramesAsync(4);
+        await CaptureViewportPngAsync(Path.Combine(outDir, "showcase-frame-01.png"));
+        await WaitPhysicsTicksAsync(6);
+        await WaitFramesAsync(2);
+        await CaptureViewportPngAsync(Path.Combine(outDir, "showcase-frame-02.png"));
+        await WaitPhysicsTicksAsync(6);
+        await WaitFramesAsync(2);
+        await CaptureViewportPngAsync(Path.Combine(outDir, "showcase-frame-03.png"));
         await CaptureViewportPngAsync(Path.Combine(outDir, "step-05-tier3-to-tier5-galactic-climax.png"));
+        _showcaseCamOverride = false;
 
-        GD.Print("[DocsCapture] All 5 onboarding screenshots captured. Exiting.");
+        GD.Print("[DocsCapture] All onboarding & showcase screenshots captured. Exiting.");
         GetTree().Quit(0);
+    }
+
+    private void SetupShowcaseBattle()
+    {
+        if (_host == null || _host.Singularities.Count <= PlayerId) return;
+        const int targetTier = 3;
+        var player = _host.Singularities[PlayerId];
+        player.TierIndex = targetTier;
+        player.Log10Mass = ScaleTiers.FloorLog10Mass(targetTier) + 0.55 * ScaleTiers.DecadesPerTier;
+        player.Level = 28;
+        player.MutationMask |= (1u << 14) | (1u << 15); // Nucleus Shear + Graviton Burst
+        player.RecomputeMods();
+        player.SurgeTicks = 0;
+        player.JetTicks = 0;
+        player.RecomputeStats();
+
+        var coreAlphaPos = new System.Numerics.Vector2(-205f, 16f);
+        _host.Place(PlayerId, targetTier, coreAlphaPos);
+        var (arena, pIdx) = _host.SlotOf(PlayerId);
+        player.ToAttractor(ref arena.World.Attractors[pIdx]);
+        arena.World.Attractors[pIdx].Velocity = new System.Numerics.Vector2(18f, -12f);
+
+        if (_host.Singularities.Count > 1)
+        {
+            var partner = _host.Singularities[1];
+            partner.Alive = true;
+            partner.TierIndex = targetTier;
+            partner.Log10Mass = ScaleTiers.FloorLog10Mass(targetTier) + 0.42 * ScaleTiers.DecadesPerTier;
+            partner.Level = 24;
+            partner.RecomputeStats();
+            var p2Pos = new System.Numerics.Vector2(225f, -42f);
+            _host.Place(1, targetTier, p2Pos);
+            var (p2Arena, p2Idx) = _host.SlotOf(1);
+            partner.ToAttractor(ref p2Arena.World.Attractors[p2Idx]);
+            p2Arena.World.Attractors[p2Idx].Velocity = new System.Numerics.Vector2(120f, -145f);
+        }
+
+        // Disable extra AI rivals in showcase so framing stays pure (Core_Alpha, Sovereign, P2: Orbit_Nexus)
+        for (int i = 2; i < _host.Singularities.Count; i++)
+        {
+            _host.Singularities[i].Alive = false;
+            var (ra, ri) = _host.SlotOf(i);
+            ra.World.Attractors[ri].Active = 0;
+        }
+        _host.AllowRivalMovement = false;
+
+        // Place Abyssal Bio-Sovereign dead-center at ~48% integrity (Micro-Implosion active)
+        int bossIdx = -1;
+        for (int bi = 0; bi < arena.World.BodyCount; bi++)
+        {
+            if (arena.World.Bodies[bi].Alive != 0 && arena.World.Bodies[bi].Class == BodyClass.Apex)
+            {
+                bossIdx = bi;
+                break;
+            }
+        }
+        if (bossIdx >= 0)
+        {
+            ref var boss = ref arena.World.Bodies[bossIdx];
+            boss.VisualType = CosmicVisual.BinaryPulsarDreadnought;
+            boss.Position = System.Numerics.Vector2.Zero;
+            boss.Velocity = System.Numerics.Vector2.Zero;
+            boss.Mass = 115f;
+        }
+        arena.SetSovereignShowcaseState(0.48f);
+
+        // Remove distracting terrain walls right in the center arena so the void & arcs read clearly
+        for (int w = 0; w < arena.World.WallCount; w++)
+        {
+            arena.World.Walls[w].Broken = 1;
+        }
+        arena.World.Topology?.SyncBrokenWalls(System.MemoryExtensions.AsSpan(arena.World.Walls, 0, arena.World.WallCount));
+
+        // Add active LensingWell + AnnihilationPoint (4.2G Shift Gravity Chasm) + curved Graviton Burst bolts
+        arena.World.AddLensingWell(new LensingWell
+        {
+            Position = new System.Numerics.Vector2(0f, 0f),
+            Radius = 260f,
+            CurvatureStrength = 6.0f,
+            OwnerId = (byte)pIdx,
+            TicksRemaining = 180,
+        });
+        arena.World.AddAnnihilationPoint(new AnnihilationPoint
+        {
+            Position = new System.Numerics.Vector2(138f, 102f),
+            GravityShiftG = 4.2f,
+            Radius = 180f,
+            AttractorA = 0,
+            AttractorB = 1,
+            TicksRemaining = 180,
+        });
+
+        // Spawn 4 Graviton Burst ballistic comet projectiles curving cleanly from Core_Alpha into the Sovereign
+        int nextBolt = 1;
+        System.Numerics.Vector2[] boltStarts =
+        {
+            new(-132f, -26f),
+            new(-102f, -14f),
+            new(-76f, -6f),
+            new(-36f, 118f),
+        };
+        System.Numerics.Vector2[] boltVels =
+        {
+            new(260f, -45f),
+            new(265f, -55f),
+            new(255f, -68f),
+            new(250f, -72f),
+        };
+        for (int k = 0; k < 4; k++)
+        {
+            var pos = boltStarts[k];
+            var vel = boltVels[k];
+            for (int bi = nextBolt; bi < arena.World.BodyCount; bi++)
+            {
+                ref var b = ref arena.World.Bodies[bi];
+                if (b.Class == BodyClass.Sub && b.Alive != 0)
+                {
+                    b.Class = BodyClass.Ballistic;
+                    b.OrbitState = 2;
+                    b.Anchor = pIdx;
+                    b.ArmorPlates = 1;
+                    b.Strain = 2.0f;
+                    b.Position = pos;
+                    b.Velocity = vel;
+                    nextBolt = bi + 1;
+                    break;
+                }
+            }
+        }
+
+        // Step 1 tick so ShearLines & SovereignSubScaleMode update immediately
+        arena.Step();
+        if (bossIdx >= 0)
+        {
+            ref var postBoss = ref arena.World.Bodies[bossIdx];
+            postBoss.Position = System.Numerics.Vector2.Zero;
+        }
+        arena.SetSovereignShowcaseState(0.48f);
+
+        _showcaseCamOverride = true;
+        _showcaseFocus = Vector3.Zero;
+        _showcaseCamDistance = 560f;
+        _cam.RotationDegrees = new Vector3(-58f, 0f, 0f);
+        _cam.GlobalPosition = _showcaseFocus + _cam.GlobalBasis.Z * _showcaseCamDistance;
+
+        _arena.Capture();
+        _hud.ClearNotification();
+        _hud.ClearCombatText(2.5);
+
+        // Stage exact signature telemetry popups matching @ideal.jpg placement
+        _hud.SpawnTelemetryPopup(new System.Numerics.Vector2(34f, -118f), "14,240 MAS", new Color(1.0f, 0.94f, 0.72f), "CRIT", new Color(1.0f, 0.48f, 0.14f), 19, 27, 4.0f);
+        _hud.SpawnTelemetryPopup(new System.Numerics.Vector2(108f, 12f), "", Colors.White, "CRIT", new Color(1.0f, 0.48f, 0.14f), 16, 24, 4.0f);
+        _hud.SpawnTelemetryPopup(new System.Numerics.Vector2(126f, -54f), "4.2G", new Color(0.86f, 0.96f, 1.0f), "Shift", new Color(0.96f, 0.82f, 0.56f), 16, 15, 4.0f);
+        _hud.SpawnTelemetryPopup(new System.Numerics.Vector2(48f, 52f), "4.2G", new Color(0.86f, 0.96f, 1.0f), "Shift", new Color(0.96f, 0.82f, 0.56f), 16, 15, 4.0f);
+        _hud.SpawnTelemetryPopup(new System.Numerics.Vector2(96f, 134f), "4.2G", new Color(0.86f, 0.96f, 1.0f), "Shift", new Color(0.96f, 0.82f, 0.56f), 16, 15, 4.0f);
     }
 
     private async Task CaptureViewportPngAsync(string fullPath)
@@ -925,7 +1084,14 @@ public partial class GameRoot : Node3D
             float amp = _shakeTrauma * _shakeTrauma * (s.Stats.Radius * 1.4f + 5f);
             shakeOff = _cam.GlobalBasis.X * (Mathf.Sin(t * 2.3f) * amp) + _cam.GlobalBasis.Y * (Mathf.Cos(t * 3.1f) * amp);
         }
-        _cam.GlobalPosition = focus + _cam.GlobalBasis.Z * _camDistance + shakeOff;
+        if (_showcaseCamOverride)
+        {
+            _cam.GlobalPosition = _showcaseFocus + _cam.GlobalBasis.Z * _showcaseCamDistance;
+        }
+        else
+        {
+            _cam.GlobalPosition = focus + _cam.GlobalBasis.Z * _camDistance + shakeOff;
+        }
         if (IsTutorialFrozen)
         {
             _tutorialFreezeRemainingSeconds -= delta;

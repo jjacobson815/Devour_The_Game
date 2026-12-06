@@ -148,28 +148,29 @@ public sealed class RivalBrain
     private void DecideFlee(GravityWorld world, in Attractor me, int threat, float threatD, ref InputCmd cmd)
     {
         Vector2 away = me.Position - world.Attractors[threat].Position;
-        Vector2 move = Norm(away);
+        Vector2 rawDir = Norm(away);
+        Vector2 move = ApplyElevationFeelers(world, in me, rawDir);
         if (threatD < 220f && _self.Cooldowns[0] == 0) cmd.Buttons |= InputCmd.BtnMobility;
         else if (threatD < 300f && _self.Cooldowns[2] == 0) cmd.Buttons |= InputCmd.BtnOffensive; // slingshot off the well
-        cmd.Move = move; cmd.Aim = move;
+        cmd.Move = move; cmd.Aim = rawDir;
     }
 
     private void DecideHunt(GravityWorld world, in Attractor me, int prey, float preyD, ref InputCmd cmd)
     {
-        Vector2 to = world.Attractors[prey].Position - me.Position;
-        Vector2 move = Norm(to);
+        Vector2 preyPos = world.Attractors[prey].Position;
+        Vector2 move = SteerWithElevation(world, in me, preyPos);
         if (preyD < 280f && _self.Cooldowns[2] == 0) cmd.Buttons |= InputCmd.BtnOffensive;
         if (preyD < 200f && _self.Cooldowns[1] == 0) cmd.Buttons |= InputCmd.BtnPrimary;
-        cmd.Move = move; cmd.Aim = move;
+        cmd.Move = move; cmd.Aim = Norm(preyPos - me.Position);
     }
 
     private void DecideApexContest(GravityWorld world, in Attractor me, int apexIdx, ref InputCmd cmd)
     {
         ref var b = ref world.Bodies[apexIdx];
-        Vector2 move = Norm(b.Position - me.Position);
+        Vector2 move = SteerWithElevation(world, in me, b.Position);
         if (_self.Cooldowns[3] == 0) cmd.Buttons |= InputCmd.BtnUltimate;
         if (_self.Cooldowns[1] == 0) cmd.Buttons |= InputCmd.BtnPrimary;
-        cmd.Move = move; cmd.Aim = move;
+        cmd.Move = move; cmd.Aim = Norm(b.Position - me.Position);
     }
 
     private void DecideFarm(Arena arena, GravityWorld world, in Attractor me, ref InputCmd cmd)
@@ -207,12 +208,12 @@ public sealed class RivalBrain
             }
             if (_stuckCount >= 3 || (near == 0 && (Vector2.DistanceSquared(_wander, me.Position) < 400f || _rng.NextFloat() < 0.1f)))
             {
-                _wander = new Vector2(_rng.Range(-900, 900), _rng.Range(-900, 900));
+                _wander = PickWalkableWander(world);
                 _stuckCount = 0;
             }
             _lastNear = near; _lastBig = big;
         }
-        Vector2 move = Norm(_wander - me.Position);
+        Vector2 move = SteerWithElevation(world, in me, _wander);
         if (_hasBossAvoid)
         {
             // Flee & out-orbit around Mitotic Leviathan pseudopodia engulfment reach
@@ -222,12 +223,185 @@ public sealed class RivalBrain
             {
                 Vector2 radial = away / awayLen;
                 Vector2 tangent = new(-radial.Y, radial.X);
-                move = Norm(move * 0.25f + radial * 0.65f + tangent * 0.75f);
+                move = ApplyElevationFeelers(world, in me, Norm(move * 0.25f + radial * 0.65f + tangent * 0.75f));
             }
         }
         if (_lastNear >= 12 && _self.Cooldowns[1] == 0) cmd.Buttons |= InputCmd.BtnPrimary;
         if (_lastBig > 0 && _self.Progress > 0.6f && _self.Cooldowns[3] == 0) cmd.Buttons |= InputCmd.BtnUltimate;
         cmd.Move = move; cmd.Aim = move;
+    }
+
+    private Vector2 PickWalkableWander(GravityWorld world)
+    {
+        var topo = world.Topology;
+        Vector2 pick = new(_rng.Range(-900, 900), _rng.Range(-900, 900));
+        if (topo == null) return pick;
+        var grid = topo.Elevation;
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            grid.GetBand(pick, out var flags);
+            if ((flags & CellWalkFlags.Walkable) != 0 && (flags & CellWalkFlags.ChasmVoid) == 0)
+                return pick;
+            pick = new Vector2(_rng.Range(-900, 900), _rng.Range(-900, 900));
+        }
+        return Vector2.Zero;
+    }
+
+    /// <summary>
+    /// Zero-allocation elevation-aware navigation: routes via the nearest connecting TerrainRamp or TerrainBridge
+    /// when target is on a different ElevationBand or across a ChasmVoid, then applies cliff/chasm feelers.
+    /// </summary>
+    private static Vector2 SteerWithElevation(GravityWorld world, in Attractor me, Vector2 target)
+    {
+        var topo = world.Topology;
+        if (topo == null) return Norm(target - me.Position);
+
+        var grid = topo.Elevation;
+        var myBand = grid.GetBand(me.Position, out var myFlags);
+        var targetBand = grid.GetBand(target, out var targetFlags);
+
+        Vector2 waypoint = target;
+
+        if ((targetFlags & CellWalkFlags.Walkable) != 0 && myBand != targetBand)
+        {
+            int dirStep = targetBand > myBand ? 1 : -1;
+            ElevationBand nextBand = (ElevationBand)((int)myBand + dirStep);
+
+            float bestScore = float.MaxValue;
+            bool foundRamp = false;
+            Vector2 rampWaypoint = target;
+
+            for (int i = 0; i < topo.RampCount; i++)
+            {
+                ref readonly var r = ref topo.Ramps[i];
+                Vector2 entry, exit;
+                if (dirStep > 0 && r.LowBand == myBand && r.HighBand == nextBand)
+                {
+                    entry = r.Start;
+                    exit = r.End;
+                }
+                else if (dirStep < 0 && r.HighBand == myBand && r.LowBand == nextBand)
+                {
+                    entry = r.End;
+                    exit = r.Start;
+                }
+                else
+                {
+                    continue;
+                }
+
+                float dEntry = Vector2.Distance(me.Position, entry);
+                float dExit = Vector2.Distance(exit, target);
+                float score = dEntry + dExit;
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    foundRamp = true;
+                    // If already on the ramp or very close to the entry foot, steer directly to the exit top
+                    rampWaypoint = ((myFlags & CellWalkFlags.Ramp) != 0 || dEntry < MathF.Max(r.HalfWidth, 28f)) ? exit : entry;
+                }
+            }
+
+            if (foundRamp)
+            {
+                waypoint = rampWaypoint;
+            }
+        }
+        else if (SegmentCrossesChasm(grid, me.Position, target))
+        {
+            float bestScore = float.MaxValue;
+            bool foundBridge = false;
+            Vector2 bridgeWaypoint = target;
+
+            for (int i = 0; i < topo.BridgeCount; i++)
+            {
+                ref readonly var br = ref topo.Bridges[i];
+                if (br.Broken != 0) continue;
+                if (br.DeckBand != myBand && (myFlags & CellWalkFlags.Bridge) == 0) continue;
+
+                float dStart = Vector2.Distance(me.Position, br.Start);
+                float dEnd = Vector2.Distance(me.Position, br.End);
+                Vector2 entry, exit;
+                float dEntry;
+                if (dStart <= dEnd)
+                {
+                    entry = br.Start;
+                    exit = br.End;
+                    dEntry = dStart;
+                }
+                else
+                {
+                    entry = br.End;
+                    exit = br.Start;
+                    dEntry = dEnd;
+                }
+
+                float score = dEntry + Vector2.Distance(exit, target);
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    foundBridge = true;
+                    bridgeWaypoint = ((myFlags & CellWalkFlags.Bridge) != 0 || dEntry < MathF.Max(br.HalfWidth, 28f)) ? exit : entry;
+                }
+            }
+
+            if (foundBridge)
+            {
+                waypoint = bridgeWaypoint;
+            }
+        }
+
+        Vector2 desiredDir = Norm(waypoint - me.Position);
+        return ApplyElevationFeelers(world, in me, desiredDir);
+    }
+
+    private static bool SegmentCrossesChasm(ElevationGrid grid, Vector2 a, Vector2 b)
+    {
+        Vector2 ab = b - a;
+        if (ab.LengthSquared() < 16f) return false;
+        for (int s = 1; s <= 5; s++)
+        {
+            Vector2 p = a + ab * (s * (1f / 6f));
+            grid.GetBand(p, out var flags);
+            if ((flags & CellWalkFlags.ChasmVoid) != 0 && (flags & CellWalkFlags.Bridge) == 0)
+                return true;
+        }
+        return false;
+    }
+
+    private static readonly float[] FeelerAngles = { 0.61f, -0.61f, 1.22f, -1.22f, 2.0f, -2.0f };
+
+    private static Vector2 ApplyElevationFeelers(GravityWorld world, in Attractor me, Vector2 desiredDir)
+    {
+        var topo = world.Topology;
+        if (topo == null || desiredDir.LengthSquared() < 1e-6f) return desiredDir;
+
+        var grid = topo.Elevation;
+        float probeDist = MathF.Max(me.HorizonRadius + 20f, 32f);
+        if (grid.CanTraverseStep(me.Position, me.Position + desiredDir * probeDist, me.HorizonRadius, out var hitNormal, out _))
+            return desiredDir;
+
+        // Try wall-slide tangent along cliffNormal first, then angled feelers (+/-35, +/-70, +/-115 deg)
+        Vector2 tLeft = new(-hitNormal.Y, hitNormal.X);
+        Vector2 tRight = -tLeft;
+        Vector2 bestTangent = Vector2.Dot(tLeft, desiredDir) >= Vector2.Dot(tRight, desiredDir) ? tLeft : tRight;
+        Vector2 altTangent = -bestTangent;
+
+        if (grid.CanTraverseStep(me.Position, me.Position + bestTangent * probeDist, me.HorizonRadius, out _, out _))
+            return bestTangent;
+        if (grid.CanTraverseStep(me.Position, me.Position + altTangent * probeDist, me.HorizonRadius, out _, out _))
+            return altTangent;
+
+        for (int i = 0; i < FeelerAngles.Length; i++)
+        {
+            float c = MathF.Cos(FeelerAngles[i]);
+            float s = MathF.Sin(FeelerAngles[i]);
+            Vector2 ray = new(desiredDir.X * c - desiredDir.Y * s, desiredDir.X * s + desiredDir.Y * c);
+            if (grid.CanTraverseStep(me.Position, me.Position + ray * probeDist, me.HorizonRadius, out _, out _))
+                return ray;
+        }
+
+        return hitNormal.LengthSquared() > 1e-4f ? hitNormal : desiredDir;
     }
 
     private int _lastNear, _lastBig;

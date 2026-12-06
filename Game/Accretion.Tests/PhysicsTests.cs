@@ -802,4 +802,199 @@ public class PhysicsTests
         Assert.True(w.Bodies[1].Strain < s1, "Rotifer strain should decay when outside InfluenceRadius");
         Assert.True(w.Bodies[2].Strain < s2, "Ciliate strain should decay when outside InfluenceRadius");
     }
+
+    [Fact]
+    public void TidalShearing_BetweenTwoOrbitingSingularities_StripsBossMassResistanceAndWhipsDebris()
+    {
+        using var w = new GravityWorld(3, 501UL, capacity: 32) { Mode = IntegratorMode.Sequential };
+        var boss = new SpawnEntity
+        {
+            EntityId = TierSpawner.MakeId(3, 0),
+            Class = MatterClass.Apex,
+            VisualType = CosmicVisual.BinaryPulsarDreadnought,
+            Position = Vector2.Zero,
+            Velocity = Vector2.Zero,
+            MassResistance = 40f,
+            RelativeMass = 50f,
+            AnchorIndex = -1,
+        };
+        var debris = new SpawnEntity
+        {
+            EntityId = TierSpawner.MakeId(3, 1),
+            Class = MatterClass.SubThreshold,
+            VisualType = CosmicVisual.OrbitalDebris,
+            Position = new Vector2(80f, 5f),
+            Velocity = Vector2.Zero,
+            MassResistance = 0.2f,
+            RelativeMass = 0.5f,
+            AnchorIndex = -1,
+        };
+        w.LoadSpawn(new[] { boss, debris });
+        w.Bodies[1].Class = BodyClass.Debris;
+
+        var coreAlpha = Player(new Vector2(-240f, 0f));
+        coreAlpha.AbilityFlags = Attractor.FlagNucleusShear;
+        coreAlpha.InfluenceRadius = 60f; // avoid directly pulling debris
+        var orbitNexus = Player(new Vector2(240f, 0f));
+        orbitNexus.InfluenceRadius = 60f;
+        w.AddAttractor(coreAlpha);
+        w.AddAttractor(orbitNexus);
+
+        float initialRes = w.Bodies[0].MassResistance;
+        bool sawCrit = false;
+        for (int t = 0; t < 30; t++)
+        {
+            w.Step();
+            for (int e = 0; e < w.EventCount; e++)
+            {
+                if (w.Events[e].Kind == PhysEventKind.TidalShearCrit && w.Events[e].Value >= 14240f)
+                    sawCrit = true;
+            }
+        }
+
+        Assert.True(w.ShearLineCount > 0, "Expected active TidalShearSegment between bracketing attractors");
+        Assert.True(w.Bodies[0].MassResistance < initialRes, $"Expected boss MassResistance stripped below {initialRes}, got {w.Bodies[0].MassResistance}");
+        Assert.True(sawCrit, "Expected TidalShearCrit event with 14,240 MAS flag");
+        Assert.True(w.Bodies[1].Velocity.X > 20f, $"Expected debris whipped along shear vector (+X), got {w.Bodies[1].Velocity}");
+    }
+
+    [Fact]
+    public void SovereignBoss_CrossingIntegrityThreshold_TriggersScaleRebasePhaseShift()
+    {
+        var host = new Accretion.Core.Sim.SimHost(602UL, 128) { Mode = IntegratorMode.Sequential };
+        var p0 = host.AddSingularity(Archetype.SchwarzschildMaw, false, 3, new Vector2(-250f, 0f));
+        var arena = host.GetArena(3);
+
+        // Locate Sovereign/Apex boss at index 0
+        int bossIdx = -1;
+        for (int i = 0; i < arena.World.BodyCount; i++)
+        {
+            if (arena.World.Bodies[i].Alive != 0 && arena.World.Bodies[i].Class == BodyClass.Apex)
+            {
+                bossIdx = i;
+                break;
+            }
+        }
+        Assert.True(bossIdx >= 0, "Expected an Apex Sovereign body in Tier 3 arena");
+
+        // Warm up initial state
+        host.Step();
+        Assert.Equal(0, arena.SovereignSubScaleMode);
+
+        // Whittle boss resistance past 70% integrity threshold -> Micro-Implosion (Mode 1)
+        arena.World.Bodies[bossIdx].MassResistance *= 0.65f;
+        host.Step();
+        Assert.Equal(1, arena.SovereignSubScaleMode);
+        Assert.True(arena.PhaseShiftTicks > 0);
+        Assert.True(arena.ActiveGShift >= 4.2f - 1e-3f);
+        Assert.Equal(1, host.SovereignSubScaleMode);
+
+        // Verify 3 BioticGenerator weak-point bodies spawned
+        int genCount = 0;
+        for (int i = 0; i < arena.World.BodyCount; i++)
+        {
+            if (arena.World.Bodies[i].Alive != 0 && arena.World.Bodies[i].VisualType == BioVisual.BioticGenerator)
+                genCount++;
+        }
+        Assert.Equal(3, genCount);
+
+        // Whittle boss resistance past 35% integrity threshold -> Macro-Burst (Mode 2)
+        arena.World.Bodies[bossIdx].MassResistance *= 0.45f;
+        host.Step();
+        Assert.Equal(2, arena.SovereignSubScaleMode);
+        Assert.Equal(600, arena.PhaseShiftTicks);
+    }
+
+    [Fact]
+    public void LensingWell_CurvedDeflection_BendsIncomingProjectileTrajectory()
+    {
+        using var w = new GravityWorld(3, 703UL, capacity: 16) { Mode = IntegratorMode.Sequential };
+        var proj = new SpawnEntity
+        {
+            EntityId = TierSpawner.MakeId(3, 1),
+            Class = MatterClass.SubThreshold,
+            Position = new Vector2(-120f, 40f),
+            Velocity = new Vector2(360f, 0f),
+            MassResistance = 0.2f,
+            RelativeMass = 1.0f,
+            AnchorIndex = 0, // Owned by attractor 0
+        };
+        w.LoadSpawn(new[] { proj });
+        w.Bodies[0].Class = BodyClass.Ballistic;
+        w.Bodies[0].OrbitState = 2;
+        w.Bodies[0].Strain = 2.0f;
+
+        w.AddLensingWell(new LensingWell
+        {
+            Position = new Vector2(0f, 0f),
+            Radius = 220f,
+            CurvatureStrength = 6.0f,
+            OwnerId = 0,
+            TicksRemaining = 60,
+        });
+
+        for (int t = 0; t < 15; t++) w.Step();
+
+        // Friendly bolt curves toward the well center (-Y direction from Y=+40)
+        Assert.True(w.Bodies[0].Velocity.Y < -30f, $"Expected projectile trajectory bent toward well (-Y), got {w.Bodies[0].Velocity}");
+        Assert.True((w.Bodies[0].ArmorPlates & 1) != 0, "Expected lensed flag set on ballistic projectile");
+    }
+
+    [Fact]
+    public void MutationInterference_CrossingOrbitalTrails_SpawnsResonanceGravityChasm()
+    {
+        using var w = new GravityWorld(3, 804UL, capacity: 32) { Mode = IntegratorMode.Sequential };
+        w.LoadSpawn(Array.Empty<SpawnEntity>());
+
+        var a0 = Player(new Vector2(-40f, 0f));
+        a0.AbilityFlags = Attractor.FlagGravitonBurst;
+        a0.Velocity = new Vector2(180f, 0f);
+        var a1 = Player(new Vector2(0f, -40f));
+        a1.Velocity = new Vector2(0f, 180f);
+        w.AddAttractor(a0);
+        w.AddAttractor(a1);
+
+        // Move a0 horizontally across (0,0) and a1 vertically across (0,0) so their trails intersect
+        bool sawGravityShift = false;
+        for (int t = 0; t < 40; t++)
+        {
+            w.Step();
+            for (int e = 0; e < w.EventCount; e++)
+            {
+                if (w.Events[e].Kind == PhysEventKind.GravityShift && MathF.Abs(w.Events[e].Value - 4.2f) < 0.01f)
+                    sawGravityShift = true;
+            }
+            if (w.AnnihilationPointCount > 0 && sawGravityShift) break;
+        }
+
+        Assert.True(w.AnnihilationPointCount > 0, "Expected crossing orbital trails to spawn an AnnihilationPoint");
+        Assert.True(w.AnnihilationPoints[0].GravityShiftG >= 4.2f - 1e-3f);
+        Assert.True(sawGravityShift, "Expected GravityShift (4.2G Shift) telemetry event");
+    }
+
+    [Fact]
+    public void NucleusShear_And_GravitonBurst_Register_WithCompoundStats()
+    {
+        var shear = Defs.Mutations.FirstOrDefault(m => m.Name == "Nucleus Shear");
+        var burst = Defs.Mutations.FirstOrDefault(m => m.Name == "Graviton Burst");
+        Assert.NotNull(shear);
+        Assert.NotNull(burst);
+
+        var s = new Singularity(0, Archetype.KerrVortex, false, 42UL);
+        s.RecomputeStats();
+        float basePull = s.Stats.PullStrength;
+        float baseInf = s.Stats.InfluenceRadius;
+
+        s.MutationMask = (1u << shear.Id) | (1u << burst.Id);
+        s.RecomputeMods();
+        s.RecomputeStats();
+
+        Assert.Equal(basePull * (1f + shear.Mods.PullInc), s.Stats.PullStrength, 5f);
+        Assert.Equal(baseInf * (1f + burst.Mods.InfluenceInc), s.Stats.InfluenceRadius, 0.5f);
+
+        Attractor at = default;
+        s.ToAttractor(ref at);
+        Assert.True((at.AbilityFlags & Attractor.FlagNucleusShear) != 0);
+        Assert.True((at.AbilityFlags & Attractor.FlagGravitonBurst) != 0);
+    }
 }

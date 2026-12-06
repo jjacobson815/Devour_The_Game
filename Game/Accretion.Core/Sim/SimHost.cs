@@ -54,6 +54,9 @@ public sealed class SimHost
     public MatchOutcome Outcome = MatchOutcome.Ongoing;
     public bool ClimaxActive;
     public bool TutorialLeashMode;
+    public byte SovereignSubScaleMode;
+    public ushort PhaseShiftTicks;
+    public float ActiveGShift;
     public ILog? Logger;
     public int RejectedPackets;
     private bool _allowRivalMovement = true;
@@ -233,6 +236,13 @@ public sealed class SimHost
             CollectEvents(a);
         }
 
+        if (Singularities.Count > 0 && Arenas[Singularities[0].TierIndex] is { } pArena)
+        {
+            SovereignSubScaleMode = pArena.SovereignSubScaleMode;
+            PhaseShiftTicks = pArena.PhaseShiftTicks;
+            ActiveGShift = pArena.ActiveGShift;
+        }
+
         if (TutorialLeashMode && Singularities.Count > 1)
         {
             var p0 = Singularities[0];
@@ -361,11 +371,15 @@ public sealed class SimHost
                 : new Vector2(MathF.Cos(id * 1.570796f), MathF.Sin(id * 1.570796f));
             pos = dir * 420f;
         }
+        else if (newTier == 3 && pos.LengthSquared() < 220f * 220f)
+        {
+            Vector2 dir = pos.LengthSquared() > 1e-4f
+                ? Vector2.Normalize(pos)
+                : new Vector2(MathF.Cos(id * 1.570796f), MathF.Sin(id * 1.570796f));
+            pos = dir * 240f;
+        }
         old.Detach(idx);
-        s.SurgeTicks = 0;
-        s.JetTicks = 0;
-        s.AtpSurgeTicks = 0;
-        s.CarapaceTicks = 0;
+        s.ResetTierLocalTimers();
         s.ApexConsumedInTier = false;
         s.StabilizationTicks = 0;
         double newFloor = ScaleTiers.FloorLog10Mass(newTier);

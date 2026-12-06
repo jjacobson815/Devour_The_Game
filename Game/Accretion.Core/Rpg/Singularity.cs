@@ -30,6 +30,8 @@ public sealed class Singularity
     public readonly int[] Attrs = new int[5];
     public readonly int[] Cooldowns = new int[Defs.SkillSlots];
     public int SurgeTicks, JetTicks, AtpSurgeTicks, CarapaceTicks;
+    public int FluxShieldTicks, OverchargeSurgeTicks, CapacitorCount;
+    public int DashTicks, ParalysisTicks, ParalysisImmunityTicks;
     public int IsolationTicks;
     public ushort PrevButtons;
     public int PhaseParryTicks;
@@ -60,11 +62,43 @@ public sealed class Singularity
     private bool _lastJetActive;
     private bool _lastAtpActive;
     private bool _lastCarapaceActive;
+    private bool _lastFluxActive;
+    private bool _lastOverchargeActive;
+    private bool _lastParalysisActive;
     private bool _lastDestabActive;
 
     public void ApplyCarapaceBuff(int ticks)
     {
         CarapaceTicks = ticks;
+        _statsDirty = true;
+    }
+
+    public void ApplyFluxShieldBuff(int ticks)
+    {
+        FluxShieldTicks = ticks;
+        _statsDirty = true;
+    }
+
+    public void ApplyOverchargeSurgeBuff(int ticks)
+    {
+        OverchargeSurgeTicks = ticks;
+        _statsDirty = true;
+    }
+
+    public void ResetTierLocalTimers()
+    {
+        SurgeTicks = 0;
+        JetTicks = 0;
+        AtpSurgeTicks = 0;
+        CarapaceTicks = 0;
+        FluxShieldTicks = 0;
+        OverchargeSurgeTicks = 0;
+        CapacitorCount = 0;
+        DashTicks = 0;
+        ParalysisTicks = 0;
+        ParalysisImmunityTicks = 0;
+        PhaseParryTicks = 0;
+        DestabilizedTicks = 0;
         _statsDirty = true;
     }
 
@@ -124,8 +158,11 @@ public sealed class Singularity
         bool jetActive = JetTicks > 0;
         bool atpActive = AtpSurgeTicks > 0;
         bool carapaceActive = CarapaceTicks > 0;
+        bool fluxActive = FluxShieldTicks > 0;
+        bool overchargeActive = OverchargeSurgeTicks > 0;
+        bool paralysisActive = ParalysisTicks > 0;
         bool destabActive = DestabilizedTicks > 0;
-        if (!_statsDirty && Log10Mass == _lastMass && TierIndex == _lastTier && surgeActive == _lastSurgeActive && jetActive == _lastJetActive && atpActive == _lastAtpActive && carapaceActive == _lastCarapaceActive && destabActive == _lastDestabActive)
+        if (!_statsDirty && Log10Mass == _lastMass && TierIndex == _lastTier && surgeActive == _lastSurgeActive && jetActive == _lastJetActive && atpActive == _lastAtpActive && carapaceActive == _lastCarapaceActive && fluxActive == _lastFluxActive && overchargeActive == _lastOverchargeActive && paralysisActive == _lastParalysisActive && destabActive == _lastDestabActive)
             return;
         _statsDirty = false;
         _lastMass = Log10Mass;
@@ -134,6 +171,9 @@ public sealed class Singularity
         _lastJetActive = jetActive;
         _lastAtpActive = atpActive;
         _lastCarapaceActive = carapaceActive;
+        _lastFluxActive = fluxActive;
+        _lastOverchargeActive = overchargeActive;
+        _lastParalysisActive = paralysisActive;
         _lastDestabActive = destabActive;
 
         float r = ScaleRebaser.RadiusFor(TierIndex, Log10Mass);
@@ -148,11 +188,11 @@ public sealed class Singularity
         float surge = surgeActive ? 1f : 0f;
 
         s.HorizonRadius = 3.5f * r * (1f + 0.06f * dens);
-        s.PullStrength = (30000f + 10000f * r) * (1f + 0.2f * g) * (1f + Mods.PullInc + (atpActive ? 0.25f : 0f)) * Mods.PullMult * (1f + 2f * surge);
+        s.PullStrength = (30000f + 10000f * r) * (1f + 0.2f * g) * (1f + Mods.PullInc + (atpActive ? 0.25f : 0f) + (overchargeActive ? 0.25f : 0f)) * Mods.PullMult * (1f + 2f * surge);
         s.InfluenceRadius = (60f + 25f * r) * (1f + 0.12f * inf) * (1f + Mods.InfluenceInc) * Mods.InfluenceMult * (1f + 0.5f * surge);
         s.Softening = 6f + r;
-        s.Spin = (12f + 4f * orb + Mods.SpinAdd);
-        s.ShedResist = Math.Min(0.90f, 0.60f + 0.05f * dens + Mods.ShedResistAdd + (carapaceActive ? 0.30f : 0f));
+        s.Spin = (12f + 4f * orb + Mods.SpinAdd) * (fluxActive ? 1.25f : 1f);
+        s.ShedResist = Math.Min(0.90f, 0.60f + 0.05f * dens + Mods.ShedResistAdd + (carapaceActive ? 0.30f : 0f) + (fluxActive ? 0.45f : 0f));
         if (destabActive) s.ShedResist *= 0.5f;
         float baseGain = BaseGainScaleForTier(TierIndex);
         s.GainMult = baseGain * (1f + Mods.GainInc) * Mods.GainMult * (jetActive ? 1.5f : 1f);
@@ -162,7 +202,8 @@ public sealed class Singularity
         s.JetDurationMult = (1f + Mods.JetDurationInc) * Mods.JetDurationMult;
         // Square-Cube: larger singularities pull wider but turn/accelerate slower.
         s.Agility = 1f / (1f + 0.07f * (r - 1f));
-        s.MaxSpeed = (220f + 30f * drift) * (1f + Mods.DriftInc + (atpActive ? 0.30f : 0f)) * Mods.DriftMult * s.Agility;
+        float driftInc = MathF.Max(-0.90f, Mods.DriftInc + (atpActive ? 0.30f : 0f) + (overchargeActive ? 0.15f : 0f) - (paralysisActive ? 0.40f : 0f));
+        s.MaxSpeed = (220f + 30f * drift) * (1f + driftInc) * Mods.DriftMult * s.Agility;
         s.Accel = 9f * s.Agility;
         float baseThreshold = 2.0f + 14f * p + 16f * p * p + Mods.ThresholdAdd;
         s.PullThreshold = baseThreshold * (jetActive ? 6f : 1f);
@@ -175,8 +216,14 @@ public sealed class Singularity
         a.HorizonRadius = Stats.HorizonRadius; a.Spin = Stats.Spin; a.PullThreshold = Stats.PullThreshold;
         a.ShedResist = Stats.ShedResist; a.GainMultiplier = Stats.GainMult;
         a.Log10Mass = Log10Mass; a.DarkEssence = 0; a.Active = (byte)(Alive ? 1 : 0);
+        a.DashTicks = DashTicks;
+        a.IsolationTicks = IsolationTicks;
+        a.ParalysisTicks = ParalysisTicks;
+        a.ParalysisImmunityTicks = ParalysisImmunityTicks;
         a.PhaseParryTicks = PhaseParryTicks;
         a.SynergyFlags = SynergyFlags;
+        a.AbilityFlags = (byte)(((MutationMask & (1u << 14)) != 0 ? Attractor.FlagNucleusShear : 0)
+                              | ((MutationMask & (1u << 15)) != 0 ? Attractor.FlagGravitonBurst : 0));
     }
 
     // ------------------------------------------------------------ Mutation draft (non-pausing)
@@ -258,6 +305,19 @@ public sealed class Singularity
         if (JetTicks > 0) JetTicks--;
         if (AtpSurgeTicks > 0) AtpSurgeTicks--;
         if (CarapaceTicks > 0) CarapaceTicks--;
+        if (FluxShieldTicks > 0) { FluxShieldTicks--; if (FluxShieldTicks == 0) _statsDirty = true; }
+        if (OverchargeSurgeTicks > 0) { OverchargeSurgeTicks--; if (OverchargeSurgeTicks == 0) _statsDirty = true; }
+        if (DashTicks > 0) DashTicks--;
+        if (ParalysisImmunityTicks > 0) ParalysisImmunityTicks--;
+        if (ParalysisTicks > 0)
+        {
+            ParalysisTicks--;
+            if (ParalysisTicks == 0)
+            {
+                ParalysisImmunityTicks = 60;
+                _statsDirty = true;
+            }
+        }
         if (IsolationTicks > 0) IsolationTicks--;
         if (PhaseParryTicks > 0) PhaseParryTicks--;
         if (DestabilizedTicks > 0) { DestabilizedTicks--; if (DestabilizedTicks == 0) _statsDirty = true; }
@@ -271,12 +331,9 @@ public sealed class Singularity
             RespawnsLeft--;
             Log10Mass = ScaleTiers.FloorLog10Mass(TierIndex) + 0.05 * ScaleTiers.DecadesPerTier;
             Array.Clear(Cooldowns);
-            SurgeTicks = JetTicks = AtpSurgeTicks = CarapaceTicks = 0;
-            PhaseParryTicks = 0;
-            DestabilizedTicks = 0;
+            ResetTierLocalTimers();
             StabilizationTicks = 0;
             PrevButtons = 0;
-            _statsDirty = true;
             return true;
         }
         double collapseFloor = Arena.CriticalMassFloor(TierIndex);

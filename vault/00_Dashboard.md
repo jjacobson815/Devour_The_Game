@@ -17,22 +17,28 @@
 - **[[06_M1_Remediation_Handoff]]** — Milestone 1 Code Review findings (`#1–#12`) and execution handoff spec.
 - **[[07_Milestone_2_Roadmap]]** — Milestone 2 roadmap (`M2.1–M2.5` Complete): compound ARPG stat scaling refactor (`M2.1`), decoupled combat payloads & Rival AI FSM expansion (`M2.2`), `godot`-MCP-authored Lobby/Codex UI (`M2.3`), Steamworks P2P networking & Steam Cloud adapter (`M2.4`), and visual polish, 1280x800 Deck HUD & 5-tier review suite (`M2.5`).
 - **[[08_Milestone_3_Tier1_Cellular_Matrix_Plan]]** — Milestone 3 Level Design Overhaul (Complete; upgraded 2026-11-14 to 3D Volumetric & Submerged Camera pipeline): deterministic Voronoi cellular tissue environment with chained lipid membranes, biological organelle taxonomy, Mitotic Leviathan cleavage encounter, 3D `organelle_3d.gdshader` `SphereMesh` organelles & 10-part 3D boss, parallax hexagonal `depth_grid.gdshader`, `SubmergedLensLayer`, and bio-chemical radar.
-- **[[09_Milestone_4_Tier2_Abyssal_Biosphere_Plan]]** — Milestone 4 Level Design Overhaul (Active / 3D Volumetric & `ng` HUD Revision Pending Verification): deterministic serpentine abyssal trench, hydrothermal chimneys with convective plumes, breakable coral barriers, schooling krill, armored isopods, stinging siphonophores, two-phase Abyssal Behemoth to Containment Drone encounter, unified `organelle_3d.gdshader` / `depth_grid.gdshader` / `terrain_arpg.gdshader` 3D submerged presentation, bathymetric sonar radar, Tier 2 `ng` HUD/popup units, and Hadal Cavitation Core.
+- **[[09_Milestone_4_Tier2_Abyssal_Biosphere_Plan]]** — Milestone 4 Level Design Overhaul (Complete; 3D Volumetric & `ng` HUD Revision Verified 2026-11-18): deterministic serpentine abyssal trench, hydrothermal chimneys with convective plumes, breakable coral barriers, schooling krill, armored isopods, stinging siphonophores, two-phase Abyssal Behemoth to Containment Drone encounter, unified `organelle_3d.gdshader` / `depth_grid.gdshader` / `terrain_arpg.gdshader` 3D submerged presentation, bathymetric sonar radar, Tier 2 `ng` HUD/popup units, and Hadal Cavitation Core.
+- **[[10_Milestone_5_Tier3_Terrestrial_Orbital_Plan]]** — Milestone 5 Level Design Overhaul (Complete; Verified 2026-11-18): deterministic orbital defense rings, tectonic megacity shelves, power conduits & magnetic containment pylons (`OrbitalGridGenerator.cs`), Tier 3 entity taxonomy (`TierSpawner.GenerateTier3`), magnetic tether damping with Ram Dash escape & non-stacking EMP slow, two-phase Planetary Aegis Grid to Orbital Core Reactor boss FSM (`GravityWorld.cs`), Aegis Rail Conduit Core (`Defs.cs`), `orbital_depth.gdshader` / `orbital_matter.gdshader`, `OrbitalLandmarks.cs` 3D procedural meshes, and orbital telemetry radar (`HudOverlay.MiniMap`).
 - **[[04_Business_and_Steam]]** — LLC formation, business banking, Steam Direct onboarding, tax/legal checklists, and exact Steam capsule/library asset specifications.
 
-### Current Milestone Status (Milestone 4 Complete ✅)
-> [!NOTE] Milestone Phase: **Milestone 4 (Tier 2 Abyssal Biosphere Overhaul)** — Complete
-> - [x] **M4.0**: Design Spec & Builder Check Hardening (`docs/superpowers/specs/2026-11-09-tier2-abyssal-biosphere-design.md`)
-> - [x] **M4.1**: Deterministic Serpentine Trench Generator, Shelf Walls & Hydrothermal Vents (`AbyssalTrenchGenerator.cs`)
-> - [x] **M4.2**: Macro-Biological Fauna Taxonomy & Pyrite Clustered Spawning (`TierSpawner.cs` Tier 2)
-> - [x] **M4.3**: Hydrothermal Plumes, Coral Bouncing & Shatter, Behemoth Two-Phase FSM (`GravityWorld.cs`)
-> - [x] **M4.4**: ARPG Hadal Cavitation Core & Shockwave Slingshots (`Defs.cs`, `Singularity.cs`, `Arena.cs`)
-> - [x] **M4.5**: Godot Presentation Shaders (`abyssal_depth.gdshader`, `abyssal_matter.gdshader` — superseded 2026-11-14 by unified `organelle_3d.gdshader`, `depth_grid.gdshader`, `terrain_arpg.gdshader`, and `submerged_camera.gdshader`)
-> - [x] **M4.6**: Procedural 3D Mesh Landmarks (Chimneys, Shelf Cliffs, Behemoth Model) (`AbyssalLandmarks.cs`)
-> - [x] **M4.7**: Sonar Echo Radar with Bathymetric Isolines & Sweeping Sonar Pings (`HudOverlay.MiniMap`)
-> - [x] **M4.8**: Core Unit Tests & Headless Smoke Verification Suite (74/74 unit tests, `SMOKE OK`)
+### Current Milestone Status (Milestone 5 Complete ✅)
+> [!NOTE] Milestone Phase: **Milestone 5 (Tier 3 Terrestrial & Orbital Grid Overhaul)** — Complete
+> - [x] **M5.1**: Deterministic Orbital Grid Generator (`OrbitalGridGenerator.cs` — `WorldExtent = 1200f`, Sudden Death `HasGraceRespawn(3) == false`, 3 defense rings, 9 tectonic shelves, 8 megacity conduits, 16 magnetic pylons, 16 barrier segments)
+> - [x] **M5.2**: Tier 3 Entity Taxonomy & Multi-Elevation Citadel (`TierSpawner.GenerateTier3`, `PopulateTier3ElevationLayout`)
+> - [x] **M5.3**: Magnetic Containment Tether Damping (Ram Dash D11 escape), Non-Stacking EMP Slow (D2/D3), Two-Phase Planetary Aegis Grid to Orbital Core Reactor FSM (`GravityWorld.cs`)
+> - [x] **M5.4**: Aegis Rail Conduit Core (`Id = 6`), Flux Shield & Overcharge Surge Compound Buffs, and Rail Lance Dash (`Defs.cs`, `Singularity.cs`, `Arena.cs`)
+> - [x] **M5.5**: Tier 3 Shaders (`orbital_depth.gdshader`, `orbital_matter.gdshader`), `OrbitalLandmarks.cs` 3D Meshes, `MultiMeshBridge.cs` & `TerrainMeshBuilder.cs` Tier 3 Prop Kits, and `ArenaView.Init(SimHost)` Cache Reset
+> - [x] **M5.6**: Orbital Telemetry Radar (`HudOverlay.MiniMap` — zero-alloc cached rings, conduits, pylon diamonds, Aegis lock-on reticle)
+> - [x] **M5.7**: Deterministic & Zero-Allocation xUnit Suite (`Tier3OrbitalGridTests.cs` — `113/113` Debug & Release tests passing)
+> - [x] **M5.8**: Static Core Boundary Audit (`0` Godot imports in `Accretion.Core`), 4-Gate Verification (`SMOKE OK`), and Forward+ `--capture-docs` Visual Check (`0` errors)
+
+<details>
+<summary>Previous Milestone Status: Milestone 4 (Complete ✅)</summary>
+
+> - [x] **M4.0–M4.8**: Abyssal Biosphere Core, 3D Volumetric & `ng` HUD Overhaul (`106/106` Debug & Release tests, `SMOKE OK`, 5/5 `--capture-docs` PNGs verified)
 > - [ ] **M4.9**: Design Revision — threshold rebasing, Ram Dash timer split, per-slot spawn anchors (docs done, implementation pending) ([2026-11-14-tier1-tier2-design-review-v2.md](file:///c:/Users/User/Desktop/Devour_The_Game/docs/superpowers/specs/2026-11-14-tier1-tier2-design-review-v2.md))
-> - [ ] **3D Volumetric, Submerged Camera & Tier 2 `ng` HUD Overhaul (2026-11-14)**: Code & shader implementation applied (`MultiMeshBridge` 3D `SphereMesh` organelles/contact shadows/10-part `MitoticLeviathan`, 3D `SingularityVisual` horizon sphere + `accretion_disk_3d.gdshader` funnel + 192 cavitation bubbles, `depth_grid.gdshader` parallax hex matrix, `terrain_arpg.gdshader` submerged caustics, `SubmergedLensLayer` `canvas_item` lens + 96 bokeh particles, `HudOverlay` `ng` popups) — **Verification Pending** (`dotnet build`, `Accretion.Tests`, `--smoke`, `--capture-docs`).
+
+</details>
 
 ### AI & Workflow Governance
 - **[[_Agent_Instructions/00_System_Context]]** — Living rulebook and operational protocol for AI coding/production assistants working in this repository.

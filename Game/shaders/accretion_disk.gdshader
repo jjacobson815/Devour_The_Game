@@ -61,93 +61,66 @@ float sd_seg(vec2 p, vec2 a, vec2 b) {
 }
 
 void render_mitotic_leviathan(vec2 uv, out vec3 out_col, out float out_alpha) {
-	// Align cytokinesis axis diagonally to mirror reference upper-left mitotic boss silhouette
-	float ang = -0.68 + 0.06 * sin(TIME * 0.45);
-	float ca = cos(ang);
-	float sa = sin(ang);
-	vec2 q = mat2(vec2(ca, -sa), vec2(sa, ca)) * uv;
-
-	// Dynamic cytokinesis pinch & pole separation (amplified slightly by boss_strain)
-	float pinch_cycle = 0.5 + 0.5 * sin(TIME * 1.15);
-	float sep = 0.255 + 0.045 * pinch_cycle + clamp(boss_strain, 0.0, 0.5) * 0.14;
-	float lobe_r = 0.285;
-
-	vec2 p_lobe1 = q - vec2(-sep, 0.02 * sin(TIME * 0.9));
-	vec2 p_lobe2 = q - vec2(sep, -0.02 * sin(TIME * 0.9));
-
-	// Metaball field combining dual cellular nuclei lobes with organic membrane undulation
-	float r1 = length(p_lobe1);
-	float r2 = length(p_lobe2);
-	float membrane_bump = (fbm2(q * 7.5 + vec2(TIME * 0.18, -TIME * 0.14)) - 0.5) * 0.22;
-	float pinch_notch = exp(-pow(q.x * 7.5, 2.0)) * (0.28 + 0.22 * pinch_cycle);
-
-	// Radiating pseudopodia arms reaching outward toward surrounding matter/player
-	float pseudopodia_field = 0.0;
-	for (int k = 0; k < 2; k++) {
-		vec2 pc = k == 0 ? p_lobe1 : p_lobe2;
-		float theta = atan(pc.y, pc.x);
-		float rr = length(pc);
-		float arm_wave = sin(theta * 7.0 + float(k) * 2.1 + sin(rr * 9.0 - TIME * 2.2) * 0.85 + TIME * 0.7);
-		float arm_tip = pow(max(0.0, arm_wave), 5.0);
-		float radial_reach = exp(-pow(max(0.0, rr - lobe_r * 0.72) / 0.34, 2.0));
-		// Suppress tentacles inside the pinched furrow so waist reads clearly
-		float furrow_Suppress = smoothstep(0.08, 0.24, abs(q.x));
-		pseudopodia_field += arm_tip * radial_reach * furrow_Suppress;
+	// Abyssal Bio-Sovereign: massive multi-armed segmented logarithmic spiral vortex
+	float r = length(uv);
+	if (r > 0.98) {
+		out_col = vec3(0.0);
+		out_alpha = 0.0;
+		return;
 	}
 
-	float pot = (lobe_r * lobe_r) / max(r1 * r1, 0.015) + (lobe_r * lobe_r) / max(r2 * r2, 0.015);
-	pot += membrane_bump - pinch_notch + pseudopodia_field * 0.58;
+	float theta = atan(uv.y, uv.x);
+	float log_r = log(max(r, 0.025));
 
-	// Cell boundary & glowing double lipid membrane rim
-	float cell_body = smoothstep(0.84, 1.12, pot);
-	float outer_membrane = exp(-pow((pot - 0.96) * 6.5, 2.0));
-	float inner_membrane = exp(-pow((pot - 1.24) * 5.2, 2.0)) * 0.65;
-	float stipple = smoothstep(0.45, 0.82, fbm2(q * 15.0 - vec2(TIME * 0.2)));
+	// Organic tentacle curl + 7 primary segmented spiral arms
+	float n1 = fbm2(vec2(cos(theta), sin(theta)) * (1.8 + r * 3.5) + vec2(TIME * 0.08, -TIME * 0.06));
+	float n2 = fbm2(uv * 6.0 - vec2(TIME * 0.11, TIME * 0.09));
+	float swirl_ang = theta + log_r * 3.45 - spin_phase * 1.35 + (n1 - 0.5) * 0.65;
 
-	// Dual glowing centrosome poles
-	vec2 pole_a = vec2(-sep * 1.12, 0.0);
-	vec2 pole_b = vec2(sep * 1.12, 0.0);
-	float glow_a = exp(-dot(q - pole_a, q - pole_a) * 140.0);
-	float glow_b = exp(-dot(q - pole_b, q - pole_b) * 140.0);
-	float aster_a = exp(-abs(length(q - pole_a) - 0.08) * 22.0) * pow(0.5 + 0.5 * sin(atan(q.y - pole_a.y, q.x - pole_a.x) * 12.0), 2.0) * 0.45;
-	float aster_b = exp(-abs(length(q - pole_b) - 0.08) * 22.0) * pow(0.5 + 0.5 * sin(atan(q.y - pole_b.y, q.x - pole_b.x) * 12.0), 2.0) * 0.45;
+	// Segmented organic/chitinous ridges along each tentacle — rich high-contrast teal/violet/magenta, no white washout
+	float arm_wave = sin(swirl_ang * 7.0);
+	float arm_body = smoothstep(-0.18, 0.68, arm_wave);
+	float arm_crest = pow(max(0.0, arm_wave), 2.8);
+	float crevice = smoothstep(-0.35, 0.35, arm_wave);
 
-	// Arched mitotic spindle fibers stretching across the cytokinesis waist
-	float span_mask = smoothstep(sep * 1.15, sep * 0.85, abs(q.x));
-	float fibers = 0.0;
-	for (int f = -4; f <= 4; f++) {
-		float arch = float(f) * 0.036;
-		float normalized_x = clamp(q.x / max(sep * 1.12, 0.1), -1.0, 1.0);
-		float curve_y = arch * (1.0 - normalized_x * normalized_x);
-		fibers += exp(-pow((q.y - curve_y) * 95.0, 2.0)) * span_mask * 0.65;
-	}
+	float seg_wave = 0.38 + 0.62 * pow(0.5 + 0.5 * sin(r * 54.0 - theta * 5.0 - spin_phase * 2.2 + n2 * 1.4), 1.6);
+	float rib_highlight = pow(max(0.0, sin(r * 54.0 - theta * 5.0 - spin_phase * 2.2)), 6.0);
 
-	// Sister chromatids (V-shaped glowing pink/violet chromosomes pulling toward poles)
-	float chromatids = 0.0;
-	for (int c = -2; c <= 2; c++) {
-		float off_y = float(c) * 0.036;
-		float x_off = sep * 0.36 + 0.025 * sin(TIME * 1.15);
-		// Left chromatid V
-		float dl1 = sd_seg(q, vec2(-x_off, off_y), vec2(-x_off + 0.045, off_y + 0.020));
-		float dl2 = sd_seg(q, vec2(-x_off, off_y), vec2(-x_off + 0.045, off_y - 0.020));
-		// Right chromatid V
-		float dr1 = sd_seg(q, vec2(x_off, off_y), vec2(x_off - 0.045, off_y + 0.020));
-		float dr2 = sd_seg(q, vec2(x_off, off_y), vec2(x_off - 0.045, off_y - 0.020));
-		float min_d = min(min(dl1, dl2), min(dr1, dr2));
-		chromatids += exp(-min_d * min_d * 3200.0);
-	}
+	float outer_taper = smoothstep(0.95, 0.44, r + 0.16 * arm_wave);
+	float inner_swirl = smoothstep(0.02, 0.16, r);
+	float vortex_mask = arm_body * outer_taper * inner_swirl;
 
-	vec3 endo_col = vec3(0.04, 0.28, 0.25) * (0.45 + 0.55 * stipple);
-	vec3 rim_col = mix(vec3(0.18, 0.92, 0.82), vec3(0.68, 1.0, 0.96), outer_membrane);
-	vec3 spindle_col = vec3(0.74, 0.98, 1.0);
-	vec3 chrom_col = vec3(1.0, 0.42, 0.82);
+	vec3 deep_valley = vec3(0.015, 0.012, 0.065);
+	vec3 emerald_teal = vec3(0.03, 0.38, 0.44);
+	vec3 cyan_ridge = vec3(0.12, 0.78, 0.84);
+	vec3 violet_vein = vec3(0.42, 0.12, 0.82);
+	vec3 magenta_flare = vec3(0.82, 0.24, 0.78);
 
-	vec3 col = endo_col * cell_body * 0.65
-	         + rim_col * (outer_membrane * 1.25 + inner_membrane * 0.72 + pseudopodia_field * 0.55)
-	         + spindle_col * (fibers * 0.95 + (glow_a + glow_b) * 1.45 + aster_a + aster_b)
-	         + chrom_col * (chromatids * 1.25);
+	float vein_mix = smoothstep(0.32, 0.88, sin(swirl_ang * 7.0 + 1.85) * 0.5 + 0.5);
+	vec3 arm_col = mix(deep_valley, emerald_teal, crevice * 0.82);
+	arm_col = mix(arm_col, cyan_ridge, arm_crest * seg_wave * 0.85);
+	arm_col = mix(arm_col, violet_vein, vein_mix * 0.68 * (1.0 - r * 0.35));
+	arm_col += magenta_flare * (rib_highlight * arm_crest * 0.55 + clamp(boss_strain, 0.0, 1.0) * 0.18);
 
-	float alpha = clamp(max(cell_body * 0.72, max(outer_membrane * 0.92, max(fibers * 0.85, max(chromatids * 0.95, pseudopodia_field * 0.65)))), 0.0, 0.96);
+	// Crisp specular wet highlights on raised spiral segments
+	vec2 radial_dir = uv / max(r, 1e-4);
+	float key_lit = 0.40 + 0.72 * clamp(dot(radial_dir, normalize(vec2(-0.55, -0.65))), -0.35, 1.0);
+	float spec = pow(max(0.0, arm_crest * seg_wave), 8.0) * 0.85;
+
+	// Compact blazing white-cyan event horizon core
+	float eye_core = exp(-r * r * 145.0);
+	float eye_ring = exp(-pow((r - 0.11) * 30.0, 2.0)) * 0.55;
+	vec3 eye_col = mix(vec3(0.18, 0.84, 0.96), vec3(0.95, 1.05, 1.15), eye_core);
+
+	float outer_aura = exp(-r * r * 5.0) * (0.14 + 0.12 * n2);
+	vec3 aura_col = mix(violet_vein, cyan_ridge, 0.35) * outer_aura;
+
+	vec3 col = arm_col * vortex_mask * key_lit * 0.92
+	         + vec3(0.65, 0.96, 1.0) * spec * vortex_mask
+	         + eye_col * (eye_core * 1.10 + eye_ring)
+	         + aura_col;
+
+	float alpha = clamp(max(vortex_mask * 0.94, max(eye_core * 0.98, outer_aura * 0.65)), 0.0, 0.96);
 	out_col = col;
 	out_alpha = alpha;
 }

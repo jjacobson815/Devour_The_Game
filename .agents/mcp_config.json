@@ -1,0 +1,35 @@
+{
+  "mcpServers": {
+    "godot": {
+      "command": "node",
+      "args": [
+        "C:/Godot/godot-mcp/build/index.js"
+      ],
+      "env": {
+        "GODOT_PATH": "C:/Godot/godot.exe",
+        "DEBUG": "false",
+        "READ_ONLY_MODE": "false"
+      },
+      "disabledTools": [
+        "export_mesh_library"
+      ]
+    },
+    "git-inspector": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-git"
+      ],
+      "disabledTools": [
+        "git_reset",
+        "git_push",
+        "git_checkout"
+      ]
+    },
+    "google-developer-knowledge": {
+      "serverUrl": "https://developerknowledge.googleapis.com/mcp",
+      "disabled": true,
+      "disabledTools": []
+    }
+  }
+}

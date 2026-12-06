@@ -45,6 +45,12 @@ public sealed class Arena
     public uint Tick;
     public int LeaderId = -1;
     public bool AllowRivalMovement { get; set; } = true;
+    public byte SovereignSubScaleMode; // 0 = Normal, 1 = Micro-Implosion, 2 = Macro-Burst
+    public ushort PhaseShiftTicks;
+    public float ActiveGShift;
+    private int _sovereignBodyIdx = -1;
+    private float _sovereignInitialRes;
+    private byte _sovereignPhaseFlags;
     private DetRng _rng;
 
     public Arena(int tier, ulong worldSeed, int bodyCount = TierSpawner.DefaultCount, IntegratorMode mode = IntegratorMode.Pooled)
@@ -54,8 +60,52 @@ public sealed class Arena
         TierIndex = tier; WorldSeed = worldSeed;
         World = new GravityWorld(tier, worldSeed) { Mode = mode };
         if (tier == 2) World.BindAbyssalMap(AbyssalTrenchGenerator.Generate(worldSeed, ScaleTiers.WorldExtent));
+        if (tier == 3) World.BindOrbitalMap(OrbitalGridGenerator.Generate(worldSeed, ScaleTiers.WorldExtent));
         World.LoadTopology(TierSpawner.GenerateTopology(worldSeed, tier, bodyCount));
+        InitSovereignTracker();
         _rng = new DetRng(DetRng.Mix(worldSeed ^ 0x51ED270BUL, (ulong)tier));
+    }
+
+    private void InitSovereignTracker()
+    {
+        _sovereignBodyIdx = -1;
+        _sovereignInitialRes = 0f;
+        _sovereignPhaseFlags = 0;
+        for (int i = 0; i < World.BodyCount; i++)
+        {
+            if (World.Bodies[i].Alive != 0 && World.Bodies[i].Class == BodyClass.Apex)
+            {
+                _sovereignBodyIdx = i;
+                _sovereignInitialRes = MathF.Max(1f, World.Bodies[i].MassResistance);
+                break;
+            }
+        }
+    }
+
+    public float GetSovereignIntegrity()
+    {
+        if (_sovereignBodyIdx < 0 || _sovereignBodyIdx >= World.BodyCount || World.Bodies[_sovereignBodyIdx].Alive == 0 || World.Bodies[_sovereignBodyIdx].Class != BodyClass.Apex)
+        {
+            InitSovereignTracker();
+            if (_sovereignBodyIdx < 0) return 0f;
+        }
+        ref readonly var boss = ref World.Bodies[_sovereignBodyIdx];
+        if (boss.Alive == 0 || boss.Class != BodyClass.Apex) return 0f;
+        float resRatio = boss.MassResistance / MathF.Max(1f, _sovereignInitialRes);
+        float strainRatio = 1f - Math.Clamp(boss.Strain * 0.22f, 0f, 0.70f);
+        float plateRatio = boss.ArmorPlates > 0 ? Math.Clamp(boss.ArmorPlates / 6f, 0.15f, 1f) : 0.15f;
+        return Math.Clamp(MathF.Min(resRatio, MathF.Min(strainRatio, plateRatio * 0.35f + resRatio * 0.65f)), 0f, 1f);
+    }
+
+    /// <summary>Sets Sovereign boss state cleanly for deterministic showcase staging.</summary>
+    public void SetSovereignShowcaseState(float targetRatio)
+    {
+        InitSovereignTracker();
+        if (_sovereignBodyIdx < 0) return;
+        ref var boss = ref World.Bodies[_sovereignBodyIdx];
+        boss.ArmorPlates = 6;
+        boss.Strain = 0.12f;
+        boss.MassResistance = MathF.Max(1f, _sovereignInitialRes) * Math.Clamp(targetRatio, 0.05f, 1.0f);
     }
 
     public int Join(Singularity s, Vector2 pos, bool ai = false)
@@ -138,6 +188,7 @@ public sealed class Arena
         }
 
         World.Step();
+        StepSovereignPhaseShifts();
 
         for (int e = 0; e < World.EventCount; e++)
         {
@@ -157,9 +208,28 @@ public sealed class Arena
                 {
                     ms.AtpSurgeTicks = 240;
                 }
+                else if (TierIndex == 3 && ev.VisualType == OrbitalVisual.MagneticPylon)
+                {
+                    ms.ApplyFluxShieldBuff(300);
+                }
+                else if (TierIndex == 3 && ev.VisualType == OrbitalVisual.CapacitorCluster)
+                {
+                    ms.CapacitorCount++;
+                    if (ms.CapacitorCount >= 5)
+                    {
+                        ms.CapacitorCount = 0;
+                        ms.ApplyOverchargeSurgeBuff(180);
+                    }
+                }
                 if (ev.BodyClass == BodyClass.Apex)
                 {
                     ms.ApexConsumedInTier = true;
+                    if (TierIndex == 3 && (ev.VisualType == OrbitalVisual.PlanetaryAegisGrid || ev.VisualType == OrbitalVisual.OrbitalCoreReactor))
+                    {
+                        ms.SocketCore(6);
+                        if (CoreDropCount < CoreDrops.Length)
+                            CoreDrops[CoreDropCount++] = new CoreDropEvent { Tick = Tick, SingularityId = ms.Id, CoreId = 6 };
+                    }
                 }
             }
             if (ev.BodyClass == BodyClass.Apex || ev.BodyClass == BodyClass.Hazard) TryDropCore(ev.AttractorIndex, ev.BodyClass);
@@ -171,6 +241,8 @@ public sealed class Arena
             if (!s.Alive) continue;
             ref var at = ref World.Attractors[i];
             s.PhaseParryTicks = at.PhaseParryTicks;
+            s.ParalysisTicks = at.ParalysisTicks;
+            s.ParalysisImmunityTicks = at.ParalysisImmunityTicks;
             s.Log10Mass = Math.Min(at.Log10Mass, ScaleTiers.FloorLog10Mass(ScaleTiers.MaxTier) + ScaleTiers.DecadesPerTier);
             s.AddEssence(at.DarkEssence * EssenceGainScale);
             at.DarkEssence = 0;
@@ -298,6 +370,14 @@ public sealed class Arena
                 break;
             case SkillId.GravitationalSurge:
                 s.SurgeTicks = 90;
+                World.AddLensingWell(new LensingWell
+                {
+                    Position = at.Position,
+                    Radius = MathF.Max(140f, at.InfluenceRadius * 0.95f),
+                    CurvatureStrength = 7.2f,
+                    OwnerId = (byte)i,
+                    TicksRemaining = 120,
+                });
                 int collapsed = World.CollapseOrbitRing(i, out _);
                 if (collapsed == 0)
                 {
@@ -313,6 +393,17 @@ public sealed class Arena
             case SkillId.AccretionRailSlingshot:
                 CastRail(i, s, dir);
                 World.LaunchOrbitRing(i, dir, 920f * s.Stats.RailDamageMult);
+                if ((s.MutationMask & (1u << 15)) != 0)
+                {
+                    World.AddLensingWell(new LensingWell
+                    {
+                        Position = at.Position + dir * 160f,
+                        Radius = MathF.Max(130f, at.InfluenceRadius * 0.85f),
+                        CurvatureStrength = 6.5f,
+                        OwnerId = (byte)i,
+                        TicksRemaining = 90,
+                    });
+                }
                 break;
             case SkillId.QuasarJetBeam:
                 s.JetTicks = (int)(180 * s.Stats.JetDurationMult);
@@ -352,9 +443,15 @@ public sealed class Arena
             }
         }
         at.Velocity += dir * impulse;
+        s.DashTicks = 18;
+        at.DashTicks = 18;
         if (s.TierIndex == 2 || s.CoreSockets[0] == 5 || s.CoreSockets[1] == 5 || s.CoreSockets[2] == 5)
         {
             World.TriggerCavitationDash(at.Position, dir, 320f, 60f, i);
+        }
+        if (s.CoreSockets[0] == 6 || s.CoreSockets[1] == 6 || s.CoreSockets[2] == 6)
+        {
+            World.TriggerAegisRailLance(at.Position, dir, 180f, 55f, i);
         }
     }
 
@@ -450,5 +547,153 @@ public sealed class Arena
                 sBig.AddEssence(80);
                 Collapse(small, sSmall);
             }
+    }
+
+    private void StepSovereignPhaseShifts()
+    {
+        if (PhaseShiftTicks > 0)
+        {
+            PhaseShiftTicks--;
+            if (PhaseShiftTicks == 0)
+            {
+                SovereignSubScaleMode = 0;
+            }
+        }
+
+        // Update ActiveGShift from either active PhaseShift or Gravity Chasm (AnnihilationPoint)
+        float maxChasmG = 0f;
+        for (int ap = 0; ap < World.AnnihilationPointCount; ap++)
+        {
+            if (World.AnnihilationPoints[ap].TicksRemaining > 0 && World.AnnihilationPoints[ap].GravityShiftG > maxChasmG)
+                maxChasmG = World.AnnihilationPoints[ap].GravityShiftG;
+        }
+        ActiveGShift = PhaseShiftTicks > 0 ? MathF.Max(4.2f, maxChasmG) : maxChasmG;
+
+        if (_sovereignBodyIdx < 0 || _sovereignBodyIdx >= World.BodyCount || World.Bodies[_sovereignBodyIdx].Alive == 0 || World.Bodies[_sovereignBodyIdx].Class != BodyClass.Apex)
+        {
+            InitSovereignTracker();
+        }
+        if (_sovereignBodyIdx < 0) return;
+
+        ref var boss = ref World.Bodies[_sovereignBodyIdx];
+        if (boss.Alive == 0 || boss.Class != BodyClass.Apex) return;
+
+        // Refresh initial resistance if a test manually edited boss MassResistance higher
+        if (boss.MassResistance > _sovereignInitialRes)
+            _sovereignInitialRes = boss.MassResistance;
+
+        float integrity = GetSovereignIntegrity();
+
+        // Phase Shift 1 (<= 70% integrity): Micro-Implosion
+        if ((_sovereignPhaseFlags & 1) == 0 && integrity <= 0.70f)
+        {
+            _sovereignPhaseFlags |= 1;
+            SovereignSubScaleMode = 1;
+            PhaseShiftTicks = 600;
+            ActiveGShift = 4.2f;
+
+            // Expose 3 orbiting internal BioticGenerator weak-point bodies
+            for (int k = 0; k < 3; k++)
+            {
+                float ang = k * (MathF.Tau / 3f);
+                Vector2 offset = new Vector2(DetMath.Cos(ang), DetMath.Sin(ang)) * 85f;
+                World.SpawnDynamicBody(new AttractableBody
+                {
+                    Position = boss.Position + offset,
+                    Velocity = new Vector2(-offset.Y, offset.X) * 0.65f,
+                    MassResistance = 2.5f,
+                    Mass = 4.5f,
+                    Strain = 0f,
+                    Anchor = _sovereignBodyIdx,
+                    EntityId = TierSpawner.MakeId(TierIndex, 0x00FFFFFF & (0x950000 + k)),
+                    VisualType = BioVisual.BioticGenerator,
+                    Class = BodyClass.Tethered,
+                    Alive = 1,
+                    OrbitState = 0,
+                    ArmorPlates = 1,
+                });
+            }
+
+            // Scale ambient micro-cellular debris into large navigable obstacles
+            for (int bi = 0; bi < World.BodyCount; bi++)
+            {
+                if (World.Bodies[bi].Alive != 0 && World.Bodies[bi].Class == BodyClass.Debris)
+                {
+                    World.Bodies[bi].Mass = MathF.Min(25f, World.Bodies[bi].Mass * 1.8f);
+                }
+            }
+
+            if (World.EventCount < GravityWorld.MaxEvents)
+            {
+                World.Events[World.EventCount++] = new PhysEvent
+                {
+                    Kind = PhysEventKind.PhaseShiftRebase,
+                    AttractorIndex = 0,
+                    BodyIndex = _sovereignBodyIdx,
+                    EntityId = boss.EntityId,
+                    BodyClass = boss.Class,
+                    VisualType = boss.VisualType,
+                    Mass = boss.Mass,
+                    Position = boss.Position,
+                    Value = 4.2f,
+                };
+            }
+        }
+        // Phase Shift 2 (<= 35% integrity): Macro-Burst
+        else if ((_sovereignPhaseFlags & 2) == 0 && integrity <= 0.35f)
+        {
+            _sovereignPhaseFlags |= 2;
+            SovereignSubScaleMode = 2;
+            PhaseShiftTicks = 600;
+            ActiveGShift = 4.2f;
+            boss.MassResistance = MathF.Max(0.35f, boss.MassResistance * 0.80f);
+
+            for (int bi = 0; bi < World.BodyCount; bi++)
+            {
+                ref var db = ref World.Bodies[bi];
+                if (db.Alive == 0 || (db.Class != BodyClass.Debris && db.Class != BodyClass.Sub)) continue;
+                Vector2 outVec = db.Position - boss.Position;
+                float dSq = outVec.LengthSquared();
+                if (dSq > 1e-4f && dSq < 450f * 450f)
+                {
+                    db.Velocity += (outVec / MathF.Sqrt(dSq)) * 125f;
+                    db.MassResistance = MathF.Max(0.2f, db.MassResistance * 0.75f);
+                }
+            }
+
+            if (World.EventCount < GravityWorld.MaxEvents)
+            {
+                World.Events[World.EventCount++] = new PhysEvent
+                {
+                    Kind = PhysEventKind.PhaseShiftRebase,
+                    AttractorIndex = 0,
+                    BodyIndex = _sovereignBodyIdx,
+                    EntityId = boss.EntityId,
+                    BodyClass = boss.Class,
+                    VisualType = boss.VisualType,
+                    Mass = boss.Mass,
+                    Position = boss.Position,
+                    Value = 4.2f,
+                };
+            }
+        }
+
+        // Orbit BioticGenerator weak points smoothly around the Sovereign while Micro-Implosion is active
+        if (SovereignSubScaleMode == 1)
+        {
+            int genIdx = 0;
+            float baseAng = Tick * (1.25f * GravityWorld.Dt);
+            for (int bi = 0; bi < World.BodyCount; bi++)
+            {
+                ref var gb = ref World.Bodies[bi];
+                if (gb.Alive != 0 && gb.VisualType == BioVisual.BioticGenerator && gb.Anchor == _sovereignBodyIdx)
+                {
+                    float ang = baseAng + genIdx * (MathF.Tau / 3f);
+                    gb.Position = boss.Position + new Vector2(DetMath.Cos(ang), DetMath.Sin(ang)) * 85f;
+                    gb.Velocity = new Vector2(-DetMath.Sin(ang), DetMath.Cos(ang)) * 95f;
+                    genIdx++;
+                }
+            }
+        }
     }
 }

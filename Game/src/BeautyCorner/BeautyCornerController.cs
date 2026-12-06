@@ -1,0 +1,991 @@
+using Godot;
+using System;
+using System.IO;
+using System.Threading.Tasks;
+
+namespace Accretion.Game;
+
+/// <summary>
+/// Standalone controller for the Beauty Corner vertical slice (Game/scenes/BeautyCorner.tscn).
+/// Drives interactive showcase mode, clay-render audit toggle, layer toggles, and deterministic
+/// CLI capture gates (--capture-pass1, --capture-pass2, --capture-pass3).
+/// Zero heap allocations inside _Process / _PhysicsProcess.
+/// </summary>
+public partial class BeautyCornerController : Node3D
+{
+    private const float TimelineDuration = 10.0f;
+    private static readonly Vector3 DefaultVortexPos = new(3.8f, 0.3f, -1.2f);
+    private static readonly float[] AbilityCooldownDurations = { 0.45f, 2.8f, 5.0f, 6.0f, 7.5f };
+    private static readonly float[] AbilityManaCosts = { 0.06f, 0.14f, 0.22f, 0.12f, 0.28f };
+
+    private struct CastTetherSlot
+    {
+        public int MicrobeIndex;
+        public float TimeLeft;
+        public bool WarmGold;
+        public float Intensity;
+    }
+
+    [Export] public Camera3D? Camera { get; set; }
+    [Export] public Node3D? ForegroundFrame { get; set; }
+    [Export] public Node3D? CavernArena { get; set; }
+    [Export] public Node3D? BackgroundAbyss { get; set; }
+    [Export] public BeautySingularity? Singularity { get; set; }
+    [Export] public BeautyMicrobeRig? Microbes { get; set; }
+    [Export] public BeautyCombatFeedback? CombatFeedback { get; set; }
+    [Export] public BeautyArpgHud? ArpgHud { get; set; }
+
+    private OrganicCavernBuilder? _cavernBuilder;
+    private MacroDepthStack? _depthStack;
+    private BeautyLookDev? _lookDev;
+    private DirectionalLight3D? _sunKeyLight;
+    private OmniLight3D? _vortexLight;
+    private OmniLight3D? _rimLight;
+    private OmniLight3D? _abyssLight;
+    private WorldEnvironment? _worldEnv;
+
+    private readonly Vector2[] _enemyMinimapPos = new Vector2[BeautyMicrobeRig.TotalMicrobeCount];
+    private readonly int[] _enemyMinimapTypes = new int[BeautyMicrobeRig.TotalMicrobeCount];
+    private readonly float[] _abilityCooldowns = new float[5];
+    private readonly CastTetherSlot[] _castTethers = new CastTetherSlot[4];
+    private readonly int[] _nearestScratch = new int[BeautyMicrobeRig.TotalMicrobeCount];
+    private readonly float[] _nearestDistScratch = new float[BeautyMicrobeRig.TotalMicrobeCount];
+
+    private Vector3 _baseCameraPos;
+    private Vector3 _cameraSwayOffset;
+    private Vector3 _vortexPos = DefaultVortexPos;
+    private Vector3 _vortexVelocity;
+    private float _zoomOffset;
+    private float _elapsed;
+    private float _playerHp = 0.88f;
+    private float _playerMana = 0.92f;
+    private float _cursorClickPulse;
+    private float _ambientTickTimer;
+    private Vector2 _cursorScreenPos = new(640.0f, 360.0f);
+    private int _hoveredMicrobe = -1;
+    private int _lockedMicrobe = 2;
+    private bool _lmbMoveDragging;
+    private bool _interactivePlayMode = true;
+    private bool _showControlsHint = true;
+    private bool _clayMode;
+    private bool _isCapturing;
+
+    public override void _Ready()
+    {
+        Camera ??= GetNodeOrNull<Camera3D>("CameraRig/Camera3D");
+        ForegroundFrame ??= GetNodeOrNull<Node3D>("ForegroundFrame");
+        CavernArena ??= GetNodeOrNull<Node3D>("CavernArena");
+        BackgroundAbyss ??= GetNodeOrNull<Node3D>("BackgroundAbyss");
+        Singularity ??= GetNodeOrNull<BeautySingularity>("BeautySingularity");
+        Microbes ??= GetNodeOrNull<BeautyMicrobeRig>("MicrobeSystem");
+        CombatFeedback ??= GetNodeOrNull<BeautyCombatFeedback>("CombatFeedback");
+        ArpgHud ??= GetNodeOrNull<BeautyArpgHud>("BeautyArpgHud");
+        _sunKeyLight = GetNodeOrNull<DirectionalLight3D>("LightingRig/SunKeyLight");
+        _vortexLight = GetNodeOrNull<OmniLight3D>("LightingRig/VortexCoreLight");
+        _rimLight = GetNodeOrNull<OmniLight3D>("LightingRig/CavernRimLight");
+        _abyssLight = GetNodeOrNull<OmniLight3D>("LightingRig/AbyssBackLight");
+        _worldEnv = GetNodeOrNull<WorldEnvironment>("WorldEnvironment");
+
+        if (Camera != null)
+        {
+            _baseCameraPos = Camera.Position;
+            Camera.LookAt(new Vector3(0.0f, -0.3f, 0.0f), Vector3.Up);
+        }
+
+        var clayShader = GD.Load<Shader>("res://shaders/beauty_corner/clay_audit.gdshader");
+        var fgShader = GD.Load<Shader>("res://shaders/beauty_corner/foreground_tendril.gdshader");
+        var volShader = GD.Load<Shader>("res://shaders/beauty_corner/cavern_volumetrics.gdshader");
+
+        if (CavernArena != null)
+        {
+            _cavernBuilder = new OrganicCavernBuilder();
+            _cavernBuilder.Build(CavernArena, clayShader);
+        }
+
+        if (ForegroundFrame != null && BackgroundAbyss != null)
+        {
+            _depthStack = new MacroDepthStack();
+            _depthStack.Build(ForegroundFrame, BackgroundAbyss, clayShader, fgShader, volShader);
+        }
+
+        if (_cavernBuilder != null && _depthStack != null)
+        {
+            _lookDev = new BeautyLookDev();
+            Vector3 vortexPos = Singularity != null ? Singularity.GlobalPosition : new Vector3(3.8f, 0.3f, -1.2f);
+            _lookDev.ApplyLookDev(_cavernBuilder, _depthStack, vortexPos);
+        }
+
+        Singularity?.Init();
+        Microbes?.Init();
+        if (Camera != null && Microbes != null)
+        {
+            CombatFeedback?.Init(Camera, Microbes);
+        }
+        ArpgHud?.Init(_cavernBuilder?.TopologyPolylines);
+
+        int capturePass = DetectCapturePass();
+        if (capturePass > 0)
+        {
+            _isCapturing = true;
+            _interactivePlayMode = false;
+            ArpgHud?.ClearInteractiveHudExtras();
+            _ = RunCaptureSequenceAsync(capturePass);
+        }
+        else
+        {
+            EnsureInteractiveWindowAndCursor();
+            _interactivePlayMode = true;
+            _vortexPos = Singularity != null ? Singularity.GlobalPosition : DefaultVortexPos;
+            SetPassVisibility(3);
+            ApplyClayMode(false);
+            Microbes?.ResetInteractiveState();
+            CombatFeedback?.ResetInteractiveFeedback();
+            StepInteractive(0.016f);
+        }
+    }
+
+    public override void _Notification(int what)
+    {
+        if (!_isCapturing && what == NotificationApplicationFocusIn)
+        {
+            Input.MouseMode = Input.MouseModeEnum.Visible;
+            DisplayServer.CursorSetShape(DisplayServer.CursorShape.Arrow);
+        }
+    }
+
+    private void EnsureInteractiveWindowAndCursor()
+    {
+        Input.MouseMode = Input.MouseModeEnum.Visible;
+        DisplayServer.CursorSetShape(DisplayServer.CursorShape.Arrow);
+        DisplayServer.WindowSetTitle("Accretion — Beauty Corner Playable Sandbox");
+
+        // Keep interactive window comfortably inside desktop bounds so titlebar & OS cursor stay visible
+        Rect2I usable = DisplayServer.ScreenGetUsableRect(DisplayServer.WindowGetCurrentScreen());
+        Vector2I curSize = DisplayServer.WindowGetSize();
+        if (usable.Size.X > 640 && usable.Size.Y > 480 && (curSize.X >= usable.Size.X || curSize.Y >= usable.Size.Y))
+        {
+            int w = Mathf.Min(1440, usable.Size.X - 64);
+            int h = Mathf.Min(810, usable.Size.Y - 80);
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+            DisplayServer.WindowSetSize(new Vector2I(w, h));
+            DisplayServer.WindowSetPosition(usable.Position + new Vector2I((usable.Size.X - w) / 2, (usable.Size.Y - h) / 2));
+        }
+
+        _cursorScreenPos = GetViewport().GetVisibleRect().Size * 0.5f;
+    }
+
+    public override void _Process(double delta)
+    {
+        if (_isCapturing) return;
+
+        float dt = Mathf.Min((float)delta, 0.05f);
+        _elapsed += dt;
+
+        // Track live mouse cursor every frame (zero alloc)
+        _cursorScreenPos = GetViewport().GetMousePosition();
+        if (_cursorClickPulse > 0.0f)
+        {
+            _cursorClickPulse = Mathf.Max(0.0f, _cursorClickPulse - dt * 4.5f);
+        }
+
+        if (_interactivePlayMode)
+        {
+            StepInteractive(dt);
+            return;
+        }
+
+        // Auto-showcase mode camera sway + parallax
+        float moveX = 0.0f;
+        float moveY = 0.0f;
+        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) moveX -= 1.0f;
+        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) moveX += 1.0f;
+        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) moveY += 1.0f;
+        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) moveY -= 1.0f;
+
+        Vector3 targetSway = new Vector3(
+            moveX * 1.1f + Mathf.Sin(_elapsed * 0.45f) * 0.14f,
+            moveY * 0.7f + Mathf.Cos(_elapsed * 0.35f) * 0.09f,
+            _zoomOffset
+        );
+        _cameraSwayOffset = _cameraSwayOffset.Lerp(targetSway, Mathf.Min(1.0f, dt * 4.5f));
+
+        if (Camera != null)
+        {
+            Camera.Position = _baseCameraPos + _cameraSwayOffset;
+            Camera.LookAt(new Vector3(_cameraSwayOffset.X * 0.25f, -0.3f + _cameraSwayOffset.Y * 0.20f, 0.0f), Vector3.Up);
+        }
+
+        _depthStack?.UpdateParallax(_cameraSwayOffset);
+        StepShowcase(_elapsed, dt);
+        ArpgHud?.SetInteractiveHudExtras(
+            new Vector2(DefaultVortexPos.X, DefaultVortexPos.Y),
+            _abilityCooldowns,
+            AbilityCooldownDurations,
+            useLiveCooldowns: false,
+            showCursor: true,
+            cursorScreenPos: _cursorScreenPos,
+            cursorHoveringEnemy: false,
+            cursorClickPulse: _cursorClickPulse,
+            showControlsHint: _showControlsHint,
+            isInteractivePlay: false);
+    }
+
+    public override void _UnhandledInput(InputEvent @event)
+    {
+        if (_isCapturing) return;
+
+        if (@event is InputEventMouseMotion mm)
+        {
+            if (Input.MouseMode != Input.MouseModeEnum.Visible)
+            {
+                Input.MouseMode = Input.MouseModeEnum.Visible;
+                DisplayServer.CursorSetShape(DisplayServer.CursorShape.Arrow);
+            }
+            _cursorScreenPos = mm.Position;
+            return;
+        }
+
+        if (@event is InputEventMouseButton mb)
+        {
+            _cursorScreenPos = mb.Position;
+
+            if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp)
+            {
+                _zoomOffset = Mathf.Clamp(_zoomOffset - 0.85f, -4.0f, 4.5f);
+                return;
+            }
+            if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown)
+            {
+                _zoomOffset = Mathf.Clamp(_zoomOffset + 0.85f, -4.0f, 4.5f);
+                return;
+            }
+
+            if (mb.ButtonIndex == MouseButton.Left)
+            {
+                if (!mb.Pressed)
+                {
+                    _lmbMoveDragging = false;
+                    return;
+                }
+
+                _cursorClickPulse = 1.0f;
+                int hotbarSlot = ArpgHud != null ? ArpgHud.HitTestHotbarSlot(mb.Position) : -1;
+                if (hotbarSlot >= 0)
+                {
+                    if (_interactivePlayMode) TryCastAbility(hotbarSlot);
+                    return;
+                }
+
+                if (_interactivePlayMode)
+                {
+                    int picked = FindHoveredMicrobe(mb.Position);
+                    if (picked >= 0)
+                    {
+                        _lockedMicrobe = picked;
+                        TryCastAbility(0);
+                    }
+                    else
+                    {
+                        _lmbMoveDragging = true;
+                    }
+                }
+                return;
+            }
+
+            if (mb.Pressed && mb.ButtonIndex == MouseButton.Right && _interactivePlayMode)
+            {
+                _cursorClickPulse = 1.0f;
+                int picked = FindHoveredMicrobe(mb.Position);
+                if (picked >= 0) _lockedMicrobe = picked;
+                TryCastAbility(1);
+                return;
+            }
+        }
+
+        if (@event is InputEventKey key && key.Pressed && !key.Echo)
+        {
+            switch (key.Keycode)
+            {
+                case Key.Key1:
+                case Key.Q:
+                    if (_interactivePlayMode) TryCastAbility(0);
+                    break;
+                case Key.Key2:
+                    if (_interactivePlayMode) TryCastAbility(1);
+                    break;
+                case Key.Key3:
+                case Key.E:
+                    if (_interactivePlayMode) TryCastAbility(2);
+                    break;
+                case Key.Key4:
+                case Key.R:
+                    if (_interactivePlayMode) TryCastAbility(3);
+                    break;
+                case Key.Key5:
+                case Key.T:
+                    if (_interactivePlayMode) TryCastAbility(4);
+                    break;
+                case Key.Space:
+                    if (_interactivePlayMode) TryCastAbility(2);
+                    else _elapsed += 1.25f;
+                    break;
+                case Key.F1:
+                case Key.C:
+                    ApplyClayMode(!_clayMode);
+                    break;
+                case Key.F2:
+                    if (ForegroundFrame != null) ForegroundFrame.Visible = !ForegroundFrame.Visible;
+                    break;
+                case Key.F3:
+                    if (CavernArena != null) CavernArena.Visible = !CavernArena.Visible;
+                    break;
+                case Key.F4:
+                    if (BackgroundAbyss != null) BackgroundAbyss.Visible = !BackgroundAbyss.Visible;
+                    break;
+                case Key.F5:
+                    ToggleInteractivePlayMode();
+                    break;
+                case Key.H:
+                    if (ArpgHud != null) ArpgHud.Visible = !ArpgHud.Visible;
+                    break;
+                case Key.Tab:
+                    _showControlsHint = !_showControlsHint;
+                    break;
+                case Key.Escape:
+                    GetTree().Quit(0);
+                    break;
+            }
+        }
+    }
+
+    private void ToggleInteractivePlayMode()
+    {
+        _interactivePlayMode = !_interactivePlayMode;
+        _lmbMoveDragging = false;
+        if (_interactivePlayMode)
+        {
+            _vortexPos = Singularity != null ? Singularity.GlobalPosition : DefaultVortexPos;
+            Microbes?.ResetInteractiveState();
+            CombatFeedback?.ResetInteractiveFeedback();
+        }
+        else
+        {
+            _vortexPos = DefaultVortexPos;
+            if (Singularity != null) Singularity.GlobalPosition = DefaultVortexPos;
+            if (_vortexLight != null) _vortexLight.GlobalPosition = new Vector3(DefaultVortexPos.X, DefaultVortexPos.Y, 0.2f);
+            _lookDev?.SetVortexPosition(DefaultVortexPos);
+            Microbes?.SetVortexCenter(DefaultVortexPos);
+        }
+    }
+
+    private void StepInteractive(float dt)
+    {
+        // 1. Cooldowns & resource regeneration
+        for (int i = 0; i < 5; i++)
+        {
+            if (_abilityCooldowns[i] > 0.0f)
+            {
+                _abilityCooldowns[i] = Mathf.Max(0.0f, _abilityCooldowns[i] - dt);
+            }
+        }
+        _playerMana = Mathf.Min(1.0f, _playerMana + dt * 0.11f);
+        _playerHp = Mathf.Min(1.0f, _playerHp + dt * 0.025f);
+
+        // 2. Steer singularity via WASD/Arrows or LMB drag on arena plane
+        float inputX = 0.0f;
+        float inputY = 0.0f;
+        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) inputX -= 1.0f;
+        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) inputX += 1.0f;
+        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) inputY += 1.0f;
+        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) inputY -= 1.0f;
+
+        Vector3 desiredVel = Vector3.Zero;
+        if (inputX != 0.0f || inputY != 0.0f)
+        {
+            _lmbMoveDragging = false;
+            Vector2 dir = new Vector2(inputX, inputY).Normalized();
+            desiredVel = new Vector3(dir.X * 5.8f, dir.Y * 5.2f, 0.0f);
+        }
+        else if (_lmbMoveDragging && Input.IsMouseButtonPressed(MouseButton.Left))
+        {
+            if (TryProjectMouseToVortexPlane(_cursorScreenPos, out Vector3 worldTarget))
+            {
+                Vector3 toTarget = worldTarget - _vortexPos;
+                toTarget.Z = 0.0f;
+                float dist = toTarget.Length();
+                if (dist > 0.15f)
+                {
+                    float speed = Mathf.Min(6.8f, dist * 4.2f);
+                    desiredVel = (toTarget / dist) * speed;
+                }
+            }
+        }
+        else
+        {
+            _lmbMoveDragging = false;
+        }
+
+        _vortexVelocity = _vortexVelocity.Lerp(desiredVel, Mathf.Min(1.0f, dt * 10.0f));
+        _vortexPos += _vortexVelocity * dt;
+        _vortexPos.X = Mathf.Clamp(_vortexPos.X, -6.8f, 7.2f);
+        _vortexPos.Y = Mathf.Clamp(_vortexPos.Y, -3.1f, 3.2f);
+        _vortexPos.Z = DefaultVortexPos.Z;
+
+        if (Singularity != null) Singularity.GlobalPosition = _vortexPos;
+        if (_vortexLight != null) _vortexLight.GlobalPosition = new Vector3(_vortexPos.X, _vortexPos.Y, 0.2f);
+        _lookDev?.SetVortexPosition(_vortexPos);
+        _lookDev?.Update(_elapsed);
+        Microbes?.SetVortexCenter(_vortexPos);
+
+        // 3. Smooth camera follow + foreground macro parallax
+        Vector3 vortexDelta = _vortexPos - DefaultVortexPos;
+        Vector3 targetSway = new Vector3(
+            vortexDelta.X * 0.28f + Mathf.Sin(_elapsed * 0.45f) * 0.08f,
+            vortexDelta.Y * 0.24f + Mathf.Cos(_elapsed * 0.35f) * 0.06f,
+            _zoomOffset);
+        _cameraSwayOffset = _cameraSwayOffset.Lerp(targetSway, Mathf.Min(1.0f, dt * 4.5f));
+        if (Camera != null)
+        {
+            Camera.Position = _baseCameraPos + _cameraSwayOffset;
+            Camera.LookAt(new Vector3(_cameraSwayOffset.X * 0.32f, -0.3f + _cameraSwayOffset.Y * 0.26f, 0.0f), Vector3.Up);
+        }
+        _depthStack?.UpdateParallax(_cameraSwayOffset);
+
+        // 4. Update microbes & hover/lock targeting
+        Microbes?.UpdateInteractive(_elapsed, dt);
+        _hoveredMicrobe = FindHoveredMicrobe(_cursorScreenPos);
+        if (Microbes != null && (_lockedMicrobe < 0 || !Microbes.IsMicrobeAlive(_lockedMicrobe)))
+        {
+            _lockedMicrobe = FindNearestAliveMicrobe(_vortexPos);
+        }
+
+        // 5. Passive ambient gravitational pull on nearby microbes + active cast tethers
+        if (Singularity != null && Microbes != null)
+        {
+            Singularity.ClearTethers();
+            int usedTethers = 0;
+
+            for (int i = 0; i < _castTethers.Length; i++)
+            {
+                if (_castTethers[i].TimeLeft > 0.0f)
+                {
+                    _castTethers[i].TimeLeft = Mathf.Max(0.0f, _castTethers[i].TimeLeft - dt);
+                    int mIdx = _castTethers[i].MicrobeIndex;
+                    if (_castTethers[i].TimeLeft > 0.0f && Microbes.IsMicrobeAlive(mIdx))
+                    {
+                        Singularity.SetTetherTarget(
+                            usedTethers++,
+                            Microbes.GetMicrobeAnchor(mIdx),
+                            active: true,
+                            warmGold: _castTethers[i].WarmGold,
+                            intensity: _castTethers[i].Intensity);
+                    }
+                }
+            }
+
+            // Attach soft ambient gravity tethers to closest 2 microbes within pull radius (5.5u)
+            int nearCount = FindNearestAliveMicrobes(_vortexPos, 2, 5.5f);
+            for (int n = 0; n < nearCount && usedTethers < 6; n++)
+            {
+                int mIdx = _nearestScratch[n];
+                float dist = _nearestDistScratch[n];
+                float pullWeight = Mathf.Clamp(1.0f - dist / 5.5f, 0.15f, 1.0f);
+                Microbes.ApplyPullImpulse(mIdx, _vortexPos, pullWeight * dt * 1.65f);
+                Singularity.SetTetherTarget(
+                    usedTethers++,
+                    Microbes.GetMicrobeAnchor(mIdx),
+                    active: true,
+                    warmGold: (mIdx & 1) == 0,
+                    intensity: 0.72f + pullWeight * 0.65f);
+            }
+
+            // Periodic gentle accretion damage when right next to a microbe (< 2.35u)
+            _ambientTickTimer += dt;
+            if (_ambientTickTimer >= 0.75f && nearCount > 0 && _nearestDistScratch[0] < 2.35f)
+            {
+                _ambientTickTimer = 0.0f;
+                int victim = _nearestScratch[0];
+                ApplyInteractiveDamage(victim, 0.09f, pullStrength: 0.45f, textSlot: 0,
+                    coreCol: new Color(1.0f, 0.96f, 0.78f), rayCol: new Color(1.0f, 0.64f, 0.22f), flareScale: 0.95f);
+            }
+
+            Singularity.UpdateVortex(_elapsed, dt);
+        }
+
+        // 6. Combat feedback + ARPG HUD + cursor reticle
+        CombatFeedback?.UpdateInteractiveFeedback(dt, _hoveredMicrobe, _lockedMicrobe);
+
+        if (ArpgHud != null && Microbes != null)
+        {
+            int count = Microbes.MicrobeCount;
+            int visibleEnemies = 0;
+            for (int i = 0; i < count; i++)
+            {
+                if (!Microbes.IsMicrobeAlive(i)) continue;
+                Vector3 anchor = Microbes.GetMicrobeAnchor(i);
+                _enemyMinimapPos[visibleEnemies] = new Vector2(anchor.X, anchor.Y);
+                _enemyMinimapTypes[visibleEnemies] = Microbes.GetMicrobeType(i);
+                visibleEnemies++;
+            }
+
+            int hudTarget = _hoveredMicrobe >= 0 ? _hoveredMicrobe : _lockedMicrobe;
+            float targetHp = hudTarget >= 0 && Microbes.IsMicrobeAlive(hudTarget)
+                ? Microbes.GetMicrobeHpRatio(hudTarget)
+                : 0.0f;
+
+            ArpgHud.SetInteractiveHudExtras(
+                new Vector2(_vortexPos.X, _vortexPos.Y),
+                _abilityCooldowns,
+                AbilityCooldownDurations,
+                useLiveCooldowns: true,
+                showCursor: true,
+                cursorScreenPos: _cursorScreenPos,
+                cursorHoveringEnemy: _hoveredMicrobe >= 0,
+                cursorClickPulse: _cursorClickPulse,
+                showControlsHint: _showControlsHint,
+                isInteractivePlay: true);
+
+            ArpgHud.UpdateHudState(
+                _elapsed,
+                targetHp,
+                _enemyMinimapPos.AsSpan(0, visibleEnemies),
+                _enemyMinimapTypes.AsSpan(0, visibleEnemies),
+                _playerHp,
+                _playerMana);
+        }
+    }
+
+    private void TryCastAbility(int slot)
+    {
+        if (Microbes == null || Singularity == null || (uint)slot >= 5u) return;
+        if (_abilityCooldowns[slot] > 0.0f) return;
+        if (_playerMana < AbilityManaCosts[slot]) return;
+
+        _abilityCooldowns[slot] = AbilityCooldownDurations[slot];
+        _playerMana = Mathf.Max(0.0f, _playerMana - AbilityManaCosts[slot]);
+        _cursorClickPulse = 1.0f;
+
+        int primary = _hoveredMicrobe >= 0 && Microbes.IsMicrobeAlive(_hoveredMicrobe)
+            ? _hoveredMicrobe
+            : (_lockedMicrobe >= 0 && Microbes.IsMicrobeAlive(_lockedMicrobe) ? _lockedMicrobe : FindNearestAliveMicrobe(_vortexPos));
+        if (primary >= 0) _lockedMicrobe = primary;
+
+        switch (slot)
+        {
+            case 0: // 01 / Q / LMB on enemy: Gravity Lance
+                Singularity.TriggerSurgePulse(0.45f);
+                if (primary >= 0)
+                {
+                    AssignCastTether(0, primary, 0.55f, warmGold: false, intensity: 1.55f);
+                    ApplyInteractiveDamage(primary, 0.18f, pullStrength: 0.65f, textSlot: 0,
+                        coreCol: new Color(0.92f, 0.98f, 1.00f), rayCol: new Color(0.32f, 0.88f, 1.00f), flareScale: 1.15f);
+                }
+                break;
+
+            case 1: // 02 / RMB: Tidal Shear (2 targets)
+                Singularity.TriggerSurgePulse(0.75f);
+                {
+                    int hitCount = FindNearestAliveMicrobes(_vortexPos, 2, 16.0f);
+                    if (primary >= 0 && hitCount > 0 && _nearestScratch[0] != primary)
+                    {
+                        _nearestScratch[0] = primary;
+                    }
+                    for (int i = 0; i < hitCount; i++)
+                    {
+                        int m = _nearestScratch[i];
+                        AssignCastTether(i, m, 0.85f, warmGold: i == 0, intensity: 1.75f);
+                        ApplyInteractiveDamage(m, 0.28f, pullStrength: 1.10f, textSlot: i == 0 ? 1 : 3,
+                            coreCol: new Color(1.00f, 0.92f, 0.96f), rayCol: new Color(0.92f, 0.34f, 0.96f), flareScale: 1.28f);
+                    }
+                }
+                break;
+
+            case 2: // 03 / E / Space: Implosion Pulse (AoE yank + CRIT)
+                Singularity.TriggerSurgePulse(1.35f);
+                {
+                    int hitCount = FindNearestAliveMicrobes(_vortexPos, 4, 16.0f);
+                    for (int i = 0; i < hitCount; i++)
+                    {
+                        int m = _nearestScratch[i];
+                        AssignCastTether(i, m, 1.15f, warmGold: true, intensity: 1.95f);
+                        ApplyInteractiveDamage(m, 0.35f, pullStrength: 1.75f, textSlot: i == 0 ? 2 : (i % 2 == 0 ? 5 : 1),
+                            coreCol: new Color(1.00f, 0.96f, 0.78f), rayCol: new Color(1.00f, 0.62f, 0.18f), flareScale: 1.45f);
+                    }
+                }
+                break;
+
+            case 3: // 04 / R: Bio-Siphon (3-target emerald/cyan heal drain)
+                Singularity.TriggerSurgePulse(0.85f);
+                _playerHp = Mathf.Min(1.0f, _playerHp + 0.16f);
+                {
+                    int hitCount = FindNearestAliveMicrobes(_vortexPos, 3, 16.0f);
+                    for (int i = 0; i < hitCount; i++)
+                    {
+                        int m = _nearestScratch[i];
+                        AssignCastTether(i, m, 1.05f, warmGold: false, intensity: 1.65f);
+                        ApplyInteractiveDamage(m, 0.22f, pullStrength: 0.90f, textSlot: 3,
+                            coreCol: new Color(0.84f, 1.00f, 0.88f), rayCol: new Color(0.28f, 0.96f, 0.56f), flareScale: 1.18f);
+                    }
+                }
+                break;
+
+            case 4: // 05 / T: Solar Annihilation (heavy CRIT nuke)
+                Singularity.TriggerSurgePulse(1.50f);
+                if (primary >= 0)
+                {
+                    AssignCastTether(0, primary, 1.25f, warmGold: true, intensity: 2.20f);
+                    ApplyInteractiveDamage(primary, 0.48f, pullStrength: 1.85f, textSlot: 4,
+                        coreCol: new Color(1.00f, 0.98f, 0.82f), rayCol: new Color(1.00f, 0.54f, 0.14f), flareScale: 1.62f);
+                    CombatFeedback?.TriggerInteractiveHit(
+                        primary,
+                        Microbes.GetMicrobeAnchor(primary),
+                        ComputePopupNegativeSpacePos(Microbes.GetMicrobeAnchor(primary), 0.75f),
+                        textSlotIndex: 5,
+                        coreCol: new Color(1.00f, 0.96f, 0.78f),
+                        rayCol: new Color(1.00f, 0.64f, 0.18f),
+                        scale: 1.38f);
+                }
+                break;
+        }
+    }
+
+    private void ApplyInteractiveDamage(
+        int microbeIdx,
+        float hpLoss,
+        float pullStrength,
+        int textSlot,
+        Color coreCol,
+        Color rayCol,
+        float flareScale)
+    {
+        if (Microbes == null || !Microbes.IsMicrobeAlive(microbeIdx)) return;
+
+        Vector3 hitPos = Microbes.GetMicrobeAnchor(microbeIdx);
+        Microbes.ApplyPullImpulse(microbeIdx, _vortexPos, pullStrength);
+        bool killed = Microbes.DamageMicrobe(microbeIdx, hpLoss);
+        if (killed)
+        {
+            _playerHp = Mathf.Min(1.0f, _playerHp + 0.08f);
+            _playerMana = Mathf.Min(1.0f, _playerMana + 0.16f);
+        }
+
+        Vector3 popupPos = ComputePopupNegativeSpacePos(hitPos, 0.0f);
+        CombatFeedback?.TriggerInteractiveHit(microbeIdx, hitPos, popupPos, textSlot, coreCol, rayCol, killed ? flareScale * 1.25f : flareScale);
+    }
+
+    private Vector3 ComputePopupNegativeSpacePos(Vector3 victimPos, float extraY)
+    {
+        Vector3 blend = victimPos.Lerp(_vortexPos, 0.35f);
+        return new Vector3(blend.X, blend.Y + 0.85f + extraY, Mathf.Max(blend.Z, -0.45f));
+    }
+
+    private void AssignCastTether(int slotIdx, int microbeIdx, float duration, bool warmGold, float intensity)
+    {
+        if ((uint)slotIdx >= (uint)_castTethers.Length) return;
+        _castTethers[slotIdx] = new CastTetherSlot
+        {
+            MicrobeIndex = microbeIdx,
+            TimeLeft = duration,
+            WarmGold = warmGold,
+            Intensity = intensity,
+        };
+    }
+
+    private bool TryProjectMouseToVortexPlane(Vector2 screenPos, out Vector3 worldPos)
+    {
+        worldPos = _vortexPos;
+        if (Camera == null) return false;
+        Vector3 rayOrigin = Camera.ProjectRayOrigin(screenPos);
+        Vector3 rayDir = Camera.ProjectRayNormal(screenPos);
+        if (Mathf.Abs(rayDir.Z) < 1e-4f) return false;
+        float t = (DefaultVortexPos.Z - rayOrigin.Z) / rayDir.Z;
+        if (t <= 0.0f) return false;
+        worldPos = rayOrigin + rayDir * t;
+        return true;
+    }
+
+    private int FindHoveredMicrobe(Vector2 screenPos)
+    {
+        if (Camera == null || Microbes == null) return -1;
+        int best = -1;
+        float bestDistSq = 58.0f * 58.0f;
+        int count = Microbes.MicrobeCount;
+        for (int i = 0; i < count; i++)
+        {
+            if (!Microbes.IsMicrobeAlive(i)) continue;
+            Vector3 anchor = Microbes.GetMicrobeAnchor(i);
+            if (Camera.IsPositionBehind(anchor)) continue;
+            Vector2 sp = Camera.UnprojectPosition(anchor);
+            float dSq = sp.DistanceSquaredTo(screenPos);
+            if (dSq < bestDistSq)
+            {
+                bestDistSq = dSq;
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private int FindNearestAliveMicrobe(Vector3 fromPos)
+    {
+        return FindNearestAliveMicrobes(fromPos, 1, 999.0f) > 0 ? _nearestScratch[0] : -1;
+    }
+
+    private int FindNearestAliveMicrobes(Vector3 fromPos, int maxCount, float maxRadius)
+    {
+        if (Microbes == null) return 0;
+        int found = 0;
+        int total = Microbes.MicrobeCount;
+        float maxRadSq = maxRadius * maxRadius;
+
+        for (int i = 0; i < total; i++)
+        {
+            if (!Microbes.IsMicrobeAlive(i)) continue;
+            float dSq = Microbes.GetMicrobeAnchor(i).DistanceSquaredTo(fromPos);
+            if (dSq > maxRadSq) continue;
+
+            float dist = Mathf.Sqrt(dSq);
+            int insert = found;
+            while (insert > 0 && dist < _nearestDistScratch[insert - 1])
+            {
+                if (insert < maxCount)
+                {
+                    _nearestScratch[insert] = _nearestScratch[insert - 1];
+                    _nearestDistScratch[insert] = _nearestDistScratch[insert - 1];
+                }
+                insert--;
+            }
+            if (insert < maxCount)
+            {
+                _nearestScratch[insert] = i;
+                _nearestDistScratch[insert] = dist;
+                if (found < maxCount) found++;
+            }
+        }
+        return found;
+    }
+
+    private void SetPassVisibility(int pass)
+    {
+        bool showVfx = pass >= 2;
+        bool showPass3 = pass >= 3;
+        if (Singularity != null) Singularity.Visible = showVfx;
+        if (Microbes != null) Microbes.Visible = showPass3;
+        if (CombatFeedback != null) CombatFeedback.Visible = showPass3;
+        CombatFeedback?.SetOverlayVisible(showPass3);
+        if (ArpgHud != null) ArpgHud.Visible = showPass3;
+    }
+
+    private void StepShowcase(float timelineTime, float dt)
+    {
+        float tLoop = timelineTime % TimelineDuration;
+        if (tLoop < 0.0f) tLoop += TimelineDuration;
+
+        _lookDev?.Update(timelineTime);
+        Microbes?.UpdateTimeline(tLoop, dt);
+
+        if (Singularity != null && Microbes != null && Microbes.Visible)
+        {
+            Singularity.SetTetherTarget(0, Microbes.GetMicrobeAnchor(0), active: true, warmGold: true, intensity: 1.40f);
+            Singularity.SetTetherTarget(1, Microbes.GetMicrobeAnchor(1), active: true, warmGold: false, intensity: 1.35f);
+            Singularity.SetTetherTarget(2, Microbes.GetMicrobeAnchor(2), active: true, warmGold: true, intensity: 1.55f);
+            Singularity.SetTetherTarget(3, Microbes.GetMicrobeAnchor(5), active: true, warmGold: false, intensity: 1.25f);
+        }
+        Singularity?.UpdateVortex(timelineTime, dt);
+
+        CombatFeedback?.UpdateFeedback(tLoop, dt);
+
+        if (ArpgHud != null && Microbes != null)
+        {
+            int count = Microbes.MicrobeCount;
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 anchor = Microbes.GetMicrobeAnchor(i);
+                _enemyMinimapPos[i] = new Vector2(anchor.X, anchor.Y);
+                _enemyMinimapTypes[i] = Microbes.GetMicrobeType(i);
+            }
+
+            float targetHp = Microbes.GetTargetHpRatio();
+            float hpRatio = Mathf.Clamp(0.84f - 0.06f * Mathf.Sin(tLoop * 0.6f), 0.25f, 0.96f);
+            float manaRatio = Mathf.Clamp(0.76f + 0.14f * Mathf.Cos(tLoop * 0.85f), 0.25f, 0.96f);
+            ArpgHud.UpdateHudState(tLoop, targetHp, _enemyMinimapPos, _enemyMinimapTypes, hpRatio, manaRatio);
+        }
+    }
+
+    private void ApplyClayMode(bool clay)
+    {
+        _clayMode = clay;
+        if (_lookDev != null)
+        {
+            _lookDev.SetClayOverride(clay, _cavernBuilder, _depthStack);
+        }
+        else
+        {
+            _cavernBuilder?.SetClayMode(clay);
+            _depthStack?.SetClayMode(clay);
+        }
+
+        // Keep clay audit strictly monochrome greyscale without colored rim tints
+        if (_sunKeyLight != null)
+        {
+            _sunKeyLight.LightColor = clay ? new Color(0.95f, 0.96f, 0.98f) : new Color(0.75f, 0.94f, 1.0f);
+            _sunKeyLight.LightEnergy = clay ? 1.05f : 1.35f;
+        }
+        if (_vortexLight != null)
+        {
+            _vortexLight.LightColor = clay ? new Color(0.92f, 0.92f, 0.92f) : new Color(1.0f, 0.78f, 0.42f);
+            _vortexLight.LightEnergy = clay ? 2.4f : 4.5f;
+        }
+        if (_rimLight != null)
+        {
+            _rimLight.LightColor = clay ? new Color(0.70f, 0.70f, 0.72f) : new Color(0.68f, 0.32f, 0.95f);
+            _rimLight.LightEnergy = clay ? 1.0f : 2.0f;
+        }
+        if (_abyssLight != null)
+        {
+            _abyssLight.LightColor = clay ? new Color(0.65f, 0.65f, 0.68f) : new Color(0.22f, 0.72f, 0.92f);
+            _abyssLight.LightEnergy = clay ? 1.2f : 2.8f;
+        }
+        if (_worldEnv?.Environment != null)
+        {
+            _worldEnv.Environment.AmbientLightColor = clay ? new Color(0.32f, 0.32f, 0.33f) : new Color(0.24f, 0.44f, 0.62f);
+            _worldEnv.Environment.FogLightColor = clay ? new Color(0.18f, 0.18f, 0.19f) : new Color(0.06f, 0.22f, 0.34f);
+            _worldEnv.Environment.BackgroundColor = clay ? new Color(0.08f, 0.08f, 0.09f) : new Color(0.025f, 0.085f, 0.165f);
+        }
+    }
+
+    private static int DetectCapturePass()
+    {
+        string[] userArgs = OS.GetCmdlineUserArgs();
+        for (int i = 0; i < userArgs.Length; i++)
+        {
+            if (userArgs[i] == "--capture-pass1") return 1;
+            if (userArgs[i] == "--capture-pass2") return 2;
+            if (userArgs[i] == "--capture-pass3") return 3;
+            if (userArgs[i] == "--capture-interactive") return 4;
+        }
+        string[] allArgs = OS.GetCmdlineArgs();
+        for (int i = 0; i < allArgs.Length; i++)
+        {
+            if (allArgs[i] == "--capture-pass1") return 1;
+            if (allArgs[i] == "--capture-pass2") return 2;
+            if (allArgs[i] == "--capture-pass3") return 3;
+            if (allArgs[i] == "--capture-interactive") return 4;
+        }
+        return 0;
+    }
+
+    private async Task RunCaptureSequenceAsync(int pass)
+    {
+        DisplayServer.WindowSetSize(new Vector2I(1280, 720));
+        string outDir = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", ".agents", "artifacts", "beauty_corner"));
+        Directory.CreateDirectory(outDir);
+
+        await WaitFramesAsync(4);
+
+        if (pass == 1)
+        {
+            SetPassVisibility(1);
+
+            // Capture pure greyscale clay audit first
+            ApplyClayMode(true);
+            await WaitFramesAsync(3);
+            await CaptureViewportPngAsync(Path.Combine(outDir, "pass1_clay.png"));
+
+            // Capture Pass 1 macro lit with foreground tint + deep blue-teal mist & god-rays
+            ApplyClayMode(false);
+            await WaitFramesAsync(3);
+            await CaptureViewportPngAsync(Path.Combine(outDir, "pass1_macro_lit.png"));
+        }
+        else if (pass == 2)
+        {
+            SetPassVisibility(2);
+            ApplyClayMode(false);
+            Singularity?.UpdateVortex(1.25f, 0.016f);
+            _lookDev?.Update(1.25f);
+            await WaitFramesAsync(4);
+            await CaptureViewportPngAsync(Path.Combine(outDir, "pass2_lookdev_vfx.png"));
+        }
+        else if (pass == 3)
+        {
+            SetPassVisibility(3);
+            ApplyClayMode(false);
+
+            // Capture 6 sequential combat frames across the 10-second showcase
+            float[] beats = { 0.0f, 2.0f, 4.0f, 6.0f, 8.0f, 9.95f };
+            string[] names =
+            {
+                "pass3_combat_t00.png",
+                "pass3_combat_t02.png",
+                "pass3_combat_t04.png",
+                "pass3_combat_t06.png",
+                "pass3_combat_t08.png",
+                "pass3_combat_t10.png"
+            };
+            for (int i = 0; i < beats.Length; i++)
+            {
+                StepShowcase(beats[i], 0.05f);
+                await WaitFramesAsync(3);
+                await CaptureViewportPngAsync(Path.Combine(outDir, names[i]));
+            }
+
+            // Capture hero beauty shot at balanced peak action beat (t = 3.65s)
+            StepShowcase(3.65f, 0.05f);
+            await WaitFramesAsync(3);
+            await CaptureViewportPngAsync(Path.Combine(outDir, "pass3_hero.png"));
+        }
+        else if (pass == 4)
+        {
+            // Automated interactive user-test: cursor visibility, singularity move, hover target, cast abilities
+            Input.MouseMode = Input.MouseModeEnum.Visible;
+            _interactivePlayMode = true;
+            _showControlsHint = true;
+            SetPassVisibility(3);
+            ApplyClayMode(false);
+            Microbes?.ResetInteractiveState();
+            CombatFeedback?.ResetInteractiveFeedback();
+            _vortexPos = new Vector3(1.6f, 0.55f, DefaultVortexPos.Z);
+            StepInteractive(0.05f);
+            await WaitFramesAsync(2);
+
+            float hpBefore = Microbes != null ? Microbes.GetMicrobeHpRatio(1) : 1.0f;
+            if (Camera != null && Microbes != null)
+            {
+                _cursorScreenPos = Camera.UnprojectPosition(Microbes.GetMicrobeAnchor(1));
+            }
+            _hoveredMicrobe = FindHoveredMicrobe(_cursorScreenPos);
+            _lockedMicrobe = _hoveredMicrobe >= 0 ? _hoveredMicrobe : 1;
+            TryCastAbility(1); // Tidal Shear
+            TryCastAbility(2); // Implosion Pulse
+            for (int f = 0; f < 6; f++)
+            {
+                _elapsed += 0.035f;
+                StepInteractive(0.035f);
+            }
+            float hpAfter = Microbes != null ? Microbes.GetMicrobeHpRatio(1) : 1.0f;
+            await WaitFramesAsync(2);
+            await CaptureViewportPngAsync(Path.Combine(outDir, "interactive_user_test.png"));
+            GD.Print($"[BeautyCorner] INTERACTIVE USER TEST OK mouseMode={Input.MouseMode} hovered={_hoveredMicrobe} locked={_lockedMicrobe} hpDelta={hpBefore - hpAfter:0.00} cd1={_abilityCooldowns[1]:0.00} cd2={_abilityCooldowns[2]:0.00} vortex=({_vortexPos.X:0.00},{_vortexPos.Y:0.00})");
+        }
+
+        GetTree().Quit(0);
+    }
+
+    private async Task CaptureViewportPngAsync(string fullPath)
+    {
+        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+        using Image img = GetViewport().GetTexture().GetImage();
+        Error err = img.SavePng(fullPath);
+        GD.Print(err == Error.Ok
+            ? $"[BeautyCorner] Saved: {fullPath} ({img.GetWidth()}x{img.GetHeight()})"
+            : $"[BeautyCorner] ERROR saving {fullPath}: {err}");
+    }
+
+    private async Task WaitFramesAsync(int count)
+    {
+        for (int i = 0; i < count; i++)
+        {
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+}

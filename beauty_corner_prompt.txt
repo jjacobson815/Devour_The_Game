@@ -1,0 +1,76 @@
+Autonomous Unattended Execution (Pre-Authorized):
+Build the 'Beauty Corner' vertical slice for Accretion in a self-contained Godot 4 sandbox scene (`Game/scenes/BeautyCorner.tscn`) across three strict visual passes (Pass 1 -> Pass 2 -> Pass 3) and run straight through until complete. Do NOT pause for human plan approval or ask clarifying questions.
+
+Visual References (inspect via `read_file` before Pass 1 and for side-by-side audits after every pass):
+- Target Concept Art (`Iridescent_Electron-Microscope_Sampler_Output_1c9200f9`): `C:/Users/User/.gemini/antigravity/brain/89213748-629a-49b3-8603-b7226224cdd1/.user_uploaded/media_1796206526628_c9439e6c.jpg`
+- Current Prototype Baseline (what to leave behind): `C:/Users/User/.gemini/antigravity/brain/89213748-629a-49b3-8603-b7226224cdd1/.user_uploaded/media_1796206534303_cde11231.jpg`
+
+Read Scope (strict — skip repo-wide scans and skip already-loaded rule files `AGENTS.md` / `GEMINI.md`):
+Inspect ONLY these existing reference files to match project conventions (`Accretion.Game` namespace, Godot 4.7 Mobile renderer, viewport capture pattern, zero-alloc pooling):
+- `Game/scenes/Main.tscn` (lines 1-56: WorldEnvironment, DirectionalLight3D, Camera3D conventions)
+- `Game/src/GameRoot.cs` (lines 576-599: `CaptureViewportPngAsync` via `RenderingServer.SignalName.FramePostDraw`)
+- `Game/shaders/terrain_arpg.gdshader` (lines 200-263: understand what NOT to repeat—do not tile flat rainbow albedo textures onto box grids)
+- `Game/shaders/gravitational_lensing.gdshader` and `Game/shaders/god_rays.gdshader` (reusable patterns)
+
+Out-of-Scope & Safety Guardrails (NEVER modify):
+- Do NOT edit `Game/Accretion.Core/**`, `Game/Accretion.Tests/**`, `Game/project.godot`, `Game/Accretion.Game.csproj`, `Game/global.json`, `Game/scenes/Main.tscn`, `Game/scenes/Arena2_5D.tscn`, `Game/src/GameRoot.cs`, `Game/src/ArenaView.cs`, `Game/src/TerrainMeshBuilder.cs`, `Game/src/SingularityVisual.cs`, or `Game/src/HudOverlay.cs`.
+- Do NOT touch or delete any existing `.uid` files; reference new `.tscn`/`.cs`/`.gdshader` resources via `res://` paths without inventing `uid://` strings.
+- Do NOT use `/swarm` or Git worktrees/branches (the working tree has active local edits and worktree merges require a human checkpoint). Parallelize safely using `invoke_subagent` with `workspace: inherit` and strict disjoint file ownership locks below.
+- Only the Coordinator runs `dotnet build`, Godot screenshot captures, and final verification gates sequentially AFTER parallel subagents finish writing.
+
+Step 0 — Internal Execution Plan (No Pause):
+Write a concise plan to `.agents/artifacts/plans/beauty-corner-vertical-slice.md` locking:
+- Scene tree contract for `Game/scenes/BeautyCorner.tscn` (root `BeautyCornerController : Node3D`, `WorldEnvironment`, lights, `CameraRig`, `ForegroundFrame`, `CavernArena`, `BackgroundAbyss`, `BeautySingularity`, `MicrobeSystem`, `CombatFeedback`, `BeautyArpgHud`)
+- Shared world coordinates (single enclosed microscopic cavern pocket: playable curved tissue bridge sweeping left-to-bottom-center across a recessed abyss; singularity focal well positioned right-of-center; camera 3/4 macro framing matching the target art composition)
+- Disjoint file ownership for parallel workers
+Proceed immediately to Pass 1 without waiting for user input.
+
+Target Sandbox File Layout (all new files under `Game/src/BeautyCorner/` compile automatically via SDK-style `Game/Accretion.Game.csproj`):
+- Coordinator-owned: `Game/scenes/BeautyCorner.tscn`, `Game/src/BeautyCorner/BeautyCornerController.cs` (drives interactive mode, 10s scripted combat showcase, clay-render debug override, and CLI screenshot capture flags `--capture-pass1`, `--capture-pass2`, `--capture-pass3` saving PNGs to `.agents/artifacts/beauty_corner/` and calling `GetTree().Quit(0)` cleanly; zero per-frame heap allocations in `_Process`/`_PhysicsProcess`)
+- Pass 1 Geometry & Depth Stack:
+  - `Game/src/BeautyCorner/OrganicCavernBuilder.cs` (procedural sculpted modular organic kit: asymmetrical curved/branching trabecular tissue bridge, sinewy suspension arches, rounded organic ledges, porous fenestrated cavern walls with irregular holes and stretched connective webbing, clean forgiving collision hulls beneath draped organic meshes, zero 90-degree corners or straight box corridors)
+  - `Game/src/BeautyCorner/MacroDepthStack.cs` (3-layer macro-lens depth stack: dark oversized out-of-focus foreground framing tendrils/membranes hugging viewport edges with camera-coupled parallax; high-contrast midground playable tissue plane; deep receding volumetric blue-teal biological cavern backdrop with recessed cavities and soft top-down diagonal god-rays; pitch black reserved strictly for deepest cavities and singularity core)
+  - `Game/shaders/beauty_corner/clay_audit.gdshader`, `cavern_volumetrics.gdshader`, `foreground_tendril.gdshader`
+- Pass 2 Look-Dev & Singularity VFX (parallelize across 2 orthogonal subagents after Pass 1 passes):
+  - Worker A (OWNED: `Game/shaders/beauty_corner/iridescent_tissue.gdshader`, `Game/src/BeautyCorner/BeautyLookDev.cs`): Physically driven view-dependent thin-film Fresnel iridescence (teal, cyan, magenta, violet, gold driven by `dot(N, V)` and normal/ridge curvature, NOT flat tiled rainbow wallpaper). Keep camera-facing flats darker and grounded; push blinding high-gloss wet specular highlights along curved ridges; bury porous cavities in heavy ambient occlusion; add warm amber/orange/fleshy-pink subsurface scattering (SSS) glow where thin backlit membranes catch light for warm-vs-cool living tissue contrast.
+  - Worker B (OWNED: `Game/src/BeautyCorner/BeautySingularity.cs`, `Game/shaders/beauty_corner/vortex_plasma.gdshader`, `Game/shaders/beauty_corner/vortex_lensing.gdshader`, `Game/shaders/beauty_corner/pull_tether.gdshader`): ZERO wireframe spheres and ZERO pink/cyan elliptical debug orbit rings. Build a multi-layered accretion vortex: pitch-black event horizon core encircled by a violent swirling overexposed white-and-gold plasma spiral transitioning into luminous cyan/violet outer filaments + screen-space gravitational lensing distortion visibly warping nearby cavern tissue + pre-allocated pooled curved glowing energy tethers (warm gold & cyan-violet arcs) and swirling particle streams physically yanking microbes and jagged iridescent crystalline shards inward.
+- Pass 3 Articulated Microbes, Combat Feedback & ARPG HUD (parallelize across 2 orthogonal subagents after Pass 2 passes):
+  - Worker C (OWNED: `Game/src/BeautyCorner/BeautyMicrobeRig.cs`, `Game/src/BeautyCorner/BeautyCombatFeedback.cs`, `Game/shaders/beauty_corner/microbe_biolum.gdshader`, `Game/shaders/beauty_corner/crystal_shard.gdshader`):
+    1. Two distinct articulated biological microbe types (plus faceted iridescent crystalline shards):
+       - Spiky Multi-Legged Crawling Mite: articulated segmented carapace, spiky bristles, animated multi-legged crawl gait hugging the curved tissue bridge, toxic green / cyan-violet / warm orange-yellow bioluminescent gradients.
+       - Translucent Flagellated Swimming Microbe: translucent gelatinous body with glowing internal organelles/nucleus and animated undulating whip flagella swimming through the cavern fluid, hot magenta / lime-green / amber-gold internal gradients.
+    2. Localized bright radial hit flashes directly on struck victims.
+    3. Compact world-space overhead health bars + crisp tiny status-effect icons above damaged/debuffed microbes.
+    4. Pooled bold warm-orange/gold floating combat text (`-540`, `-1,200`, `CRITICAL!`) with clean dark outlines anchored into the darker negative space around the vortex perimeter (never stacked over busy geometry).
+  - Worker D (OWNED: `Game/src/BeautyCorner/BeautyArpgHud.cs`): High-craft ARPG HUD (zero per-frame heap allocations; ZERO top demo banner, ZERO half-empty `Core Mutations` box, ZERO clipped bottom-left text, ZERO bottom-right radar ring, and explicitly OMIT the duplicate bottom-right minimap mockup artifact):
+    - Bottom-Left Cluster: Classic split-globe resource orb (glowing crimson left / cyan-blue right with ornate dark metallic bezel and glass sheen) anchored beside a 5-slot active ability hotbar (distinct painted/procedural icons, hotkey badges, active cooldown sweeps/timers) + a slim horizontal resource/XP bar and compact buff/debuff tray directly above the hotbar.
+    - Top-Center Target Frame: Dedicated dark-framed `Target Health` bar with crimson fill, tick marker, and compact status-effect icons underneath.
+    - Top-Left Passive Slots: Two compact stacked passive/core mutation icon slots with thin charge/cooldown bars beneath.
+    - Top-Right Minimap (Single Instance): Dark framed topographical cavern minimap tracing the organic cave corridors/bridge with color-coded enemy dots and vortex/player marker.
+
+Strict Three-Pass Execution & Visual Audit Loop:
+IMPORTANT: When capturing rendered PNGs from Godot, launch WITHOUT `--headless` so the Mobile Vulkan renderer draws real shaded frames (`C:\Godot\godot_console.exe --path Game res://scenes/BeautyCorner.tscn -- --capture-passN`). Always run `dotnet build Game/Accretion.sln --nologo -v q` before every Godot launch.
+
+1. Pass 1 Gate (Macro & Light):
+   - Build and run `--capture-pass1` to output `.agents/artifacts/beauty_corner/pass1_clay.png` (greyscale clay override) and `pass1_macro_lit.png`.
+   - Inspect both PNGs with `read_file` against the target art.
+   - Exit Criteria: `pass1_clay.png` unmistakably reads as an enclosed organic microscopic cavern in greyscale alone—clear 3-layer Z-depth framing (dark out-of-focus foreground tendrils, high-contrast curved tissue bridge midground, receding misty cavernous background with god-rays), zero straight lines/90-degree corners, zero empty flat black void. Iterate up to 2 polish passes if any criterion fails before advancing.
+2. Pass 2 Gate (Look-Dev & VFX):
+   - Dispatch Worker A and Worker B in parallel (`invoke_subagent`, `workspace: inherit`, disjoint owned files). After both report done, Coordinator integrates, builds, and runs `--capture-pass2` -> `.agents/artifacts/beauty_corner/pass2_lookdev_vfx.png`.
+   - Inspect `pass2_lookdev_vfx.png` side-by-side with `media_1796206526628_c9439e6c.jpg` via `read_file`.
+   - Exit Criteria: View-dependent thin-film iridescence pops on curved ridges while flats remain grounded, wet specular contrast and heavy cavity AO read clearly, warm amber/pink SSS contrasts cool blue-teal cavern mist, singularity reads as a violent white-gold plasma vortex around a pitch-black core with visible tissue-warping lensing and curved glowing pull tethers, and zero wireframe/debug rings remain. Iterate up to 2 polish passes until matched.
+3. Pass 3 Gate (Entities, Combat Feedback & ARPG HUD):
+   - Dispatch Worker C and Worker D in parallel (`invoke_subagent`, `workspace: inherit`, disjoint owned files). After both report done, Coordinator integrates the 10-second live combat sequence, builds, and runs `--capture-pass3` -> captures 6 sequential combat frames across 10s (`pass3_combat_t00.png` through `pass3_combat_t10.png`, plus `pass3_hero.png`) in `.agents/artifacts/beauty_corner/`.
+   - Inspect hero and combat sequence frames via `read_file` against `media_1796206526628_c9439e6c.jpg`.
+   - Exit Criteria: Multi-legged crawling mites and translucent flagellated microbes are immediately distinguishable from jagged crystal shards and terrain; overhead HP/status icons, radial hit flashes, and bold `-540` / `-1,200` / `CRITICAL!` popups sit cleanly in dark negative space; ARPG HUD matches all 4 clusters with ONLY the top-right minimap and zero legacy banners/clipping; animation progression across the 10s frames confirms active crawl/swim/vortex/cooldown motion. Iterate up to 2 polish passes if needed.
+
+Final Mandatory Verification (run fresh after final edit; apply `verification-before-completion`):
+1. Run the full 4-gate repository verification script:
+   `powershell -ExecutionPolicy Bypass -File .agents/skills/verify-and-walkthrough/scripts/run-verification-gate.ps1`
+   Confirm: `0` warnings/errors on `Game/Accretion.sln`, all Debug & Release xUnit tests in `Accretion.Tests` pass, and `--headless -- --smoke` prints `SMOKE OK`.
+2. Re-run `C:\Godot\godot_console.exe --path Game res://scenes/BeautyCorner.tscn -- --capture-pass3` after the final edit and confirm clean exit code `0` with zero Godot runtime script/shader errors in stderr.
+3. Audit all new `_Process` / `_PhysicsProcess` methods under `Game/src/BeautyCorner/` for zero per-frame heap allocations (no LINQ, capturing lambdas, per-frame `new`, or string formatting).
+4. Write a concise Walkthrough Artifact at `.agents/artifacts/walkthroughs/beauty-corner-vertical-slice.md` summarizing created files, Pass 1/2/3 visual audit results with exact screenshot paths, exact fresh verification command outputs, and interactive launch command (`C:\Godot\godot_console.exe --path Game res://scenes/BeautyCorner.tscn`).
+
+Escalation & Loop Guardrail:
+If any single build, shader compile, or capture gate fails twice consecutively on the same root error, pause edits on that slice, invoke `neon-architect` (read-only) with exact stderr and relevant lines to diagnose the root cause before applying a single targeted fix; never weaken assertions or skip verification gates.

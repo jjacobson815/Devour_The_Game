@@ -48,17 +48,13 @@ void fragment() {
 	float coc = clamp(abs(focal_distance - depth_dist) / max(focal_distance, 0.001), 0.12, 1.0);
 
 	if (v_kind < 0.65) {
-		// Blurred out-of-focus foreground cellular debris & soft translucent bokeh rings (alpha = 0.16 - 0.28)
+		// Soft out-of-focus foreground micro-spore bokeh discs (no crisp ring outlines)
 		float k_norm = clamp(v_kind / 0.65, 0.0, 1.0);
-		float is_ring = smoothstep(0.35, 0.60, k_norm);
-		float blur_edge = mix(0.26, 0.54, coc);
+		float core_disc = smoothstep(1.0, 0.15, r);
+		float shape = core_disc * 0.42;
 
-		float core_disc = smoothstep(1.0, max(0.05, 1.0 - blur_edge - 0.25), r);
-		float bokeh_ring = smoothstep(0.28, 0.68, r) * smoothstep(1.0, 0.72, r);
-		float shape = mix(core_disc * 0.70, bokeh_ring * 0.95 + core_disc * 0.22, is_ring);
-
-		float alpha_scale = mix(0.72, 1.27, k_norm);
-		float near_fade = mix(1.0, 0.80, v_near);
+		float alpha_scale = mix(0.45, 0.80, k_norm);
+		float near_fade = mix(1.0, 0.65, v_near);
 
 		ALBEDO = debris_tint.rgb * COLOR.rgb;
 		ALPHA = clamp(shape * alpha_scale * debris_tint.a * (0.70 + 0.30 * COLOR.a) * layer_alpha * near_fade, 0.0, 1.0);

@@ -93,6 +93,8 @@ public static class Defs
         new(11, "Photon Ring", MutationTag.Spin, new Mods { InfluenceInc = 0.15f, SpinAdd = 5f }),
         new(12, "Slingshot Drift", MutationTag.Mobility, new Mods { RailDamageInc = 0.5f, DriftInc = 0.1f }),
         new(13, "Quasar Overdrive", MutationTag.Spin, new Mods { JetDurationInc = 0.5f, CooldownRed = 0.05f }),
+        new(14, "Nucleus Shear", MutationTag.Gravity, new Mods { PullInc = 0.20f, ThresholdAdd = 1.0f, RailDamageInc = 0.25f }),
+        new(15, "Graviton Burst", MutationTag.Spin, new Mods { InfluenceInc = 0.20f, SpinAdd = 6f, CooldownRed = 0.10f }),
     };
 
     public static readonly ExoticCoreDef[] Cores =
@@ -103,6 +105,7 @@ public static class Defs
         new(3, "Tachyon Lens Core", new Mods { InfluenceMult = 1.3f }),
         new(4, "Void Engine Core", new Mods { CooldownMult = 0.8f, DriftMult = 1.15f }),
         new(5, "Hadal Cavitation Core", new Mods { RailDamageInc = 0.8f, SpinAdd = 6f, ThresholdAdd = 1.0f }),
+        new(6, "Aegis Rail Conduit Core", new Mods { DriftInc = 0.35f, RailDamageInc = 0.65f, ShedResistAdd = 0.20f, PullMult = 1.15f }),
     };
 
     public static readonly CodexTierEntry[] CodexTiers =

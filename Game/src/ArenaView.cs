@@ -21,14 +21,23 @@ public partial class ArenaView : Node3D
         Colors.Black,
         new(0.1f, 0.9f, 0.7f), new(0.1f, 0.5f, 1.0f), new(1.0f, 0.7f, 0.2f), new(1.0f, 0.4f, 0.2f), new(0.7f, 0.3f, 1.0f),
     };
+    private static readonly Color[] SunTierColors =
+    {
+        Colors.White,
+        new(0.86f, 0.98f, 0.84f), // Tier 1: warm bioluminescent emerald-amber
+        new(0.74f, 0.92f, 1.00f), // Tier 2: deep pelagic cyan-caustic
+        new(1.00f, 0.95f, 0.84f), // Tier 3: crisp orbital white-gold
+        new(1.00f, 0.72f, 0.42f), // Tier 4: coronal orange-gold
+        new(0.88f, 0.76f, 1.00f), // Tier 5: relic violet-gold
+    };
     private static readonly Color PrimaryAccretionLight = new(1.0f, 0.55f, 0.12f);
     private static readonly Color Tier1BioAccretionLight = new(0.18f, 0.96f, 0.82f);
 
-    private static readonly Color AqueousBgColor = new(0.016f, 0.055f, 0.059f, 1.0f);
-    private static readonly Color CosmicBgColor = new(0.012f, 0.016f, 0.038f, 1.0f);
-    private static readonly Color AqueousAmbientColor = new(0.22f, 0.78f, 0.85f, 1.0f);
-    private static readonly Color CosmicAmbientColor = new(0.42f, 0.54f, 0.78f, 1.0f);
-    private static readonly Color DebrisTintColor = new(0.28f, 0.88f, 0.82f, 0.22f);
+    private static readonly Color AqueousBgColor = new(0.014f, 0.020f, 0.056f, 1.0f);
+    private static readonly Color CosmicBgColor = new(0.012f, 0.016f, 0.048f, 1.0f);
+    private static readonly Color AqueousAmbientColor = new(0.24f, 0.34f, 0.56f, 1.0f);
+    private static readonly Color CosmicAmbientColor = new(0.26f, 0.36f, 0.62f, 1.0f);
+    private static readonly Color DebrisTintColor = new(0.24f, 0.78f, 0.92f, 0.24f);
 
     private static readonly StringName ParamAqueousFactor = new("aqueous_factor");
     private static readonly StringName ParamTierIndex = new("tier_index");
@@ -70,6 +79,7 @@ public partial class ArenaView : Node3D
         public ShaderMaterial Material = null!;
         public Node3D? TerrainRoot;
         public MeshInstance3D? TerrainBarriers;
+        public OrbitalLandmarks? OrbitalLandmarks;
         public int BarrierRevision = -1;
     }
 
@@ -96,9 +106,12 @@ public partial class ArenaView : Node3D
     private int[] _prevConsumed = System.Array.Empty<int>();
     private float[] _consumePulses = System.Array.Empty<float>();
     private int _focusTier = -1;
+    private float _smoothedFocusY;
+    private bool _hasSmoothedFocusY;
     public System.Numerics.Vector2 FocusPos;
 
     private Camera3D? _cam;
+    private DirectionalLight3D? _sunKeyLight;
     private WorldEnvironment? _worldEnv;
     private Godot.Environment? _env;
     private float _currentAqueousFactor = 1.0f;
@@ -121,6 +134,78 @@ public partial class ArenaView : Node3D
     private int _prevPhaseParryTicks;
     private int _prevDebrisTier = 1;
 
+    private SingularityVisual? _bossVisual;
+    private int _bossVisualTier = -1;
+    private MeshInstance3D? _shearArcMeshInst;
+    private ImmediateMesh? _shearArcMesh;
+    private MultiMeshInstance3D? _cometBoltsMmi;
+    private MultiMesh? _cometBoltsMm;
+    private MultiMeshInstance3D? _impactFlaresMmi;
+    private MultiMesh? _impactFlaresMm;
+    private MultiMeshInstance3D? _chasmBubblesMmi;
+    private MultiMesh? _chasmBubblesMm;
+
+    private struct ImpactFlare
+    {
+        public Vector3 Pos;
+        public float Size;
+        public float Age;
+        public float MaxAge;
+        public Color Tint;
+    }
+    private const int MaxImpactFlares = 32;
+    private const int MaxCometBolts = 64;
+    private readonly ImpactFlare[] _flares = new ImpactFlare[MaxImpactFlares];
+    private int _activeFlareCount;
+    private int _flareOverwriteCursor;
+    private uint _lastVfxTick = uint.MaxValue;
+
+    private const string ArcBeamShaderCode = @"
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+void fragment() {
+    float cross_d = abs(UV.y - 0.5) * 2.0;
+    float core = exp(-cross_d * cross_d * 10.0);
+    float halo = exp(-cross_d * cross_d * 2.4) * 0.45;
+    float pulse = 0.82 + 0.18 * sin(UV.x * 24.0 - TIME * 4.5);
+    ALBEDO = COLOR.rgb * ((core * 1.9 + halo) * pulse);
+    ALPHA = clamp((core + halo) * COLOR.a * pulse, 0.0, 1.0);
+}
+";
+
+    private const string CometBoltShaderCode = @"
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+void fragment() {
+    // UV.x = 0 (tail) -> 1 (head)
+    float u = UV.x;
+    float v = abs(UV.y - 0.5) * 2.0;
+    float head = exp(-pow((u - 0.85) * 6.5, 2.0) - v * v * 4.5);
+    float tail = smoothstep(0.0, 0.85, u) * exp(-v * v * mix(16.0, 4.0, u));
+    vec3 col = mix(COLOR.rgb, vec3(1.15, 1.25, 1.35), head);
+    ALBEDO = col * (head * 2.4 + tail * 1.35);
+    ALPHA = clamp(head * 0.98 + tail * 0.85, 0.0, 1.0);
+}
+";
+
+    private const string ChasmBubbleShaderCode = @"
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+void fragment() {
+    vec3 N = normalize(NORMAL);
+    vec3 V = normalize(VIEW);
+    float ndotv = clamp(dot(N, V), 0.0, 1.0);
+    float rim = pow(1.0 - ndotv, 2.3);
+    vec2 ruv = clamp(SCREEN_UV - N.xy * 0.022 * (1.0 - ndotv), vec2(0.002), vec2(0.998));
+    vec3 bg = textureLod(screen_tex, ruv, 0.0).rgb;
+    vec3 L = normalize(vec3(-0.55, 0.78, 0.42));
+    float spec = pow(max(dot(N, normalize(L + V)), 0.0), 64.0);
+    ALBEDO = bg * 0.90 + vec3(0.22, 0.84, 0.98) * (rim * 1.45) + vec3(0.95) * (spec * 0.90);
+    ALPHA = clamp(0.10 + rim * 0.68 + spec * 0.55, 0.0, 0.88);
+}
+";
+
     public void Init(SimHost host)
     {
         _host = host;
@@ -130,6 +215,8 @@ public partial class ArenaView : Node3D
         _prevConsumed = new int[64];
         _consumePulses = new float[64];
         _focusTier = -1;
+        _smoothedFocusY = 0f;
+        _hasSmoothedFocusY = false;
 
         _cam = GetViewport()?.GetCamera3D() ?? GetParent()?.GetNodeOrNull<Camera3D>("Camera3D");
         _hasLastCamPos = false;
@@ -157,6 +244,15 @@ public partial class ArenaView : Node3D
         ConfigureWorldEnvironment();
         InitForegroundDebris();
         InitSubmergedLens();
+        InitTacticalVfx();
+
+        if (_bossVisual != null && GodotObject.IsInstanceValid(_bossVisual))
+        {
+            _bossVisual.GetParent()?.RemoveChild(_bossVisual);
+            _bossVisual.QueueFree();
+        }
+        _bossVisual = null;
+        _bossVisualTier = -1;
 
         // Clean up visual singularity instances from prior host
         foreach (var v in _visuals.Values)
@@ -181,6 +277,7 @@ public partial class ArenaView : Node3D
         // Clean up multi-mesh layers bound to previous host's GravityWorld
         foreach (var l in _layers.Values)
         {
+            l.OrbitalLandmarks?.ClearLandmarks();
             if (GodotObject.IsInstanceValid(l.Root))
             {
                 l.Root.QueueFree();
@@ -203,11 +300,14 @@ public partial class ArenaView : Node3D
         {
             _env.BackgroundMode = Godot.Environment.BGMode.Color;
             _env.AmbientLightSource = Godot.Environment.AmbientSource.Color;
-            _env.AmbientLightColor = AqueousAmbientColor;
-            _env.AmbientLightEnergy = 1.25f;
+            _env.AmbientLightColor = CosmicAmbientColor;
+            _env.AmbientLightEnergy = 0.65f;
+            _env.TonemapMode = Godot.Environment.ToneMapper.Aces;
             _env.GlowEnabled = true;
             _env.GlowBlendMode = Godot.Environment.GlowBlendModeEnum.Additive;
-            _env.GlowHdrThreshold = 1.15f;
+            _env.GlowIntensity = 0.85f;
+            _env.GlowBloom = 0.14f;
+            _env.GlowHdrThreshold = 0.90f;
 
             // Top-down camera sits ~220-520+ units above the gameplay plane; exponential depth fog blacks out the arena.
             _env.FogEnabled = false;
@@ -215,20 +315,25 @@ public partial class ArenaView : Node3D
             ApplyAqueousEnvironment(_currentAqueousFactor);
         }
 
-        var sun = GetTree()?.Root?.FindChild("SunKeyLight", true, false) as DirectionalLight3D;
-        if (sun != null)
-        {
-            sun.Visible = true;
-            sun.LightEnergy = Mathf.Max(sun.LightEnergy, 1.45f);
-            sun.LightColor = new Color(0.88f, 0.96f, 1.0f);
-            sun.LightCullMask = uint.MaxValue;
-        }
+        _sunKeyLight = GetTree()?.Root?.FindChild("SunKeyLight", true, false) as DirectionalLight3D;
+        int sunInitTier = _host != null && _host.Singularities.Count > 0 ? _host.Singularities[0].TierIndex : 1;
+        ApplyTierSunLighting(sunInitTier);
+    }
+
+    private void ApplyTierSunLighting(int tier)
+    {
+        if (_sunKeyLight == null || !GodotObject.IsInstanceValid(_sunKeyLight)) return;
+        int clamped = Math.Clamp(tier, ScaleTiers.MinTier, ScaleTiers.MaxTier);
+        _sunKeyLight.Visible = true;
+        _sunKeyLight.LightEnergy = clamped == 4 ? 1.50f : 1.35f;
+        _sunKeyLight.LightColor = SunTierColors[clamped];
+        _sunKeyLight.LightCullMask = uint.MaxValue;
     }
 
     private static float ComputeTargetAqueousFactor(int tierIndex)
     {
         if (tierIndex <= 2) return 1.0f;
-        return Math.Clamp(1.0f - (tierIndex - 2) / 3.0f, 0.0f, 1.0f);
+        return 0.0f;
     }
 
     private void ApplyAqueousEnvironment(float aqueous)
@@ -236,7 +341,7 @@ public partial class ArenaView : Node3D
         if (_env == null) return;
         _env.BackgroundColor = CosmicBgColor.Lerp(AqueousBgColor, aqueous);
         _env.AmbientLightColor = CosmicAmbientColor.Lerp(AqueousAmbientColor, aqueous);
-        _env.AmbientLightEnergy = 1.25f;
+        _env.AmbientLightEnergy = 0.65f;
     }
 
     private Layer EnsureLayer(int tier)
@@ -252,9 +357,12 @@ public partial class ArenaView : Node3D
             Position = new Vector3(0f, -2f, 0f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         };
+        string depthShaderPath = tier == 3 && ResourceLoader.Exists("res://shaders/orbital_depth.gdshader")
+            ? "res://shaders/orbital_depth.gdshader"
+            : "res://shaders/depth_grid.gdshader";
         var mat = new ShaderMaterial
         {
-            Shader = GD.Load<Shader>("res://shaders/depth_grid.gdshader"),
+            Shader = GD.Load<Shader>(depthShaderPath),
             RenderPriority = -2,
         };
         mat.SetShaderParameter("tier_color", TierColors[tier]);
@@ -276,6 +384,14 @@ public partial class ArenaView : Node3D
             l.TerrainBarriers = l.TerrainRoot.GetNodeOrNull<MeshInstance3D>("TerrainBarriers");
             l.BarrierRevision = world.Topology.BarrierRevision;
             l.Root.AddChild(l.TerrainRoot);
+        }
+        if (tier == 3)
+        {
+            var orbitalMap = world.OrbitalMap ?? OrbitalGridGenerator.Generate(_host.WorldSeed, ScaleTiers.WorldExtent);
+            var landmarks = new OrbitalLandmarks { Name = "OrbitalLandmarks" };
+            l.Root.AddChild(landmarks);
+            landmarks.Rebuild(orbitalMap, world);
+            l.OrbitalLandmarks = landmarks;
         }
         _layers[tier] = l;
         return l;
@@ -322,6 +438,8 @@ public partial class ArenaView : Node3D
         if (focusTier != _focusTier)
         {
             _focusTier = focusTier;
+            _hasSmoothedFocusY = false;
+            ApplyTierSunLighting(focusTier);
             _staleLayerKeys.Clear();
             foreach (var kv in _layers)
             {
@@ -348,6 +466,7 @@ public partial class ArenaView : Node3D
                 {
                     ReleaseAllOrganismsToPool();
                 }
+                staleLayer.OrbitalLandmarks?.ClearLandmarks();
                 staleLayer.Root.QueueFree();
                 _layers.Remove(staleKey);
             }
@@ -379,6 +498,11 @@ public partial class ArenaView : Node3D
             float layerAlpha = k == 0 ? 1.0f : 0.04f;
             layer.Plane.Visible = (k == 0);
             if (layer.TerrainRoot != null) layer.TerrainRoot.Visible = (k == 0);
+            if (layer.OrbitalLandmarks != null)
+            {
+                layer.OrbitalLandmarks.Visible = (k == 0);
+                if (k == 0) layer.OrbitalLandmarks.UpdateBossPose(world, frameDt);
+            }
             layer.Material.SetShaderParameter(ParamLayerAlpha, layerAlpha);
             layer.Material.SetShaderParameter(ParamTierIndex, (float)tier);
             layer.Material.SetShaderParameter(ParamFocus, new Vector2(FocusPos.X * sc, FocusPos.Y * sc));
@@ -456,11 +580,14 @@ public partial class ArenaView : Node3D
             }
             float pulse = _consumePulses[s.Id];
 
-            v.UpdateVisual(new Vector3(p.X, 1.2f, p.Y), at.HorizonRadius * rScale, at.Spin, s.SurgeTicks, s.JetTicks, at.InfluenceRadius * rScale, pulse, s.LanceDir, at.OrbitCount, s.PhaseParryTicks, displayTier, frameDt);
+            float elevY = arena.World.SampleElevation(p);
+            v.UpdateVisual(new Vector3(p.X, elevY + 1.2f, p.Y), at.HorizonRadius * rScale, at.Spin, s.SurgeTicks, s.JetTicks, at.InfluenceRadius * rScale, pulse, s.LanceDir, at.OrbitCount, s.PhaseParryTicks, displayTier, frameDt);
         }
+
+        UpdateBossAndTacticalVfx(focusTier, clampedAlpha, frameDt);
     }
 
-    /// <summary>Interpolated focus (local-tier coordinates) for the camera on the flat 2.5D plane.</summary>
+    /// <summary>Interpolated focus (local-tier coordinates) for the camera with smoothed terrain elevation Y.</summary>
     public Vector3 GetFocus(int playerId, float alpha, out int tier)
     {
         EnsureSingularitySlotCapacity(playerId);
@@ -471,10 +598,23 @@ public partial class ArenaView : Node3D
         {
             _prevPos[playerId] = at.Position;
             _prevSimTier[playerId] = tier;
+            _hasSmoothedFocusY = false;
         }
         var p = System.Numerics.Vector2.Lerp(_prevPos[playerId], at.Position, Mathf.Clamp(alpha, 0f, 1f));
         FocusPos = p;
-        return new Vector3(p.X, 0f, p.Y);
+        float targetY = arena.World.SampleElevation(p);
+        if (!_hasSmoothedFocusY)
+        {
+            _smoothedFocusY = targetY;
+            _hasSmoothedFocusY = true;
+        }
+        else
+        {
+            float dt = Mathf.Clamp((float)GetProcessDeltaTime(), 0f, 0.05f);
+            float t = 1f - MathF.Exp(-6.0f * dt);
+            _smoothedFocusY = Mathf.Lerp(_smoothedFocusY, targetY, t);
+        }
+        return new Vector3(p.X, _smoothedFocusY, p.Y);
     }
 
     private void EnsureOrganismPools()
@@ -547,7 +687,7 @@ public partial class ArenaView : Node3D
         for (int i = 0; i < n; i++)
         {
             ref readonly var b = ref bodies[i];
-            if (b.Alive == 0 || !MultiMeshBridge.IsOrganismVisual(b.VisualType)) continue;
+            if (b.Alive == 0 || !MultiMeshBridge.IsOrganismVisual(b.VisualType) || b.VisualType == BioVisual.MitoticLeviathan) continue;
 
             OrganismKind kind = b.VisualType switch
             {
@@ -656,6 +796,12 @@ public partial class ArenaView : Node3D
             _currentAqueousFactor = targetAqueous;
         }
         ApplyAqueousEnvironment(_currentAqueousFactor);
+        if (_sunKeyLight != null && GodotObject.IsInstanceValid(_sunKeyLight))
+        {
+            _sunKeyLight.LightColor = activeTier == 3
+                ? new Color(1.0f, 0.96f, 0.88f)
+                : (activeTier <= 2 ? new Color(0.88f, 0.96f, 1.0f) : new Color(0.95f, 0.88f, 1.0f));
+        }
 
         UpdateForegroundDebris(dt);
         UpdateSubmergedLens();
@@ -736,13 +882,9 @@ public partial class ArenaView : Node3D
     private void UpdateSubmergedLens()
     {
         if (_submergedLensLayer == null || _submergedLensRect == null || _submergedLensMat == null) return;
-        bool visible = _currentAqueousFactor > 0.01f;
-        _submergedLensLayer.Visible = visible;
-        _submergedLensRect.Visible = visible;
-        if (visible)
-        {
-            _submergedLensMat.SetShaderParameter(ParamLayerAlpha, _currentAqueousFactor);
-        }
+        _submergedLensLayer.Visible = true;
+        _submergedLensRect.Visible = true;
+        _submergedLensMat.SetShaderParameter(ParamLayerAlpha, 0.85f);
     }
 
     private void InitForegroundDebris()
@@ -852,13 +994,8 @@ public partial class ArenaView : Node3D
         if (_debrisMmi == null || _debrisMm == null || _debrisMat == null || _cam == null || !GodotObject.IsInstanceValid(_cam))
             return;
 
-        bool visible = _currentAqueousFactor > 0.01f;
-        _debrisMmi.Visible = visible;
-        if (!visible)
-        {
-            _hasLastCamPos = false;
-            return;
-        }
+        _debrisMmi.Visible = true;
+        float effAlpha = Mathf.Max(0.45f, _currentAqueousFactor);
 
         _debrisTime += dt;
 
@@ -894,7 +1031,7 @@ public partial class ArenaView : Node3D
         _smoothedCamVel = _smoothedCamVel.Lerp(instVel, 1f - MathF.Exp(-10f * dt));
 
         float turbulence = 0.25f + _turbulenceImpulse;
-        _debrisMat.SetShaderParameter(ParamLayerAlpha, _currentAqueousFactor);
+        _debrisMat.SetShaderParameter(ParamLayerAlpha, effAlpha);
         _debrisMat.SetShaderParameter(ParamCamVelocity, _smoothedCamVel);
         _debrisMat.SetShaderParameter(ParamTurbulenceStrength, turbulence);
 
@@ -983,5 +1120,337 @@ public partial class ArenaView : Node3D
         state ^= state >> 17;
         state ^= state << 5;
         return (state & 0x00FFFFFFu) / 16777216f;
+    }
+
+    private void InitTacticalVfx()
+    {
+        if (_shearArcMeshInst != null && GodotObject.IsInstanceValid(_shearArcMeshInst))
+            _shearArcMeshInst.QueueFree();
+        if (_cometBoltsMmi != null && GodotObject.IsInstanceValid(_cometBoltsMmi))
+            _cometBoltsMmi.QueueFree();
+        if (_impactFlaresMmi != null && GodotObject.IsInstanceValid(_impactFlaresMmi))
+            _impactFlaresMmi.QueueFree();
+        if (_chasmBubblesMmi != null && GodotObject.IsInstanceValid(_chasmBubblesMmi))
+            _chasmBubblesMmi.QueueFree();
+
+        _activeFlareCount = 0;
+        _flareOverwriteCursor = 0;
+        _lastVfxTick = uint.MaxValue;
+
+        _shearArcMesh = new ImmediateMesh();
+        var arcMat = new ShaderMaterial { Shader = new Shader { Code = ArcBeamShaderCode }, RenderPriority = 2 };
+        _shearArcMeshInst = new MeshInstance3D
+        {
+            Name = "ShearArcRibbon",
+            Mesh = _shearArcMesh,
+            MaterialOverride = arcMat,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        AddChild(_shearArcMeshInst);
+
+        var boltMat = new ShaderMaterial { Shader = new Shader { Code = CometBoltShaderCode }, RenderPriority = 3 };
+        _cometBoltsMm = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true,
+            InstanceCount = MaxCometBolts,
+            VisibleInstanceCount = 0,
+            Mesh = new PlaneMesh { Size = new Vector2(1f, 1f) },
+        };
+        _cometBoltsMmi = new MultiMeshInstance3D
+        {
+            Name = "CometBolts",
+            Multimesh = _cometBoltsMm,
+            MaterialOverride = boltMat,
+            CustomAabb = new Aabb(new Vector3(-2400f, -200f, -2400f), new Vector3(4800f, 400f, 4800f)),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        AddChild(_cometBoltsMmi);
+
+        var flareMat = new ShaderMaterial { Shader = new Shader { Code = CometBoltShaderCode }, RenderPriority = 3 };
+        _impactFlaresMm = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true,
+            InstanceCount = MaxImpactFlares,
+            VisibleInstanceCount = 0,
+            Mesh = new PlaneMesh { Size = new Vector2(1f, 1f) },
+        };
+        _impactFlaresMmi = new MultiMeshInstance3D
+        {
+            Name = "ImpactFlares",
+            Multimesh = _impactFlaresMm,
+            MaterialOverride = flareMat,
+            CustomAabb = new Aabb(new Vector3(-2400f, -200f, -2400f), new Vector3(4800f, 400f, 4800f)),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        AddChild(_impactFlaresMmi);
+
+        var chasmMat = new ShaderMaterial { Shader = new Shader { Code = ChasmBubbleShaderCode }, RenderPriority = 3 };
+        _chasmBubblesMm = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            UseColors = true,
+            InstanceCount = GravityWorld.MaxAnnihilationPoints,
+            VisibleInstanceCount = 0,
+            Mesh = new SphereMesh { Radius = 1f, Height = 2f, RadialSegments = 24, Rings = 12 },
+        };
+        _chasmBubblesMmi = new MultiMeshInstance3D
+        {
+            Name = "GravityChasmBubbles",
+            Multimesh = _chasmBubblesMm,
+            MaterialOverride = chasmMat,
+            CustomAabb = new Aabb(new Vector3(-2400f, -200f, -2400f), new Vector3(4800f, 400f, 4800f)),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        AddChild(_chasmBubblesMmi);
+    }
+
+    private void SpawnImpactFlare(Vector3 pos, float size, Color tint)
+    {
+        int idx = _activeFlareCount < MaxImpactFlares ? _activeFlareCount++ : _flareOverwriteCursor;
+        if (_activeFlareCount == MaxImpactFlares) _flareOverwriteCursor = (_flareOverwriteCursor + 1) % MaxImpactFlares;
+        _flares[idx] = new ImpactFlare
+        {
+            Pos = pos,
+            Size = size,
+            Age = 0f,
+            MaxAge = 0.42f,
+            Tint = tint,
+        };
+    }
+
+    private void UpdateBossAndTacticalVfx(int focusTier, float alpha, float dt)
+    {
+        if (!_layers.TryGetValue(focusTier, out var layer)) return;
+        var arena = _host.GetArena(focusTier);
+        var world = arena.World;
+
+        // 1. Update Central Sovereign Spiral Vortex Visual for active Apex Boss
+        int bossIdx = -1;
+        for (int bi = 0; bi < world.BodyCount; bi++)
+        {
+            if (world.Bodies[bi].Alive != 0 && world.Bodies[bi].Class == BodyClass.Apex)
+            {
+                bossIdx = bi;
+                break;
+            }
+        }
+
+        if (bossIdx >= 0 && SingularityScene != null)
+        {
+            if (_bossVisual == null || !GodotObject.IsInstanceValid(_bossVisual))
+            {
+                _bossVisual = SingularityScene.Instantiate<SingularityVisual>();
+                AddChild(_bossVisual);
+                _bossVisual.SetBossMode(true);
+                _bossVisualTier = -1;
+            }
+            if (_bossVisualTier != focusTier)
+            {
+                _bossVisualTier = focusTier;
+                _bossVisual.Reparent(layer.Root, false);
+            }
+            _bossVisual.Visible = true;
+            ref readonly var boss = ref world.Bodies[bossIdx];
+            float elevY = world.SampleElevation(boss.Position);
+            float bossDia = MathF.Max(265f, GravityWorld.HazardRadius(boss.Mass) * 18.0f);
+            _bossVisual.UpdateSovereignVisual(
+                new Vector3(boss.Position.X, elevY + 2.0f, boss.Position.Y),
+                bossDia,
+                boss.Strain,
+                arena.SovereignSubScaleMode,
+                arena.GetSovereignIntegrity(),
+                dt);
+        }
+        else if (_bossVisual != null && GodotObject.IsInstanceValid(_bossVisual))
+        {
+            _bossVisual.Visible = false;
+        }
+
+        // Keep tactical VFX attached to current focus layer
+        if (_shearArcMeshInst != null && _shearArcMeshInst.GetParent() != layer.Root)
+            _shearArcMeshInst.Reparent(layer.Root, false);
+        if (_cometBoltsMmi != null && _cometBoltsMmi.GetParent() != layer.Root)
+            _cometBoltsMmi.Reparent(layer.Root, false);
+        if (_impactFlaresMmi != null && _impactFlaresMmi.GetParent() != layer.Root)
+            _impactFlaresMmi.Reparent(layer.Root, false);
+        if (_chasmBubblesMmi != null && _chasmBubblesMmi.GetParent() != layer.Root)
+            _chasmBubblesMmi.Reparent(layer.Root, false);
+
+        // 2. Render Tidal Shear & Orbital Resonance Elliptical Arcs via ImmediateMesh
+        if (_shearArcMesh != null)
+        {
+            _shearArcMesh.ClearSurfaces();
+            int shearCount = world.ShearLineCount;
+            if (shearCount > 0)
+            {
+                _shearArcMesh.SurfaceBegin(Mesh.PrimitiveType.Triangles);
+                float tAnim = Time.GetTicksMsec() * 0.001f;
+                for (int s = 0; s < shearCount; s++)
+                {
+                    ref readonly var seg = ref world.ShearLines[s];
+                    Vector2 pA = new(seg.Start.X, seg.Start.Y);
+                    Vector2 pB = bossIdx >= 0
+                        ? new Vector2(world.Bodies[bossIdx].Position.X, world.Bodies[bossIdx].Position.Y)
+                        : new Vector2(seg.End.X, seg.End.Y);
+
+                    Vector2 center = (pA + pB) * 0.5f;
+                    Vector2 delta = pB - pA;
+                    float halfSpan = MathF.Max(delta.Length() * 0.5f, 40f);
+                    Vector2 dir = delta.LengthSquared() > 1e-4f ? delta / delta.Length() : Vector2.Right;
+                    Vector2 perp = new(-dir.Y, dir.X);
+
+                    // 4 concentric razor-crisp glowing cyan & magenta-violet elliptical resonance arcs
+                    for (int ring = 0; ring < 4; ring++)
+                    {
+                        float rx = halfSpan * (1.06f + ring * 0.08f);
+                        float ry = halfSpan * (0.48f + ring * 0.09f);
+                        float width = 1.35f + (ring & 1) * 0.45f;
+                        Color arcCol = (ring & 1) == 0
+                            ? new Color(0.22f, 0.94f, 1.00f, 0.82f)
+                            : new Color(0.86f, 0.30f, 1.00f, 0.76f);
+                        float yH = 2.4f + ring * 0.45f;
+                        EmitEllipseArcTriangles(_shearArcMesh, center, dir, perp, rx, ry, width, yH, arcCol, tAnim + ring * 0.6f);
+                    }
+                }
+                _shearArcMesh.SurfaceEnd();
+            }
+        }
+
+        // 3. Render Ballistic / Graviton Burst Comet Projectiles
+        if (_cometBoltsMm != null)
+        {
+            int boltOut = 0;
+            for (int bi = 0; bi < world.BodyCount && boltOut < MaxCometBolts; bi++)
+            {
+                ref readonly var b = ref world.Bodies[bi];
+                if (b.Alive == 0 || (b.Class != BodyClass.Ballistic && b.OrbitState != 2)) continue;
+                float spdSq = b.Velocity.LengthSquared();
+                Vector2 dir2 = spdSq > 1e-4f ? new Vector2(b.Velocity.X, b.Velocity.Y).Normalized() : Vector2.Right;
+                Vector3 fwd = new(dir2.X, 0f, dir2.Y);
+                Vector3 side = new(-dir2.Y, 0f, dir2.X);
+                float len = 62f;
+                float wid = 16f;
+                float elevY = world.SampleElevation(b.Position) + 4.5f;
+                var basis = new Basis(fwd * len, Vector3.Up, side * wid);
+                _cometBoltsMm.SetInstanceTransform(boltOut, new Transform3D(basis, new Vector3(b.Position.X, elevY, b.Position.Y) - fwd * (len * 0.35f)));
+                bool lensed = (b.ArmorPlates & 1) != 0;
+                _cometBoltsMm.SetInstanceColor(boltOut, lensed ? new Color(0.28f, 0.96f, 1.0f, 1.0f) : new Color(0.38f, 0.86f, 1.0f, 0.95f));
+                boltOut++;
+            }
+            _cometBoltsMm.VisibleInstanceCount = boltOut;
+        }
+
+        // 4. Process PhysEvents for Impact Spark Flares
+        if (arena.Tick != _lastVfxTick)
+        {
+            _lastVfxTick = arena.Tick;
+            for (int e = 0; e < world.EventCount; e++)
+            {
+                ref readonly var ev = ref world.Events[e];
+                if (ev.Kind == PhysEventKind.BallisticHit || ev.Kind == PhysEventKind.LensingDeflect)
+                {
+                    SpawnImpactFlare(new Vector3(ev.Position.X, 4.5f, ev.Position.Y), 38f, new Color(0.75f, 0.52f, 1.0f, 1.0f));
+                }
+                else if (ev.Kind == PhysEventKind.TidalShearCrit && (arena.Tick % 12 == 0))
+                {
+                    SpawnImpactFlare(new Vector3(ev.Position.X - 38f, 4.5f, ev.Position.Y + 18f), 32f, new Color(1.0f, 0.56f, 0.24f, 0.95f));
+                }
+            }
+        }
+
+        if (_impactFlaresMm != null)
+        {
+            int fi = 0;
+            while (fi < _activeFlareCount)
+            {
+                ref var fl = ref _flares[fi];
+                fl.Age += dt;
+                if (fl.Age >= fl.MaxAge)
+                {
+                    _activeFlareCount--;
+                    if (fi < _activeFlareCount) _flares[fi] = _flares[_activeFlareCount];
+                    continue;
+                }
+                float life = fl.Age / fl.MaxAge;
+                float s = fl.Size * (0.65f + 0.75f * life);
+                float fade = 1f - life;
+                _impactFlaresMm.SetInstanceTransform(fi, new Transform3D(Basis.Identity.Scaled(new Vector3(s, 1f, s)), fl.Pos));
+                _impactFlaresMm.SetInstanceColor(fi, new Color(fl.Tint.R, fl.Tint.G, fl.Tint.B, fl.Tint.A * fade));
+                fi++;
+            }
+            _impactFlaresMm.VisibleInstanceCount = _activeFlareCount;
+        }
+
+        // 5. Render Gravity Chasm (AnnihilationPoint) Refractive Cyan Bubbles
+        if (_chasmBubblesMm != null)
+        {
+            int chasmOut = 0;
+            for (int ap = 0; ap < world.AnnihilationPointCount && chasmOut < GravityWorld.MaxAnnihilationPoints; ap++)
+            {
+                ref readonly var pt = ref world.AnnihilationPoints[ap];
+                if (pt.TicksRemaining == 0) continue;
+                float sc = MathF.Max(20f, pt.Radius * 0.14f);
+                float elevY = world.SampleElevation(pt.Position) + 3.0f;
+                _chasmBubblesMm.SetInstanceTransform(chasmOut, new Transform3D(Basis.Identity.Scaled(new Vector3(sc, sc, sc)), new Vector3(pt.Position.X, elevY, pt.Position.Y)));
+                _chasmBubblesMm.SetInstanceColor(chasmOut, new Color(0.24f, 0.90f, 1.0f, 0.90f));
+                chasmOut++;
+            }
+            _chasmBubblesMm.VisibleInstanceCount = chasmOut;
+        }
+    }
+
+    private static void EmitEllipseArcTriangles(
+        ImmediateMesh mesh, Vector2 center, Vector2 axisX, Vector2 axisY,
+        float rx, float ry, float halfWidth, float yHeight, Color col, float phaseOffset)
+    {
+        const int segs = 48;
+        for (int i = 0; i < segs; i++)
+        {
+            float t0 = i / (float)segs;
+            float t1 = (i + 1) / (float)segs;
+            float a0 = t0 * MathF.Tau;
+            float a1 = t1 * MathF.Tau;
+
+            Vector2 c0 = center + axisX * (MathF.Cos(a0) * rx) + axisY * (MathF.Sin(a0) * ry);
+            Vector2 c1 = center + axisX * (MathF.Cos(a1) * rx) + axisY * (MathF.Sin(a1) * ry);
+
+            Vector2 n0 = (axisX * (MathF.Cos(a0) * ry) + axisY * (MathF.Sin(a0) * rx)).Normalized();
+            Vector2 n1 = (axisX * (MathF.Cos(a1) * ry) + axisY * (MathF.Sin(a1) * rx)).Normalized();
+
+            Vector2 p0a = c0 - n0 * halfWidth;
+            Vector2 p0b = c0 + n0 * halfWidth;
+            Vector2 p1a = c1 - n1 * halfWidth;
+            Vector2 p1b = c1 + n1 * halfWidth;
+
+            Vector3 v0a = new(p0a.X, yHeight, p0a.Y);
+            Vector3 v0b = new(p0b.X, yHeight, p0b.Y);
+            Vector3 v1a = new(p1a.X, yHeight, p1a.Y);
+            Vector3 v1b = new(p1b.X, yHeight, p1b.Y);
+
+            float u0 = t0 + phaseOffset * 0.1f;
+            float u1 = t1 + phaseOffset * 0.1f;
+
+            mesh.SurfaceSetColor(col);
+            mesh.SurfaceSetUV(new Vector2(u0, 0f));
+            mesh.SurfaceAddVertex(v0a);
+            mesh.SurfaceSetColor(col);
+            mesh.SurfaceSetUV(new Vector2(u0, 1f));
+            mesh.SurfaceAddVertex(v0b);
+            mesh.SurfaceSetColor(col);
+            mesh.SurfaceSetUV(new Vector2(u1, 0f));
+            mesh.SurfaceAddVertex(v1a);
+
+            mesh.SurfaceSetColor(col);
+            mesh.SurfaceSetUV(new Vector2(u0, 1f));
+            mesh.SurfaceAddVertex(v0b);
+            mesh.SurfaceSetColor(col);
+            mesh.SurfaceSetUV(new Vector2(u1, 1f));
+            mesh.SurfaceAddVertex(v1b);
+            mesh.SurfaceSetColor(col);
+            mesh.SurfaceSetUV(new Vector2(u1, 0f));
+            mesh.SurfaceAddVertex(v1a);
+        }
     }
 }

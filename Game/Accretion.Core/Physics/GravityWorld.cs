@@ -15,6 +15,11 @@ public sealed class GravityWorld : IDisposable
     public const float Dt = 1f / 60f;
     public const int MaxAttractors = 8;
     public const int MaxEvents = 4096;
+    public const int MaxShearLines = 16;
+    public const float ShearWidth = 28f;
+    public const int MaxLensingWells = 8;
+    public const int MaxAnnihilationPoints = 8;
+    public const int TrailHistoryLen = 32;
     public const float DragPerSecond = 0.55f;
     public const float MaxSpeed = 420f;
     public const float TetherBreakStrain = 1.0f;
@@ -32,6 +37,15 @@ public sealed class GravityWorld : IDisposable
     public int AttractorCount;
     public readonly PhysEvent[] Events = new PhysEvent[MaxEvents];
     public int EventCount;
+    public readonly TidalShearSegment[] ShearLines = new TidalShearSegment[MaxShearLines];
+    public int ShearLineCount;
+    public readonly LensingWell[] LensingWells = new LensingWell[MaxLensingWells];
+    public int LensingWellCount;
+    public readonly AnnihilationPoint[] AnnihilationPoints = new AnnihilationPoint[MaxAnnihilationPoints];
+    public int AnnihilationPointCount;
+    public readonly Vector2[] OrbitalTrails = new Vector2[MaxAttractors * TrailHistoryLen];
+    public readonly byte[] OrbitalTrailCounts = new byte[MaxAttractors];
+    public readonly byte[] OrbitalTrailHeads = new byte[MaxAttractors];
     public readonly SpatialHashGrid Grid;
     public ulong Tick;
     public IntegratorMode Mode = IntegratorMode.Pooled;
@@ -40,12 +54,14 @@ public sealed class GravityWorld : IDisposable
     public readonly EnvironmentalZone[] Zones = new EnvironmentalZone[32];
     public int ZoneCount;
     public AbyssalTrenchMap? AbyssalMap { get; private set; }
+    public OrbitalGridMap? OrbitalMap { get; private set; }
     public BiomeTopology? Topology { get; private set; }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public float SampleElevation(Vector2 pos) => Topology != null ? Topology.Elevation.SampleHeight(pos) : 0f;
 
     public void BindAbyssalMap(AbyssalTrenchMap map) => AbyssalMap = map;
+    public void BindOrbitalMap(OrbitalGridMap map) => OrbitalMap = map;
 
     public void BindTopology(BiomeTopology topology)
     {
@@ -148,7 +164,79 @@ public sealed class GravityWorld : IDisposable
                 }
             }
         }
+        if (OrbitalMap != null)
+        {
+            for (int br = 0; br < OrbitalMap.BarrierCount; br++)
+            {
+                ref var barrier = ref OrbitalMap.Barriers[br];
+                if (barrier.Broken != 0) continue;
+                bool match = (wall.FirstBodyIndex >= 0 && barrier.FirstBodyIndex == wall.FirstBodyIndex)
+                    || (Vector2.DistanceSquared(barrier.Start, wall.Start) < 1e-2f && Vector2.DistanceSquared(barrier.End, wall.End) < 1e-2f);
+                if (match)
+                {
+                    barrier.Broken = 1;
+                }
+            }
+        }
         Emit(PhysEventKind.WallShattered, attractorIdx, wallIdx, (uint)wallIdx, BodyClass.Tethered, (byte)wall.Kind, wall.BreakThreshold);
+    }
+
+    /// <summary>Aegis Rail Conduit Core dash lance: shatters Tier 3 barriers, strains Apex targets, and magnetizes debris.</summary>
+    public void TriggerAegisRailLance(Vector2 origin, Vector2 dir, float distance = 180f, float halfWidth = 55f, int attractorIdx = 0)
+    {
+        float dLen = dir.Length();
+        Vector2 nDir = dLen > 1e-5f ? dir / dLen : Vector2.UnitX;
+        Vector2 end = origin + nDir * distance;
+        Vector2 ab = end - origin;
+        float abLenSq = ab.LengthSquared();
+        if (abLenSq <= 1e-4f) return;
+
+        float wallRadiusSq = (halfWidth + 24f) * (halfWidth + 24f);
+        for (int w = 0; w < WallCount; w++)
+        {
+            ref var wall = ref Walls[w];
+            if (wall.Broken != 0 || wall.Kind != WallKind.DestructibleCrust) continue;
+            Vector2 mid = (wall.Start + wall.End) * 0.5f;
+            float t = Math.Clamp(Vector2.Dot(mid - origin, ab) / abLenSq, 0f, 1f);
+            Vector2 close = origin + ab * t;
+            if (Vector2.DistanceSquared(close, mid) <= wallRadiusSq)
+            {
+                ShatterWall(w, ref wall, attractorIdx);
+            }
+        }
+
+        float bodyRadiusSq = halfWidth * halfWidth;
+        float apexRadiusSq = (halfWidth + 24f) * (halfWidth + 24f);
+        float pullRadiusSq = 90f * 90f;
+
+        for (int bi = 0; bi < BodyCount; bi++)
+        {
+            ref var b = ref Bodies[bi];
+            if (b.Alive == 0) continue;
+            float t = Math.Clamp(Vector2.Dot(b.Position - origin, ab) / abLenSq, 0f, 1f);
+            Vector2 close = origin + ab * t;
+            float dSq = Vector2.DistanceSquared(b.Position, close);
+
+            if (b.Class == BodyClass.Tethered && (b.VisualType == OrbitalVisual.TectonicPlateNode || b.VisualType == OrbitalVisual.MagneticPylon) && dSq <= bodyRadiusSq)
+            {
+                b.Class = BodyClass.Sub;
+                b.MassResistance = 0.15f;
+                b.Anchor = -1;
+            }
+            else if (b.Class == BodyClass.Apex && dSq <= apexRadiusSq)
+            {
+                b.Strain = Math.Clamp(b.Strain + 0.35f, 0f, 1.5f);
+            }
+            else if (b.Class == BodyClass.Sub && dSq <= pullRadiusSq)
+            {
+                Vector2 toOrigin = origin - b.Position;
+                float lenSq = toOrigin.LengthSquared();
+                if (lenSq > 1e-4f)
+                {
+                    b.Velocity += (toOrigin / MathF.Sqrt(lenSq)) * 95f;
+                }
+            }
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -162,6 +250,29 @@ public sealed class GravityWorld : IDisposable
         float t = (cma.X * s.Y - cma.Y * s.X) / rxs;
         float u = (cma.X * r.Y - cma.Y * r.X) / rxs;
         return t >= 0f && t <= 1f && u >= 0f && u <= 1f;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool SegmentsIntersectPoint(Vector2 a, Vector2 b, Vector2 c, Vector2 d, out Vector2 intersection)
+    {
+        Vector2 r = b - a;
+        Vector2 s = d - c;
+        float rxs = r.X * s.Y - r.Y * s.X;
+        if (MathF.Abs(rxs) < 1e-6f)
+        {
+            intersection = default;
+            return false;
+        }
+        Vector2 cma = c - a;
+        float t = (cma.X * s.Y - cma.Y * s.X) / rxs;
+        float u = (cma.X * r.Y - cma.Y * r.X) / rxs;
+        if (t >= 0f && t <= 1f && u >= 0f && u <= 1f)
+        {
+            intersection = a + r * t;
+            return true;
+        }
+        intersection = default;
+        return false;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -203,6 +314,24 @@ public sealed class GravityWorld : IDisposable
         return false;
     }
 
+    /// <summary>Allocation-free 8-step elevation occlusion check along segment ab.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool IsOccludedByElevation(Vector2 a, Vector2 b)
+    {
+        if (Topology == null) return false;
+        Vector2 ab = b - a;
+        float maxEndpointElev = MathF.Max(SampleElevation(a), SampleElevation(b)) + 6f;
+        var grid = Topology.Elevation;
+        for (int s = 1; s <= 8; s++)
+        {
+            Vector2 p = a + ab * ((s - 0.5f) * 0.125f);
+            int cIdx = grid.CellIndex(p);
+            if (grid.HeightField[cIdx] > maxEndpointElev)
+                return true;
+        }
+        return false;
+    }
+
     /// <summary>Allocation-free line-of-sight check against unbroken SolidBasalt/DestructibleCrust segments and StealthPocket concealment.</summary>
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public bool HasLineOfSight(Vector2 a, Vector2 b)
@@ -224,17 +353,8 @@ public sealed class GravityWorld : IDisposable
             if (wall.Kind != WallKind.SolidBasalt && wall.Kind != WallKind.DestructibleCrust) continue;
             if (SegmentsIntersect(a, b, wall.Start, wall.End)) return false;
         }
-        if (Topology != null)
-        {
-            float maxEndpointElev = MathF.Max(SampleElevation(a), SampleElevation(b)) + 6f;
-            for (int s = 1; s <= 8; s++)
-            {
-                Vector2 p = a + ab * ((s - 0.5f) * 0.125f);
-                int cIdx = Topology.Elevation.CellIndex(p);
-                if (Topology.Elevation.HeightField[cIdx] > maxEndpointElev)
-                    return false;
-            }
-        }
+        if (IsOccludedByElevation(a, b))
+            return false;
         return true;
     }
 
@@ -302,7 +422,72 @@ public sealed class GravityWorld : IDisposable
         Attractors[i] = a;
         Attractors[i].Id = i;
         Attractors[i].Active = 1;
+        OrbitalTrailCounts[i] = 0;
+        OrbitalTrailHeads[i] = 0;
         return i;
+    }
+
+    public int AddLensingWell(in LensingWell well)
+    {
+        if (LensingWellCount < MaxLensingWells)
+        {
+            int idx = LensingWellCount++;
+            LensingWells[idx] = well;
+            return idx;
+        }
+        // Replace the oldest/shortest remaining well
+        int replaceIdx = 0;
+        ushort minTicks = LensingWells[0].TicksRemaining;
+        for (int i = 1; i < MaxLensingWells; i++)
+        {
+            if (LensingWells[i].TicksRemaining < minTicks)
+            {
+                minTicks = LensingWells[i].TicksRemaining;
+                replaceIdx = i;
+            }
+        }
+        LensingWells[replaceIdx] = well;
+        return replaceIdx;
+    }
+
+    public int AddAnnihilationPoint(in AnnihilationPoint pt)
+    {
+        if (AnnihilationPointCount < MaxAnnihilationPoints)
+        {
+            int idx = AnnihilationPointCount++;
+            AnnihilationPoints[idx] = pt;
+            return idx;
+        }
+        int replaceIdx = 0;
+        ushort minTicks = AnnihilationPoints[0].TicksRemaining;
+        for (int i = 1; i < MaxAnnihilationPoints; i++)
+        {
+            if (AnnihilationPoints[i].TicksRemaining < minTicks)
+            {
+                minTicks = AnnihilationPoints[i].TicksRemaining;
+                replaceIdx = i;
+            }
+        }
+        AnnihilationPoints[replaceIdx] = pt;
+        return replaceIdx;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Vector2 GetOrbitalTrailPoint(int attractorIdx, int ageOffset)
+    {
+        int count = OrbitalTrailCounts[attractorIdx];
+        if (count <= 0 || ageOffset < 0 || ageOffset >= count) return Vector2.Zero;
+        int head = OrbitalTrailHeads[attractorIdx];
+        int slot = (head - 1 - ageOffset + TrailHistoryLen * 2) % TrailHistoryLen;
+        return OrbitalTrails[attractorIdx * TrailHistoryLen + slot];
+    }
+
+    internal int SpawnDynamicBody(in AttractableBody body)
+    {
+        int slot = _freeCount > 0 ? _free[--_freeCount] : (BodyCount < Bodies.Length ? BodyCount++ : -1);
+        if (slot < 0) return -1;
+        Bodies[slot] = body;
+        return slot;
     }
 
     public int AliveCount()
@@ -361,10 +546,18 @@ public sealed class GravityWorld : IDisposable
             }
 
             // EnvironmentalZones on attractors
+            ElevationBand atZoneBand = ElevationBand.LowerBasin;
+            CellWalkFlags atZoneFlags = CellWalkFlags.Walkable;
+            if (Topology != null && ZoneCount > 0)
+            {
+                atZoneBand = Topology.Elevation.GetBand(at.Position, out atZoneFlags);
+            }
             for (int z = 0; z < ZoneCount; z++)
             {
                 ref readonly var zone = ref Zones[z];
                 if (zone.Active == 0 || zone.Radius <= 1e-4f) continue;
+                if (Topology != null && zone.Kind != HazardZoneKind.SolarFlareSweep && atZoneBand != zone.Band && (atZoneFlags & (CellWalkFlags.Ramp | CellWalkFlags.Bridge)) == 0)
+                    continue;
                 Vector2 diff = at.Position - zone.Center;
                 float dSq = diff.LengthSquared();
                 if (dSq > zone.Radius * zone.Radius) continue;
@@ -401,7 +594,7 @@ public sealed class GravityWorld : IDisposable
                     }
                     case HazardZoneKind.SolarFlareSweep:
                     {
-                        if ((Tick + (ulong)zone.PhaseOffsetTicks) % (ulong)period == 0 && !IsBlockedBySolidBasalt(zone.Center, at.Position))
+                        if ((Tick + (ulong)zone.PhaseOffsetTicks) % (ulong)period == 0 && !IsBlockedBySolidBasalt(zone.Center, at.Position) && !IsOccludedByElevation(zone.Center, at.Position))
                         {
                             Vector2 outDir = d > 1e-4f ? diff / d : Vector2.UnitX;
                             at.Velocity += outDir * (zone.ForceMagnitude * 3.5f);
@@ -531,7 +724,54 @@ public sealed class GravityWorld : IDisposable
                     }
                 }
             }
+
+            if (TierIndex == 3)
+            {
+                const float pylonRadius = 140f;
+                const float pylonRadiusSq = pylonRadius * pylonRadius;
+                float dashHitR = at.HorizonRadius + 18f;
+                float dashHitRSq = dashHitR * dashHitR;
+
+                for (int bi = 0; bi < BodyCount; bi++)
+                {
+                    ref var b = ref Bodies[bi];
+                    if (b.Alive == 0 || b.Class != BodyClass.Tethered) continue;
+
+                    if (at.DashTicks > 0 && (b.VisualType == OrbitalVisual.TectonicPlateNode || b.VisualType == OrbitalVisual.MagneticPylon))
+                    {
+                        float dSqDash = Vector2.DistanceSquared(at.Position, b.Position);
+                        if (dSqDash <= dashHitRSq)
+                        {
+                            b.MassResistance *= 0.55f;
+                            b.Strain += 0.70f * b.MassResistance;
+                            if (b.Strain >= b.MassResistance * TetherBreakStrain)
+                            {
+                                b.Class = BodyClass.Sub;
+                                b.Anchor = -1;
+                                b.Strain = -1f;
+                            }
+                        }
+                    }
+
+                    if (b.VisualType == OrbitalVisual.MagneticPylon && at.IsolationTicks == 0 && at.DashTicks == 0)
+                    {
+                        Vector2 toPylon = b.Position - at.Position;
+                        float dSq = toPylon.LengthSquared();
+                        if (dSq <= pylonRadiusSq && dSq > 1e-4f)
+                        {
+                            float dist = MathF.Sqrt(dSq);
+                            float falloff = 1f - dist / pylonRadius;
+                            at.Velocity += (toPylon / dist) * (18f * falloff * Dt);
+                            at.Velocity *= 0.94f;
+                        }
+                    }
+                }
+            }
         }
+
+        StepLensingAndAnnihilationTimers();
+        RecordAttractorTrailsAndDetectInterference();
+        BuildTidalShearLines();
 
         switch (Mode)
         {
@@ -541,6 +781,8 @@ public sealed class GravityWorld : IDisposable
                 break;
             default: IntegratePooled(); break;
         }
+
+        ApplyTidalShearAndAnnihilationEffects();
 
         // Post-integrate pass: emit TetherBroken deterministically and cascade lipid weakening
         for (int i = 0; i < BodyCount; i++)
@@ -620,6 +862,38 @@ public sealed class GravityWorld : IDisposable
 
             if (b.Class == BodyClass.Ballistic)
             {
+                // Geodesic deflection by active LensingWells
+                float bSpeedSq = b.Velocity.LengthSquared();
+                if (bSpeedSq > 1e-4f && LensingWellCount > 0)
+                {
+                    float bSpeed = MathF.Sqrt(bSpeedSq);
+                    for (int lw = 0; lw < LensingWellCount; lw++)
+                    {
+                        ref readonly var well = ref LensingWells[lw];
+                        if (well.TicksRemaining == 0 || well.Radius <= 1e-4f) continue;
+                        Vector2 toWell = well.Position - b.Position;
+                        float dSq = toWell.LengthSquared();
+                        if (dSq > 1e-4f && dSq <= well.Radius * well.Radius)
+                        {
+                            Vector2 vNorm = b.Velocity / bSpeed;
+                            Vector2 perp = new(-vNorm.Y, vNorm.X);
+                            bool isFriendly = b.Anchor == well.OwnerId;
+                            if (isFriendly)
+                            {
+                                if (Vector2.Dot(perp, toWell) < 0f) perp = -perp;
+                            }
+                            else
+                            {
+                                if (Vector2.Dot(perp, toWell) > 0f) perp = -perp;
+                            }
+                            Vector2 bent = Vector2.Normalize(vNorm + perp * (well.CurvatureStrength * Dt));
+                            b.Velocity = bent * bSpeed;
+                            b.ArmorPlates |= 1; // mark as gravitationally lensed
+                            vNorm = bent;
+                        }
+                    }
+                }
+
                 b.Position += b.Velocity * Dt;
                 b.Strain -= Dt;
                 if (b.Strain <= 0f)
@@ -757,10 +1031,18 @@ public sealed class GravityWorld : IDisposable
             }
 
             float pullDamp = 1.0f;
+            ElevationBand bodyZoneBand = ElevationBand.LowerBasin;
+            CellWalkFlags bodyZoneFlags = CellWalkFlags.Walkable;
+            if (Topology != null && ZoneCount > 0)
+            {
+                bodyZoneBand = Topology.Elevation.GetBand(b.Position, out bodyZoneFlags);
+            }
             for (int z = 0; z < ZoneCount; z++)
             {
                 ref readonly var zone = ref Zones[z];
                 if (zone.Active == 0 || zone.Radius <= 1e-4f) continue;
+                if (Topology != null && zone.Kind != HazardZoneKind.SolarFlareSweep && bodyZoneBand != zone.Band && (bodyZoneFlags & (CellWalkFlags.Ramp | CellWalkFlags.Bridge)) == 0)
+                    continue;
                 Vector2 diff = b.Position - zone.Center;
                 float dSq = diff.LengthSquared();
                 if (dSq > zone.Radius * zone.Radius) continue;
@@ -793,7 +1075,7 @@ public sealed class GravityWorld : IDisposable
                     }
                     case HazardZoneKind.SolarFlareSweep:
                     {
-                        if ((Tick + (ulong)zone.PhaseOffsetTicks) % (ulong)period == 0 && !IsBlockedBySolidBasalt(zone.Center, b.Position))
+                        if ((Tick + (ulong)zone.PhaseOffsetTicks) % (ulong)period == 0 && !IsBlockedBySolidBasalt(zone.Center, b.Position) && !IsOccludedByElevation(zone.Center, b.Position))
                         {
                             Vector2 outDir = d > 1e-4f ? diff / d : Vector2.UnitX;
                             b.Velocity += outDir * (zone.ForceMagnitude * 3.0f);
@@ -878,6 +1160,23 @@ public sealed class GravityWorld : IDisposable
                 float wellPull = (radial + (95f + 45f * falloff) * falloff) * effPullDamp;
                 float swirlAccel = (at.Spin * 8.0f + 85f) * swirlBell * keplerBoost * effPullDamp;
                 acc += rhat * wellPull + that * swirlAccel;
+            }
+
+            // Apply Gravity Chasm (AnnihilationPoint) 4.2G gravity warping
+            for (int ap = 0; ap < AnnihilationPointCount; ap++)
+            {
+                ref readonly var pt = ref AnnihilationPoints[ap];
+                if (pt.TicksRemaining == 0 || pt.Radius <= 1e-4f) continue;
+                Vector2 toPt = pt.Position - b.Position;
+                float dSq = toPt.LengthSquared();
+                if (dSq > 1e-4f && dSq <= pt.Radius * pt.Radius)
+                {
+                    float dist = MathF.Sqrt(dSq);
+                    float falloff = 1f - dist / pt.Radius;
+                    Vector2 rhat = toPt / dist;
+                    Vector2 that = new(-rhat.Y, rhat.X);
+                    acc += rhat * (220f * pt.GravityShiftG * falloff) + that * (140f * pt.GravityShiftG * falloff);
+                }
             }
 
             if (b.Class == BodyClass.Tethered)
@@ -971,7 +1270,9 @@ public sealed class GravityWorld : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void UpdateHazardSiphonStrain(ref AttractableBody b, int na, bool applyPullVelocity)
     {
-        if (b.VisualType == BioVisual.MitoticLeviathan || (TierIndex == 2 && b.VisualType == AbyssalVisual.AbyssalBehemoth))
+        if (b.VisualType == BioVisual.MitoticLeviathan
+            || (TierIndex == 2 && b.VisualType == AbyssalVisual.AbyssalBehemoth)
+            || (TierIndex == 3 && b.VisualType == OrbitalVisual.PlanetaryAegisGrid))
             return;
 
         float strainGain = 0f;
@@ -1189,11 +1490,19 @@ public sealed class GravityWorld : IDisposable
                 if (dSq <= hitRSq)
                 {
                     int owner = (uint)b.Anchor < (uint)AttractorCount ? b.Anchor : 0;
+                    bool wasLensed = (b.ArmorPlates & 1) != 0;
                     if (hz.ArmorPlates > 0)
                     {
                         hz.ArmorPlates--;
                         hz.MassResistance *= 0.65f;
-                        Emit(PhysEventKind.ArmorStripped, owner, hj, hz.EntityId, hz.Class, hz.VisualType, hz.Mass);
+                        Emit(PhysEventKind.ArmorStripped, owner, hj, hz.EntityId, hz.Class, hz.VisualType, hz.Mass, hz.Position);
+                    }
+                    if (wasLensed)
+                    {
+                        hz.MassResistance = MathF.Max(0.35f, hz.MassResistance * 0.78f);
+                        hz.Strain = Math.Clamp(hz.Strain + 0.25f, 0f, 1.5f);
+                        Emit(PhysEventKind.LensingDeflect, owner, hj, hz.EntityId, hz.Class, hz.VisualType, hz.Mass, b.Position, 14240f);
+                        Emit(PhysEventKind.TidalShearCrit, owner, hj, hz.EntityId, hz.Class, hz.VisualType, hz.Mass, hz.Position, 14240f);
                     }
                     float vLen = b.Velocity.Length();
                     if (vLen > 1e-4f)
@@ -1203,7 +1512,7 @@ public sealed class GravityWorld : IDisposable
                     b.Alive = 0;
                     b.OrbitState = 0;
                     if (_freeCount < _free.Length) _free[_freeCount++] = bi;
-                    Emit(PhysEventKind.BallisticHit, owner, hj, hz.EntityId, hz.Class, hz.VisualType, hz.Mass);
+                    Emit(PhysEventKind.BallisticHit, owner, hj, hz.EntityId, hz.Class, hz.VisualType, hz.Mass, hz.Position);
                     break;
                 }
             }
@@ -1346,6 +1655,12 @@ public sealed class GravityWorld : IDisposable
             }
         }
 
+        // Planetary Aegis Grid -> Orbital Core Reactor two-phase encounter (Tier 3)
+        if (TierIndex == 3)
+        {
+            StepTier3PlanetaryAegisGrid();
+        }
+
         // Phase 3 Containment Escalation Director (single-threaded, zero-allocation)
         int leaderIdx = -1;
         float maxProgress = 0f;
@@ -1452,7 +1767,11 @@ public sealed class GravityWorld : IDisposable
                 {
                     if (b.MassResistance <= at.PullThreshold)
                     {
-                        if (dSq <= hSq && b.VisualType != BioVisual.MitoticLeviathan && (TierIndex != 2 || b.VisualType != AbyssalVisual.AbyssalBehemoth)) Consume(a, ref at, bi, ref b);
+                        if (dSq <= hSq
+                            && b.VisualType != BioVisual.MitoticLeviathan
+                            && (TierIndex != 2 || b.VisualType != AbyssalVisual.AbyssalBehemoth)
+                            && (TierIndex != 3 || b.VisualType != OrbitalVisual.PlanetaryAegisGrid))
+                            Consume(a, ref at, bi, ref b);
                     }
                     else
                     {
@@ -1460,6 +1779,14 @@ public sealed class GravityWorld : IDisposable
                         {
                             at.DarkEssence = Math.Max(0.0, at.DarkEssence - 0.15);
                             at.Velocity *= MathF.Max(0f, 1f - 2.5f * Dt);
+                        }
+                        if (b.VisualType == OrbitalVisual.EmpContainmentMine && at.IsolationTicks == 0 && at.ParalysisImmunityTicks == 0)
+                        {
+                            float empR = at.HorizonRadius + HazardRadius(b.Mass) + 10f;
+                            if (dSq <= empR * empR)
+                            {
+                                at.ParalysisTicks = 90;
+                            }
                         }
 
                         if (b.VisualType != BioVisual.MitoticLeviathan)
@@ -1498,6 +1825,158 @@ public sealed class GravityWorld : IDisposable
                 }
             }
         }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void StepTier3PlanetaryAegisGrid()
+    {
+        for (int bi = 0; bi < BodyCount; bi++)
+        {
+            ref var b = ref Bodies[bi];
+            if (b.Alive == 0 || b.Class != BodyClass.Apex) continue;
+
+            if (b.VisualType == OrbitalVisual.PlanetaryAegisGrid)
+            {
+                b.Position = Vector2.Zero;
+                b.Velocity = Vector2.Zero;
+
+                int totalShieldSlots = 0;
+                int aliveShields = 0;
+                float basePhase = (Tick + 1) * (0.85f * Dt);
+                for (int si = 0; si < BodyCount; si++)
+                {
+                    if (si == bi) continue;
+                    ref var shield = ref Bodies[si];
+                    if (shield.Anchor == bi && shield.VisualType == OrbitalVisual.MagneticPylon)
+                    {
+                        totalShieldSlots++;
+                        if (shield.Alive != 0 && shield.Class == BodyClass.Tethered)
+                        {
+                            float ang = basePhase + (aliveShields * (MathF.Tau / 8f));
+                            shield.Position = new Vector2(DetMath.Cos(ang), DetMath.Sin(ang)) * 95f;
+                            shield.Velocity = Vector2.Zero;
+                            aliveShields++;
+                        }
+                    }
+                }
+
+                for (int a = 0; a < AttractorCount; a++)
+                {
+                    ref readonly var at = ref Attractors[a];
+                    if (at.Active == 0) continue;
+                    float dSq = Vector2.DistanceSquared(b.Position, at.Position);
+                    if (dSq <= at.InfluenceRadius * at.InfluenceRadius)
+                    {
+                        b.Strain += (at.PullThreshold / MathF.Max(1e-4f, b.MassResistance)) * 0.38f * Dt;
+                    }
+                }
+
+                bool shieldsDepleted = totalShieldSlots >= 3 && aliveShields < 3;
+                if (b.Strain >= 0.5f || shieldsDepleted)
+                {
+                    TransitionToOrbitalCoreReactor(bi, ref b);
+                    continue;
+                }
+
+                if ((Tick + 1) % 180 == 0)
+                {
+                    for (int a = 0; a < AttractorCount; a++)
+                    {
+                        ref var at = ref Attractors[a];
+                        if (at.Active == 0 || at.IsolationTicks > 0) continue;
+                        Vector2 diff = at.Position - b.Position;
+                        float dSq = diff.LengthSquared();
+                        if (dSq <= 280f * 280f && dSq > 1e-4f)
+                        {
+                            float dist = MathF.Sqrt(dSq);
+                            float falloff = 1f - dist / 280f;
+                            at.Velocity += (diff / dist) * (42f * falloff);
+                        }
+                    }
+                    for (int k = 0; k < BodyCount; k++)
+                    {
+                        if (k == bi || Bodies[k].Alive == 0 || Bodies[k].Class != BodyClass.Sub) continue;
+                        Vector2 toBoss = b.Position - Bodies[k].Position;
+                        float dSq = toBoss.LengthSquared();
+                        if (dSq <= 320f * 320f && dSq > 1e-4f)
+                        {
+                            Bodies[k].Velocity += (toBoss / MathF.Sqrt(dSq)) * 45f;
+                        }
+                    }
+                }
+            }
+            else if (b.VisualType == OrbitalVisual.OrbitalCoreReactor)
+            {
+                float phase = (Tick + 1) * (0.65f * Dt);
+                Vector2 targetPos = new Vector2(DetMath.Cos(phase), DetMath.Sin(phase)) * 90f;
+                b.Velocity = (targetPos - b.Position) / Dt;
+                b.Position = targetPos;
+
+                const float railRadius = 210f;
+                const float railRadiusSq = railRadius * railRadius;
+                for (int a = 0; a < AttractorCount; a++)
+                {
+                    ref var at = ref Attractors[a];
+                    if (at.Active == 0 || at.IsolationTicks > 0 || at.DashTicks > 0) continue;
+                    Vector2 toCore = b.Position - at.Position;
+                    float dSq = toCore.LengthSquared();
+                    if (dSq <= railRadiusSq && dSq > 1e-4f)
+                    {
+                        float dist = MathF.Sqrt(dSq);
+                        float falloff = 1f - dist / railRadius;
+                        at.Velocity += (toCore / dist) * (24f * falloff * Dt);
+                        at.Velocity *= MathF.Max(0f, 1f - 0.04f * falloff);
+                    }
+                }
+
+                if ((Tick + 1) % 150 == 0)
+                {
+                    for (int a = 0; a < AttractorCount; a++)
+                    {
+                        ref var at = ref Attractors[a];
+                        if (at.Active == 0 || at.IsolationTicks > 0) continue;
+                        Vector2 diff = at.Position - b.Position;
+                        float dSq = diff.LengthSquared();
+                        if (dSq <= 190f * 190f && dSq > 1e-4f)
+                        {
+                            float dist = MathF.Sqrt(dSq);
+                            float falloff = 1f - dist / 190f;
+                            at.Velocity += (diff / dist) * (35f * falloff);
+                            if (at.ParalysisImmunityTicks == 0)
+                            {
+                                at.ParalysisTicks = 90;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void TransitionToOrbitalCoreReactor(int bi, ref AttractableBody b)
+    {
+        for (int si = 0; si < BodyCount; si++)
+        {
+            if (si == bi) continue;
+            ref var shield = ref Bodies[si];
+            if (shield.Alive != 0 && shield.Anchor == bi)
+            {
+                shield.Class = BodyClass.Sub;
+                shield.VisualType = OrbitalVisual.CapacitorCluster;
+                shield.MassResistance = 0.5f;
+                shield.Anchor = -1;
+                Vector2 dir = shield.Position - b.Position;
+                float lenSq = dir.LengthSquared();
+                shield.Velocity = lenSq > 1e-4f ? (dir / MathF.Sqrt(lenSq)) * 75f : new Vector2(75f, 0f);
+            }
+        }
+
+        b.VisualType = OrbitalVisual.OrbitalCoreReactor;
+        b.Mass = 55f;
+        b.MassResistance = 75f;
+        b.Strain = 0f;
+        b.ArmorPlates = 3;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -1554,6 +2033,10 @@ public sealed class GravityWorld : IDisposable
         if (b.VisualType == BioVisual.LipidMembrane)
         {
             WeakenLipidNeighbors(bi);
+        }
+        if (TierIndex == 3 && b.Anchor >= 0 && b.Anchor < BodyCount && Bodies[b.Anchor].Alive != 0 && Bodies[b.Anchor].VisualType == OrbitalVisual.PlanetaryAegisGrid)
+        {
+            Bodies[b.Anchor].Strain += 0.10f;
         }
         float r = ScaleRebaser.RadiusFor(TierIndex, at.Log10Mass);
         float p = Math.Clamp(ScaleRebaser.ProgressInTier(TierIndex, at.Log10Mass), 0f, 1f);
@@ -1912,7 +2395,7 @@ public sealed class GravityWorld : IDisposable
         return new Vector2(v.X * c - v.Y * s, v.X * s + v.Y * c);
     }
 
-    private void Emit(PhysEventKind k, int a, int bi, uint id, BodyClass c, byte visualType, float mass)
+    private void Emit(PhysEventKind k, int a, int bi, uint id, BodyClass c, byte visualType, float mass, Vector2 pos = default, float value = 0f)
     {
         if (_eventsTick != Tick)
         {
@@ -1920,7 +2403,217 @@ public sealed class GravityWorld : IDisposable
             _eventsTick = Tick;
         }
         if (EventCount >= MaxEvents) return;
-        Events[EventCount++] = new PhysEvent { Kind = k, AttractorIndex = a, BodyIndex = bi, EntityId = id, BodyClass = c, VisualType = visualType, Mass = mass };
+        Events[EventCount++] = new PhysEvent
+        {
+            Kind = k, AttractorIndex = a, BodyIndex = bi, EntityId = id, BodyClass = c, VisualType = visualType, Mass = mass, Position = pos, Value = value
+        };
+    }
+
+    private void StepLensingAndAnnihilationTimers()
+    {
+        for (int i = 0; i < LensingWellCount; i++)
+        {
+            if (LensingWells[i].TicksRemaining > 0) LensingWells[i].TicksRemaining--;
+            if (LensingWells[i].TicksRemaining == 0)
+            {
+                LensingWells[i] = LensingWells[--LensingWellCount];
+                i--;
+            }
+        }
+        for (int i = 0; i < AnnihilationPointCount; i++)
+        {
+            if (AnnihilationPoints[i].TicksRemaining > 0) AnnihilationPoints[i].TicksRemaining--;
+            if (AnnihilationPoints[i].TicksRemaining == 0)
+            {
+                AnnihilationPoints[i] = AnnihilationPoints[--AnnihilationPointCount];
+                i--;
+            }
+        }
+    }
+
+    private void RecordAttractorTrailsAndDetectInterference()
+    {
+        for (int a = 0; a < AttractorCount; a++)
+        {
+            ref readonly var at = ref Attractors[a];
+            if (at.Active == 0) continue;
+            byte cnt = OrbitalTrailCounts[a];
+            bool shouldPush = cnt == 0;
+            if (!shouldPush)
+            {
+                Vector2 last = GetOrbitalTrailPoint(a, 0);
+                shouldPush = Vector2.DistanceSquared(last, at.Position) >= 16f || (Tick % 4 == 0 && Vector2.DistanceSquared(last, at.Position) >= 0.25f);
+            }
+            if (shouldPush)
+            {
+                byte head = OrbitalTrailHeads[a];
+                OrbitalTrails[a * TrailHistoryLen + head] = at.Position;
+                OrbitalTrailHeads[a] = (byte)((head + 1) % TrailHistoryLen);
+                if (cnt < TrailHistoryLen) OrbitalTrailCounts[a] = (byte)(cnt + 1);
+            }
+        }
+
+        // Detect crossing orbital trail segments between active attractor pairs
+        for (int a = 0; a < AttractorCount; a++)
+        {
+            if (Attractors[a].Active == 0 || OrbitalTrailCounts[a] < 2) continue;
+            Vector2 aCurr = GetOrbitalTrailPoint(a, 0);
+            Vector2 aPrev = GetOrbitalTrailPoint(a, 1);
+            if (Vector2.DistanceSquared(aCurr, aPrev) < 1e-2f) continue;
+
+            for (int b = a + 1; b < AttractorCount; b++)
+            {
+                if (Attractors[b].Active == 0 || OrbitalTrailCounts[b] < 2) continue;
+                bool hasResonanceTrigger = ((Attractors[a].AbilityFlags | Attractors[b].AbilityFlags) & Attractor.FlagGravitonBurst) != 0
+                                        || (Attractors[a].Spin + Attractors[b].Spin) >= 20f;
+                if (!hasResonanceTrigger) continue;
+
+                int bSegs = Math.Min((int)OrbitalTrailCounts[b] - 1, 24);
+                for (int k = 0; k < bSegs; k++)
+                {
+                    Vector2 b0 = GetOrbitalTrailPoint(b, k);
+                    Vector2 b1 = GetOrbitalTrailPoint(b, k + 1);
+                    if (Vector2.DistanceSquared(b0, b1) < 1e-2f) continue;
+                    if (SegmentsIntersectPoint(aPrev, aCurr, b0, b1, out Vector2 crossPos))
+                    {
+                        bool duplicate = false;
+                        for (int ap = 0; ap < AnnihilationPointCount; ap++)
+                        {
+                            if (Vector2.DistanceSquared(AnnihilationPoints[ap].Position, crossPos) < 48f * 48f)
+                            {
+                                duplicate = true;
+                                break;
+                            }
+                        }
+                        if (!duplicate)
+                        {
+                            AddAnnihilationPoint(new AnnihilationPoint
+                            {
+                                Position = crossPos,
+                                GravityShiftG = 4.2f,
+                                Radius = 180f,
+                                AttractorA = (byte)a,
+                                AttractorB = (byte)b,
+                                TicksRemaining = 180,
+                            });
+                            Emit(PhysEventKind.GravityShift, a, -1, 0u, BodyClass.Sub, 0, 4.2f, crossPos, 4.2f);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    private void BuildTidalShearLines()
+    {
+        ShearLineCount = 0;
+        const float minD = 120f;
+        const float maxD = 680f;
+        const float minDSq = minD * minD;
+        const float maxDSq = maxD * maxD;
+
+        for (int a = 0; a < AttractorCount && ShearLineCount < MaxShearLines; a++)
+        {
+            ref readonly var atA = ref Attractors[a];
+            if (atA.Active == 0) continue;
+            for (int b = a + 1; b < AttractorCount && ShearLineCount < MaxShearLines; b++)
+            {
+                ref readonly var atB = ref Attractors[b];
+                if (atB.Active == 0) continue;
+
+                bool bracketTarget = false;
+                for (int bi = 0; bi < BodyCount; bi++)
+                {
+                    ref readonly var body = ref Bodies[bi];
+                    if (body.Alive == 0) continue;
+                    if (body.Class != BodyClass.Apex && body.Class != BodyClass.Hazard && body.Mass < 10f) continue;
+
+                    float dASq = Vector2.DistanceSquared(atA.Position, body.Position);
+                    if (dASq < minDSq || dASq > maxDSq) continue;
+                    float dBSq = Vector2.DistanceSquared(atB.Position, body.Position);
+                    if (dBSq < minDSq || dBSq > maxDSq) continue;
+
+                    bracketTarget = true;
+                    break;
+                }
+
+                if (!bracketTarget) continue;
+
+                float spinSum = MathF.Abs(atA.Spin) + MathF.Abs(atB.Spin);
+                float vRel = (atA.Velocity - atB.Velocity).Length();
+                float tensionG = Math.Clamp(1.2f + spinSum * 0.05f + vRel * 0.01f, 1.5f, 9.8f);
+                float stripRate = MathF.Max(1.0f, 0.55f * tensionG);
+
+                ShearLines[ShearLineCount++] = new TidalShearSegment
+                {
+                    Start = atA.Position,
+                    End = atB.Position,
+                    AttractorA = (byte)a,
+                    AttractorB = (byte)b,
+                    TensionG = tensionG,
+                    StripRate = stripRate,
+                };
+            }
+        }
+    }
+
+    private void ApplyTidalShearAndAnnihilationEffects()
+    {
+        for (int s = 0; s < ShearLineCount; s++)
+        {
+            ref readonly var seg = ref ShearLines[s];
+            Vector2 ab = seg.End - seg.Start;
+            float abLenSq = ab.LengthSquared();
+            if (abLenSq < 1e-4f) continue;
+            float abLen = MathF.Sqrt(abLenSq);
+            Vector2 shearDir = ab / abLen;
+            bool hasNucleusShear = ((Attractors[seg.AttractorA].AbilityFlags | Attractors[seg.AttractorB].AbilityFlags) & Attractor.FlagNucleusShear) != 0;
+
+            for (int bi = 0; bi < BodyCount; bi++)
+            {
+                ref var b = ref Bodies[bi];
+                if (b.Alive == 0 || b.Class == BodyClass.Ballistic) continue;
+
+                float t = Math.Clamp(Vector2.Dot(b.Position - seg.Start, ab) / abLenSq, 0f, 1f);
+                Vector2 closest = seg.Start + ab * t;
+                float effW = b.Class == BodyClass.Apex ? MathF.Max(ShearWidth, ShearWidth + HazardRadius(b.Mass) * 0.35f) : ShearWidth;
+                if (Vector2.DistanceSquared(b.Position, closest) > effW * effW) continue;
+
+                if (b.Class == BodyClass.Apex || b.Class == BodyClass.Hazard || b.Class == BodyClass.Tethered)
+                {
+                    float stripDelta = seg.StripRate * Dt * (hasNucleusShear ? 1.5f : 1.0f);
+                    b.MassResistance = MathF.Max(0.35f, b.MassResistance - stripDelta);
+                    b.Strain = Math.Clamp(b.Strain + stripDelta * 0.06f, 0f, 1.5f);
+                    if (Tick % 20 == 0 && b.ArmorPlates > 0) b.ArmorPlates--;
+                    Emit(PhysEventKind.TidalShearCrit, seg.AttractorA, bi, b.EntityId, b.Class, b.VisualType, b.Mass, b.Position, 14240f);
+                }
+                else if (b.Class == BodyClass.Sub || b.Class == BodyClass.Debris)
+                {
+                    b.Velocity += shearDir * (seg.TensionG * 160f * Dt);
+                    float sp = b.Velocity.LengthSquared();
+                    if (sp > MaxSpeed * MaxSpeed) b.Velocity *= MaxSpeed / MathF.Sqrt(sp);
+                }
+            }
+        }
+
+        for (int ap = 0; ap < AnnihilationPointCount; ap++)
+        {
+            ref readonly var pt = ref AnnihilationPoints[ap];
+            if (pt.TicksRemaining == 0) continue;
+            float rSq = pt.Radius * pt.Radius;
+            for (int bi = 0; bi < BodyCount; bi++)
+            {
+                ref var b = ref Bodies[bi];
+                if (b.Alive == 0) continue;
+                if (b.Class != BodyClass.Apex && b.Class != BodyClass.Hazard && b.Class != BodyClass.Tethered) continue;
+                if (Vector2.DistanceSquared(b.Position, pt.Position) <= rSq)
+                {
+                    b.MassResistance = MathF.Max(0.35f, b.MassResistance - 0.35f * Dt);
+                    b.Strain = Math.Clamp(b.Strain + 0.40f * Dt, 0f, 1.5f);
+                }
+            }
+        }
     }
 
     /// <summary>Order-sensitive state hash (positions + alive flags) for determinism checks.</summary>

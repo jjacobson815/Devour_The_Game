@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using Accretion.Core.Physics;
+using Accretion.Core.Rpg;
 using Accretion.Core.Scale;
 using Accretion.Core.World;
 using Xunit;
@@ -407,5 +408,223 @@ public class ElevationPhysicsTests
         }
         long after = GC.GetAllocatedBytesForCurrentThread();
         Assert.Equal(0L, after - before);
+    }
+
+    [Fact]
+    public void TierSpawner_Tiers3To5_GenerateBespokeMultiElevationTopologies()
+    {
+        var topo3 = TierSpawner.GenerateTopology(20261119UL, 3, 240);
+        var topo4a = TierSpawner.GenerateTopology(20261119UL, 4, 240);
+        var topo4b = TierSpawner.GenerateTopology(20261119UL, 4, 240);
+        var topo5a = TierSpawner.GenerateTopology(20261119UL, 5, 240);
+        var topo5b = TierSpawner.GenerateTopology(20261119UL, 5, 240);
+
+        // Tier 3: Citadel + shelves + 4 hull breach chasms + 4 alloy bridges + 6 boarding ramps
+        Assert.True(topo3.PlateauCount >= 13);
+        Assert.True(topo3.RampCount >= 6);
+        Assert.True(topo3.BridgeCount >= 4);
+
+        // Tier 4: Deterministic 6 Iron Crust plateaus (with HighSanctum crowns) + 3 coronal rift chasms + 3 bridges + 9 ramps
+        Assert.Equal(TierSpawner.Hash(topo4a.Entities), TierSpawner.Hash(topo4b.Entities));
+        int t4Mid = 0, t4High = 0, t4Chasm = 0;
+        for (int i = 0; i < topo4a.PlateauCount; i++)
+        {
+            if (topo4a.Plateaus[i].Band == ElevationBand.MidPlateau) t4Mid++;
+            else if (topo4a.Plateaus[i].Band == ElevationBand.HighSanctum) t4High++;
+            else if (topo4a.Plateaus[i].Band == ElevationBand.Chasm) t4Chasm++;
+        }
+        Assert.Equal(6, t4Mid);
+        Assert.Equal(3, t4High);
+        Assert.Equal(3, t4Chasm);
+        Assert.Equal(9, topo4a.RampCount);
+        Assert.Equal(3, topo4a.BridgeCount);
+        topo4a.Elevation.GetBand(Vector2.Zero, out var t4OriginFlags);
+        Assert.True((t4OriginFlags & CellWalkFlags.Walkable) != 0);
+
+        // Tier 5: Deterministic Relic Fortress layout (NW HighSanctum -> Grand Staircase 55f -> Central Courtyard -> Geodesic Viaduct 38f -> NE Terrace)
+        Assert.Equal(TierSpawner.Hash(topo5a.Entities), TierSpawner.Hash(topo5b.Entities));
+        bool hasGrandStaircase = false;
+        for (int r = 0; r < topo5a.RampCount; r++)
+        {
+            if (topo5a.Ramps[r].HalfWidth >= 50f &&
+                topo5a.Ramps[r].LowBand == ElevationBand.MidPlateau &&
+                topo5a.Ramps[r].HighBand == ElevationBand.HighSanctum)
+                hasGrandStaircase = true;
+        }
+        Assert.True(hasGrandStaircase, "Tier 5 must include the grand carved staircase (HalfWidth >= 50f) connecting MidPlateau and HighSanctum");
+
+        bool hasGeodesicViaduct = false;
+        for (int b = 0; b < topo5a.BridgeCount; b++)
+        {
+            if (topo5a.Bridges[b].HalfWidth >= 35f && topo5a.Bridges[b].DeckBand == ElevationBand.MidPlateau)
+                hasGeodesicViaduct = true;
+        }
+        Assert.True(hasGeodesicViaduct, "Tier 5 must include the central MidPlateau Geodesic Viaduct bridge (HalfWidth >= 35f)");
+
+        // Origin (0,0) and standard spawn points (200,0)/(220,0) must remain walkable in Tier 5
+        Assert.Equal(ElevationBand.MidPlateau, topo5a.Elevation.GetBand(Vector2.Zero, out var t5OriginFlags));
+        Assert.True((t5OriginFlags & CellWalkFlags.Walkable) != 0);
+        topo5a.Elevation.GetBand(new Vector2(200f, 0f), out var t5Spawn200Flags);
+        topo5a.Elevation.GetBand(new Vector2(220f, 0f), out var t5Spawn220Flags);
+        Assert.True((t5Spawn200Flags & CellWalkFlags.Walkable) != 0);
+        Assert.True((t5Spawn220Flags & CellWalkFlags.Walkable) != 0);
+    }
+
+    [Fact]
+    public void Tier4_SolarFlareSweep_OccludedByElevatedPlateauShadow()
+    {
+        var topo = CreateCustomElevationTopology();
+        // Custom topology has MidPlateau (+14f) at X in [180..420], Y in [-160..160].
+        // SolarFlareSweep at (0, 0) sweeps radially outward:
+        // - Shadowed point (480, 0) is on LowerBasin (0f) directly behind the +14f/+28f plateau from (0,0)
+        // - Exposed point (0, -480) is on LowerBasin (0f) with open LoS to (0,0)
+        using var world = new GravityWorld(4, 404UL, 64, 2) { Mode = IntegratorMode.Sequential };
+        world.LoadTopology(topo);
+        world.WallCount = 0; // Ensure protection comes strictly from plateau elevation shadow, not walls
+        world.ZoneCount = 1;
+        world.Zones[0] = new EnvironmentalZone
+        {
+            Center = Vector2.Zero,
+            Direction = Vector2.UnitX,
+            Radius = 900f,
+            ForceMagnitude = 55f,
+            PulsePeriodTicks = 180,
+            PhaseOffsetTicks = 0,
+            Kind = HazardZoneKind.SolarFlareSweep,
+            Band = ElevationBand.LowerBasin,
+            Active = 1,
+        };
+
+        int shadowedAt = world.AddAttractor(new Attractor
+        {
+            Position = new Vector2(480f, 0f),
+            Velocity = Vector2.Zero,
+            HorizonRadius = 10f,
+            InfluenceRadius = 100f,
+            PullThreshold = 1f,
+            Log10Mass = ScaleTiers.FloorLog10Mass(4) + 1.0,
+        });
+        int exposedAt = world.AddAttractor(new Attractor
+        {
+            Position = new Vector2(0f, -480f),
+            Velocity = Vector2.Zero,
+            HorizonRadius = 10f,
+            InfluenceRadius = 100f,
+            PullThreshold = 1f,
+            Log10Mass = ScaleTiers.FloorLog10Mass(4) + 1.0,
+        });
+
+        world.BodyCount = 2;
+        world.Bodies[0] = new AttractableBody
+        {
+            Position = new Vector2(470f, 20f),
+            Velocity = Vector2.Zero,
+            MassResistance = 0.2f,
+            Mass = 0.5f,
+            Anchor = -1,
+            EntityId = 101u,
+            VisualType = CosmicVisual.SolarPlasma,
+            Class = BodyClass.Sub,
+            Alive = 1,
+        };
+        world.Bodies[1] = new AttractableBody
+        {
+            Position = new Vector2(20f, -470f),
+            Velocity = Vector2.Zero,
+            MassResistance = 0.2f,
+            Mass = 0.5f,
+            Anchor = -1,
+            EntityId = 102u,
+            VisualType = CosmicVisual.SolarPlasma,
+            Class = BodyClass.Sub,
+            Alive = 1,
+        };
+
+        Assert.True(world.IsOccludedByElevation(Vector2.Zero, new Vector2(480f, 0f)));
+        Assert.False(world.IsOccludedByElevation(Vector2.Zero, new Vector2(0f, -480f)));
+
+        double shadowedMassBefore = world.Attractors[shadowedAt].Log10Mass;
+        double exposedMassBefore = world.Attractors[exposedAt].Log10Mass;
+
+        world.Step(); // Tick 0 fires SolarFlareSweep
+
+        // Shadowed attractor and body are shielded by the elevated plateau
+        Assert.Equal(0f, world.Attractors[shadowedAt].Velocity.X, 3);
+        Assert.Equal(shadowedMassBefore, world.Attractors[shadowedAt].Log10Mass, 6);
+        Assert.True(world.Bodies[0].Velocity.X < 10f);
+
+        // Exposed attractor and body are pushed outward and attractor sheds mass
+        Assert.True(world.Attractors[exposedAt].Velocity.Y < -100f, $"Expected exposed attractor pushed along -Y, got {world.Attractors[exposedAt].Velocity.Y}");
+        Assert.True(world.Attractors[exposedAt].Log10Mass < exposedMassBefore);
+        Assert.True(world.Bodies[1].Velocity.Y < -100f, $"Expected exposed body pushed along -Y, got {world.Bodies[1].Velocity.Y}");
+    }
+
+    [Fact]
+    public void RivalBrain_CrossElevationTarget_RoutesViaRampAndAvoidsCliffs_ZeroAlloc()
+    {
+        var topo = CreateCustomElevationTopology();
+        var arena = new Arena(2, 505UL, 64, IntegratorMode.Sequential);
+        arena.World.LoadTopology(topo);
+
+        // Rival (larger) on LowerBasin at (155, -20), prey (smaller) on MidPlateau at (240, -20).
+        // Direct line East (+X) hits the sheer MidPlateau cliff; ramp entry is South-East at (140, 100).
+        var rival = new Singularity(0, Archetype.SchwarzschildMaw, true, 505UL)
+        {
+            TierIndex = 2,
+            Log10Mass = ScaleTiers.FloorLog10Mass(2) + 1.5,
+        };
+        var prey = new Singularity(1, Archetype.SchwarzschildMaw, false, 506UL)
+        {
+            TierIndex = 2,
+            Log10Mass = ScaleTiers.FloorLog10Mass(2) + 0.2,
+        };
+        int rIdx = arena.Join(rival, new Vector2(155f, -20f));
+        arena.Join(prey, new Vector2(240f, -20f));
+        var brain = new RivalBrain(rival, 505UL);
+
+        var cmd = brain.Decide(arena, rIdx);
+        Assert.Equal(RivalBrain.Mode.Hunt, brain.Current);
+        // Must steer South (+Y) toward the ramp entry (140, 100) rather than pushing straight East (+X) into the sheer cliff
+        Assert.True(cmd.Move.Y > 0.65f, $"Expected RivalBrain to steer toward ramp entry (+Y), got Move={cmd.Move}");
+
+        // Zero-allocation check across 60 Decide() calls
+        for (int w = 0; w < 10; w++) brain.Decide(arena, rIdx);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int t = 0; t < 60; t++)
+        {
+            brain.Decide(arena, rIdx);
+        }
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Equal(0L, after - before);
+    }
+
+    [Fact]
+    public void RivalBrain_ChasmTarget_AvoidsVoidAndRoutesViaBridge()
+    {
+        var topo = CreateCustomElevationTopology();
+        var arena = new Arena(2, 606UL, 64, IntegratorMode.Sequential);
+        arena.World.LoadTopology(topo);
+
+        // Rival on LowerBasin East of the chasm at (-195, -40), prey on LowerBasin West of the chasm at (-420, -40).
+        // Direct line West (-X) crosses ChasmVoid; unbroken bridge entry is South at (-190, 100).
+        var rival = new Singularity(0, Archetype.SchwarzschildMaw, true, 606UL)
+        {
+            TierIndex = 2,
+            Log10Mass = ScaleTiers.FloorLog10Mass(2) + 1.5,
+        };
+        var prey = new Singularity(1, Archetype.SchwarzschildMaw, false, 607UL)
+        {
+            TierIndex = 2,
+            Log10Mass = ScaleTiers.FloorLog10Mass(2) + 0.2,
+        };
+        int rIdx = arena.Join(rival, new Vector2(-195f, -40f));
+        arena.Join(prey, new Vector2(-420f, -40f));
+        var brain = new RivalBrain(rival, 606UL);
+
+        var cmd = brain.Decide(arena, rIdx);
+        Assert.Equal(RivalBrain.Mode.Hunt, brain.Current);
+        // Must steer South (+Y) toward the bridge entry (-190, 100) instead of walking West (-X) into ChasmVoid
+        Assert.True(cmd.Move.Y > 0.65f, $"Expected RivalBrain to steer toward bridge entry (+Y), got Move={cmd.Move}");
+        Assert.True(cmd.Move.X > -0.4f, $"Expected RivalBrain to avoid walking straight into chasm (-X), got Move={cmd.Move}");
     }
 }

@@ -18,6 +18,7 @@ public partial class MultiMeshBridge : Node3D
     private const int LeviathanSubInstanceHeadroom = 128;
     private static readonly Color DefaultPrimaryLight = new(0.20f, 0.96f, 0.82f);
     private const string Organelle3DShaderPath = "res://shaders/organelle_3d.gdshader";
+    private const string OrbitalMatterShaderPath = "res://shaders/orbital_matter.gdshader";
     private const string MatterDiscShaderPath = "res://shaders/matter_disc.gdshader";
     private const string ContactShadowShaderSource = @"
 shader_type spatial;
@@ -41,42 +42,42 @@ void fragment() {
 
     private static readonly Color[] OrganelleMitoPalette =
     {
-        new(0.11f, 0.91f, 0.71f), // bioluminescent teal
-        new(0.08f, 0.78f, 0.59f), // deep emerald cristae
-        new(0.16f, 0.94f, 0.82f), // aquamarine matrix
-        new(0.22f, 0.88f, 0.56f), // sea-mint glow
+        new(0.88f, 0.24f, 0.96f), // electric iridescent magenta
+        new(0.18f, 0.96f, 0.88f), // hyper-cyan matrix
+        new(0.98f, 0.72f, 0.22f), // glowing golden nucleus
+        new(0.52f, 0.98f, 0.34f), // acid-lime bioluminescent cristae
     };
 
     private static readonly Color[] VesicleLysosomePalette =
     {
-        new(0.26f, 0.96f, 0.85f), // cyan-mint bubble
-        new(0.36f, 0.90f, 1.00f), // cryo cyan vesicle
-        new(0.41f, 0.95f, 0.72f), // bio-green lysosome
-        new(0.50f, 1.00f, 0.91f), // pale nucleoli sheen
+        new(0.68f, 0.88f, 1.00f), // faceted ice-blue crystal
+        new(0.94f, 0.96f, 1.00f), // diamond-white nutrient shard
+        new(0.76f, 0.56f, 1.00f), // lavender-violet crystal
+        new(0.32f, 0.98f, 0.92f), // luminous cryo-cyan vesicle
     };
 
     private static readonly Color[] BacteriaBacilliPalette =
     {
-        new(0.35f, 0.94f, 0.83f), // glowing bacillus cyan
-        new(0.24f, 0.85f, 0.72f), // deep micro-teal
-        new(0.45f, 0.97f, 0.89f), // phase-contrast mint
-        new(0.28f, 0.89f, 0.75f), // bioluminescent flora
+        new(0.74f, 0.26f, 1.00f), // neon violet bacillus
+        new(0.64f, 0.98f, 0.24f), // acid-lime flagellate
+        new(0.22f, 0.94f, 1.00f), // electric cyan flora
+        new(1.00f, 0.56f, 0.24f), // warm amber-gold tendrils
     };
 
     private static readonly Color[] PhageViralPalette =
     {
-        new(0.29f, 0.91f, 1.00f), // electric cyan capsid
-        new(0.40f, 0.95f, 0.84f), // phage mint
-        new(0.48f, 0.85f, 1.00f), // translucent azure phage
-        new(0.56f, 0.78f, 0.98f), // viral pale violet-cyan
+        new(0.34f, 0.92f, 1.00f), // electric cyan capsid
+        new(0.92f, 0.30f, 0.88f), // neon magenta viral shell
+        new(0.84f, 0.92f, 1.00f), // diamond-ice crystal phage
+        new(0.62f, 0.44f, 1.00f), // deep violet-indigo capsid
     };
 
     private static readonly Color[] AsteroidRockPalette =
     {
-        new(0.46f, 0.44f, 0.43f), // slate rock
-        new(0.58f, 0.46f, 0.36f), // ochre sandstone
-        new(0.36f, 0.38f, 0.44f), // dark basalt
-        new(0.62f, 0.40f, 0.32f), // iron terracotta
+        new(0.11f, 0.13f, 0.18f), // dark slate rock
+        new(0.14f, 0.13f, 0.15f), // charcoal asteroid
+        new(0.08f, 0.10f, 0.15f), // obsidian basalt
+        new(0.16f, 0.12f, 0.12f), // iron-silicate shard
     };
 
     private static readonly Color[] CrystalShardPalette =
@@ -108,6 +109,18 @@ void fragment() {
         new(0.78f, 0.52f, 0.36f), // storm-banded terracotta giant
         new(0.58f, 0.66f, 0.82f), // azure-banded ice giant
     };
+    private static readonly Color[] OrbitalSatPalette =
+    {
+        new(0.72f, 0.78f, 0.88f), // titanium foil satellite
+        new(0.86f, 0.72f, 0.36f), // gold thermal blanket
+        new(0.54f, 0.64f, 0.76f), // gunmetal alloy hull
+    };
+    private static readonly Color OrbitalCapacitorColor = new(0.28f, 0.92f, 1.00f);
+    private static readonly Color OrbitalPlateColor = new(0.32f, 0.38f, 0.48f);
+    private static readonly Color OrbitalPylonColor = new(0.24f, 0.84f, 1.00f);
+    private static readonly Color OrbitalInterceptorColor = new(1.00f, 0.42f, 0.20f);
+    private static readonly Color OrbitalEmpMineColor = new(0.42f, 0.68f, 1.00f);
+    private static readonly Color OrbitalAegisBossColor = new(1.00f, 0.74f, 0.24f);
 
     private MultiMeshInstance3D _mmi = null!;
     private MultiMesh _mm = null!;
@@ -147,9 +160,10 @@ void fragment() {
 
         _world = world;
         _tint = tint;
-        bool use3DOrganelle = world.TierIndex <= 2
+        bool use3DOrganelle = world.TierIndex <= 5
             && (string.IsNullOrEmpty(shaderOverride) || shaderOverride == MatterDiscShaderPath || shaderOverride == Organelle3DShaderPath)
             && ResourceLoader.Exists(Organelle3DShaderPath);
+        bool useOrbitalMatter = false;
         _is3DOrganelleLayer = use3DOrganelle;
 
         int bodyCap = Math.Max(1, world.Bodies.Length);
@@ -173,7 +187,7 @@ void fragment() {
 
         string shaderPath = use3DOrganelle
             ? Organelle3DShaderPath
-            : (shaderOverride ?? MatterDiscShaderPath);
+            : (useOrbitalMatter ? OrbitalMatterShaderPath : (shaderOverride ?? MatterDiscShaderPath));
 
         var mat = new ShaderMaterial
         {
@@ -301,6 +315,7 @@ void fragment() {
         }
 
         bool isBioTier = _world.TierIndex == 1;
+        bool isOrbitalTier = _world.TierIndex == 3;
         bool use3D = _is3DOrganelleLayer;
         float animTime = (float)(Time.GetTicksMsec() * 0.001);
         var bodies = _world.Bodies;
@@ -318,7 +333,7 @@ void fragment() {
         {
             ref var b = ref bodies[i];
             bool skipOrganism = isBioTier && skipOrganisms && IsOrganismVisual(b.VisualType);
-            if (b.Alive == 0 || skipOrganism)
+            if (b.Alive == 0 || skipOrganism || b.Class == BodyClass.Apex || b.Class == BodyClass.Ballistic)
             {
                 continue;
             }
@@ -352,7 +367,53 @@ void fragment() {
             float visualTypeCode;
             float encoded3DType = 0f;
             Color c;
-            if (isBioTier)
+            if (isOrbitalTier && !use3D)
+            {
+                visualTypeCode = b.VisualType / 255f;
+                switch (b.VisualType)
+                {
+                    case OrbitalVisual.OrbitalSatellite:
+                        baseW = size * 1.35f;
+                        baseH = size * 1.05f;
+                        c = OrbitalSatPalette[(int)((idHash >> 3) % (uint)OrbitalSatPalette.Length)];
+                        break;
+                    case OrbitalVisual.CapacitorCluster:
+                        baseW = size * 1.15f;
+                        baseH = size * 1.15f;
+                        c = OrbitalCapacitorColor;
+                        break;
+                    case OrbitalVisual.TectonicPlateNode:
+                        baseW = size * 1.30f;
+                        baseH = size * 1.30f;
+                        c = OrbitalPlateColor;
+                        break;
+                    case OrbitalVisual.MagneticPylon:
+                        baseW = size * 1.45f;
+                        baseH = size * 1.45f;
+                        c = OrbitalPylonColor;
+                        break;
+                    case OrbitalVisual.DefenseFleetInterceptor:
+                        baseW = size * 1.55f;
+                        baseH = size * 1.10f;
+                        c = OrbitalInterceptorColor;
+                        break;
+                    case OrbitalVisual.EmpContainmentMine:
+                        baseW = size * 1.35f;
+                        baseH = size * 1.35f;
+                        c = OrbitalEmpMineColor;
+                        break;
+                    case OrbitalVisual.PlanetaryAegisGrid:
+                    case OrbitalVisual.OrbitalCoreReactor:
+                        baseW = size * 1.45f;
+                        baseH = size * 1.45f;
+                        c = OrbitalAegisBossColor;
+                        break;
+                    default:
+                        c = OrbitalSatPalette[(int)((idHash >> 3) % (uint)OrbitalSatPalette.Length)];
+                        break;
+                }
+            }
+            else if (isBioTier)
             {
                 if (b.Class == BodyClass.Apex || b.VisualType == BioVisual.MitoticLeviathan)
                 {
@@ -592,11 +653,11 @@ void fragment() {
             float bodyY = hoverOffset;
 
             float c0 = use3D ? randomSeed : visualTypeCode;
-            float c1 = use3D ? encoded3DType : Math.Clamp(MathF.Sqrt(safeMass) * 0.25f, 0.05f, 1.0f);
+            float c1 = use3D ? encoded3DType : (isOrbitalTier ? randomSeed : Math.Clamp(MathF.Sqrt(safeMass) * 0.25f, 0.05f, 1.0f));
             float c2 = use3D
                 ? Math.Max(sparkFactor, Math.Clamp(Math.Max(speedNorm, b.Strain * 0.35f), 0f, 1f))
-                : Math.Max(sparkFactor, Math.Clamp(b.Strain * 0.35f, 0f, 0.35f));
-            float c3 = use3D ? 1.0f : randomSeed;
+                : (isOrbitalTier ? Math.Clamp(b.Strain * 0.5f, 0f, 1f) : Math.Max(sparkFactor, Math.Clamp(b.Strain * 0.35f, 0f, 0.35f)));
+            float c3 = use3D ? 1.0f : (isOrbitalTier ? (playerPullThreshold >= b.MassResistance ? 1.0f : 0.0f) : randomSeed);
 
             if (b.OrbitState == 1 && (uint)b.Anchor < (uint)_world.AttractorCount)
             {

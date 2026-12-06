@@ -22,9 +22,52 @@ public partial class OrganismVisual : Node3D
     [Export] public Node3D[] OrganelleNodes = System.Array.Empty<Node3D>();
     [Export] public MeshInstance3D[] SecondaryMeshes = System.Array.Empty<MeshInstance3D>();
 
+    private const string FlipbookShaderPath = "res://shaders/tier1_sprite_entity.gdshader";
+    private const string AmoebaSheetPath = "res://assets/tier1/entities/amoeba_sheet.png";
+    private const string RotiferSheetPath = "res://assets/tier1/entities/rotifer_sheet.png";
+    private const string CiliateSheetPath = "res://assets/tier1/entities/ciliate_sheet.png";
+
+    private static readonly Texture2D?[] CachedSheets = new Texture2D?[3];
+    private static readonly bool[] CheckedSheets = new bool[3];
+    private static Shader? _cachedFlipbookShader;
+
+    private static Texture2D? LoadFlipbookSheet(OrganismKind kind)
+    {
+        int idx = (int)kind;
+        if ((uint)idx >= 3u) return null;
+        if (CheckedSheets[idx]) return CachedSheets[idx];
+        CheckedSheets[idx] = true;
+
+        string resPath = kind switch
+        {
+            OrganismKind.Amoeba => AmoebaSheetPath,
+            OrganismKind.Rotifer => RotiferSheetPath,
+            OrganismKind.Ciliate => CiliateSheetPath,
+            _ => AmoebaSheetPath
+        };
+
+        if (ResourceLoader.Exists(resPath))
+        {
+            CachedSheets[idx] = GD.Load<Texture2D>(resPath);
+            if (CachedSheets[idx] != null) return CachedSheets[idx];
+        }
+
+        string abs = ProjectSettings.GlobalizePath(resPath);
+        if (System.IO.File.Exists(abs))
+        {
+            var img = Image.LoadFromFile(abs);
+            if (img != null)
+            {
+                CachedSheets[idx] = ImageTexture.CreateFromImage(img);
+            }
+        }
+        return CachedSheets[idx];
+    }
+
     private ShaderMaterial? _primaryMat;
     private ShaderMaterial[] _secondaryMats = System.Array.Empty<ShaderMaterial>();
     private Vector3[] _organelleBaseOffsets = System.Array.Empty<Vector3>();
+    private bool _usingFlipbook;
     private float _seed;
     private float _hitFlash;
     private byte _prevArmorPlates;
@@ -44,8 +87,40 @@ public partial class OrganismVisual : Node3D
 
         if (PrimaryMesh != null)
         {
-            _primaryMat = PrimaryMesh.MaterialOverride as ShaderMaterial
-                ?? PrimaryMesh.GetSurfaceOverrideMaterial(0) as ShaderMaterial;
+            var tex = LoadFlipbookSheet(Kind);
+            if (tex != null && ResourceLoader.Exists(FlipbookShaderPath))
+            {
+                _cachedFlipbookShader ??= GD.Load<Shader>(FlipbookShaderPath);
+                if (_cachedFlipbookShader != null)
+                {
+                    var mat = new ShaderMaterial
+                    {
+                        Shader = _cachedFlipbookShader,
+                        RenderPriority = 2,
+                    };
+                    mat.SetShaderParameter("sprite_sheet", tex);
+                    mat.SetShaderParameter("cols", 4.0f);
+                    mat.SetShaderParameter("rows", 2.0f);
+                    mat.SetShaderParameter("anim_fps", Kind == OrganismKind.Amoeba ? 8.5f : 11.0f);
+                    PrimaryMesh.Mesh = new PlaneMesh { Size = new Vector2(1.35f, 1.35f) };
+                    PrimaryMesh.MaterialOverride = mat;
+                    _primaryMat = mat;
+                    _usingFlipbook = true;
+
+                    // Hide legacy procedural spheres/capsules so the custom Flow flipbook shines cleanly
+                    if (NucleusNode != null) NucleusNode.Visible = false;
+                    for (int i = 0; i < OrganelleNodes.Length; i++)
+                        if (OrganelleNodes[i] != null) OrganelleNodes[i].Visible = false;
+                    for (int i = 0; i < SecondaryMeshes.Length; i++)
+                        if (SecondaryMeshes[i] != null) SecondaryMeshes[i].Visible = false;
+                }
+            }
+
+            if (!_usingFlipbook)
+            {
+                _primaryMat = PrimaryMesh.MaterialOverride as ShaderMaterial
+                    ?? PrimaryMesh.GetSurfaceOverrideMaterial(0) as ShaderMaterial;
+            }
         }
 
         int secLen = SecondaryMeshes.Length;
@@ -146,11 +221,13 @@ public partial class OrganismVisual : Node3D
                 _primaryMat.SetShaderParameter("pull_dir", localPull);
             }
 
-            if (Kind == OrganismKind.Rotifer)
+            if (Kind == OrganismKind.Rotifer || _usingFlipbook)
             {
                 _primaryMat.SetShaderParameter("spin_speed", 4.5f + MathF.Min(speed * 0.08f, 12f) + pullStrength * 4f);
             }
         }
+
+        if (_usingFlipbook) return;
 
         for (int i = 0; i < _secondaryMats.Length; i++)
         {

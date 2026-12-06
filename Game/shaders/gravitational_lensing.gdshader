@@ -43,17 +43,27 @@ void fragment() {
 		ALBEDO = vec3(0.0);
 		ALPHA = 0.0;
 	} else if (boss_mode > 0.5) {
-		// Soft translucent membrane fluid refraction behind the Mitotic Leviathan super-cell
-		float env = smoothstep(0.86, 0.22, d);
+		// Concentric gravitational lensing distortion halo around the Abyssal Bio-Sovereign vortex
+		float env = smoothstep(0.98, 0.16, d);
 		vec2 dir = delta_uv / max(r_uv, 1e-4);
-		float wave = 0.5 + 0.5 * sin(atan(delta_uv.y, delta_uv.x) * 6.0 + TIME * 0.75);
-		vec2 bend_uv = dir * (0.18 * env * (0.7 + 0.3 * wave)) * v_screen_scale;
+		vec2 tang = vec2(-dir.y, dir.x);
+		float ring_wave = sin(d * 24.0 - TIME * 1.4) * 0.5 + 0.5;
+		float radial_lens = (0.28 * env + 0.14 * ring_wave * env) * (1.0 + clamp(swirl_strength, 0.0, 1.0));
+		vec2 bend_uv = (dir * radial_lens - tang * 0.16 * env) * v_screen_scale;
 		vec2 sample_uv = clamp(SCREEN_UV - bend_uv, vec2(0.002), vec2(0.998));
-		vec3 bg_col = textureLod(screen_tex, sample_uv, 0.0).rgb;
-		vec3 cytoplasm_tint = vec3(0.014, 0.068, 0.058);
-		vec3 final_col = mix(bg_col, cytoplasm_tint, env * 0.25);
+
+		vec2 chrom_uv = dir * (chromatic * 10.0 * env) * v_screen_scale;
+		vec3 bg_col;
+		bg_col.r = textureLod(screen_tex, clamp(sample_uv + chrom_uv, vec2(0.002), vec2(0.998)), 0.0).r;
+		bg_col.g = textureLod(screen_tex, sample_uv, 0.0).g;
+		bg_col.b = textureLod(screen_tex, clamp(sample_uv - chrom_uv, vec2(0.002), vec2(0.998)), 0.0).b;
+
+		// Faint concentric cyan/violet geodesic lensing ripples surrounding the Sovereign
+		float concentric = exp(-pow(sin(d * 18.0 - 0.6), 2.0) * 14.0) * smoothstep(0.96, 0.34, d) * smoothstep(0.22, 0.42, d);
+		vec3 ripple_tint = mix(vec3(0.25, 0.85, 1.0), vec3(0.62, 0.34, 1.0), d);
+		vec3 final_col = bg_col + ripple_tint * (concentric * 0.24);
 		ALBEDO = final_col;
-		ALPHA = clamp(env * 0.78, 0.0, 0.85);
+		ALPHA = clamp(env * 0.88, 0.0, 0.92);
 	} else if (r_uv < horizon_radius) {
 		// Pitch-black micro-singularity / Schwarzschild event horizon shadow
 		ALBEDO = vec3(0.0);

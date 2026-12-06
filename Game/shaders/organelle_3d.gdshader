@@ -42,9 +42,13 @@ void vertex() {
 		VERTEX.y += cos(v_local_pos.x * 6.5 + TIME * 7.5 + seed * 12.0) * 0.05 * tail_weight;
 	}
 
-	// Organic membrane jelly wobble / nuclear bumpiness (clamped so SphereMesh faces never invert)
+	// Organic membrane jelly wobble / jagged cosmic rock crags (clamped so SphereMesh faces never invert)
 	float safe_wobble = clamp(wobble_amp, 0.0, 0.14);
-	if (archetype >= 4.5 && archetype < 5.5) {
+	if (tier_index > 2.5 && archetype >= 2.5 && archetype < 3.5) {
+		float crag = sin(v_local_pos.x * 9.5 + seed * 19.0) * cos(v_local_pos.y * 8.5 - seed * 11.0) * sin(v_local_pos.z * 9.5 + seed * 7.0);
+		float facet = cos(v_local_pos.x * 16.0 - v_local_pos.z * 14.0 + seed * 23.0) * 0.35;
+		VERTEX += vn * clamp(crag * 0.22 + facet * 0.10, -0.24, 0.26);
+	} else if (archetype >= 4.5 && archetype < 5.5) {
 		float nuc_bump = sin(v_local_pos.x * 14.0 + phase)
 			* cos(v_local_pos.y * 14.0 - phase * 0.7)
 			* sin(v_local_pos.z * 14.0 + seed * 12.0) * 0.035;
@@ -123,10 +127,20 @@ void fragment() {
 		alpha_base = 0.92;
 		spec_scale = 1.15;
 	} else if (archetype < 3.5) {
-		// Bacteria / Bacilli / Mineral Matter: stippled glowing ribosomes + bright membrane wall
-		float ribo = pow(max(1e-4, 0.5 + 0.5 * sin(v_local_pos.x * 28.0 + seed * 20.0) * sin(v_local_pos.z * 26.0 - seed * 14.0)), 3.0);
-		inner_emission = mix(base_rgb, primary_light_color, 0.40) * (ribo * 0.65);
-		alpha_base = 0.94;
+		if (tier_index > 2.5) {
+			// Dark charcoal/obsidian cosmic asteroid rock with subtle cold rim highlight
+			float crack = sin(v_local_pos.x * 15.0 + seed * 17.0) * cos(v_local_pos.z * 13.0 - seed * 9.0);
+			nucleus_color = base_rgb * (0.36 + 0.18 * crack);
+			cytoplasm_color = mix(base_rgb * 0.55, vec3(0.22, 0.45, 0.65), 0.35);
+			inner_emission = vec3(0.0);
+			alpha_base = 0.98;
+			spec_scale = 0.22;
+		} else {
+			// Bacteria / Bacilli: stippled glowing ribosomes + bright membrane wall
+			float ribo = pow(max(1e-4, 0.5 + 0.5 * sin(v_local_pos.x * 28.0 + seed * 20.0) * sin(v_local_pos.z * 26.0 - seed * 14.0)), 3.0);
+			inner_emission = mix(base_rgb, primary_light_color, 0.40) * (ribo * 0.65);
+			alpha_base = 0.94;
+		}
 	} else if (archetype < 4.5) {
 		// Translucent Outer Cytoplasm Membrane (Mitotic Leviathan dome / Tethered super-cell):
 		// Glassy translucent gelatinous shell so inner 3D pink nucleus + orbiting organelles shine through
@@ -156,10 +170,11 @@ void fragment() {
 		spec_scale = 1.15;
 	}
 
+	float rock_dim = (tier_index > 2.5 && archetype >= 2.5 && archetype < 3.5) ? 0.18 : 1.0;
 	vec3 base_col = mix(nucleus_color, cytoplasm_color, fresnel);
-	vec3 shaded_col = base_col * hemi * (0.30 + 0.90 * diff);
-	vec3 rim_glow = mix(cytoplasm_color, primary_light_color, 0.55) * (fresnel * (1.10 + bio_glow * 0.55 + strain_boost) * (0.35 + 0.65 * hemi));
-	vec3 sss_core = base_rgb * (sss * 0.90 + sss_wrap * 0.35 * (0.35 + 0.65 * direct_lit));
+	vec3 shaded_col = base_col * hemi * (0.20 + 0.85 * diff);
+	vec3 rim_glow = mix(cytoplasm_color, primary_light_color, 0.55) * (fresnel * (0.28 + 0.82 * rock_dim + bio_glow * 0.55 + strain_boost) * (0.35 + 0.65 * hemi));
+	vec3 sss_core = base_rgb * (sss * 0.90 + sss_wrap * 0.35 * (0.35 + 0.65 * direct_lit)) * rock_dim;
 	vec3 wet_spec = mix(vec3(1.0), primary_light_color, 0.15) * (spec * spec_scale);
 
 	float final_alpha = (archetype >= 3.5 && archetype < 4.5)
@@ -167,8 +182,8 @@ void fragment() {
 		: clamp(alpha_base + fresnel * (1.0 - alpha_base), 0.0, 1.0);
 
 	ALBEDO = shaded_col;
-	EMISSION = shaded_col * 0.22 + rim_glow + sss_core + inner_emission * (0.40 + 0.60 * hemi) + wet_spec;
-	ROUGHNESS = 0.16;
-	SPECULAR = 0.85;
+	EMISSION = shaded_col * (0.22 * rock_dim) + rim_glow + sss_core + inner_emission * (0.40 + 0.60 * hemi) + wet_spec;
+	ROUGHNESS = mix(0.84, 0.16, rock_dim);
+	SPECULAR = mix(0.35, 0.85, rock_dim);
 	ALPHA = clamp(final_alpha, 0.0, 1.0) * clamp(layer_alpha, 0.0, 1.0) * inst_alpha;
 }

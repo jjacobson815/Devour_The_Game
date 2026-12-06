@@ -171,11 +171,11 @@ public sealed class TissueMap
 
 ## Phase 6: Verification Checklist
 
-- [x] `dotnet build Game\Accretion.Game.csproj` (0 Warnings, 0 Errors)
-- [x] `dotnet test Game\Accretion.Tests\Accretion.Tests.csproj` (65/65 Passed)
-- [x] `C:\Godot\godot_console.exe --path Game --headless -- --smoke` (`SMOKE OK ticks=600 tier=1 mass=-12.444 level=5 consumed=470`)
-- [x] `C:\Godot\godot_console.exe --path Game -- --capture-docs` (5 onboarding screenshots refreshed — prior 2D baseline)
-- [ ] **2026-11-14 3D Volumetric & Submerged Camera Overhaul — Verification Pending:** Run `dotnet build Game/Accretion.sln`, `dotnet test Game/Accretion.Tests` (Debug + Release), `godot_console.exe --path Game --headless -- --smoke`, and `--capture-docs` after the latest shader/presentation edits.
+- [x] `dotnet build Game/Accretion.sln --nologo -v q` (`0 Warnings, 0 Errors`)
+- [x] `dotnet test Game/Accretion.Tests/Accretion.Tests.csproj` (`106/106` Passed in Debug & Release)
+- [x] `C:\Godot\godot_console.exe --path Game --headless -- --smoke` (`SMOKE OK ticks=600 tier=1 mass=-13.428 level=1 consumed=280`)
+- [x] `C:\Godot\godot_console.exe --path Game -- --capture-docs` (5 onboarding screenshots refreshed in `vault/Onboarding/assets/screenshots/`)
+- [x] **2026-11-14 3D Volumetric & Submerged Camera Overhaul — Verified (2026-11-18):** Passed all 4 `run-verification-gate.ps1` gates (`0` warnings/errors, `106/106` Debug & Release, `SMOKE OK`) and `--capture-docs` visual inspection (`1920x1080` Vulkan Forward+, zero runtime/shader errors).
 
 ---
 
