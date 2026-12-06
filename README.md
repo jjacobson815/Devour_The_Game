@@ -14,8 +14,8 @@ You play a singularity that devours matter across five scale tiers. Built with *
 From the repository root (PowerShell):
 
 ```powershell
-dotnet build Game\Accretion.Game.csproj   # compile the C# assemblies
-C:\Godot\godot.exe --path Game            # launch the game window
+dotnet build Game\Accretion.sln            # compile all C# assemblies (game + tests)
+C:\Godot\godot.exe --path Game             # launch the game window
 ```
 
 If your terminal is already inside `Game\`, drop the `Game\` prefix:
@@ -53,6 +53,16 @@ C:\Godot\godot_console.exe --path Game --headless -- --smoke
 # Capture the 4 onboarding screenshots to vault/Onboarding/assets/screenshots/ and exit
 # (needs a real window; do not use --headless)
 C:\Godot\godot_console.exe --path Game -- --capture-docs
+
+# Capture the tutorial flow screenshots and exit
+C:\Godot\godot_console.exe --path Game -- --capture-tutorial
+
+# Capture Area 1 Isometric Stadium screenshots (1080p desktop & 1280x800 Steam Deck)
+C:\Godot\godot_console.exe --path Game -- --capture-area1
+C:\Godot\godot_console.exe --path Game -- --capture-area1-deck
+
+# Launch directly into a specific scale tier (e.g. tier 1..5) for previewing
+C:\Godot\godot.exe --path Game -- --preview-tier 1
 ```
 
 `godot_console.exe` prints log output to the terminal. `godot.exe` does not.
@@ -61,6 +71,7 @@ C:\Godot\godot_console.exe --path Game -- --capture-docs
 
 ```powershell
 dotnet test Game\Accretion.Tests\Accretion.Tests.csproj
+dotnet test Game\Accretion.Tests\Accretion.Tests.csproj -c Release
 ```
 
 ## Project layout
