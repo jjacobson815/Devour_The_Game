@@ -1,0 +1,743 @@
+using System;
+using System.Collections.Generic;
+using Godot;
+using Accretion.Core.Physics;
+using Accretion.Core.Rpg;
+using Accretion.Core.World;
+using NumVec2 = System.Numerics.Vector2;
+
+namespace Accretion.Game;
+
+/// <summary>
+/// 0.1x scale (10 sim units = 1m) 4x2 chunked SDF trabecular terrain, Y=-18m volumetric abyss,
+/// foreground corner tendrils, dynamic Crystal Gates &amp; East Seal (BarrierRevision),
+/// 3 Bio-Anchor tether arcs, and East Cellular Rift portal for Area 1.
+/// Zero heap allocations inside Sync().
+/// </summary>
+public sealed class IsometricStadiumRenderer
+{
+    public const float SimToWorldScale = 0.1f;
+
+    private const string IridescentShaderPath = "res://shaders/beauty_corner/iridescent_tissue.gdshader";
+    private const string VolumetricsShaderPath = "res://shaders/beauty_corner/cavern_volumetrics.gdshader";
+    private const string ForegroundShaderPath = "res://shaders/beauty_corner/foreground_tendril.gdshader";
+    private const string CrystalShaderPath = "res://shaders/beauty_corner/crystal_shard.gdshader";
+    private const string TetherShaderPath = "res://shaders/beauty_corner/pull_tether.gdshader";
+    private const string VortexPlasmaShaderPath = "res://shaders/beauty_corner/vortex_plasma.gdshader";
+    private const string MicrobeShaderPath = "res://shaders/beauty_corner/microbe_biolum.gdshader";
+
+    private static readonly StringName ParamVortexPos = new("u_vortex_pos");
+    private static readonly StringName ParamTime = new("u_time");
+    private static readonly StringName ParamP0 = new("u_p0");
+    private static readonly StringName ParamP1 = new("u_p1");
+    private static readonly StringName ParamP2 = new("u_p2");
+    private static readonly StringName ParamColorOuter = new("u_color_outer");
+    private static readonly StringName ParamIntensity = new("u_intensity");
+    private static readonly StringName ParamWidth = new("u_width");
+
+    private static readonly Color TetherAmber = new(1.00f, 0.58f, 0.16f, 1.0f);
+
+    private Node3D? _root;
+    private Node3D? _fgTendrilRoot;
+    private CellularStadiumMap? _map;
+    private ShaderMaterial? _tissueMat;
+    private ShaderMaterial? _crystalMat;
+    private ShaderMaterial? _sealMat;
+    private ShaderMaterial? _riftPortalMat;
+
+    private MeshInstance3D? _crystalGatesMesh;
+    private MeshInstance3D? _eastSealMesh;
+    private Node3D? _riftRoot;
+    private MeshInstance3D? _riftPortalDisc;
+    private OmniLight3D? _riftLight;
+    private OmniLight3D? _vortexLight;
+
+    private readonly MeshInstance3D?[] _anchorTethers = new MeshInstance3D?[3];
+    private readonly ShaderMaterial?[] _anchorTetherMats = new ShaderMaterial?[3];
+    private readonly List<Vector2[]> _minimapPolylines = new(24);
+    private readonly Vector3[][] _bridgeSamples = new Vector3[5][];
+    private readonly float[] _bridgeHalfWidths = new float[5];
+
+    private int _lastBarrierRevision = -1;
+    private float _elapsed;
+
+    public IReadOnlyList<Vector2[]> MinimapPolylines => _minimapPolylines;
+
+    public void Build(Node3D parent, CellularStadiumMap map)
+    {
+        Dispose();
+        _map = map;
+        _root = new Node3D { Name = "Area1IsometricStadium" };
+        parent.AddChild(_root);
+
+        var tissueShader = GD.Load<Shader>(IridescentShaderPath);
+        _tissueMat = new ShaderMaterial { Shader = tissueShader };
+        _tissueMat.SetShaderParameter("u_is_background", false);
+        _tissueMat.SetShaderParameter("u_irid_strength", 1.25f);
+        _tissueMat.SetShaderParameter("u_sss_strength", 1.05f);
+        _tissueMat.SetShaderParameter("u_ao_power", 1.75f);
+        _tissueMat.SetShaderParameter("u_base_darkness", 1.45f);
+        _tissueMat.SetShaderParameter("u_pore_scale", 1.85f);
+        _tissueMat.SetShaderParameter(ParamVortexPos, new Vector3(map.PlayerSpawn.X * SimToWorldScale, 0f, map.PlayerSpawn.Y * SimToWorldScale));
+
+        _crystalMat = new ShaderMaterial { Shader = GD.Load<Shader>(CrystalShaderPath) };
+        _crystalMat.SetShaderParameter("u_glow_strength", 1.15f);
+
+        _sealMat = new ShaderMaterial { Shader = GD.Load<Shader>(MicrobeShaderPath) };
+        _sealMat.SetShaderParameter("u_color_primary", new Color(0.95f, 0.24f, 0.42f, 1.0f));
+        _sealMat.SetShaderParameter("u_color_secondary", new Color(1.00f, 0.56f, 0.14f, 1.0f));
+        _sealMat.SetShaderParameter("u_color_rim", new Color(1.00f, 0.78f, 0.36f, 1.0f));
+        _sealMat.SetShaderParameter("u_emission_strength", 1.55f);
+
+        PrecomputeBridgeSamples(map);
+        BuildChunkedTerrain(map);
+        BuildAbyssVolumetrics(map);
+        BuildDynamicBarrierNodes();
+        BuildBioAnchorTethers(map);
+        BuildEastRiftPortal(map);
+        BuildLocalLights(map);
+        BuildMinimapPolylines(map);
+    }
+
+    public void AttachForegroundToCamera(Camera3D? cam)
+    {
+        if (_fgTendrilRoot != null && GodotObject.IsInstanceValid(_fgTendrilRoot))
+        {
+            _fgTendrilRoot.GetParent()?.RemoveChild(_fgTendrilRoot);
+            _fgTendrilRoot.QueueFree();
+            _fgTendrilRoot = null;
+        }
+        if (cam == null || !GodotObject.IsInstanceValid(cam)) return;
+
+        var fgShader = GD.Load<Shader>(ForegroundShaderPath);
+        var fgMat = new ShaderMaterial { Shader = fgShader };
+        fgMat.SetShaderParameter("u_tint", new Color(0.035f, 0.025f, 0.075f));
+        fgMat.SetShaderParameter("u_rim_tint", new Color(0.18f, 0.42f, 0.68f));
+        fgMat.SetShaderParameter("u_backlight_tint", new Color(0.88f, 0.42f, 0.16f));
+        fgMat.SetShaderParameter("u_backlight_strength", 0.36f);
+
+        var acc = new OrganicCavernBuilder.OrganicMeshAccumulator();
+        // Top-left corner overhang
+        OrganicCavernBuilder.AppendSweptTube(acc, new[]
+        {
+            new Vector3(-5.6f, 3.2f, -6.5f),
+            new Vector3(-4.1f, 2.7f, -6.4f),
+            new Vector3(-2.7f, 3.05f, -6.3f)
+        }, 10, 8, 0.34f, 0.28f, 0.35f, 0.0f, true, seed: 2101);
+        // Bottom-left corner overhang
+        OrganicCavernBuilder.AppendSweptTube(acc, new[]
+        {
+            new Vector3(-5.6f, -2.9f, -6.5f),
+            new Vector3(-4.3f, -2.4f, -6.4f),
+            new Vector3(-3.0f, -2.95f, -6.3f)
+        }, 10, 8, 0.36f, 0.26f, 0.40f, 0.0f, true, seed: 2102);
+        // Top-right corner overhang
+        OrganicCavernBuilder.AppendSweptTube(acc, new[]
+        {
+            new Vector3(3.1f, 3.05f, -6.3f),
+            new Vector3(4.5f, 2.65f, -6.4f),
+            new Vector3(5.6f, 2.15f, -6.5f)
+        }, 10, 8, 0.32f, 0.25f, 0.35f, 0.0f, true, seed: 2103);
+        // Bottom-right corner overhang
+        OrganicCavernBuilder.AppendSweptTube(acc, new[]
+        {
+            new Vector3(3.3f, -3.05f, -6.3f),
+            new Vector3(4.6f, -2.45f, -6.4f),
+            new Vector3(5.6f, -1.85f, -6.5f)
+        }, 10, 8, 0.34f, 0.26f, 0.42f, 0.0f, true, seed: 2104);
+
+        _fgTendrilRoot = new Node3D { Name = "Area1ForegroundTendrils" };
+        var mi = new MeshInstance3D
+        {
+            Name = "CornerTendrils",
+            Mesh = acc.BuildMesh(),
+            MaterialOverride = fgMat,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        _fgTendrilRoot.AddChild(mi);
+        cam.AddChild(_fgTendrilRoot);
+    }
+
+    public void Sync(GravityWorld world, Area1Stage stage, Vector3 vortexWorldPos, float dt)
+    {
+        if (_root == null || _map == null) return;
+        _elapsed += dt;
+
+        if (_tissueMat != null)
+        {
+            _tissueMat.SetShaderParameter(ParamVortexPos, vortexWorldPos);
+            _tissueMat.SetShaderParameter(ParamTime, _elapsed);
+        }
+        if (_vortexLight != null)
+        {
+            _vortexLight.Position = vortexWorldPos + new Vector3(0f, 2.6f, 0f);
+        }
+
+        var topo = world.Topology;
+        if (topo != null)
+        {
+            topo.SyncBrokenWalls(world.Walls.AsSpan(0, world.WallCount));
+            if (_lastBarrierRevision != topo.BarrierRevision)
+            {
+                _lastBarrierRevision = topo.BarrierRevision;
+                RebuildDynamicBarriers(world);
+            }
+        }
+
+        bool sealBroken = (uint)_map.EastSealWallIndex < (uint)world.WallCount && world.Walls[_map.EastSealWallIndex].Broken != 0;
+        for (int a = 0; a < _anchorTethers.Length && a < _map.AnchorEntityIds.Length; a++)
+        {
+            var mesh = _anchorTethers[a];
+            if (mesh == null) continue;
+            bool alive = !sealBroken && IsEntityAlive(world, _map.AnchorEntityIds[a]);
+            mesh.Visible = alive;
+            if (alive && _anchorTetherMats[a] != null)
+            {
+                float pulse = 1.35f + 0.45f * MathF.Sin(_elapsed * 3.6f + a * 1.4f);
+                _anchorTetherMats[a]!.SetShaderParameter(ParamIntensity, pulse);
+            }
+        }
+
+        if (_riftRoot != null && _riftPortalDisc != null && _riftPortalMat != null && _riftLight != null)
+        {
+            bool open = stage >= Area1Stage.RiftOpen;
+            float targetScale = open ? 1.0f + 0.08f * MathF.Sin(_elapsed * 3.2f) : 0.42f;
+            _riftPortalDisc.Scale = Vector3.One * targetScale;
+            _riftPortalMat.SetShaderParameter(ParamIntensity, open ? 2.15f : 0.45f);
+            _riftLight.LightEnergy = open ? 3.8f + 0.8f * MathF.Sin(_elapsed * 4.0f) : 0.9f;
+            _riftLight.LightColor = open ? new Color(0.28f, 0.95f, 1.00f) : new Color(0.25f, 0.45f, 0.72f);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_fgTendrilRoot != null && GodotObject.IsInstanceValid(_fgTendrilRoot))
+        {
+            _fgTendrilRoot.GetParent()?.RemoveChild(_fgTendrilRoot);
+            _fgTendrilRoot.QueueFree();
+        }
+        _fgTendrilRoot = null;
+
+        if (_root != null && GodotObject.IsInstanceValid(_root))
+        {
+            _root.GetParent()?.RemoveChild(_root);
+            _root.QueueFree();
+        }
+        _root = null;
+        _crystalGatesMesh = null;
+        _eastSealMesh = null;
+        _riftRoot = null;
+        _riftPortalDisc = null;
+        _riftLight = null;
+        _vortexLight = null;
+        Array.Clear(_anchorTethers, 0, _anchorTethers.Length);
+        Array.Clear(_anchorTetherMats, 0, _anchorTetherMats.Length);
+        _minimapPolylines.Clear();
+        _lastBarrierRevision = -1;
+        _map = null;
+    }
+
+    private void PrecomputeBridgeSamples(CellularStadiumMap map)
+    {
+        for (int b = 0; b < map.BridgeSplines.Length && b < _bridgeSamples.Length; b++)
+        {
+            var sp = map.BridgeSplines[b];
+            _bridgeHalfWidths[b] = sp.HalfWidth * SimToWorldScale;
+            var arr = new Vector3[14];
+            for (int i = 0; i < arr.Length; i++)
+            {
+                float t = i / (float)(arr.Length - 1);
+                float omt = 1f - t;
+                NumVec2 p2 = omt * omt * sp.Start + 2f * omt * t * sp.Control + t * t * sp.End;
+                float archY = 0.6f * 4f * t * (1f - t);
+                arr[i] = new Vector3(p2.X * SimToWorldScale, archY, p2.Y * SimToWorldScale);
+            }
+            _bridgeSamples[b] = arr;
+        }
+    }
+
+    private void BuildChunkedTerrain(CellularStadiumMap map)
+    {
+        const int cols = 4;
+        const int rows = 2;
+        const float minX = -64f, maxX = 64f;
+        const float minZ = -36f, maxZ = 36f;
+        const float minY = -6.0f, maxY = 4.0f;
+        const int nx = 32, ny = 12, nz = 34;
+
+        float colW = (maxX - minX) / cols;
+        float rowD = (maxZ - minZ) / rows;
+        float padX = (colW / (nx - 3)) * 1.6f;
+        float padZ = (rowD / (nz - 3)) * 1.6f;
+
+        var elev = map.Topology.Elevation;
+        var walls = map.Topology.Walls;
+        int wallCount = map.Topology.WallCount;
+
+        for (int rz = 0; rz < rows; rz++)
+        {
+            for (int cx = 0; cx < cols; cx++)
+            {
+                Vector3 cMin = new(minX + cx * colW - padX, minY, minZ + rz * rowD - padZ);
+                Vector3 cMax = new(minX + (cx + 1) * colW + padX, maxY, minZ + (rz + 1) * rowD + padZ);
+
+                ArrayMesh chunkMesh = OrganicCavernBuilder.BuildSurfaceNetsMesh(
+                    cMin, cMax, nx, ny, nz,
+                    p => EvalStadiumSdf(p, map, elev, walls, wallCount),
+                    (p, n, curv) => EvalStadiumVertexColor(p, n, curv),
+                    smoothIterations: 2);
+
+                var mi = new MeshInstance3D
+                {
+                    Name = $"StadiumChunk_{cx}_{rz}",
+                    Mesh = chunkMesh,
+                    MaterialOverride = _tissueMat,
+                };
+                _root!.AddChild(mi);
+            }
+        }
+    }
+
+    private float EvalStadiumSdf(
+        Vector3 p,
+        CellularStadiumMap map,
+        ElevationGrid elev,
+        TerrainWallSegment[] walls,
+        int wallCount)
+    {
+        float sx = p.X / SimToWorldScale;
+        float sz = p.Z / SimToWorldScale;
+        NumVec2 simPos = new(sx, sz);
+
+        // Outer organic canyon boundary walls outside [-60m, +60m] x [-32m, +32m]
+        float halfWm = map.HalfExtents.X * SimToWorldScale;
+        float halfHm = map.HalfExtents.Y * SimToWorldScale;
+        float edgeX = MathF.Abs(p.X) - halfWm;
+        float edgeZ = MathF.Abs(p.Z) - halfHm;
+        float outDist = MathF.Max(edgeX, edgeZ);
+
+        ElevationBand band = elev.GetBand(simPos, out CellWalkFlags flags);
+        float deckY = elev.SampleHeight(simPos) * SimToWorldScale;
+        bool inChasm = (flags & CellWalkFlags.ChasmVoid) != 0 && (flags & CellWalkFlags.Bridge) == 0;
+
+        float undulate = 0.14f * MathF.Sin(p.X * 0.35f) * MathF.Cos(p.Z * 0.42f);
+        float sdf;
+
+        if (outDist > 0f)
+        {
+            // Raised porous perimeter ridge framing the stadium bowl
+            float wallTop = 2.8f + 0.65f * MathF.Sin(p.X * 0.45f + p.Z * 0.55f);
+            float slab = MathF.Max(p.Y - wallTop, -5.2f - p.Y);
+            float gyroid = MathF.Sin(p.X * 1.4f) * MathF.Cos(p.Y * 1.4f)
+                         + MathF.Sin(p.Y * 1.4f) * MathF.Cos(p.Z * 1.4f)
+                         + MathF.Sin(p.Z * 1.4f) * MathF.Cos(p.X * 1.4f);
+            float pores = MathF.Abs(gyroid) * 0.42f - 0.24f;
+            sdf = OrganicCavernBuilder.SmoothMax(slab, pores, 0.28f);
+        }
+        else if (inChasm)
+        {
+            // Deep Abyssal Chasm cutout dropping down to reveal Y=-18m volumetrics
+            sdf = p.Y + 4.8f;
+        }
+        else
+        {
+            float top = deckY + undulate;
+            float bot = deckY - 2.6f - MathF.Abs(undulate);
+            sdf = MathF.Max(p.Y - top, bot - p.Y);
+        }
+
+        // Smooth-union the 5 trabecular bridge arches over the chasms
+        for (int b = 0; b < _bridgeSamples.Length; b++)
+        {
+            var samples = _bridgeSamples[b];
+            if (samples == null) continue;
+            float dLine = OrganicCavernBuilder.DistToPolyline(new Vector3(p.X, p.Y + 0.65f, p.Z), samples, out float bt);
+            float r = _bridgeHalfWidths[b] * (0.92f + 0.16f * MathF.Cos((bt - 0.5f) * MathF.PI));
+            float bridgeSdf = MathF.Max(dLine - r, MathF.Abs(p.Y - 0.15f) - 1.15f);
+            sdf = OrganicCavernBuilder.SmoothMin(sdf, bridgeSdf, 0.65f);
+        }
+
+        // Static SolidBasalt rib walls (excluding EastSealWallIndex which is dynamic)
+        for (int w = 0; w < wallCount; w++)
+        {
+            if (w == map.EastSealWallIndex) continue;
+            ref readonly var wall = ref walls[w];
+            if (wall.Kind != WallKind.SolidBasalt || wall.Broken != 0) continue;
+            float dSeg = DistToSegment2D(p.X, p.Z,
+                wall.Start.X * SimToWorldScale, wall.Start.Y * SimToWorldScale,
+                wall.End.X * SimToWorldScale, wall.End.Y * SimToWorldScale);
+            float rW = MathF.Max(wall.Thickness * SimToWorldScale * 0.55f, 0.7f);
+            float hW = wall.Height3D * SimToWorldScale;
+            float wallSdf = MathF.Max(dSeg - rW, p.Y - hW);
+            sdf = OrganicCavernBuilder.SmoothMin(sdf, wallSdf, 0.55f);
+        }
+
+        // Subtle organic porosity on cliff walls and ribs (never breaks walkable deck flatness)
+        if (p.Y < -0.55f || p.Y > 0.65f)
+        {
+            float g = MathF.Sin(p.X * 1.55f) * MathF.Cos(p.Y * 1.55f) + MathF.Sin(p.Z * 1.55f) * MathF.Cos(p.X * 1.55f);
+            sdf += (MathF.Abs(g) - 0.55f) * 0.18f;
+        }
+
+        return sdf;
+    }
+
+    private static Color EvalStadiumVertexColor(Vector3 p, Vector3 n, float curv)
+    {
+        float up = Math.Clamp(n.Y * 0.5f + 0.5f, 0f, 1f);
+        float ao = Math.Clamp(0.22f + 0.74f * up - Math.Clamp(-p.Y * 0.10f, 0f, 0.42f), 0.08f, 1.0f);
+        float ridge = Math.Clamp(0.32f + curv * 2.15f + (1f - up) * 0.35f, 0f, 1f);
+        float thinness = Math.Clamp(MathF.Abs(p.X) > 26f || p.Y > 0.45f ? 0.78f : 0.35f, 0f, 1f);
+        float zone = Math.Clamp((p.X + 60f) / 120f, 0f, 1f);
+        return new Color(ao, ridge, thinness, zone);
+    }
+
+    private void BuildAbyssVolumetrics(CellularStadiumMap map)
+    {
+        var volShader = GD.Load<Shader>(VolumetricsShaderPath);
+
+        // Deep unshaded abyssal backdrop beneath Y=-18m
+        var floorMat = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            AlbedoColor = new Color(0.015f, 0.045f, 0.095f, 1.0f),
+        };
+        var floor = new MeshInstance3D
+        {
+            Name = "AbyssFloor",
+            Mesh = new PlaneMesh { Size = new Vector2(180f, 120f) },
+            MaterialOverride = floorMat,
+            Position = new Vector3(0f, -23.0f, 0f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        _root!.AddChild(floor);
+
+        // Y=-18m drifting volumetric mist plane
+        var mistMat = new ShaderMaterial { Shader = volShader, RenderPriority = -1 };
+        mistMat.SetShaderParameter("is_god_ray", false);
+        mistMat.SetShaderParameter("mist_color_deep", new Color(0.04f, 0.18f, 0.32f));
+        mistMat.SetShaderParameter("mist_color_glow", new Color(0.16f, 0.62f, 0.76f));
+        mistMat.SetShaderParameter("density", 0.74f);
+        var mistPlane = new MeshInstance3D
+        {
+            Name = "AbyssMistPlane",
+            Mesh = new PlaneMesh { Size = new Vector2(150f, 95f) },
+            MaterialOverride = mistMat,
+            Position = new Vector3(0f, -18.0f, 0f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        _root.AddChild(mistPlane);
+
+        // Volumetric god-rays rising from the 3 Abyssal Chasms
+        Vector3[] rayPositions =
+        {
+            new(-11.0f, -9.5f, -11.0f),
+            new(-9.0f, -9.5f, 11.0f),
+            new(11.5f, -9.5f, 0.0f),
+        };
+        for (int i = 0; i < rayPositions.Length; i++)
+        {
+            var rayMat = new ShaderMaterial { Shader = volShader };
+            rayMat.SetShaderParameter("is_god_ray", true);
+            rayMat.SetShaderParameter("ray_color", new Color(0.38f, 0.92f, 1.00f));
+            rayMat.SetShaderParameter("density", 0.38f);
+            rayMat.SetShaderParameter("time_offset", i * 2.1f);
+            var ray = new MeshInstance3D
+            {
+                Name = $"ChasmGodRay_{i}",
+                Mesh = new PlaneMesh { Size = new Vector2(18f, 20f) },
+                MaterialOverride = rayMat,
+                Position = rayPositions[i],
+                RotationDegrees = new Vector3(58f, -18f + i * 16f, 0f),
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            };
+            _root.AddChild(ray);
+        }
+    }
+
+    private void BuildDynamicBarrierNodes()
+    {
+        _crystalGatesMesh = new MeshInstance3D
+        {
+            Name = "DynamicCrystalGates",
+            MaterialOverride = _crystalMat,
+        };
+        _root!.AddChild(_crystalGatesMesh);
+
+        _eastSealMesh = new MeshInstance3D
+        {
+            Name = "DynamicEastContainmentSeal",
+            MaterialOverride = _sealMat,
+        };
+        _root.AddChild(_eastSealMesh);
+    }
+
+    private void RebuildDynamicBarriers(GravityWorld world)
+    {
+        if (_map == null) return;
+
+        // 1. Rebuild Destructible Crystal-Membrane Gates
+        var gateAcc = new OrganicCavernBuilder.OrganicMeshAccumulator();
+        for (int w = 0; w < world.WallCount; w++)
+        {
+            if (w == _map.EastSealWallIndex) continue;
+            ref readonly var wall = ref world.Walls[w];
+            if (wall.Broken != 0 || wall.Kind == WallKind.SolidBasalt) continue;
+            AppendCrystalClusterWall(gateAcc, wall.Start * SimToWorldScale, wall.End * SimToWorldScale, wall.Height3D * SimToWorldScale, w);
+        }
+        if (_crystalGatesMesh != null)
+        {
+            _crystalGatesMesh.Mesh = gateAcc.BuildMesh();
+            _crystalGatesMesh.Visible = gateAcc.VertexCount > 0;
+        }
+
+        // 2. Rebuild East Containment Seal at X=+280 (+28m)
+        if (_eastSealMesh != null)
+        {
+            if ((uint)_map.EastSealWallIndex < (uint)world.WallCount && world.Walls[_map.EastSealWallIndex].Broken == 0)
+            {
+                ref readonly var seal = ref world.Walls[_map.EastSealWallIndex];
+                var sealAcc = new OrganicCavernBuilder.OrganicMeshAccumulator();
+                Vector3 a = new(seal.Start.X * SimToWorldScale, 1.3f, seal.Start.Y * SimToWorldScale);
+                Vector3 b = new(seal.End.X * SimToWorldScale, 1.3f, seal.End.Y * SimToWorldScale);
+                Vector3 mid1 = a.Lerp(b, 0.33f) + new Vector3(0.4f, 0.3f, 0f);
+                Vector3 mid2 = a.Lerp(b, 0.67f) + new Vector3(-0.4f, 0.3f, 0f);
+                OrganicCavernBuilder.AppendSweptTube(sealAcc, new[] { a, mid1, mid2, b }, 22, 8, 0.72f, 1.85f, 0.7f, 0.9f, true, seed: 3099);
+                _eastSealMesh.Mesh = sealAcc.BuildMesh();
+                _eastSealMesh.Visible = true;
+            }
+            else
+            {
+                _eastSealMesh.Visible = false;
+            }
+        }
+    }
+
+    private static void AppendCrystalClusterWall(OrganicCavernBuilder.OrganicMeshAccumulator acc, NumVec2 startM, NumVec2 endM, float heightM, int seed)
+    {
+        NumVec2 delta = endM - startM;
+        float len = delta.Length();
+        if (len < 0.1f) return;
+        NumVec2 dir = delta / len;
+        NumVec2 perp = new(-dir.Y, dir.X);
+
+        const int shards = 7;
+        for (int i = 0; i < shards; i++)
+        {
+            float t = (i + 0.5f) / shards;
+            NumVec2 p2 = startM + delta * t;
+            float tilt = ((i % 2 == 0) ? 1f : -1f) * 0.25f;
+            float h = MathF.Max(1.4f, heightM) * (0.85f + 0.35f * MathF.Sin(i * 1.7f + seed));
+            Vector3 baseP = new(p2.X, -0.35f, p2.Y);
+            Vector3 tipP = new(p2.X + perp.X * tilt, h, p2.Y + perp.Y * tilt);
+            OrganicCavernBuilder.AppendSweptTube(acc, new[] { baseP, tipP }, 3, 5, 0.58f, 0.58f, 0.85f, 0.5f, false, seed + i * 17);
+        }
+    }
+
+    private void BuildBioAnchorTethers(CellularStadiumMap map)
+    {
+        var tetherShader = GD.Load<Shader>(TetherShaderPath);
+        ArrayMesh unitRibbon = BuildUnitRibbonMesh(18);
+        var bounds = new Aabb(new Vector3(-70f, -20f, -40f), new Vector3(140f, 40f, 80f));
+
+        for (int a = 0; a < 3 && a < map.AnchorPositions.Length; a++)
+        {
+            Vector3 p0 = new(map.AnchorPositions[a].X * SimToWorldScale, 1.6f, map.AnchorPositions[a].Y * SimToWorldScale);
+            Vector3 p2 = new(CellularStadiumGenerator.EastSealX * SimToWorldScale, 1.8f, p0.Z * 0.55f);
+            Vector3 p1 = (p0 + p2) * 0.5f + new Vector3(0f, 3.8f, (a - 1) * 2.5f);
+
+            var mat = new ShaderMaterial { Shader = tetherShader, RenderPriority = 3 };
+            mat.SetShaderParameter(ParamP0, p0);
+            mat.SetShaderParameter(ParamP1, p1);
+            mat.SetShaderParameter(ParamP2, p2);
+            mat.SetShaderParameter(ParamColorOuter, TetherAmber);
+            mat.SetShaderParameter(ParamWidth, 0.44f);
+            mat.SetShaderParameter(ParamIntensity, 1.55f);
+
+            var mi = new MeshInstance3D
+            {
+                Name = $"BioAnchorSealTether_{a}",
+                Mesh = unitRibbon,
+                MaterialOverride = mat,
+                CustomAabb = bounds,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            };
+            _root!.AddChild(mi);
+            _anchorTethers[a] = mi;
+            _anchorTetherMats[a] = mat;
+        }
+    }
+
+    private void BuildEastRiftPortal(CellularStadiumMap map)
+    {
+        Vector3 riftPos = new(map.RiftCenter.X * SimToWorldScale, 1.5f, map.RiftCenter.Y * SimToWorldScale);
+        _riftRoot = new Node3D { Name = "EastCellularRift", Position = riftPos };
+        _root!.AddChild(_riftRoot);
+
+        // Crystal archway ring framing the Rift
+        var ringAcc = new OrganicCavernBuilder.OrganicMeshAccumulator();
+        const int spikes = 10;
+        for (int i = 0; i < spikes; i++)
+        {
+            float ang = i * (MathF.Tau / spikes);
+            Vector3 p0 = new(0f, MathF.Sin(ang) * 2.7f + 1.0f, MathF.Cos(ang) * 2.7f);
+            Vector3 p1 = new(0f, MathF.Sin(ang) * 4.3f + 1.1f, MathF.Cos(ang) * 4.3f);
+            OrganicCavernBuilder.AppendSweptTube(ringAcc, new[] { p0, p1 }, 3, 5, 0.42f, 0.42f, 0.9f, 0.9f, false, 4100 + i);
+        }
+        var archMi = new MeshInstance3D
+        {
+            Name = "RiftCrystalArch",
+            Mesh = ringAcc.BuildMesh(),
+            MaterialOverride = _crystalMat,
+        };
+        _riftRoot.AddChild(archMi);
+
+        _riftPortalMat = new ShaderMaterial { Shader = GD.Load<Shader>(VortexPlasmaShaderPath), RenderPriority = 2 };
+        _riftPortalMat.SetShaderParameter("u_layer_mode", 1);
+        _riftPortalMat.SetShaderParameter(ParamIntensity, 0.5f);
+        _riftPortalDisc = new MeshInstance3D
+        {
+            Name = "RiftPortalDisc",
+            Mesh = new PlaneMesh { Size = new Vector2(6.8f, 6.8f) },
+            MaterialOverride = _riftPortalMat,
+            Position = new Vector3(0f, 1.0f, 0f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        _riftRoot.AddChild(_riftPortalDisc);
+
+        _riftLight = new OmniLight3D
+        {
+            Name = "RiftLight",
+            Position = new Vector3(0f, 2.2f, 0f),
+            LightColor = new Color(0.28f, 0.95f, 1.0f),
+            OmniRange = 20f,
+            LightEnergy = 1.0f,
+        };
+        _riftRoot.AddChild(_riftLight);
+    }
+
+    private void BuildLocalLights(CellularStadiumMap map)
+    {
+        _vortexLight = new OmniLight3D
+        {
+            Name = "PlayerVortexLight",
+            Position = new Vector3(map.PlayerSpawn.X * SimToWorldScale, 2.6f, map.PlayerSpawn.Y * SimToWorldScale),
+            LightColor = new Color(1.00f, 0.72f, 0.36f),
+            OmniRange = 22f,
+            LightEnergy = 2.4f,
+        };
+        _root!.AddChild(_vortexLight);
+
+        Vector3[] chasmLights = { new(-11f, -6f, -11f), new(-9f, -6f, 11f), new(11.5f, -6f, 0f) };
+        for (int i = 0; i < chasmLights.Length; i++)
+        {
+            _root.AddChild(new OmniLight3D
+            {
+                Name = $"ChasmFillLight_{i}",
+                Position = chasmLights[i],
+                LightColor = new Color(0.18f, 0.78f, 0.95f),
+                OmniRange = 26f,
+                LightEnergy = 1.8f,
+            });
+        }
+
+        _root.AddChild(new OmniLight3D
+        {
+            Name = "SanctumAccentLight",
+            Position = new Vector3(44f, 6.5f, 0f),
+            LightColor = new Color(0.88f, 0.42f, 1.00f),
+            OmniRange = 28f,
+            LightEnergy = 2.1f,
+        });
+    }
+
+    private void BuildMinimapPolylines(CellularStadiumMap map)
+    {
+        float hx = map.HalfExtents.X;
+        float hy = map.HalfExtents.Y;
+        // Stadium boundary rectangle (in sim units)
+        _minimapPolylines.Add(new[]
+        {
+            new Vector2(-hx, -hy), new Vector2(hx, -hy), new Vector2(hx, hy), new Vector2(-hx, hy), new Vector2(-hx, -hy),
+        });
+
+        // Static SolidBasalt rib walls
+        for (int w = 0; w < map.Topology.WallCount; w++)
+        {
+            if (w == map.EastSealWallIndex) continue;
+            ref readonly var wall = ref map.Topology.Walls[w];
+            if (wall.Kind != WallKind.SolidBasalt) continue;
+            _minimapPolylines.Add(new[]
+            {
+                new Vector2(wall.Start.X, wall.Start.Y),
+                new Vector2(wall.End.X, wall.End.Y),
+            });
+        }
+
+        // 5 Bridge spline centerlines
+        for (int b = 0; b < map.BridgeSplines.Length; b++)
+        {
+            var sp = map.BridgeSplines[b];
+            var pts = new Vector2[7];
+            for (int i = 0; i < pts.Length; i++)
+            {
+                float t = i / (float)(pts.Length - 1);
+                float omt = 1f - t;
+                NumVec2 p2 = omt * omt * sp.Start + 2f * omt * t * sp.Control + t * t * sp.End;
+                pts[i] = new Vector2(p2.X, p2.Y);
+            }
+            _minimapPolylines.Add(pts);
+        }
+    }
+
+    private static bool IsEntityAlive(GravityWorld world, uint entityId)
+    {
+        for (int i = 0; i < world.BodyCount; i++)
+        {
+            ref readonly var b = ref world.Bodies[i];
+            if (b.Alive != 0 && b.EntityId == entityId) return true;
+        }
+        return false;
+    }
+
+    private static float DistToSegment2D(float px, float pz, float ax, float az, float bx, float bz)
+    {
+        float abx = bx - ax, abz = bz - az;
+        float lenSq = abx * abx + abz * abz;
+        float t = lenSq > 1e-6f ? Math.Clamp(((px - ax) * abx + (pz - az) * abz) / lenSq, 0f, 1f) : 0f;
+        float dx = px - (ax + abx * t);
+        float dz = pz - (az + abz * t);
+        return MathF.Sqrt(dx * dx + dz * dz);
+    }
+
+    private static ArrayMesh BuildUnitRibbonMesh(int segments)
+    {
+        int vertCount = (segments + 1) * 2;
+        var verts = new Vector3[vertCount];
+        var uvs = new Vector2[vertCount];
+        var indices = new int[segments * 6];
+        for (int i = 0; i <= segments; i++)
+        {
+            float t = (float)i / segments;
+            int v = i * 2;
+            verts[v] = new Vector3(t, -0.5f, 0f);
+            verts[v + 1] = new Vector3(t, 0.5f, 0f);
+            uvs[v] = new Vector2(t, 0f);
+            uvs[v + 1] = new Vector2(t, 1f);
+            if (i < segments)
+            {
+                int idx = i * 6;
+                indices[idx] = v; indices[idx + 1] = v + 1; indices[idx + 2] = v + 2;
+                indices[idx + 3] = v + 1; indices[idx + 4] = v + 3; indices[idx + 5] = v + 2;
+            }
+        }
+        var arrays = new Godot.Collections.Array();
+        arrays.Resize((int)Mesh.ArrayType.Max);
+        arrays[(int)Mesh.ArrayType.Vertex] = verts;
+        arrays[(int)Mesh.ArrayType.TexUV] = uvs;
+        arrays[(int)Mesh.ArrayType.Index] = indices;
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return mesh;
+    }
+}

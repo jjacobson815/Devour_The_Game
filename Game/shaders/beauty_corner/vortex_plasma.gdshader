@@ -67,45 +67,47 @@ void fragment() {
 			ALBEDO = vec3(0.0);
 			ALPHA = 0.0;
 		} else {
-			float horizon_mask = 1.0 - smoothstep(u_horizon_radius - 0.012, u_horizon_radius + 0.008, r_round);
-			float inner_rim = exp(-pow((r_round - (u_horizon_radius + 0.018)) * 55.0, 2.0));
+			// Clamp inner r < 0.24 plasma emission/alpha so the black event horizon core never washes out
+			float core_blackout = smoothstep(0.22, 0.26, r_round);
+			float horizon_mask = 1.0 - smoothstep(0.195, 0.225, r_round);
+			float inner_rim = exp(-pow((r_round - 0.255) * 46.0, 2.0)) * core_blackout;
 
 			// Sweeping logarithmic spiral arms coiling violently into the event horizon
 			float spiral_phase = theta + log_r * 3.4 - TIME * u_spin_speed + (turb - 0.5) * 1.65;
 			float arms_main = pow(0.5 + 0.5 * sin(spiral_phase * 3.0), 1.75);
 			float arms_fine = pow(0.5 + 0.5 * sin(spiral_phase * 7.0 + turb * 3.5), 2.8);
 
-			float radial_env = smoothstep(0.495, 0.14, r_round) * smoothstep(u_horizon_radius + 0.002, u_horizon_radius + 0.048, r_round);
+			float radial_env = smoothstep(0.495, 0.28, r_round) * smoothstep(0.22, 0.28, r_round) * core_blackout;
 			float plasma_density = radial_env * (0.28 + 0.72 * arms_main) * (0.62 + 0.72 * turb) + arms_fine * radial_env * 0.58;
 
-			vec3 hot_white_gold = vec3(2.8, 2.4, 1.55);
+			vec3 hot_white_gold = vec3(2.15, 1.88, 1.25);
 			vec3 amber_gold = vec3(1.85, 1.05, 0.28);
 			vec3 outer_warm = vec3(0.88, 0.36, 0.12);
 
-			float heat = clamp(exp(-(r_round - u_horizon_radius) * 6.0) * 0.88 + arms_main * 0.35 + inner_rim * 0.65, 0.0, 1.0);
+			float heat = clamp(exp(-(r_round - 0.24) * 6.5) * 0.88 + arms_main * 0.35 + inner_rim * 0.65, 0.0, 1.0);
 			vec3 plasma_col = mix(outer_warm, amber_gold, smoothstep(0.05, 0.45, heat));
 			plasma_col = mix(plasma_col, hot_white_gold, smoothstep(0.42, 0.95, heat));
 			plasma_col += hot_white_gold * (inner_rim * 0.85);
 
-			vec3 final_col = mix(plasma_col * u_intensity, vec3(0.0), horizon_mask);
-			float alpha = max(horizon_mask, clamp((plasma_density * 1.15 + inner_rim * 0.90) * smoothstep(0.495, 0.30, r_round), 0.0, 1.0));
+			vec3 final_col = mix(plasma_col * u_intensity * core_blackout, vec3(0.0), horizon_mask);
+			float plasma_alpha = clamp((plasma_density * 1.15 + inner_rim * 0.88) * smoothstep(0.495, 0.30, r_round) * core_blackout, 0.0, 1.0);
 			ALBEDO = final_col;
-			ALPHA = alpha;
+			ALPHA = max(horizon_mask, plasma_alpha);
 		}
 	} else {
 		if (r_round >= 0.495) {
 			ALBEDO = vec3(0.0);
 			ALPHA = 0.0;
 		} else {
-			// Ensure outer halo stays dark inside the black-hole core so core remains pitch black
-			float core_cut = smoothstep(u_horizon_radius * 0.95, u_horizon_radius + 0.05, r_round);
+			// Ensure outer halo stays strictly zeroed inside r < 0.24 so black hole core remains pitch black
+			float core_cut = smoothstep(0.22, 0.27, r_round);
 			float spiral_outer = theta + log_r * 3.0 - TIME * (u_spin_speed * 0.72) + (turb - 0.5) * 2.0;
 			float fil_a = pow(0.5 + 0.5 * sin(spiral_outer * 4.0), 2.1);
 			float fil_b = pow(0.5 + 0.5 * cos(spiral_outer * 7.0 - turb * 2.8), 3.0);
 
-			float outer_env = smoothstep(0.495, 0.18, r_round) * core_cut;
+			float outer_env = smoothstep(0.495, 0.24, r_round) * core_cut;
 			float filament = outer_env * (fil_a * 0.75 + fil_b * 0.55) * (0.45 + 0.85 * turb);
-			float indigo_mist = outer_env * smoothstep(0.48, 0.22, r_round) * 0.42;
+			float indigo_mist = outer_env * smoothstep(0.48, 0.24, r_round) * 0.42;
 
 			vec2 spark_uv = vec2(theta * 6.5 + log_r * 3.2 - TIME * 0.95, r_round * 28.0);
 			vec2 spark_cell = floor(spark_uv);
@@ -120,8 +122,8 @@ void fragment() {
 			vec3 spark_col = mix(vec3(1.5, 1.3, 0.88), vec3(0.75, 1.35, 1.6), fract(spark_rnd * 17.3));
 
 			vec3 halo_col = mix(violet_col, cyan_col, clamp(fil_a * 0.65 + (1.0 - r_round * 2.0) * 0.35, 0.0, 1.0));
-			vec3 final_col = (halo_col * filament + vec3(0.18, 0.16, 0.55) * indigo_mist + spark_col * spark * 2.4) * u_intensity;
-			float alpha = clamp((filament * 0.78 + indigo_mist * 0.65 + spark * 0.92) * smoothstep(0.495, 0.35, r_round), 0.0, 0.92);
+			vec3 final_col = (halo_col * filament + vec3(0.18, 0.16, 0.55) * indigo_mist + spark_col * spark * 2.4) * u_intensity * core_cut;
+			float alpha = clamp((filament * 0.78 + indigo_mist * 0.65 + spark * 0.92) * smoothstep(0.495, 0.35, r_round) * core_cut, 0.0, 0.92);
 			ALBEDO = final_col;
 			ALPHA = alpha;
 		}

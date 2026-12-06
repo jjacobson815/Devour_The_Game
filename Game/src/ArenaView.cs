@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using Accretion.Core.Physics;
+using Accretion.Core.Rpg;
 using Accretion.Core.Scale;
 using Accretion.Core.Sim;
 using Accretion.Core.World;
@@ -160,6 +161,18 @@ public partial class ArenaView : Node3D
     private int _flareOverwriteCursor;
     private uint _lastVfxTick = uint.MaxValue;
 
+    // Area 1 Campaign Stadium presentation state
+    private bool _isCampaignStadium;
+    private IsometricStadiumRenderer? _stadiumRenderer;
+    private Area1CreaturePool? _area1Pool;
+    private BeautySingularity? _area1PlayerVortex;
+    private MeshInstance3D? _area1CoreSphere;
+    private MeshInstance3D? _area1QuasarBeam;
+    private float _area1Time;
+
+    public bool IsCampaignStadium => _isCampaignStadium;
+    public IReadOnlyList<Vector2[]>? Area1MinimapPolylines => _stadiumRenderer?.MinimapPolylines;
+
     private const string ArcBeamShaderCode = @"
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
@@ -285,11 +298,122 @@ void fragment() {
         }
         _layers.Clear();
 
+        DisposeArea1Presentation();
+        _isCampaignStadium = _host.Ruleset == ArenaRuleset.CampaignStadium;
+        if (_isCampaignStadium)
+        {
+            InitArea1Presentation();
+            return;
+        }
+
         if (_host.Singularities.Count > 0)
         {
             int startTier = _host.Singularities[0].TierIndex;
             EnsureLayer(startTier);
         }
+    }
+
+    private void DisposeArea1Presentation()
+    {
+        _stadiumRenderer?.Dispose();
+        _stadiumRenderer = null;
+        _area1Pool?.Dispose();
+        _area1Pool = null;
+        if (_area1PlayerVortex != null && GodotObject.IsInstanceValid(_area1PlayerVortex))
+        {
+            _area1PlayerVortex.GetParent()?.RemoveChild(_area1PlayerVortex);
+            _area1PlayerVortex.QueueFree();
+        }
+        _area1PlayerVortex = null;
+        _area1CoreSphere = null;
+        if (_area1QuasarBeam != null && GodotObject.IsInstanceValid(_area1QuasarBeam))
+        {
+            _area1QuasarBeam.GetParent()?.RemoveChild(_area1QuasarBeam);
+            _area1QuasarBeam.QueueFree();
+        }
+        _area1QuasarBeam = null;
+        _area1Time = 0f;
+    }
+
+    private void InitArea1Presentation()
+    {
+        if (_submergedLensLayer != null && GodotObject.IsInstanceValid(_submergedLensLayer))
+            _submergedLensLayer.Visible = false;
+        if (_debrisMmi != null && GodotObject.IsInstanceValid(_debrisMmi))
+            _debrisMmi.Visible = false;
+        if (_shearArcMeshInst != null && GodotObject.IsInstanceValid(_shearArcMeshInst))
+            _shearArcMeshInst.Visible = false;
+        if (_cometBoltsMmi != null && GodotObject.IsInstanceValid(_cometBoltsMmi))
+            _cometBoltsMmi.Visible = false;
+        if (_impactFlaresMmi != null && GodotObject.IsInstanceValid(_impactFlaresMmi))
+            _impactFlaresMmi.Visible = false;
+        if (_chasmBubblesMmi != null && GodotObject.IsInstanceValid(_chasmBubblesMmi))
+            _chasmBubblesMmi.Visible = false;
+
+        if (_env != null)
+        {
+            _env.BackgroundColor = new Color(0.012f, 0.028f, 0.062f, 1.0f);
+            _env.AmbientLightColor = new Color(0.28f, 0.36f, 0.54f, 1.0f);
+            _env.AmbientLightEnergy = 0.75f;
+            _env.GlowEnabled = true;
+            _env.GlowIntensity = 0.65f;
+            _env.GlowBloom = 0.10f;
+            _env.GlowHdrThreshold = 1.05f;
+        }
+        if (_sunKeyLight != null && GodotObject.IsInstanceValid(_sunKeyLight))
+        {
+            _sunKeyLight.Visible = true;
+            _sunKeyLight.RotationDegrees = new Vector3(-48f, -32f, 0f);
+            _sunKeyLight.LightColor = new Color(0.88f, 0.96f, 1.00f);
+            _sunKeyLight.LightEnergy = 1.30f;
+        }
+
+        var arena = _host.GetArena(ScaleTiers.MinTier);
+        var map = arena.StadiumMap ?? CellularStadiumGenerator.Generate(_host.WorldSeed);
+
+        _stadiumRenderer = new IsometricStadiumRenderer();
+        _stadiumRenderer.Build(this, map);
+        _stadiumRenderer.AttachForegroundToCamera(_cam);
+
+        _area1Pool = new Area1CreaturePool();
+        _area1Pool.Init(this, maxMites: 36, maxSwimmers: 36, maxShards: 256);
+
+        _area1PlayerVortex = new BeautySingularity { Name = "Area1PlayerVortex" };
+        AddChild(_area1PlayerVortex);
+        _area1PlayerVortex.Init();
+        _area1PlayerVortex.ClearTethers();
+
+        // Pure black unshaded core sphere ensures the event horizon center never washes out
+        var coreMat = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            AlbedoColor = Colors.Black,
+        };
+        _area1CoreSphere = new MeshInstance3D
+        {
+            Name = "EventHorizonBlackCore",
+            Mesh = new SphereMesh { Radius = 0.88f, Height = 1.76f, RadialSegments = 20, Rings = 10 },
+            MaterialOverride = coreMat,
+            Position = new Vector3(0f, 0.1f, 0f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        _area1PlayerVortex.AddChild(_area1CoreSphere);
+
+        var beamMat = new StandardMaterial3D
+        {
+            ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
+            AlbedoColor = new Color(0.35f, 0.92f, 1.0f, 0.92f),
+            Transparency = BaseMaterial3D.TransparencyEnum.Alpha,
+        };
+        _area1QuasarBeam = new MeshInstance3D
+        {
+            Name = "Area1QuasarLanceBeam",
+            Mesh = new CylinderMesh { TopRadius = 0.55f, BottomRadius = 0.25f, Height = 26f, RadialSegments = 12 },
+            MaterialOverride = beamMat,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Visible = false,
+        };
+        AddChild(_area1QuasarBeam);
     }
 
     private void ConfigureWorldEnvironment()
@@ -412,6 +536,18 @@ void fragment() {
     /// <summary>Call before each sim tick.</summary>
     public void Capture()
     {
+        if (_isCampaignStadium)
+        {
+            foreach (var s in _host.Singularities)
+            {
+                EnsureSingularitySlotCapacity(s.Id);
+                var (a, i) = _host.SlotOf(s.Id);
+                _prevPos[s.Id] = a.World.Attractors[i].Position;
+                _prevSimTier[s.Id] = a.TierIndex;
+            }
+            _area1Pool?.Capture(_host.GetArena(ScaleTiers.MinTier).World);
+            return;
+        }
         foreach (var l in _layers.Values) l.Bridge.Capture();
         foreach (var s in _host.Singularities)
         {
@@ -435,6 +571,11 @@ void fragment() {
     {
         float clampedAlpha = Mathf.Clamp(alpha, 0f, 1f);
         float frameDt = dt >= 0f ? Mathf.Min(dt, 0.05f) : Mathf.Clamp((float)GetProcessDeltaTime(), 0f, 0.05f);
+        if (_isCampaignStadium)
+        {
+            RefreshArea1(clampedAlpha, frameDt);
+            return;
+        }
         if (focusTier != _focusTier)
         {
             _focusTier = focusTier;
@@ -614,7 +755,54 @@ void fragment() {
             float t = 1f - MathF.Exp(-6.0f * dt);
             _smoothedFocusY = Mathf.Lerp(_smoothedFocusY, targetY, t);
         }
-        return new Vector3(p.X, _smoothedFocusY, p.Y);
+        return _isCampaignStadium
+            ? new Vector3(p.X * IsometricStadiumRenderer.SimToWorldScale, _smoothedFocusY * IsometricStadiumRenderer.SimToWorldScale, p.Y * IsometricStadiumRenderer.SimToWorldScale)
+            : new Vector3(p.X, _smoothedFocusY, p.Y);
+    }
+
+    private void RefreshArea1(float alpha, float dt)
+    {
+        _area1Time += dt;
+        var arena = _host.GetArena(ScaleTiers.MinTier);
+        var world = arena.World;
+        Vector3 vortexWorldPos = Vector3.Zero;
+
+        if (_host.Singularities.Count > 0 && _area1PlayerVortex != null)
+        {
+            var s0 = _host.Singularities[0];
+            EnsureSingularitySlotCapacity(s0.Id);
+            var (sa, sIdx) = _host.SlotOf(s0.Id);
+            ref readonly var at = ref sa.World.Attractors[sIdx];
+            var p = System.Numerics.Vector2.Lerp(_prevPos[s0.Id], at.Position, alpha);
+            FocusPos = p;
+            float elevY = world.SampleElevation(p) * IsometricStadiumRenderer.SimToWorldScale;
+            vortexWorldPos = new Vector3(p.X * IsometricStadiumRenderer.SimToWorldScale, elevY + 0.95f, p.Y * IsometricStadiumRenderer.SimToWorldScale);
+            float vortexScale = Mathf.Clamp(0.32f + at.HorizonRadius * 0.018f, 0.42f, 0.95f);
+            _area1PlayerVortex.Visible = s0.Alive;
+            _area1PlayerVortex.Position = vortexWorldPos;
+            _area1PlayerVortex.Scale = Vector3.One * vortexScale;
+
+            if (s0.SurgeTicks > 0 || s0.LashCooldownTicks >= Singularity.BaseLashCooldownTicks - 2)
+                _area1PlayerVortex.TriggerSurgePulse(0.85f);
+
+            _area1PlayerVortex.UpdateVortex(_area1Time, dt);
+
+            if (_area1QuasarBeam != null)
+            {
+                bool beamOn = s0.Alive && s0.JetTicks > 0;
+                _area1QuasarBeam.Visible = beamOn;
+                if (beamOn)
+                {
+                    float beamYaw = MathF.Atan2(s0.LanceDir.X, s0.LanceDir.Y);
+                    Vector3 dir3 = new(s0.LanceDir.X, 0f, s0.LanceDir.Y);
+                    _area1QuasarBeam.Position = vortexWorldPos + dir3 * 13f;
+                    _area1QuasarBeam.Rotation = new Vector3(MathF.PI * 0.5f, beamYaw, 0f);
+                }
+            }
+        }
+
+        _stadiumRenderer?.Sync(world, arena.Stage, vortexWorldPos, dt);
+        _area1Pool?.SyncFromWorld(world, alpha, dt);
     }
 
     private void EnsureOrganismPools()
@@ -780,6 +968,14 @@ void fragment() {
     public override void _Process(double delta)
     {
         if (_host == null) return;
+        if (_isCampaignStadium)
+        {
+            if (_submergedLensLayer != null && GodotObject.IsInstanceValid(_submergedLensLayer))
+                _submergedLensLayer.Visible = false;
+            if (_debrisMmi != null && GodotObject.IsInstanceValid(_debrisMmi))
+                _debrisMmi.Visible = false;
+            return;
+        }
         float dt = (float)Math.Min(delta, 0.1);
         if (dt <= 0f) return;
 
@@ -809,6 +1005,7 @@ void fragment() {
 
     public override void _ExitTree()
     {
+        DisposeArea1Presentation();
         if (_debrisMmi != null && GodotObject.IsInstanceValid(_debrisMmi))
         {
             _debrisMmi.GetParent()?.RemoveChild(_debrisMmi);
