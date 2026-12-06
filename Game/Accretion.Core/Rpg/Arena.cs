@@ -6,6 +6,10 @@ using Accretion.Core.World;
 
 namespace Accretion.Core.Rpg;
 
+public enum ArenaRuleset : byte { ClassicArena = 0, CampaignStadium = 1 }
+
+public enum Area1Stage : byte { BreachAnchors = 0, HeartUnlocked = 1, RiftOpen = 2, Cleared = 3 }
+
 public struct SkillCastEvent
 {
     public uint Tick;
@@ -34,7 +38,11 @@ public sealed class Arena
 
     public readonly int TierIndex;
     public readonly ulong WorldSeed;
+    public readonly ArenaRuleset Ruleset;
     public readonly GravityWorld World;
+    public CellularStadiumMap? StadiumMap => World.StadiumMap;
+    public Area1Stage Stage { get; private set; }
+    public int BioAnchorsRemaining { get; private set; }
     public readonly List<Singularity> Members = new(MaxMembers);
     public readonly InputCmd[] Inputs = new InputCmd[MaxMembers];
     public readonly RivalBrain?[] Brains = new RivalBrain?[MaxMembers];
@@ -53,15 +61,26 @@ public sealed class Arena
     private byte _sovereignPhaseFlags;
     private DetRng _rng;
 
-    public Arena(int tier, ulong worldSeed, int bodyCount = TierSpawner.DefaultCount, IntegratorMode mode = IntegratorMode.Pooled)
+    public Arena(int tier, ulong worldSeed, int bodyCount = TierSpawner.DefaultCount, IntegratorMode mode = IntegratorMode.Pooled, ArenaRuleset ruleset = ArenaRuleset.ClassicArena)
     {
         if (!ScaleTiers.IsValid(tier)) throw new ArgumentOutOfRangeException(nameof(tier));
         if (bodyCount <= 0) throw new ArgumentOutOfRangeException(nameof(bodyCount));
-        TierIndex = tier; WorldSeed = worldSeed;
+        TierIndex = tier; WorldSeed = worldSeed; Ruleset = ruleset;
         World = new GravityWorld(tier, worldSeed) { Mode = mode };
-        if (tier == 2) World.BindAbyssalMap(AbyssalTrenchGenerator.Generate(worldSeed, ScaleTiers.WorldExtent));
-        if (tier == 3) World.BindOrbitalMap(OrbitalGridGenerator.Generate(worldSeed, ScaleTiers.WorldExtent));
-        World.LoadTopology(TierSpawner.GenerateTopology(worldSeed, tier, bodyCount));
+        if (tier == 1 && ruleset == ArenaRuleset.CampaignStadium)
+        {
+            var stadium = CellularStadiumGenerator.Generate(worldSeed);
+            World.BindStadiumMap(stadium);
+            World.LoadTopology(stadium.Topology);
+            Stage = Area1Stage.BreachAnchors;
+            BioAnchorsRemaining = stadium.AnchorEntityIds.Length;
+        }
+        else
+        {
+            if (tier == 2) World.BindAbyssalMap(AbyssalTrenchGenerator.Generate(worldSeed, ScaleTiers.WorldExtent));
+            if (tier == 3) World.BindOrbitalMap(OrbitalGridGenerator.Generate(worldSeed, ScaleTiers.WorldExtent));
+            World.LoadTopology(TierSpawner.GenerateTopology(worldSeed, tier, bodyCount));
+        }
         InitSovereignTracker();
         _rng = new DetRng(DetRng.Mix(worldSeed ^ 0x51ED270BUL, (ulong)tier));
     }
@@ -188,7 +207,14 @@ public sealed class Arena
         }
 
         World.Step();
-        StepSovereignPhaseShifts();
+        if (Ruleset == ArenaRuleset.CampaignStadium)
+        {
+            StepCampaignStadiumStage();
+        }
+        else
+        {
+            StepSovereignPhaseShifts();
+        }
 
         for (int e = 0; e < World.EventCount; e++)
         {
@@ -251,36 +277,116 @@ public sealed class Arena
         }
 
         ResolveDuels();
-        for (int i = 0; i < Members.Count; i++)
+        if (Ruleset != ArenaRuleset.CampaignStadium)
         {
-            var s = Members[i];
-            if (!s.Alive || TierIndex >= ScaleTiers.MaxTier) continue;
-            if ((preStepAscendMask & (1 << i)) != 0)
+            for (int i = 0; i < Members.Count; i++)
             {
-                s.AscendPending = true;
-                continue;
-            }
-            float p = ScaleRebaser.ProgressInTier(TierIndex, s.Log10Mass);
-            if (p >= 0.98f) s.StabilizationTicks++;
-            else s.StabilizationTicks = 0;
-
-            bool apexPath = s.ApexConsumedInTier && p >= 0.85f;
-            bool stabPath = p >= 0.98f && s.StabilizationTicks >= Singularity.RequiredStabilizationTicks;
-            if (apexPath || stabPath)
-            {
-                s.AscendPending = true;
-            }
-            else
-            {
-                double nextFloor = ScaleTiers.FloorLog10Mass(TierIndex + 1) - 1e-5;
-                if (s.Log10Mass > nextFloor)
+                var s = Members[i];
+                if (!s.Alive || TierIndex >= ScaleTiers.MaxTier) continue;
+                if ((preStepAscendMask & (1 << i)) != 0)
                 {
-                    s.Log10Mass = nextFloor;
-                    World.Attractors[i].Log10Mass = nextFloor;
+                    s.AscendPending = true;
+                    continue;
+                }
+                float p = ScaleRebaser.ProgressInTier(TierIndex, s.Log10Mass);
+                if (p >= 0.98f) s.StabilizationTicks++;
+                else s.StabilizationTicks = 0;
+
+                bool apexPath = s.ApexConsumedInTier && p >= 0.85f;
+                bool stabPath = p >= 0.98f && s.StabilizationTicks >= Singularity.RequiredStabilizationTicks;
+                if (apexPath || stabPath)
+                {
+                    s.AscendPending = true;
+                }
+                else
+                {
+                    double nextFloor = ScaleTiers.FloorLog10Mass(TierIndex + 1) - 1e-5;
+                    if (s.Log10Mass > nextFloor)
+                    {
+                        s.Log10Mass = nextFloor;
+                        World.Attractors[i].Log10Mass = nextFloor;
+                    }
                 }
             }
         }
         Tick++;
+    }
+
+    private void StepCampaignStadiumStage()
+    {
+        var stadium = World.StadiumMap;
+        if (stadium == null) return;
+
+        // Idempotent live count of the 3 Bio-Anchors (handles simultaneous multi-anchor kills in one tick)
+        int liveAnchors = 0;
+        var anchorIds = stadium.AnchorEntityIds;
+        for (int i = 0; i < World.BodyCount; i++)
+        {
+            ref readonly var b = ref World.Bodies[i];
+            if (b.Alive == 0) continue;
+            uint eid = b.EntityId;
+            for (int k = 0; k < anchorIds.Length; k++)
+            {
+                if (eid == anchorIds[k])
+                {
+                    liveAnchors++;
+                    break;
+                }
+            }
+        }
+        BioAnchorsRemaining = liveAnchors;
+
+        if (Stage == Area1Stage.BreachAnchors && liveAnchors == 0)
+        {
+            Stage = Area1Stage.HeartUnlocked;
+            int sealIdx = stadium.EastSealWallIndex;
+            if ((uint)sealIdx < (uint)World.WallCount)
+                World.Walls[sealIdx].Broken = 1;
+            World.Topology?.BreakWall(sealIdx);
+            stadium.BossAwakened = true;
+        }
+
+        if (Stage == Area1Stage.HeartUnlocked)
+        {
+            int liveApexCount = 0;
+            int leviathanIdx = -1;
+            for (int i = 0; i < World.BodyCount; i++)
+            {
+                ref readonly var b = ref World.Bodies[i];
+                if (b.Alive == 0 || b.Class != BodyClass.Apex) continue;
+                liveApexCount++;
+                if (b.VisualType == BioVisual.MitoticLeviathan) leviathanIdx = i;
+            }
+
+            if (leviathanIdx >= 0)
+            {
+                float integrity = GetSovereignIntegrity();
+                if (integrity <= 0.5f || World.Bodies[leviathanIdx].Strain >= 0.5f)
+                {
+                    World.TriggerMitoticCleavage(leviathanIdx);
+                }
+            }
+            else if (liveApexCount == 0)
+            {
+                Stage = Area1Stage.RiftOpen;
+            }
+        }
+
+        if (Stage == Area1Stage.RiftOpen)
+        {
+            Vector2 rift = stadium.RiftCenter;
+            const float riftRadiusSq = 45f * 45f;
+            for (int i = 0; i < Members.Count; i++)
+            {
+                var m = Members[i];
+                if (!m.Alive || m.IsRival) continue;
+                if (Vector2.DistanceSquared(World.Attractors[i].Position, rift) <= riftRadiusSq)
+                {
+                    Stage = Area1Stage.Cleared;
+                    break;
+                }
+            }
+        }
     }
 
     private void ApplyMovement(int i, Singularity s, in InputCmd cmd)
@@ -503,7 +609,9 @@ public sealed class Arena
         bool respawned = s.Collapse(ref _rng);
         if (respawned)
         {
-            World.Attractors[i].Position = new Vector2(_rng.Range(-600f, 600f), _rng.Range(-600f, 600f));
+            World.Attractors[i].Position = (Ruleset == ArenaRuleset.CampaignStadium && World.StadiumMap != null)
+                ? World.StadiumMap.PlayerSpawn
+                : new Vector2(_rng.Range(-600f, 600f), _rng.Range(-600f, 600f));
             World.Attractors[i].Velocity = Vector2.Zero;
             World.Attractors[i].Log10Mass = s.Log10Mass;
             World.Attractors[i].PhaseParryTicks = 0;

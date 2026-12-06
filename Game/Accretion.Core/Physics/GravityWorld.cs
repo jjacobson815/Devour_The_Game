@@ -55,6 +55,7 @@ public sealed class GravityWorld : IDisposable
     public int ZoneCount;
     public AbyssalTrenchMap? AbyssalMap { get; private set; }
     public OrbitalGridMap? OrbitalMap { get; private set; }
+    public CellularStadiumMap? StadiumMap { get; private set; }
     public BiomeTopology? Topology { get; private set; }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -62,6 +63,34 @@ public sealed class GravityWorld : IDisposable
 
     public void BindAbyssalMap(AbyssalTrenchMap map) => AbyssalMap = map;
     public void BindOrbitalMap(OrbitalGridMap map) => OrbitalMap = map;
+    public void BindStadiumMap(CellularStadiumMap map) => StadiumMap = map;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal Vector2 ClampToBounds(Vector2 pos)
+    {
+        if (StadiumMap != null)
+        {
+            Vector2 h = StadiumMap.HalfExtents;
+            return Vector2.Clamp(pos, -h, h);
+        }
+        return Vector2.Clamp(pos, new Vector2(-ScaleTiers.WorldExtent), new Vector2(ScaleTiers.WorldExtent));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void BounceInBounds(ref AttractableBody b)
+    {
+        if (StadiumMap != null)
+        {
+            float ex = StadiumMap.HalfExtents.X;
+            float ey = StadiumMap.HalfExtents.Y;
+            if (b.Position.X > ex) { b.Position.X = ex; b.Velocity.X = -b.Velocity.X; }
+            else if (b.Position.X < -ex) { b.Position.X = -ex; b.Velocity.X = -b.Velocity.X; }
+            if (b.Position.Y > ey) { b.Position.Y = ey; b.Velocity.Y = -b.Velocity.Y; }
+            else if (b.Position.Y < -ey) { b.Position.Y = -ey; b.Velocity.Y = -b.Velocity.Y; }
+            return;
+        }
+        Bounce(ref b, ScaleTiers.WorldExtent);
+    }
 
     public void BindTopology(BiomeTopology topology)
     {
@@ -409,7 +438,7 @@ public sealed class GravityWorld : IDisposable
                 Anchor = s.AnchorIndex, EntityId = s.EntityId, VisualType = s.VisualType, Alive = 1,
                 Class = (BodyClass)(byte)s.Class,
                 OrbitState = 0,
-                ArmorPlates = (byte)(s.Class == MatterClass.Apex ? 6 : (s.Class == MatterClass.Hazard ? 2 : 0)),
+                ArmorPlates = (byte)(s.Class == MatterClass.Apex ? 6 : (s.Class == MatterClass.Hazard || s.VisualType == BioVisual.BioticGenerator ? 2 : 0)),
             };
         }
     }
@@ -521,7 +550,7 @@ public sealed class GravityWorld : IDisposable
             }
             Vector2 prevPos = at.Position;
             at.Position += at.Velocity * Dt;
-            at.Position = Vector2.Clamp(at.Position, new Vector2(-ScaleTiers.WorldExtent), new Vector2(ScaleTiers.WorldExtent));
+            at.Position = ClampToBounds(at.Position);
             if (at.InvulnTicks > 0) at.InvulnTicks--;
 
             if (Topology != null && !Topology.Elevation.CanTraverseStep(prevPos, at.Position, at.HorizonRadius, out var cliffNormal, out var clampedPos))
@@ -903,13 +932,19 @@ public sealed class GravityWorld : IDisposable
                 }
                 else
                 {
-                    Bounce(ref b, E);
+                    BounceInBounds(ref b);
                 }
                 continue;
             }
 
             if (b.Class == BodyClass.Apex || b.Class == BodyClass.Hazard)
             {
+                if (StadiumMap != null && !StadiumMap.BossAwakened && b.VisualType == BioVisual.MitoticLeviathan)
+                {
+                    b.Velocity = Vector2.Zero;
+                    b.Position = CellularStadiumGenerator.DefaultBossPosition;
+                    continue;
+                }
                 if (b.VisualType == BioVisual.MitoticDaughter && b.Class == BodyClass.Apex)
                 {
                     ulong elapsed = Tick >= _cleaveTick ? Tick - _cleaveTick : 0UL;
@@ -942,7 +977,15 @@ public sealed class GravityWorld : IDisposable
 
                     b.Velocity *= drag;
                     Vector2 prevMidPos = b.Position;
-                    midpoint = Vector2.Clamp(midpoint + b.Velocity * Dt, new Vector2(-E + 28f), new Vector2(E - 28f));
+                    if (StadiumMap != null)
+                    {
+                        Vector2 mh = StadiumMap.HalfExtents - new Vector2(28f);
+                        midpoint = Vector2.Clamp(midpoint + b.Velocity * Dt, -mh, mh);
+                    }
+                    else
+                    {
+                        midpoint = Vector2.Clamp(midpoint + b.Velocity * Dt, new Vector2(-E + 28f), new Vector2(E - 28f));
+                    }
                     float nextPhase = basePhase + 1.8f * Dt + (b.Anchor < 0 ? DetMath.Pi : 0f);
                     b.Position = midpoint + new Vector2(DetMath.Cos(nextPhase), DetMath.Sin(nextPhase)) * 28f;
                     if (Topology != null && !Topology.Elevation.CanTraverseStep(prevMidPos, b.Position, 1.5f * HazardRadius(b.Mass), out var dCliffN, out var dClampedP))
@@ -991,7 +1034,7 @@ public sealed class GravityWorld : IDisposable
 
                 Vector2 prevHazPos = b.Position;
                 b.Position += b.Velocity * Dt;
-                Bounce(ref b, E);
+                BounceInBounds(ref b);
                 if (Topology != null && !Topology.Elevation.CanTraverseStep(prevHazPos, b.Position, (b.Class == BodyClass.Apex ? 1.5f : 1f) * HazardRadius(b.Mass), out var hCliffN, out var hClampedP))
                 {
                     float vdn = Vector2.Dot(b.Velocity, hCliffN);
@@ -1254,7 +1297,7 @@ public sealed class GravityWorld : IDisposable
             Vector2 prevBodyPos = b.Position;
             b.Velocity = v;
             b.Position += v * Dt;
-            Bounce(ref b, E);
+            BounceInBounds(ref b);
             if (Topology != null && !Topology.Elevation.CanTraverseStep(prevBodyPos, b.Position, 4f, out var bCliffNormal, out var bClampedPos))
             {
                 float vDotN = Vector2.Dot(b.Velocity, bCliffNormal);
@@ -1334,7 +1377,6 @@ public sealed class GravityWorld : IDisposable
         {
             Attractors[a].OrbitCount = 0;
         }
-        const float E = ScaleTiers.WorldExtent;
         for (int bi = 0; bi < BodyCount; bi++)
         {
             ref var b = ref Bodies[bi];
@@ -1349,7 +1391,7 @@ public sealed class GravityWorld : IDisposable
                 {
                     b.Position += (toAnchor / anchorDist) * ((anchorDist - 120f) * 0.1f);
                 }
-                Bounce(ref b, E);
+                BounceInBounds(ref b);
             }
             if (b.OrbitState == 1 && (uint)b.Anchor < (uint)AttractorCount)
             {
@@ -1523,6 +1565,7 @@ public sealed class GravityWorld : IDisposable
         {
             ref var b = ref Bodies[bi];
             if (b.Alive == 0 || b.VisualType != BioVisual.MitoticLeviathan) continue;
+            if (StadiumMap != null && !StadiumMap.BossAwakened) continue;
             bool inAnyInfluence = false;
             for (int a = 0; a < AttractorCount; a++)
             {
@@ -1698,6 +1741,7 @@ public sealed class GravityWorld : IDisposable
                 {
                     ref var apex = ref Bodies[bi];
                     if (apex.Alive == 0 || apex.Class != BodyClass.Apex || apex.MassResistance <= leader.PullThreshold) continue;
+                    if (StadiumMap != null && !StadiumMap.BossAwakened) continue;
                     Vector2 toLeader = leader.Position - apex.Position;
                     float dSq = toLeader.LengthSquared();
                     if (dSq > 100f)
@@ -1979,6 +2023,39 @@ public sealed class GravityWorld : IDisposable
         b.ArmorPlates = 3;
     }
 
+    internal void TriggerMitoticCleavage(int bi)
+    {
+        if ((uint)bi >= (uint)BodyCount) return;
+        ref var b = ref Bodies[bi];
+        if (b.Alive == 0 || b.VisualType != BioVisual.MitoticLeviathan) return;
+        Vector2 origin = b.Position;
+        CleaveMitoticLeviathan(bi, ref b);
+
+        // In CampaignStadium, also spawn 2 FlagellateSwimmer reinforcements flanking the sanctum
+        if (StadiumMap != null)
+        {
+            for (int k = 0; k < 2; k++)
+            {
+                float yOff = k == 0 ? -70f : 70f;
+                SpawnDynamicBody(new AttractableBody
+                {
+                    Position = ClampToBounds(origin + new Vector2(-45f, yOff)),
+                    Velocity = new Vector2(-28f, k == 0 ? 12f : -12f),
+                    MassResistance = 5.5f,
+                    Mass = 3.8f,
+                    Strain = 0f,
+                    Anchor = -1,
+                    OrbitState = 0,
+                    ArmorPlates = 2,
+                    EntityId = TierSpawner.MakeId(TierIndex, 0x00FFFFFF & (int)(0x920000 + BodyCount + k)),
+                    VisualType = BioVisual.FlagellateSwimmer,
+                    Class = BodyClass.Hazard,
+                    Alive = 1,
+                });
+            }
+        }
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void CleaveMitoticLeviathan(int bi, ref AttractableBody b)
     {
@@ -2166,7 +2243,6 @@ public sealed class GravityWorld : IDisposable
         bool hasMobKeystone = (Attractors[attractorIdx].SynergyFlags & (1 << 2)) != 0;
         float shearRadius = hasMobKeystone ? 96f : 48f;
         float shearRadiusSq = shearRadius * shearRadius;
-        const float E = ScaleTiers.WorldExtent;
 
         for (int bi = 0; bi < BodyCount; bi++)
         {
@@ -2175,7 +2251,7 @@ public sealed class GravityWorld : IDisposable
 
             if (b.OrbitState == 1 && b.Anchor == attractorIdx)
             {
-                b.Position = Vector2.Clamp(b.Position + delta, new Vector2(-E), new Vector2(E));
+                b.Position = ClampToBounds(b.Position + delta);
                 continue;
             }
 

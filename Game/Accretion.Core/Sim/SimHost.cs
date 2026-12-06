@@ -9,7 +9,7 @@ using Accretion.Core.World;
 
 namespace Accretion.Core.Sim;
 
-public enum MatchOutcome : byte { Ongoing = 0, VictoryByConsumption = 1, VictoryGreatAttractor = 2, DefeatCollapsed = 3 }
+public enum MatchOutcome : byte { Ongoing = 0, VictoryByConsumption = 1, VictoryGreatAttractor = 2, DefeatCollapsed = 3, VictoryAreaCleared = 4 }
 
 /// <summary>Compact bitset of consumed seed-spawned entities for one tier.</summary>
 public sealed class ConsumedBitset
@@ -42,6 +42,7 @@ public sealed class SimHost
     public const int SnapshotIntervalTicks = 2; // 60 Hz sim -> 30 Hz snapshots
     public const int MaxPeers = 4; // 0 = host, 1..3 = remote client peers or AI rivals
     public readonly ulong WorldSeed;
+    public readonly ArenaRuleset Ruleset;
     public uint Tick;
     public readonly Arena?[] Arenas = new Arena?[ScaleTiers.MaxTier + 1];
     public readonly List<Singularity> Singularities = new();
@@ -122,10 +123,10 @@ public sealed class SimHost
 
     public bool HasPeer(int peerId) => peerId is > 0 and < MaxPeers && (_peerMask & (1 << peerId)) != 0;
 
-    public SimHost(ulong worldSeed, int bodiesPerTier = TierSpawner.DefaultCount)
+    public SimHost(ulong worldSeed, int bodiesPerTier = TierSpawner.DefaultCount, ArenaRuleset ruleset = ArenaRuleset.ClassicArena)
     {
         if (bodiesPerTier <= 0) throw new ArgumentOutOfRangeException(nameof(bodiesPerTier));
-        WorldSeed = worldSeed; BodiesPerTier = bodiesPerTier;
+        WorldSeed = worldSeed; BodiesPerTier = bodiesPerTier; Ruleset = ruleset;
         for (int t = 0; t < Consumed.Length; t++) Consumed[t] = new ConsumedBitset();
     }
 
@@ -134,7 +135,8 @@ public sealed class SimHost
         if (!ScaleTiers.IsValid(tier)) throw new ArgumentOutOfRangeException(nameof(tier));
         var a = Arenas[tier];
         if (a != null) return a;
-        a = new Arena(tier, WorldSeed, BodiesPerTier, Mode) { AllowRivalMovement = _allowRivalMovement };
+        var tierRuleset = tier == 1 ? Ruleset : ArenaRuleset.ClassicArena;
+        a = new Arena(tier, WorldSeed, BodiesPerTier, Mode, tierRuleset) { AllowRivalMovement = _allowRivalMovement };
         // Replay previously consumed seed entities (save restore / late join).
         for (int i = 0; i < a.World.BodyCount; i++) if (Consumed[tier].Get(i)) a.World.Bodies[i].Alive = 0;
         Arenas[tier] = a;
@@ -151,10 +153,17 @@ public sealed class SimHost
         var s = new Singularity(id, arch, rival, WorldSeed);
         if (startTier > 1) s.Log10Mass = ScaleTiers.FloorLog10Mass(startTier) + 0.1 * ScaleTiers.DecadesPerTier;
         Singularities.Add(s);
+        var arena = GetArena(startTier);
         Vector2 pos;
         if (startPos.HasValue)
         {
             pos = startPos.Value;
+        }
+        else if (arena.Ruleset == ArenaRuleset.CampaignStadium && arena.StadiumMap != null)
+        {
+            pos = id == 0
+                ? arena.StadiumMap.PlayerSpawn
+                : arena.StadiumMap.PlayerSpawn + new Vector2(0f, (id % 2 == 0 ? 1f : -1f) * 32f * ((id + 1) / 2));
         }
         else
         {
@@ -162,7 +171,6 @@ public sealed class SimHost
             float ang = id * 1.7f + rng.Range(0f, 0.5f);
             pos = new Vector2(MathF.Cos(ang), MathF.Sin(ang)) * 350f;
         }
-        var arena = GetArena(startTier);
         _slots[id] = (arena, arena.Join(s, pos));
         return s;
     }
@@ -289,27 +297,35 @@ public sealed class SimHost
 
         if (Outcome == MatchOutcome.Ongoing)
         {
-            int aliveCount = 0;
-            int lastAliveId = -1;
-            int lastAliveTier = 1;
-            for (int id = 0; id < Singularities.Count; id++)
+            if (Arenas[1] is { Ruleset: ArenaRuleset.CampaignStadium, Stage: Area1Stage.Cleared })
             {
-                if (Singularities[id].Alive)
+                WinnerId = Singularities.Count > 0 ? Singularities[0].Id : 0;
+                Outcome = MatchOutcome.VictoryAreaCleared;
+            }
+            else
+            {
+                int aliveCount = 0;
+                int lastAliveId = -1;
+                int lastAliveTier = 1;
+                for (int id = 0; id < Singularities.Count; id++)
                 {
-                    aliveCount++;
-                    lastAliveId = id;
-                    lastAliveTier = Singularities[id].TierIndex;
+                    if (Singularities[id].Alive)
+                    {
+                        aliveCount++;
+                        lastAliveId = id;
+                        lastAliveTier = Singularities[id].TierIndex;
+                    }
                 }
-            }
-            if (Singularities.Count > 1 && aliveCount == 1 && lastAliveTier >= 3)
-            {
-                WinnerId = lastAliveId;
-                Outcome = MatchOutcome.VictoryByConsumption;
-            }
-            else if (Singularities.Count > 0 && !Singularities[0].Alive)
-            {
-                WinnerId = (aliveCount == 1 ? lastAliveId : -1);
-                Outcome = MatchOutcome.DefeatCollapsed;
+                if (Singularities.Count > 1 && aliveCount == 1 && lastAliveTier >= 3)
+                {
+                    WinnerId = lastAliveId;
+                    Outcome = MatchOutcome.VictoryByConsumption;
+                }
+                else if (Singularities.Count > 0 && !Singularities[0].Alive)
+                {
+                    WinnerId = (aliveCount == 1 ? lastAliveId : -1);
+                    Outcome = MatchOutcome.DefeatCollapsed;
+                }
             }
         }
 

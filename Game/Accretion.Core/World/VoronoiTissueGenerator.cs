@@ -22,6 +22,9 @@ public static class BioVisual
     public const byte MitoticLeviathan = 201;
     public const byte MitoticDaughter = 202;
     public const byte BioticGenerator = 68;
+    public const byte CrawlingMite = 70;
+    public const byte FlagellateSwimmer = 71;
+    public const byte CrystalShard = 72;
 }
 
 public struct VoronoiCell
