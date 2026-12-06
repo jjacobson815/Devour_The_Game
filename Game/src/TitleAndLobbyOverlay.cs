@@ -26,11 +26,12 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     public event Action? OpenCodexRequested;
     public event Action? QuitRequested;
     public event Action? BackToTitleRequested;
-    public event Action<Archetype, int, ulong, bool>? LaunchRunRequested;
+    public event Action<Archetype, int, ulong, bool, ArenaRuleset>? LaunchRunRequested;
     public event Action? PlayAgainLobbyRequested;
     public event Action? ReturnToTitleRequested;
 
     public Archetype SelectedArchetype { get; private set; } = Archetype.KerrVortex;
+    public ArenaRuleset SelectedRuleset { get; private set; } = ArenaRuleset.CampaignStadium;
     public int SelectedRivalCount { get; private set; } = 3;
     public bool SelectedRivalMovement { get; private set; } = true;
     public ulong SelectedSeed { get; private set; } = 20261106UL;
@@ -49,6 +50,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     private Button _rivalMoveToggleBtn = null!;
     private LineEdit _seedInput = null!;
     private Button _modeToggleBtn = null!;
+    private Button _rulesetToggleBtn = null!;
     private Label _modeStatusLabel = null!;
 
     private Label _summaryOutcomeLabel = null!;
@@ -115,11 +117,12 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         _summaryView.Visible = true;
 
         var s = host.Singularities[playerId];
-        bool playerWon = (host.Outcome == MatchOutcome.VictoryByConsumption || host.Outcome == MatchOutcome.VictoryGreatAttractor)
+        bool playerWon = (host.Outcome == MatchOutcome.VictoryByConsumption || host.Outcome == MatchOutcome.VictoryGreatAttractor || host.Outcome == MatchOutcome.VictoryAreaCleared)
                          && host.WinnerId == playerId;
 
         string outcomeHeader = host.Outcome switch
         {
+            MatchOutcome.VictoryAreaCleared => "AREA 1 CLEARED  //  CELLULAR RIFT BREACHED",
             MatchOutcome.VictoryGreatAttractor => playerWon
                 ? "COSMIC CONVERGENCE  //  YOU CONSUMED THE GREAT ATTRACTOR"
                 : $"DEFEAT  //  AI RIVAL P{host.WinnerId} CONSUMED THE GREAT ATTRACTOR",
@@ -223,19 +226,31 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         subtitle.AddThemeColorOverride("font_color", new Color(0.75f, 0.78f, 0.88f));
         vbox.AddChild(subtitle);
 
-        var singleBtn = MakeButton("Single-Player Run", 520);
+        var singleBtn = MakeButton("Single-Player Campaign (Area 1)", 520);
+        singleBtn.Modulate = new Color(0.65f, 1.0f, 0.82f);
         singleBtn.Pressed += () =>
         {
             IsP2PMode = false;
+            SelectedRuleset = ArenaRuleset.CampaignStadium;
             OpenLobbyRequested?.Invoke(false);
         };
         vbox.AddChild(singleBtn);
+
+        var classicBtn = MakeButton("Classic 5-Tier Rival Arena", 520);
+        classicBtn.Pressed += () =>
+        {
+            IsP2PMode = false;
+            SelectedRuleset = ArenaRuleset.ClassicArena;
+            OpenLobbyRequested?.Invoke(false);
+        };
+        vbox.AddChild(classicBtn);
 
         var demoBtn = MakeButton("Tutorial / Demo", 520);
         demoBtn.Modulate = new Color(0.65f, 0.95f, 1.0f);
         demoBtn.Pressed += () =>
         {
             IsP2PMode = false;
+            SelectedRuleset = ArenaRuleset.ClassicArena;
             StartTutorialDemoRequested?.Invoke();
         };
         vbox.AddChild(demoBtn);
@@ -244,6 +259,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         mpBtn.Pressed += () =>
         {
             IsP2PMode = true;
+            SelectedRuleset = ArenaRuleset.ClassicArena;
             OpenLobbyRequested?.Invoke(true);
         };
         vbox.AddChild(mpBtn);
@@ -418,13 +434,24 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         configRow.AddChild(seedBox);
 
         // Mode toggle (Single-Player Local Host vs Host/Join P2P Lobby)
-        _modeToggleBtn = MakeButton("Mode: Single-Player Local Host", 420);
+        _modeToggleBtn = MakeButton("Mode: Single-Player Local Host", 360);
         _modeToggleBtn.Pressed += () =>
         {
             IsP2PMode = !IsP2PMode;
+            if (IsP2PMode) SelectedRuleset = ArenaRuleset.ClassicArena;
             RefreshLobbySelectionVisuals();
         };
         configRow.AddChild(_modeToggleBtn);
+
+        _rulesetToggleBtn = MakeButton("Area 1 Campaign", 260);
+        _rulesetToggleBtn.Pressed += () =>
+        {
+            SelectedRuleset = SelectedRuleset == ArenaRuleset.CampaignStadium
+                ? ArenaRuleset.ClassicArena
+                : ArenaRuleset.CampaignStadium;
+            RefreshLobbySelectionVisuals();
+        };
+        configRow.AddChild(_rulesetToggleBtn);
 
         _modeStatusLabel = MakeLabel("", FontSize);
         _modeStatusLabel.AddThemeColorOverride("font_color", new Color(0.75f, 0.85f, 1.0f));
@@ -452,7 +479,9 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         {
             if (ulong.TryParse(_seedInput.Text, out ulong parsed))
                 SelectedSeed = parsed;
-            LaunchRunRequested?.Invoke(SelectedArchetype, SelectedRivalCount, SelectedSeed, SelectedRivalMovement);
+            var ruleset = IsP2PMode ? ArenaRuleset.ClassicArena : SelectedRuleset;
+            int rivals = ruleset == ArenaRuleset.CampaignStadium ? 0 : SelectedRivalCount;
+            LaunchRunRequested?.Invoke(SelectedArchetype, rivals, SelectedSeed, SelectedRivalMovement, ruleset);
         };
         actionRow.AddChild(launchBtn);
 
@@ -545,11 +574,20 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         _modeToggleBtn.Text = IsP2PMode
             ? "Mode: Host/Join P2P Lobby"
             : "Mode: Single-Player Local Host";
+        if (_rulesetToggleBtn != null)
+        {
+            bool campaign = !IsP2PMode && SelectedRuleset == ArenaRuleset.CampaignStadium;
+            _rulesetToggleBtn.Visible = !IsP2PMode;
+            _rulesetToggleBtn.Text = campaign ? "Ruleset: Area 1 Campaign" : "Ruleset: Classic Arena";
+            _rulesetToggleBtn.Modulate = campaign ? new Color(0.55f, 0.95f, 1.0f) : Colors.White;
+        }
         _modeStatusLabel.Text = IsP2PMode
             ? (ActiveLobbyId > 0
                 ? $"P2P Lobby ID: {ActiveLobbyId} | SDR Relay: {RelayStatus} (Authoritative Host Active)"
                 : "P2P Lockstep Preview: Local authoritative host active (UDP lockstep transport ready for peer binding).")
-            : "Single-Player Local Host: Deterministic 60 Hz simulation with AI singularity rivals.";
+            : (SelectedRuleset == ArenaRuleset.CampaignStadium
+                ? "Area 1 Campaign Stadium: Breach 3 Bio-Anchors, devour Mitotic Guardian, and enter the East Cellular Rift."
+                : "Classic 5-Tier Rival Arena: Deterministic 60 Hz simulation with AI singularity rivals.");
     }
 
     private static string FormatStartAttrs(int[] attrs)

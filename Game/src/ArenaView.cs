@@ -352,20 +352,20 @@ void fragment() {
 
         if (_env != null)
         {
-            _env.BackgroundColor = new Color(0.012f, 0.028f, 0.062f, 1.0f);
-            _env.AmbientLightColor = new Color(0.28f, 0.36f, 0.54f, 1.0f);
-            _env.AmbientLightEnergy = 0.75f;
+            _env.BackgroundColor = new Color(0.010f, 0.024f, 0.056f, 1.0f);
+            _env.AmbientLightColor = new Color(0.22f, 0.30f, 0.48f, 1.0f);
+            _env.AmbientLightEnergy = 0.36f;
             _env.GlowEnabled = true;
-            _env.GlowIntensity = 0.65f;
-            _env.GlowBloom = 0.10f;
-            _env.GlowHdrThreshold = 1.05f;
+            _env.GlowIntensity = 0.45f;
+            _env.GlowBloom = 0.08f;
+            _env.GlowHdrThreshold = 1.15f;
         }
         if (_sunKeyLight != null && GodotObject.IsInstanceValid(_sunKeyLight))
         {
             _sunKeyLight.Visible = true;
             _sunKeyLight.RotationDegrees = new Vector3(-48f, -32f, 0f);
-            _sunKeyLight.LightColor = new Color(0.88f, 0.96f, 1.00f);
-            _sunKeyLight.LightEnergy = 1.30f;
+            _sunKeyLight.LightColor = new Color(0.86f, 0.95f, 1.00f);
+            _sunKeyLight.LightEnergy = 0.92f;
         }
 
         var arena = _host.GetArena(ScaleTiers.MinTier);

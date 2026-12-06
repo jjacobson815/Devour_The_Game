@@ -206,17 +206,17 @@ void fragment() {
                 continue;
             }
 
-            // Detect strain / armor damage for hit flash
+            // Detect sharp impact / armor break for brief hit flash without washing out chitin colors
             float flash = 0f;
             if (i < trackLimit)
             {
-                if (b.Strain > _prevStrain[i] + 0.08f || b.ArmorPlates < _prevArmor[i])
-                    _hitFlash[i] = 1.0f;
+                if (b.ArmorPlates < _prevArmor[i] || b.Strain > _prevStrain[i] + 0.35f)
+                    _hitFlash[i] = 0.40f;
                 else if (_hitFlash[i] > 0f)
                     _hitFlash[i] = MathF.Max(0f, _hitFlash[i] - clampedDt * 4.5f);
                 _prevStrain[i] = b.Strain;
                 _prevArmor[i] = b.ArmorPlates;
-                flash = _hitFlash[i];
+                flash = MathF.Min(_hitFlash[i], 0.35f);
             }
 
             NumVec2 bp = b.Position;
@@ -385,7 +385,7 @@ void fragment() {
         float pulse = 1.0f + 0.08f * MathF.Sin(_elapsed * 3.8f) + MathF.Min(strain * 0.22f, 0.25f);
         rig.Root.Position = new Vector3(bp.X * SimToWorldScale, elevM + 0.85f, bp.Y * SimToWorldScale);
         rig.Bulb.Scale = Vector3.One * pulse;
-        rig.Mat.SetShaderParameter(ParamHitFlash, MathF.Max(flash, MathF.Min(strain * 0.4f, 0.6f)));
+        rig.Mat.SetShaderParameter(ParamHitFlash, flash);
     }
 
     private void UpdateBoss(NumVec2 bp, float elevM, float yaw, float strain, float flash)
@@ -394,7 +394,7 @@ void fragment() {
         _boss.Root.Visible = true;
         _boss.Root.Position = new Vector3(bp.X * SimToWorldScale, elevM + 1.45f, bp.Y * SimToWorldScale);
         _boss.Root.Rotation = new Vector3(0f, yaw, 0f);
-        _boss.Mat.SetShaderParameter(ParamHitFlash, MathF.Max(flash, MathF.Min(strain * 0.35f, 0.55f)));
+        _boss.Mat.SetShaderParameter(ParamHitFlash, flash);
 
         for (int l = 0; l < _boss.Legs.Length; l++)
         {
@@ -416,7 +416,7 @@ void fragment() {
         rig.Root.Visible = true;
         rig.Root.Position = new Vector3(bp.X * SimToWorldScale, elevM + 0.95f, bp.Y * SimToWorldScale);
         rig.Root.Rotation = new Vector3(0f, yaw, 0f);
-        rig.Mat.SetShaderParameter(ParamHitFlash, MathF.Max(flash, MathF.Min(strain * 0.35f, 0.55f)));
+        rig.Mat.SetShaderParameter(ParamHitFlash, flash);
 
         for (int l = 0; l < rig.Legs.Length; l++)
         {
@@ -514,10 +514,10 @@ void fragment() {
         _root!.AddChild(root);
 
         var mat = new ShaderMaterial { Shader = _microbeShader };
-        mat.SetShaderParameter("u_color_primary", new Color(0.18f, 0.88f, 0.82f, 1.0f));
-        mat.SetShaderParameter("u_color_secondary", new Color(0.95f, 0.48f, 0.16f, 1.0f));
-        mat.SetShaderParameter("u_color_rim", new Color(0.45f, 0.98f, 1.00f, 1.0f));
-        mat.SetShaderParameter("u_emission_strength", 1.35f);
+        mat.SetShaderParameter("u_color_primary", new Color(0.08f, 0.56f, 0.54f, 1.0f));
+        mat.SetShaderParameter("u_color_secondary", new Color(0.68f, 0.28f, 0.12f, 1.0f));
+        mat.SetShaderParameter("u_color_rim", new Color(0.32f, 0.92f, 0.96f, 1.0f));
+        mat.SetShaderParameter("u_emission_strength", 0.55f);
 
         // ~2.0m overall footprint: carapace body (~1.1m x 0.65m x 1.35m) + 8 articulated legs
         var body = new MeshInstance3D { Mesh = _unitSphere, MaterialOverride = mat, Scale = new Vector3(1.05f, 0.65f, 1.30f) };
@@ -548,10 +548,10 @@ void fragment() {
 
         var memMat = new ShaderMaterial { Shader = _swimmerShader, RenderPriority = 2 };
         var coreMat = new ShaderMaterial { Shader = _microbeShader };
-        coreMat.SetShaderParameter("u_color_primary", new Color(0.28f, 0.98f, 0.62f, 1.0f));
-        coreMat.SetShaderParameter("u_color_secondary", new Color(0.95f, 0.56f, 0.18f, 1.0f));
+        coreMat.SetShaderParameter("u_color_primary", new Color(0.18f, 0.78f, 0.46f, 1.0f));
+        coreMat.SetShaderParameter("u_color_secondary", new Color(0.76f, 0.42f, 0.14f, 1.0f));
         coreMat.SetShaderParameter("u_translucent", true);
-        coreMat.SetShaderParameter("u_emission_strength", 2.05f);
+        coreMat.SetShaderParameter("u_emission_strength", 1.05f);
 
         // ~2.2m total length with trailing flagella
         var body = new MeshInstance3D { Mesh = _unitSphere, MaterialOverride = memMat, Scale = new Vector3(0.72f, 0.56f, 1.38f) };
@@ -593,10 +593,10 @@ void fragment() {
         _root!.AddChild(root);
 
         var mat = new ShaderMaterial { Shader = _microbeShader };
-        mat.SetShaderParameter("u_color_primary", new Color(0.98f, 0.56f, 0.14f, 1.0f));
-        mat.SetShaderParameter("u_color_secondary", new Color(0.74f, 0.18f, 0.85f, 1.0f));
-        mat.SetShaderParameter("u_color_rim", new Color(1.00f, 0.86f, 0.38f, 1.0f));
-        mat.SetShaderParameter("u_emission_strength", 2.0f);
+        mat.SetShaderParameter("u_color_primary", new Color(0.76f, 0.36f, 0.10f, 1.0f));
+        mat.SetShaderParameter("u_color_secondary", new Color(0.48f, 0.12f, 0.58f, 1.0f));
+        mat.SetShaderParameter("u_color_rim", new Color(1.00f, 0.78f, 0.28f, 1.0f));
+        mat.SetShaderParameter("u_emission_strength", 0.85f);
 
         // ~3.8m pulsing bioluminescent Bio-Anchor cyst
         var bulb = new Node3D { Name = "Bulb" };
@@ -623,10 +623,10 @@ void fragment() {
         _root!.AddChild(root);
 
         var mat = new ShaderMaterial { Shader = _microbeShader };
-        mat.SetShaderParameter("u_color_primary", new Color(0.14f, 0.88f, 0.92f, 1.0f));
-        mat.SetShaderParameter("u_color_secondary", new Color(0.62f, 0.22f, 0.92f, 1.0f));
-        mat.SetShaderParameter("u_color_rim", new Color(0.48f, 1.00f, 0.96f, 1.0f));
-        mat.SetShaderParameter("u_emission_strength", 1.75f);
+        mat.SetShaderParameter("u_color_primary", new Color(0.08f, 0.52f, 0.62f, 1.0f));
+        mat.SetShaderParameter("u_color_secondary", new Color(0.38f, 0.12f, 0.64f, 1.0f));
+        mat.SetShaderParameter("u_color_rim", new Color(0.32f, 0.96f, 0.92f, 1.0f));
+        mat.SetShaderParameter("u_emission_strength", 0.68f);
 
         // ~9.0m Mitotic Guardian carapace + twin glowing nuclei + 8 heavy legs + 6 trailing tendrils
         root.AddChild(new MeshInstance3D { Mesh = _unitSphere, MaterialOverride = mat, Scale = new Vector3(5.2f, 3.1f, 7.6f) });
@@ -658,10 +658,10 @@ void fragment() {
         _root!.AddChild(root);
 
         var mat = new ShaderMaterial { Shader = _microbeShader };
-        mat.SetShaderParameter("u_color_primary", new Color(0.88f, 0.28f, 0.92f, 1.0f));
-        mat.SetShaderParameter("u_color_secondary", new Color(0.18f, 0.88f, 0.96f, 1.0f));
-        mat.SetShaderParameter("u_color_rim", new Color(0.95f, 0.65f, 1.00f, 1.0f));
-        mat.SetShaderParameter("u_emission_strength", 1.85f);
+        mat.SetShaderParameter("u_color_primary", new Color(0.58f, 0.16f, 0.68f, 1.0f));
+        mat.SetShaderParameter("u_color_secondary", new Color(0.10f, 0.58f, 0.72f, 1.0f));
+        mat.SetShaderParameter("u_color_rim", new Color(0.88f, 0.48f, 1.00f, 1.0f));
+        mat.SetShaderParameter("u_emission_strength", 0.72f);
 
         // ~4.5m cleaved Mitotic Daughter
         root.AddChild(new MeshInstance3D { Mesh = _unitSphere, MaterialOverride = mat, Scale = new Vector3(2.8f, 1.8f, 3.9f) });
@@ -708,6 +708,10 @@ void fragment() {
     private void BuildShardAndMitoMultiMeshes(int shardCapacity)
     {
         var crystalMat = new ShaderMaterial { Shader = GD.Load<Shader>(CrystalShaderPath) };
+        crystalMat.SetShaderParameter("u_glow_strength", 0.45f);
+        crystalMat.SetShaderParameter("u_cyan_tint", new Color(0.08f, 0.72f, 1.00f));
+        crystalMat.SetShaderParameter("u_violet_tint", new Color(0.56f, 0.14f, 0.96f));
+        crystalMat.SetShaderParameter("u_core_white", new Color(0.58f, 0.86f, 1.00f));
         _shardMm = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,

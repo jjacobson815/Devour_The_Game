@@ -13,7 +13,7 @@ public partial class InRunState : State<GameRoot>
     {
         Actor.TitleLobbyOverlay.HideAll();
         Actor.Codex.HideCodex();
-        Actor.Hud.Visible = true;
+        Actor.SetActiveHudVisible(true);
     }
 
     public override void PhysicsUpdate(double delta)

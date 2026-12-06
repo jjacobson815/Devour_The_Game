@@ -11,7 +11,7 @@ public partial class LobbyState : State<GameRoot>
 {
     public override void Enter()
     {
-        Actor.Hud.Visible = false;
+        Actor.SetActiveHudVisible(false);
         Actor.Codex.HideCodex();
         Actor.TitleLobbyOverlay.ShowLobbyView(Actor.LobbyP2PMode);
         if (Actor.LobbyP2PMode && Actor.ActiveTransport != null)

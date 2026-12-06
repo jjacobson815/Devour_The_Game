@@ -73,21 +73,24 @@ public sealed class IsometricStadiumRenderer
         var tissueShader = GD.Load<Shader>(IridescentShaderPath);
         _tissueMat = new ShaderMaterial { Shader = tissueShader };
         _tissueMat.SetShaderParameter("u_is_background", false);
-        _tissueMat.SetShaderParameter("u_irid_strength", 1.25f);
-        _tissueMat.SetShaderParameter("u_sss_strength", 1.05f);
-        _tissueMat.SetShaderParameter("u_ao_power", 1.75f);
-        _tissueMat.SetShaderParameter("u_base_darkness", 1.45f);
-        _tissueMat.SetShaderParameter("u_pore_scale", 1.85f);
+        _tissueMat.SetShaderParameter("u_irid_strength", 0.88f);
+        _tissueMat.SetShaderParameter("u_sss_strength", 0.95f);
+        _tissueMat.SetShaderParameter("u_ao_power", 2.15f);
+        _tissueMat.SetShaderParameter("u_base_darkness", 1.95f);
+        _tissueMat.SetShaderParameter("u_pore_scale", 0.82f);
         _tissueMat.SetShaderParameter(ParamVortexPos, new Vector3(map.PlayerSpawn.X * SimToWorldScale, 0f, map.PlayerSpawn.Y * SimToWorldScale));
 
         _crystalMat = new ShaderMaterial { Shader = GD.Load<Shader>(CrystalShaderPath) };
-        _crystalMat.SetShaderParameter("u_glow_strength", 1.15f);
+        _crystalMat.SetShaderParameter("u_glow_strength", 0.48f);
+        _crystalMat.SetShaderParameter("u_cyan_tint", new Color(0.08f, 0.72f, 1.00f));
+        _crystalMat.SetShaderParameter("u_violet_tint", new Color(0.56f, 0.14f, 0.96f));
+        _crystalMat.SetShaderParameter("u_core_white", new Color(0.58f, 0.86f, 1.00f));
 
         _sealMat = new ShaderMaterial { Shader = GD.Load<Shader>(MicrobeShaderPath) };
-        _sealMat.SetShaderParameter("u_color_primary", new Color(0.95f, 0.24f, 0.42f, 1.0f));
-        _sealMat.SetShaderParameter("u_color_secondary", new Color(1.00f, 0.56f, 0.14f, 1.0f));
-        _sealMat.SetShaderParameter("u_color_rim", new Color(1.00f, 0.78f, 0.36f, 1.0f));
-        _sealMat.SetShaderParameter("u_emission_strength", 1.55f);
+        _sealMat.SetShaderParameter("u_color_primary", new Color(0.75f, 0.16f, 0.34f, 1.0f));
+        _sealMat.SetShaderParameter("u_color_secondary", new Color(0.85f, 0.42f, 0.10f, 1.0f));
+        _sealMat.SetShaderParameter("u_color_rim", new Color(1.00f, 0.68f, 0.28f, 1.0f));
+        _sealMat.SetShaderParameter("u_emission_strength", 0.85f);
 
         PrecomputeBridgeSamples(map);
         BuildChunkedTerrain(map);
@@ -267,8 +270,8 @@ public sealed class IsometricStadiumRenderer
 
         float colW = (maxX - minX) / cols;
         float rowD = (maxZ - minZ) / rows;
-        float padX = (colW / (nx - 3)) * 1.6f;
-        float padZ = (rowD / (nz - 3)) * 1.6f;
+        float padX = colW / (nx - 3);
+        float padZ = rowD / (nz - 3);
 
         var elev = map.Topology.Elevation;
         var walls = map.Topology.Walls;
@@ -325,14 +328,11 @@ public sealed class IsometricStadiumRenderer
 
         if (outDist > 0f)
         {
-            // Raised porous perimeter ridge framing the stadium bowl
-            float wallTop = 2.8f + 0.65f * MathF.Sin(p.X * 0.45f + p.Z * 0.55f);
-            float slab = MathF.Max(p.Y - wallTop, -5.2f - p.Y);
-            float gyroid = MathF.Sin(p.X * 1.4f) * MathF.Cos(p.Y * 1.4f)
-                         + MathF.Sin(p.Y * 1.4f) * MathF.Cos(p.Z * 1.4f)
-                         + MathF.Sin(p.Z * 1.4f) * MathF.Cos(p.X * 1.4f);
-            float pores = MathF.Abs(gyroid) * 0.42f - 0.24f;
-            sdf = OrganicCavernBuilder.SmoothMax(slab, pores, 0.28f);
+            // Smooth raised porous perimeter ridge framing the stadium bowl
+            float wallTop = 2.4f + 0.55f * MathF.Sin(p.X * 0.28f + p.Z * 0.34f);
+            float ridgeSlope = Math.Clamp(outDist * 0.65f, 0f, 2.2f);
+            float slab = MathF.Max(p.Y - (wallTop - 1.4f + ridgeSlope), -5.2f - p.Y);
+            sdf = slab;
         }
         else if (inChasm)
         {
@@ -521,17 +521,60 @@ public sealed class IsometricStadiumRenderer
         NumVec2 dir = delta / len;
         NumVec2 perp = new(-dir.Y, dir.X);
 
-        const int shards = 7;
+        const int shards = 9;
         for (int i = 0; i < shards; i++)
         {
             float t = (i + 0.5f) / shards;
             NumVec2 p2 = startM + delta * t;
-            float tilt = ((i % 2 == 0) ? 1f : -1f) * 0.25f;
-            float h = MathF.Max(1.4f, heightM) * (0.85f + 0.35f * MathF.Sin(i * 1.7f + seed));
+            float tilt = ((i % 2 == 0) ? 1f : -1f) * 0.45f;
+            float h = MathF.Max(1.6f, heightM) * (0.85f + 0.38f * MathF.Sin(i * 1.7f + seed));
             Vector3 baseP = new(p2.X, -0.35f, p2.Y);
             Vector3 tipP = new(p2.X + perp.X * tilt, h, p2.Y + perp.Y * tilt);
-            OrganicCavernBuilder.AppendSweptTube(acc, new[] { baseP, tipP }, 3, 5, 0.58f, 0.58f, 0.85f, 0.5f, false, seed + i * 17);
+            AppendCrystalPrism(acc, baseP, tipP, 0.46f);
         }
+    }
+
+    private static void AppendCrystalPrism(OrganicCavernBuilder.OrganicMeshAccumulator acc, Vector3 baseP, Vector3 tipP, float radius)
+    {
+        Vector3 axis = tipP - baseP;
+        float len = axis.Length();
+        if (len < 0.05f) return;
+        Vector3 dir = axis / len;
+        Vector3 refA = MathF.Abs(dir.Y) > 0.9f ? Vector3.Right : Vector3.Up;
+        Vector3 u = dir.Cross(refA).Normalized();
+        Vector3 v = dir.Cross(u).Normalized();
+        Vector3 midCenter = baseP + axis * 0.72f;
+
+        const int sides = 6;
+        int baseIdx = acc.VertexCount;
+        for (int i = 0; i < sides; i++)
+        {
+            float a0 = i * (MathF.Tau / sides);
+            float a1 = ((i + 1) % sides) * (MathF.Tau / sides);
+            Vector3 r0 = (u * MathF.Cos(a0) + v * MathF.Sin(a0)) * radius;
+            Vector3 r1 = (u * MathF.Cos(a1) + v * MathF.Sin(a1)) * radius;
+            Vector3 b0 = baseP + r0 * 0.85f;
+            Vector3 b1 = baseP + r1 * 0.85f;
+            Vector3 m0 = midCenter + r0;
+            Vector3 m1 = midCenter + r1;
+
+            Vector3 fnSide = (m1 - b0).Cross(m0 - b0).Normalized();
+            int s0 = acc.VertexCount;
+            acc.AddVertex(b0, fnSide, Colors.White, new Vector2(0f, 0f));
+            acc.AddVertex(b1, fnSide, Colors.White, new Vector2(1f, 0f));
+            acc.AddVertex(m1, fnSide, Colors.White, new Vector2(1f, 0.7f));
+            acc.AddVertex(m0, fnSide, Colors.White, new Vector2(0f, 0.7f));
+            acc.AddTriangle(s0, s0 + 2, s0 + 1);
+            acc.AddTriangle(s0, s0 + 3, s0 + 2);
+
+            Vector3 fnTip = (tipP - m0).Cross(m1 - m0).Normalized();
+            int t0 = acc.VertexCount;
+            acc.AddVertex(m0, fnTip, Colors.White, new Vector2(0f, 0.7f));
+            acc.AddVertex(m1, fnTip, Colors.White, new Vector2(1f, 0.7f));
+            acc.AddVertex(tipP, fnTip, Colors.White, new Vector2(0.5f, 1f));
+            acc.AddTriangle(t0, t0 + 2, t0 + 1);
+        }
+        _ = baseIdx;
     }
 
     private void BuildBioAnchorTethers(CellularStadiumMap map)
@@ -551,8 +594,8 @@ public sealed class IsometricStadiumRenderer
             mat.SetShaderParameter(ParamP1, p1);
             mat.SetShaderParameter(ParamP2, p2);
             mat.SetShaderParameter(ParamColorOuter, TetherAmber);
-            mat.SetShaderParameter(ParamWidth, 0.44f);
-            mat.SetShaderParameter(ParamIntensity, 1.55f);
+            mat.SetShaderParameter(ParamWidth, 0.24f);
+            mat.SetShaderParameter(ParamIntensity, 1.15f);
 
             var mi = new MeshInstance3D
             {
@@ -576,13 +619,13 @@ public sealed class IsometricStadiumRenderer
 
         // Crystal archway ring framing the Rift
         var ringAcc = new OrganicCavernBuilder.OrganicMeshAccumulator();
-        const int spikes = 10;
+        const int spikes = 12;
         for (int i = 0; i < spikes; i++)
         {
             float ang = i * (MathF.Tau / spikes);
-            Vector3 p0 = new(0f, MathF.Sin(ang) * 2.7f + 1.0f, MathF.Cos(ang) * 2.7f);
-            Vector3 p1 = new(0f, MathF.Sin(ang) * 4.3f + 1.1f, MathF.Cos(ang) * 4.3f);
-            OrganicCavernBuilder.AppendSweptTube(ringAcc, new[] { p0, p1 }, 3, 5, 0.42f, 0.42f, 0.9f, 0.9f, false, 4100 + i);
+            Vector3 p0 = new(0f, MathF.Sin(ang) * 2.5f + 1.0f, MathF.Cos(ang) * 2.5f);
+            Vector3 p1 = new(0f, MathF.Sin(ang) * 4.5f + 1.1f, MathF.Cos(ang) * 4.5f);
+            AppendCrystalPrism(ringAcc, p0, p1, 0.45f);
         }
         var archMi = new MeshInstance3D
         {

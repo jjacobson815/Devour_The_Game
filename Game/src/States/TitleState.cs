@@ -11,7 +11,7 @@ public partial class TitleState : State<GameRoot>
 {
     public override void Enter()
     {
-        Actor.Hud.Visible = false;
+        Actor.SetActiveHudVisible(false);
         Actor.Codex.HideCodex();
         Actor.TitleLobbyOverlay.ShowTitleView();
     }

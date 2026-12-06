@@ -40,6 +40,7 @@ public partial class GameRoot : Node3D
     private Camera3D _cam = null!;
     private ArenaView _arena = null!;
     private HudOverlay _hud = null!;
+    private Area1ArpgHud _area1Hud = null!;
     private AudioManager _audio = null!;
     private TitleAndLobbyOverlay _titleLobby = null!;
     private CodexOverlay _codex = null!;
@@ -52,7 +53,11 @@ public partial class GameRoot : Node3D
     private float _shakeTrauma;
     private float _camDistance = 520f; // doubled start height
     private float _zoom = 2f;          // doubled start height; mouse wheel adjusts
+    private float _area1Zoom = 1f;
     private const float MinZoom = 0.5f, MaxZoom = 4f;
+    private const float Area1BaseCamDist = 52f, Area1MinCamDist = 38f, Area1MaxCamDist = 66f;
+    private bool _captureArea1;
+    private bool _captureArea1Deck;
     private ConfirmationDialog _errorDialog = null!;
     private bool _simFaulted;
     private int _lastSavedTier = 1;
@@ -124,9 +129,11 @@ public partial class GameRoot : Node3D
 
     public bool IsTutorialDemoMode { get; private set; }
     public bool IsTutorialFrozen => IsTutorialDemoMode && _tutorialFrozen;
+    public bool IsCampaignStadium => _host?.Ruleset == ArenaRuleset.CampaignStadium;
 
     public SimHost Host => _host;
     public HudOverlay Hud => _hud;
+    public Area1ArpgHud Area1Hud => _area1Hud;
     public TitleAndLobbyOverlay TitleLobbyOverlay => _titleLobby;
     public CodexOverlay Codex => _codex;
     public StateMachine<GameRoot> Fsm => _fsm;
@@ -141,6 +148,8 @@ public partial class GameRoot : Node3D
         _smoke = System.Array.IndexOf(userArgs, "--smoke") >= 0;
         bool captureDocs = System.Array.IndexOf(userArgs, "--capture-docs") >= 0;
         bool captureTutorial = System.Array.IndexOf(userArgs, "--capture-tutorial") >= 0;
+        _captureArea1 = System.Array.IndexOf(userArgs, "--capture-area1") >= 0;
+        _captureArea1Deck = System.Array.IndexOf(userArgs, "--capture-area1-deck") >= 0;
         int previewTier = 0;
         for (int i = 0; i < userArgs.Length; i++)
         {
@@ -152,9 +161,11 @@ public partial class GameRoot : Node3D
 
         _cam = CameraNode ?? GetNode<Camera3D>("Camera3D");
         _cam.Fov = CameraFov;
-        _cam.RotationDegrees = CameraAnglesDeg; // Diablo/PoE isometric angle (-40 pitch, 45 yaw)
+        _cam.RotationDegrees = CameraAnglesDeg;
         _arena = ArenaNode ?? GetNode<ArenaView>("Arena");
         _hud = HudNode ?? GetNode<HudOverlay>("Hud");
+        _area1Hud = new Area1ArpgHud { Name = "Area1ArpgHud" };
+        AddChild(_area1Hud);
         _audio = new AudioManager { Name = "AudioManager" };
         AddChild(_audio);
 
@@ -164,7 +175,9 @@ public partial class GameRoot : Node3D
         _titleLobby.ConfigureDefaults(PlayerArchetype, RivalCount, WorldSeed, AllowRivalMovement);
         _codex.HideCodex();
 
-        StartNewRun(PlayerArchetype, RivalCount, WorldSeed, false, AllowRivalMovement);
+        bool legacyCli = _smoke || captureDocs || captureTutorial || previewTier > 0;
+        ArenaRuleset bootRuleset = legacyCli ? ArenaRuleset.ClassicArena : ArenaRuleset.CampaignStadium;
+        StartNewRun(PlayerArchetype, bootRuleset == ArenaRuleset.CampaignStadium ? 0 : RivalCount, WorldSeed, false, AllowRivalMovement, bootRuleset);
         BuildErrorDialog();
 
         _fsm = new StateMachine<GameRoot> { Name = "PresentationFsm" };
@@ -184,6 +197,11 @@ public partial class GameRoot : Node3D
         {
             _fsm.TransitionTo<InRunState>();
             CheckDocScreenshotMode();
+        }
+        else if (_captureArea1 || _captureArea1Deck)
+        {
+            _fsm.TransitionTo<InRunState>();
+            _ = RunArea1CaptureSuiteAsync(_captureArea1Deck);
         }
         else if (previewTier > 0)
         {
@@ -230,23 +248,43 @@ public partial class GameRoot : Node3D
         };
         _titleLobby.QuitRequested += () => GetTree().Quit(0);
         _titleLobby.BackToTitleRequested += () => _fsm.TransitionTo<TitleState>();
-        _titleLobby.LaunchRunRequested += (arch, rivalCount, seed, rivalMovement) =>
+        _titleLobby.LaunchRunRequested += (arch, rivalCount, seed, rivalMovement, ruleset) =>
         {
-            StartNewRun(arch, rivalCount, seed, _titleLobby.IsP2PMode, rivalMovement);
+            StartNewRun(arch, rivalCount, seed, _titleLobby.IsP2PMode, rivalMovement, ruleset);
             _fsm.TransitionTo<InRunState>();
         };
         _titleLobby.PlayAgainLobbyRequested += () => _fsm.TransitionTo<LobbyState>();
         _titleLobby.ReturnToTitleRequested += () => _fsm.TransitionTo<TitleState>();
+        _area1Hud.ReplayArea1Requested += () =>
+        {
+            StartNewRun(PlayerArchetype, 0, WorldSeed, false, AllowRivalMovement, ArenaRuleset.CampaignStadium);
+            SetActiveHudVisible(true);
+        };
+        _area1Hud.ReturnToTitleRequested += () => _fsm.TransitionTo<TitleState>();
+    }
+
+    public void SetActiveHudVisible(bool visible)
+    {
+        if (IsCampaignStadium)
+        {
+            _hud.Visible = false;
+            _area1Hud.Visible = visible;
+        }
+        else
+        {
+            _area1Hud.Visible = false;
+            _hud.Visible = visible;
+        }
     }
 
     /// <summary>
-    /// Initializes a fresh deterministic <see cref="SimHost"/> with the specified archetype, rival count, and seed,
-    /// rebinding <see cref="ArenaView"/> and <see cref="HudOverlay"/>.
+    /// Initializes a fresh deterministic <see cref="SimHost"/> with the specified archetype, rival count, seed, and ruleset,
+    /// rebinding <see cref="ArenaView"/>, <see cref="HudOverlay"/>, and <see cref="Area1ArpgHud"/>.
     /// </summary>
-    public void StartNewRun(Archetype archetype, int rivalCount, ulong seed, bool p2pMode = false, bool rivalMovement = true)
+    public void StartNewRun(Archetype archetype, int rivalCount, ulong seed, bool p2pMode = false, bool rivalMovement = true, ArenaRuleset ruleset = ArenaRuleset.CampaignStadium)
     {
         PlayerArchetype = archetype;
-        RivalCount = Mathf.Clamp(rivalCount, 1, 3);
+        RivalCount = (ruleset == ArenaRuleset.CampaignStadium && !p2pMode) ? 0 : Mathf.Clamp(rivalCount, 1, 3);
         WorldSeed = seed;
         LobbyP2PMode = p2pMode;
         Engine.TimeScale = 1.0;
@@ -267,13 +305,14 @@ public partial class GameRoot : Node3D
         _draftPressed = 0;
         _skillLatch = 0;
         _autoDraftDelayTicks = 0;
+        _area1Zoom = 1f;
 
-        _host = new SimHost(WorldSeed) { Mode = IntegratorMode.Pooled, AllowRivalMovement = AllowRivalMovement, TutorialLeashMode = false };
+        _host = new SimHost(WorldSeed, TierSpawner.DefaultCount, ruleset) { Mode = IntegratorMode.Pooled, AllowRivalMovement = AllowRivalMovement, TutorialLeashMode = false };
         _host.AddSingularity(PlayerArchetype, false);
         for (int i = 0; i < RivalCount; i++)
             _host.AddSingularity((Archetype)((i + 1) % 3), true);
 
-        if (_host.Singularities.Count > PlayerId)
+        if (_host.Singularities.Count > PlayerId && ruleset == ArenaRuleset.ClassicArena)
         {
             var p0 = _host.Singularities[PlayerId];
             p0.Log10Mass = ScaleTiers.FloorLog10Mass(1) + 0.1516 * ScaleTiers.DecadesPerTier;
@@ -281,7 +320,7 @@ public partial class GameRoot : Node3D
             var (pa, pi) = _host.SlotOf(PlayerId);
             p0.ToAttractor(ref pa.World.Attractors[pi]);
         }
-        if (_host.Singularities.Count > 1)
+        if (_host.Singularities.Count > 1 && ruleset == ArenaRuleset.ClassicArena)
         {
             var r0 = _host.Singularities[1];
             r0.Log10Mass = ScaleTiers.FloorLog10Mass(1) + 0.2510 * ScaleTiers.DecadesPerTier;
@@ -306,12 +345,35 @@ public partial class GameRoot : Node3D
             _titleLobby?.SetP2PStatus(0, "Single-Player Local Host");
         }
 
-        _arena.Init(_host);
-        _hud.Bind(_host, PlayerId);
-        _hud.SetTutorialDemoMode(false);
-        _hud.Camera = _cam;
+        ApplyRulesetCameraAndBind();
         _arena.Capture();
         SetPhysicsProcess(true);
+    }
+
+    private void ApplyRulesetCameraAndBind()
+    {
+        if (IsCampaignStadium)
+        {
+            _cam.RotationDegrees = new Vector3(-48f, -12f, 0f);
+            _cam.Fov = 30f;
+            _camDistance = Area1BaseCamDist;
+            _arena.Init(_host);
+            _hud.Bind(_host, PlayerId);
+            _hud.SetTutorialDemoMode(false);
+            _hud.Visible = false;
+            _area1Hud.Bind(_host, PlayerId, _cam, _arena.Area1MinimapPolylines);
+        }
+        else
+        {
+            _cam.RotationDegrees = CameraAnglesDeg;
+            _cam.Fov = CameraFov;
+            _camDistance = 520f;
+            _arena.Init(_host);
+            _area1Hud.Unbind();
+            _hud.Bind(_host, PlayerId);
+            _hud.SetTutorialDemoMode(false);
+            _hud.Camera = _cam;
+        }
     }
 
     // ------------------------------------------------------------ Onboarding docs screenshot capture
@@ -604,7 +666,7 @@ public partial class GameRoot : Node3D
     /// </summary>
     public void StartTutorialDemoRun()
     {
-        StartNewRun(PlayerArchetype, RivalCount, WorldSeed, p2pMode: false, rivalMovement: true);
+        StartNewRun(PlayerArchetype, RivalCount, WorldSeed, p2pMode: false, rivalMovement: true, ruleset: ArenaRuleset.ClassicArena);
         _host.TutorialLeashMode = true;
         IsTutorialDemoMode = true;
         _demoBrain = new RivalBrain(_host.Singularities[PlayerId], DetRng.Mix(WorldSeed, 777UL));
@@ -895,6 +957,44 @@ public partial class GameRoot : Node3D
             return;
         }
 
+        if (e is InputEventJoypadButton || (e is InputEventJoypadMotion jm && Mathf.Abs(jm.AxisValue) > 0.25f))
+            _area1Hud.SetControllerMode(true);
+        else if (e is InputEventKey || e is InputEventMouseButton)
+            _area1Hud.SetControllerMode(false);
+
+        if (IsCampaignStadium)
+        {
+            if (e.IsActionPressed("draft_1")) _draftPressed |= InputCmd.BtnDraft1;
+            else if (e.IsActionPressed("draft_2")) _draftPressed |= InputCmd.BtnDraft2;
+            else if (e.IsActionPressed("draft_3")) _draftPressed |= InputCmd.BtnDraft3;
+            else if (e is InputEventMouseButton { Pressed: true } mbA1)
+            {
+                if (mbA1.ButtonIndex == MouseButton.WheelUp || mbA1.ButtonIndex == MouseButton.WheelDown)
+                {
+                    float step = mbA1.ButtonIndex == MouseButton.WheelUp ? 0.92f : 1f / 0.92f;
+                    _area1Zoom = Mathf.Clamp(_area1Zoom * step, Area1MinCamDist / Area1BaseCamDist, Area1MaxCamDist / Area1BaseCamDist);
+                }
+                else if (mbA1.ButtonIndex == MouseButton.Left) _skillLatch |= InputCmd.BtnLash;
+                else if (mbA1.ButtonIndex == MouseButton.Right) _skillLatch |= InputCmd.BtnOffensive;
+            }
+            else if (e is InputEventKey { Pressed: true, Echo: false } kA1)
+            {
+                if (kA1.Keycode == Key.Space) _skillLatch |= InputCmd.BtnMobility;
+                else if (kA1.Keycode == Key.Q) _skillLatch |= InputCmd.BtnPrimary;
+                else if (kA1.Keycode == Key.R) _skillLatch |= InputCmd.BtnUltimate;
+                else if (kA1.Keycode == Key.Tab || kA1.Keycode == Key.C) _codex.ShowCodex();
+                else if (kA1.Keycode == Key.F7) DraftSlowMoInSinglePlayer = !DraftSlowMoInSinglePlayer;
+                else if (kA1.Keycode == Key.F8) _hud.AutoDraftEnabled = !_hud.AutoDraftEnabled;
+            }
+            else if (e is InputEventJoypadButton { Pressed: true } jb)
+            {
+                if (jb.ButtonIndex == JoyButton.RightShoulder) _skillLatch |= InputCmd.BtnMobility;
+                else if (jb.ButtonIndex == JoyButton.LeftShoulder) _skillLatch |= InputCmd.BtnPrimary;
+                else if (jb.ButtonIndex == JoyButton.Y) _skillLatch |= InputCmd.BtnUltimate;
+            }
+            return;
+        }
+
         if (e.IsActionPressed("draft_1")) _draftPressed |= InputCmd.BtnDraft1;
         else if (e.IsActionPressed("draft_2")) _draftPressed |= InputCmd.BtnDraft2;
         else if (e.IsActionPressed("draft_3")) _draftPressed |= InputCmd.BtnDraft3;
@@ -1053,6 +1153,8 @@ public partial class GameRoot : Node3D
 
             if (!_smoke && (_host.Outcome != MatchOutcome.Ongoing || !s.Alive))
             {
+                if (IsCampaignStadium && _host.Outcome == MatchOutcome.VictoryAreaCleared && s.Alive)
+                    return;
                 _fsm.TransitionTo<MatchSummaryState>();
             }
         }
@@ -1071,9 +1173,26 @@ public partial class GameRoot : Node3D
         var focus = _arena.GetFocus(PlayerId, alpha, out int tier);
         _arena.Refresh(tier, alpha, dt);
 
-        // Camera zoom follows the normalized singularity radius [1,10] along the isometric view vector.
         var s = _host.Singularities[PlayerId];
         Engine.TimeScale = (!IsTutorialDemoMode && !LobbyP2PMode && !_smoke && DraftSlowMoInSinglePlayer && s.DraftOpen) ? 0.25 : 1.0;
+
+        if (IsCampaignStadium)
+        {
+            float targetA1Dist = Mathf.Clamp(Area1BaseCamDist * _area1Zoom, Area1MinCamDist, Area1MaxCamDist);
+            _camDistance = Mathf.Lerp(_camDistance, targetA1Dist, 1f - Mathf.Exp(-6f * dt));
+            _shakeTrauma = Mathf.Max(0f, _shakeTrauma - dt * 2.0f);
+            Vector3 a1Shake = Vector3.Zero;
+            if (_shakeTrauma > 0.001f)
+            {
+                float t = (float)(Time.GetTicksMsec() * 0.045);
+                float amp = _shakeTrauma * _shakeTrauma * 0.65f;
+                a1Shake = _cam.GlobalBasis.X * (Mathf.Sin(t * 2.3f) * amp) + _cam.GlobalBasis.Y * (Mathf.Cos(t * 3.1f) * amp);
+            }
+            _cam.GlobalPosition = focus + _cam.GlobalBasis.Z * _camDistance + a1Shake;
+            return;
+        }
+
+        // Camera zoom follows the normalized singularity radius [1,10] along the isometric view vector.
         float targetDist = (220f + 42f * s.Stats.Radius) * _zoom;
         _camDistance = Mathf.Lerp(_camDistance, targetDist, 1f - Mathf.Exp(-3f * (float)delta));
         _shakeTrauma = Mathf.Max(0f, _shakeTrauma - (float)delta * 1.8f);
@@ -1222,10 +1341,7 @@ public partial class GameRoot : Node3D
         _host = SessionSerializer.Restore(data);
         _simFaulted = false;
         _lastSavedTier = _host.Singularities.Count > PlayerId ? _host.Singularities[PlayerId].TierIndex : 1;
-        _arena.Init(_host);
-        _hud.Bind(_host, PlayerId);
-        _hud.SetTutorialDemoMode(false);
-        _hud.Camera = _cam;
+        ApplyRulesetCameraAndBind();
         _arena.Capture();
         SetPhysicsProcess(true);
         return true;
@@ -1241,6 +1357,11 @@ public partial class GameRoot : Node3D
             cmd.Aim = cmd.Move;
             cmd.Buttons = (ushort)(InputCmd.BtnPrimary | (_host.Tick % 90 == 0 ? InputCmd.BtnMobility : 0) | _draftPressed | InputCmd.BtnDraft1);
             return cmd;
+        }
+
+        if (IsCampaignStadium)
+        {
+            return BuildCampaignInput();
         }
 
         var s = _host.Singularities[PlayerId];
@@ -1350,9 +1471,159 @@ public partial class GameRoot : Node3D
         if (Mathf.Abs(dir.Y) < 1e-4f) { worldXz = Vector2.Zero; return false; }
         float t = -from.Y / dir.Y;
         if (t < 0f) { worldXz = Vector2.Zero; return false; }
-        var hit = from + dir * t;
+        Vector3 hit = from + dir * t;
         worldXz = new Vector2(hit.X, hit.Z);
         return true;
+    }
+
+    private InputCmd BuildCampaignInput()
+    {
+        var cmd = new InputCmd { Tick = _host.Tick, PlayerId = PlayerId };
+        float camYawRad = Mathf.DegToRad(_cam.RotationDegrees.Y);
+
+        Vector2 joyMove = Input.GetVector("move_left", "move_right", "move_up", "move_down");
+        float kx = (Input.IsKeyPressed(Key.D) ? 1f : 0f) - (Input.IsKeyPressed(Key.A) ? 1f : 0f);
+        float ky = (Input.IsKeyPressed(Key.S) ? 1f : 0f) - (Input.IsKeyPressed(Key.W) ? 1f : 0f);
+        Vector2 keyMove = new(kx, ky);
+        if (keyMove.LengthSquared() > 1f) keyMove = keyMove.Normalized();
+        Vector2 rawMove = joyMove.LengthSquared() > 0.04f ? joyMove : keyMove;
+        Vector2 mv = rawMove.Rotated(-camYawRad);
+        cmd.Move = new System.Numerics.Vector2(mv.X, mv.Y);
+
+        Vector2 stick = Input.GetVector("aim_left", "aim_right", "aim_up", "aim_down");
+        Vector2 aim;
+        if (stick.LengthSquared() >= 0.09f)
+        {
+            aim = stick.Rotated(-camYawRad);
+        }
+        else if (TryGetMouseWorldPos(out var hitMeters))
+        {
+            var (arena, idx) = _host.SlotOf(PlayerId);
+            var p = arena.World.Attractors[idx].Position;
+            aim = new Vector2(hitMeters.X * 10f - p.X, hitMeters.Y * 10f - p.Y);
+        }
+        else
+        {
+            aim = mv;
+        }
+        if (aim.LengthSquared() < 1e-4f) aim = Vector2.Right;
+        cmd.Aim = new System.Numerics.Vector2(aim.X, aim.Y);
+
+        ushort b = (ushort)(_draftPressed | _skillLatch);
+        _skillLatch = 0;
+        if (Input.IsMouseButtonPressed(MouseButton.Left) || Input.GetJoyAxis(0, JoyAxis.TriggerRight) > 0.5f)
+            b |= InputCmd.BtnLash;
+        if (Input.IsMouseButtonPressed(MouseButton.Right) || Input.GetJoyAxis(0, JoyAxis.TriggerLeft) > 0.5f)
+            b |= InputCmd.BtnOffensive;
+        if (Input.IsKeyPressed(Key.Space) || Input.IsJoyButtonPressed(0, JoyButton.RightShoulder))
+            b |= InputCmd.BtnMobility;
+        if (Input.IsKeyPressed(Key.Q) || Input.IsJoyButtonPressed(0, JoyButton.LeftShoulder))
+            b |= InputCmd.BtnPrimary;
+        if (Input.IsKeyPressed(Key.R) || Input.IsJoyButtonPressed(0, JoyButton.Y))
+            b |= InputCmd.BtnUltimate;
+
+        cmd.Buttons = b;
+        return cmd;
+    }
+
+    private async Task RunArea1CaptureSuiteAsync(bool deckMode)
+    {
+        string gameDir = ProjectSettings.GlobalizePath("res://");
+        string outDir = Path.GetFullPath(Path.Combine(gameDir, "..", ".agents", "artifacts", "area1_captures"));
+        Directory.CreateDirectory(outDir);
+
+        DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+        Vector2I targetRes = deckMode ? new Vector2I(1280, 800) : new Vector2I(1920, 1080);
+        DisplayServer.WindowSetSize(targetRes);
+        GetWindow().ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
+        await WaitFramesAsync(6);
+
+        var arena = _host.GetArena(ScaleTiers.MinTier);
+        var player = _host.Singularities[PlayerId];
+
+        if (deckMode)
+        {
+            _area1Hud.SetControllerMode(true);
+            BreakAllBioAnchorsAndOpenSanctum(arena);
+            player.Log10Mass = ScaleTiers.FloorLog10Mass(1) + 0.72 * ScaleTiers.DecadesPerTier;
+            player.SocketCore(0);
+            player.SocketCore(3);
+            player.RecomputeMods();
+            player.RecomputeStats();
+            _host.Place(PlayerId, 1, new System.Numerics.Vector2(358f, 18f));
+            TriggerDebugDraftIfAvailable();
+            _arena.Capture();
+            await WaitPhysicsTicksAsync(4);
+            await WaitFramesAsync(6);
+            await CaptureViewportPngAsync(Path.Combine(outDir, "area1_deck_draft_1280x800.png"));
+            GetTree().Quit(0);
+            return;
+        }
+
+        // 1. Spawn Basin (1920x1080)
+        await WaitFramesAsync(10);
+        await CaptureViewportPngAsync(Path.Combine(outDir, "area1_spawn_1080p.png"));
+
+        // 2. Midfield Anchor Combat (1920x1080)
+        player.Log10Mass = ScaleTiers.FloorLog10Mass(1) + 0.42 * ScaleTiers.DecadesPerTier;
+        player.SurgeTicks = 60;
+        player.RecomputeStats();
+        _host.Place(PlayerId, 1, new System.Numerics.Vector2(168f, -14f));
+        _arena.Capture();
+        _host.SubmitInput(new InputCmd
+        {
+            Tick = _host.Tick,
+            PlayerId = PlayerId,
+            Move = new System.Numerics.Vector2(0.8f, 0.2f),
+            Aim = new System.Numerics.Vector2(1f, 0.2f),
+            Buttons = InputCmd.BtnLash,
+        });
+        _host.Step();
+        await WaitPhysicsTicksAsync(6);
+        await WaitFramesAsync(6);
+        await CaptureViewportPngAsync(Path.Combine(outDir, "area1_midfield_combat_1080p.png"));
+
+        // 3. Boss & East Rift (1920x1080)
+        BreakAllBioAnchorsAndOpenSanctum(arena);
+        player.Log10Mass = ScaleTiers.FloorLog10Mass(1) + 0.78 * ScaleTiers.DecadesPerTier;
+        player.RecomputeStats();
+        _host.Place(PlayerId, 1, new System.Numerics.Vector2(358f, 16f));
+        _arena.Capture();
+        _host.SubmitInput(new InputCmd
+        {
+            Tick = _host.Tick,
+            PlayerId = PlayerId,
+            Move = new System.Numerics.Vector2(0.8f, -0.1f),
+            Aim = new System.Numerics.Vector2(1f, -0.15f),
+            Buttons = InputCmd.BtnLash,
+        });
+        _host.Step();
+        await WaitPhysicsTicksAsync(6);
+        await WaitFramesAsync(6);
+        await CaptureViewportPngAsync(Path.Combine(outDir, "area1_boss_rift_1080p.png"));
+
+        GetTree().Quit(0);
+    }
+
+    private static void BreakAllBioAnchorsAndOpenSanctum(Arena arena)
+    {
+        var map = arena.StadiumMap;
+        if (map == null) return;
+        for (int i = 0; i < arena.World.BodyCount; i++)
+        {
+            if (arena.World.Bodies[i].VisualType == BioVisual.BioticGenerator)
+                arena.World.Bodies[i].Alive = 0;
+        }
+        arena.Step();
+        for (int i = 0; i < arena.World.BodyCount; i++)
+        {
+            if (arena.World.Bodies[i].VisualType == BioVisual.MitoticLeviathan)
+            {
+                arena.World.Bodies[i].Strain = 0.22f;
+                arena.World.Bodies[i].ArmorPlates = 4;
+                break;
+            }
+        }
     }
 
     /// <summary>Projects the mouse onto the XZ gameplay plane and returns the direction from the player.</summary>
