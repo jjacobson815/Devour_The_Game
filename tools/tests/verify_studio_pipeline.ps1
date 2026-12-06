@@ -77,6 +77,13 @@ function Test-SyncAccretionHq {
     }
 }
 
+function Test-WorkflowSyntax {
+    $pyTest = Join-Path $RepoRoot 'tools\tests\test_workflow_syntax.py'
+    Assert-True (Test-Path $pyTest) "Missing tools/tests/test_workflow_syntax.py"
+    & python $pyTest
+    Assert-True ($LASTEXITCODE -eq 0) "test_workflow_syntax.py failed with exit code $LASTEXITCODE"
+}
+
 if ($Check -eq 'Rules' -or $Check -eq 'All') { Test-RuleHygiene }
 if ($Check -eq 'Sync' -or $Check -eq 'All') { Test-SyncAccretionHq }
-if ($Check -eq 'Workflow' -or $Check -eq 'All') { throw "Workflow check not yet implemented" }
+if ($Check -eq 'Workflow' -or $Check -eq 'All') { Test-WorkflowSyntax }
