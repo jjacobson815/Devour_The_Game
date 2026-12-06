@@ -128,7 +128,11 @@ flagged = [
 
 phase("Isolated Worktree Fixes")
 fix_results = []
-audit_only = bool((args or {}).get("audit_only", False)) if "args" in dir() else False
+try:
+    _wf_args = args
+except NameError:
+    _wf_args = None
+audit_only = bool((_wf_args or {}).get("audit_only", False))
 if not flagged:
     log("No High/Medium findings; skipping isolated worktree fixes.")
 elif dirty_tracked or audit_only:

@@ -37,11 +37,14 @@ function Test-SyncAccretionHq {
     Assert-True (Test-Path $configPath) "Missing repomix.config.json"
     Assert-True (Test-Path $syncScript) "Missing tools/sync_accretion_hq.ps1"
 
+    $prevHqEnv = $env:ACCRETION_HQ_DIR
     $tempHq = Join-Path $env:TEMP ("accretion_hq_test_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
     try {
         $env:ACCRETION_HQ_DIR = $tempHq
-        & powershell -ExecutionPolicy Bypass -File $syncScript -TargetRoot $tempHq
+        $syncOut1 = (& powershell -ExecutionPolicy Bypass -File $syncScript 2>&1 | Out-String)
         Assert-True ($LASTEXITCODE -eq 0) "sync_accretion_hq.ps1 failed with exit code $LASTEXITCODE"
+        Assert-True ($syncOut1 -match [regex]::Escape($tempHq)) "sync_accretion_hq.ps1 did not resolve via ACCRETION_HQ_DIR ($tempHq)"
+        Assert-True ($syncOut1 -match '0 Flow target\(s\) synced \(fallback active\)') "sync_accretion_hq.ps1 missing empty Flow target fallback message"
 
         $bundlePath = Join-Path $tempHq '01_Codebase\repomix-accretion-core-and-game.md'
         Assert-True (Test-Path $bundlePath) "Missing synced repomix bundle at $bundlePath"
@@ -62,17 +65,19 @@ function Test-SyncAccretionHq {
         Assert-True (Test-Path $targetsLocal) "Missing local .agents/artifacts/area1_targets/"
 
         $hqTargetsDir = Join-Path $tempHq '04_Flow_Targets'
-        $dummyTarget = Join-Path $hqTargetsDir 'flow_isometric_field_target.png'
+        $dummyTarget = Join-Path $hqTargetsDir 'flow_pipeline_verify_dummy.png'
         [System.IO.File]::WriteAllBytes($dummyTarget, [byte[]](0x89, 0x50, 0x4E, 0x47))
-        & powershell -ExecutionPolicy Bypass -File $syncScript -TargetRoot $tempHq -SkipRepomix
+        $syncOut2 = (& powershell -ExecutionPolicy Bypass -File $syncScript -TargetRoot $tempHq -SkipRepomix 2>&1 | Out-String)
         Assert-True ($LASTEXITCODE -eq 0) "sync_accretion_hq.ps1 -SkipRepomix failed"
-        $localCopied = Join-Path $targetsLocal 'flow_isometric_field_target.png'
+        Assert-True ($syncOut2 -match '1 Flow target\(s\) synced') "sync_accretion_hq.ps1 did not report synced Flow target"
+        $localCopied = Join-Path $targetsLocal 'flow_pipeline_verify_dummy.png'
         Assert-True (Test-Path $localCopied) "Flow target did not sync back to .agents/artifacts/area1_targets/"
         Remove-Item $localCopied -Force
         Write-Host "SYNC OK (bundle=$bundleLen bytes)"
     }
     finally {
-        Remove-Item Env:ACCRETION_HQ_DIR -ErrorAction SilentlyContinue
+        if ($null -eq $prevHqEnv) { Remove-Item Env:ACCRETION_HQ_DIR -ErrorAction SilentlyContinue }
+        else { $env:ACCRETION_HQ_DIR = $prevHqEnv }
         if (Test-Path $tempHq) { Remove-Item $tempHq -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
