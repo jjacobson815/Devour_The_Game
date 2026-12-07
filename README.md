@@ -1,6 +1,24 @@
-# Accretion (Devour the Game)
+# Accretion (`Devour_The_Game`)
 
-You play a singularity that devours matter across five scale tiers. Built with **Godot 4 (.NET / C#)**. The deterministic simulation lives in `Accretion.Core`.
+[![Engine: Godot 4 (.NET / C#)](https://img.shields.io/badge/Godot_4-.NET_%2F_C%23-478CBF?logo=godotengine&logoColor=white)](#requirements)
+[![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)](#requirements)
+[![Architecture: Deterministic Core](https://img.shields.io/badge/Architecture-Deterministic_Core-2ea44f)](#engineering-highlights)
+
+You play a singularity that devours matter across five scale tiers—from sub-atomic/cellular arenas up to cosmic scale. Built with **Godot 4 (.NET / C#)**, featuring an engine-agnostic deterministic simulation core (`Accretion.Core`), a chunked SDF isometric stadium renderer, and automated headless smoke + visual regression capture pipelines.
+
+| Midfield Combat (1080p) | Boss Rift Encounter | Non-Blocking Mutation Draft |
+| :---: | :---: | :---: |
+| ![Midfield Combat](docs/screenshots/area1-midfield-combat.jpg) | ![Boss Rift](docs/screenshots/area1-boss-rift.jpg) | ![Mutation Draft](docs/screenshots/area1-mutation-draft.jpg) |
+
+---
+
+## Engineering Highlights
+
+- **Decoupled Deterministic Core (`Game/Accretion.Core/`):** Pure C#/.NET 8 simulation separating physics, RPG scaling, progression tiers, save state, and networking boundaries from Godot scene/rendering presentation (`Game/src/`), enabling fast standalone `dotnet test` execution without launching the engine.
+- **Chunked SDF Isometric Renderer:** Custom `4×2` welded signed-distance-field (SDF) isometric stadium rendering with pooled entity/creature rigs and responsive ARPG HUD controls supporting both mouse/keyboard and gamepad parity (desktop 1080p & 1280×800 Steam Deck layouts).
+- **Automated Verification & Visual Capture Pipeline:** Headless 600-tick scripted gameplay smoke test (`--headless -- --smoke`) paired with deterministic screenshot capture commands (`--capture-area1`, `--capture-area1-deck`, `--capture-docs`) for regression validation.
+
+---
 
 ## Requirements
 
@@ -76,13 +94,14 @@ dotnet test Game\Accretion.Tests\Accretion.Tests.csproj -c Release
 
 ## Project layout
 
-```
+```text
 Game/
   project.godot          Godot project (main scene: scenes/Main.tscn)
   Accretion.Game.csproj  Godot C# game assembly
-  src/                   Godot-side code: GameRoot, ArenaView, HudOverlay, ...
-  Accretion.Core/        Engine-agnostic sim: Physics, Rpg, Scale, Sim, Net, Save
-  Accretion.Tests/       Unit tests for the core sim
+  src/                   Godot-side presentation: GameRoot, Area1 SDF renderer, HUD, ...
+  Accretion.Core/        Engine-agnostic deterministic sim: Physics, Rpg, Scale, Sim, Net, Save
+  Accretion.Tests/       Unit tests for the deterministic core sim
   scenes/  shaders/
+docs/screenshots/        Verified gameplay captures
 vault/                   Design docs (Obsidian vault): pitch, GDD, architecture, milestones
 ```
