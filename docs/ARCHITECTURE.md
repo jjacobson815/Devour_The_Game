@@ -56,7 +56,8 @@ The controller's `[Export]` node paths (`Camera`, `ForegroundFrame`, `CavernAren
 5. `BeautyLookDev.ApplyLookDev(...)`, which replaces the clay materials with iridescent tissue straight away.
 6. `Singularity.Init()`, `Microbes.Init()`, `CombatFeedback.Init(camera, microbes)`, `ArpgHud.Init(cavern polylines)`.
 7. Branch on the CLI:
-   - `--capture-pass1|2|3|interactive`: run the scripted capture sequence, then quit.
+   - `--capture-pass1|2|3|interactive`: run the scripted capture sequence, then quit. Pass 1 calls
+     `ApplyClayMode(false, useLookDev: false)` so its macro-lit frame bypasses the look-dev overrides.
    - `--playtest`: add a `BeautyPlaytestDriver` child, then continue as interactive.
    - Otherwise: interactive mode. Fit the window inside the usable screen rect and force a visible arrow cursor.
 

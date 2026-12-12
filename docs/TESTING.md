@@ -89,5 +89,4 @@ while it runs: real keyboard and mouse input mixes with the injected events.
 python -c "import glob,os,numpy as n;from PIL import Image as I;[print(os.path.basename(b),round(float(n.abs(n.asarray(I.open(b).convert('RGB'),'i2')-n.asarray(I.open(os.path.join('.agents/artifacts/beauty_corner',os.path.basename(b))).convert('RGB'),'i2')).mean()),2)) for b in sorted(glob.glob('.agents/artifacts/beauty_corner/baseline_2026-12-02/*.png'))]"
 ```
 
-Expect a mean absolute difference of about 6/255 from animation phase and GPU timing. Anything well above that is a real change
-(see finding F-01 about `pass1_macro_lit`).
+Expect a mean absolute difference of about 6/255 from animation phase and GPU timing. Anything well above that is a real change. Before the F-01 fix, `pass1_macro_lit` was at 74.8 because look-dev materials leaked into Pass 1. It is now about 9.

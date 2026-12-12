@@ -831,10 +831,15 @@ public partial class BeautyCornerController : Node3D
         }
     }
 
-    private void ApplyClayMode(bool clay)
+    /// <param name="clay">Greyscale clay audit materials when true.</param>
+    /// <param name="useLookDev">
+    /// When false (Pass 1 macro audit only), bypass <see cref="BeautyLookDev"/> so the cavern and background walls
+    /// fall back to their own macro-lit vertex-colour materials instead of the Pass 2 iridescent overrides.
+    /// </param>
+    private void ApplyClayMode(bool clay, bool useLookDev = true)
     {
         _clayMode = clay;
-        if (_lookDev != null)
+        if (_lookDev != null && useLookDev)
         {
             _lookDev.SetClayOverride(clay, _cavernBuilder, _depthStack);
         }
@@ -911,8 +916,9 @@ public partial class BeautyCornerController : Node3D
             await WaitFramesAsync(3);
             await CaptureViewportPngAsync(Path.Combine(outDir, "pass1_clay.png"));
 
-            // Capture Pass 1 macro lit with foreground tint + deep blue-teal mist & god-rays
-            ApplyClayMode(false);
+            // Capture Pass 1 macro lit with foreground tint + deep blue-teal mist & god-rays.
+            // Bypass look-dev: Pass 1 audits form + light only, before Pass 2 iridescent materials.
+            ApplyClayMode(false, useLookDev: false);
             await WaitFramesAsync(3);
             await CaptureViewportPngAsync(Path.Combine(outDir, "pass1_macro_lit.png"));
         }

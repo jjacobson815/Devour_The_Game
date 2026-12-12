@@ -57,8 +57,10 @@ diagonal speed. I fixed it to 4.5 s, and every run since has passed.
 
 ## 4. Verification
 Visual and playtest results, screenshots and 10 findings (F-01 … F-10) are in `docs/PLAYTEST_REPORT_2026-12-11.md`.
-The highest-priority item is F-01: `--capture-pass1` "macro lit" now renders the Pass 2 look-dev materials.
+F-01 (`--capture-pass1` "macro lit" rendered the Pass 2 look-dev materials) was **fixed in a follow-up commit**.
+`ApplyClayMode` gained a `useLookDev` parameter, and Pass 1 bypasses `BeautyLookDev`. The baseline diff went from 74.8 to 9.1,
+`run-playtests.ps1` passes all gates again, and the playtest is still 48/48.
 
 ## 5. Not done
 - The original repo's 4-gate suite (xUnit, `--smoke`) doesn't apply. Those projects were removed from this branch.
-- No findings were fixed. They are recorded for follow-up.
+- Findings F-02 … F-10 are recorded for follow-up and not fixed.
