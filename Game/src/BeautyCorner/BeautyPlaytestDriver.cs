@@ -52,6 +52,12 @@ public partial class BeautyPlaytestDriver : Node
     private int _respawns;
     private readonly bool[] _wasAlive = new bool[BeautyMicrobeRig.TotalMicrobeCount];
 
+    // Damage-number layout monitor (F-07): sampled every frame, reset per scenario.
+    private int _popupMaxOnScreen;
+    private int _popupOverlapFrames;
+    private int _popupBarOverlapFrames;
+    private string _popupOverlapExample = "";
+
     public static bool IsRequested()
     {
         foreach (string a in OS.GetCmdlineUserArgs()) if (a == "--playtest") return true;
@@ -146,6 +152,7 @@ public partial class BeautyPlaytestDriver : Node
         // Re-assert held keys as echo events so a focus-out key release cannot silently cancel a hold.
         foreach (Key k in _heldKeys) KeyEvent(k, true, echo: true);
         TrackKillsAndRespawns();
+        MonitorPopupLayout();
         return dt;
     }
 
@@ -162,8 +169,61 @@ public partial class BeautyPlaytestDriver : Node
         }
     }
 
+    private void MonitorPopupLayout()
+    {
+        var fb = C.CombatFeedback;
+        if (fb == null || !C.IsInteractivePlay) return;
+        int n = fb.CombatTextPoolCount;
+        var rects = new Rect2[n];
+        var texts = new string[n];
+        var vis = new bool[n];
+        int onScreen = 0;
+        for (int i = 0; i < n; i++)
+        {
+            if (fb.TryGetPopupDebug(i, out texts[i], out Rect2 r, out float a) && a > 0.25f)
+            {
+                rects[i] = r.Grow(-5.0f); // strip layout padding + 1 px tolerance → glyph bounds
+                vis[i] = true;
+                onScreen++;
+            }
+        }
+        _popupMaxOnScreen = Math.Max(_popupMaxOnScreen, onScreen);
+        bool overlap = false, barOverlap = false;
+        for (int i = 0; i < n; i++)
+        {
+            if (!vis[i]) continue;
+            for (int j = i + 1; j < n; j++)
+                if (vis[j] && rects[i].Intersects(rects[j]))
+                {
+                    overlap = true;
+                    if (_popupOverlapExample.Length == 0) _popupOverlapExample = $"'{texts[i]}' vs '{texts[j]}'";
+                }
+            for (int m = 0; m < BeautyMicrobeRig.TotalMicrobeCount; m++)
+                if (fb.TryGetBarRect(m, out Rect2 bar) && rects[i].Intersects(bar.Grow(-1.0f)))
+                {
+                    barOverlap = true;
+                    if (_popupOverlapExample.Length == 0) _popupOverlapExample = $"'{texts[i]}' over HP bar {m}";
+                }
+        }
+        if (overlap) _popupOverlapFrames++;
+        if (barOverlap) _popupBarOverlapFrames++;
+    }
+
+    private void ResetPopupMonitor()
+    {
+        _popupMaxOnScreen = 0; _popupOverlapFrames = 0; _popupBarOverlapFrames = 0; _popupOverlapExample = "";
+    }
+
+    private void ExpectCleanPopupLayout(int minSimultaneous)
+    {
+        Expect("several damage numbers on screen at once", _popupMaxOnScreen >= minSimultaneous, $"max simultaneous={_popupMaxOnScreen} (need ≥{minSimultaneous})");
+        Expect("damage numbers never overlap each other", _popupOverlapFrames == 0, $"overlap frames={_popupOverlapFrames} {_popupOverlapExample}");
+        Expect("damage numbers never cover an HP bar", _popupBarOverlapFrames == 0, $"bar-overlap frames={_popupBarOverlapFrames} {_popupOverlapExample}");
+    }
+
     private void Begin(string id, string title)
     {
+        ResetPopupMonitor();
         _current = new ScenarioResult { Id = id, Title = title };
         _results.Add(_current);
         GD.Print($"[Playtest] >>> {id}: {title}");
@@ -180,7 +240,14 @@ public partial class BeautyPlaytestDriver : Node
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
         using Image img = GetViewport().GetTexture().GetImage();
         string path = Path.Combine(_outDir, file);
-        img.SavePng(path);
+        Error err = img.SavePng(path);
+        for (int attempt = 1; err != Error.Ok && attempt <= 3; attempt++)
+        {
+            // Transient Windows file locks (indexer/AV/preview) can reject a write; retry before failing.
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            err = img.SavePng(path);
+        }
+        if (err != Error.Ok) Expect($"screenshot {file} saved", false, $"SavePng error {err}");
         _current!.Screenshot = file;
         _current.State = StateLine();
         GD.Print($"[Playtest]     shot {file} ({img.GetWidth()}x{img.GetHeight()})");
@@ -387,6 +454,12 @@ public partial class BeautyPlaytestDriver : Node
         Expect("slot 1 on cooldown", C.GetAbilityCooldown(0) > 0.2f, $"cd0={C.GetAbilityCooldown(0):0.00}");
         Expect("target took damage", hp1 < hp0 - 0.1f || !C.Microbes.IsMicrobeAlive(idx), $"hp {hp0:0.00} → {hp1:0.00}");
         Expect("mana spent", C.PlayerMana < mana0, $"mana {mana0:0.000} → {C.PlayerMana:0.000}");
+        bool killedNow = !C.Microbes.IsMicrobeAlive(idx);
+        string expected = BeautyCombatFeedback.DamageText(Mathf.Min(0.18f, hp0), crit: false, killed: killedNow);
+        bool found = false; string seen = "";
+        for (int i = 0; i < C.CombatFeedback!.CombatTextPoolCount; i++)
+            if (C.CombatFeedback.TryGetPopupDebug(i, out string t, out _, out _)) { seen += $"'{t}' "; if (t == expected) found = true; }
+        Expect("damage number shows the real HP removed", found, $"expected '{expected}' (0.18 × {BeautyCombatFeedback.DisplayMaxHp:0}); on screen: {seen}");
         await Frames(4);
         await Shot("05_click_attack.png");
     }
@@ -407,6 +480,8 @@ public partial class BeautyPlaytestDriver : Node
             await TapKey(keys[i]);
             if (C.GetAbilityCooldown(i) > 0.0f) onCd++;
         }
+        await Seconds(0.6f);
+        ExpectCleanPopupLayout(3);
         Expect("all 5 abilities fired", onCd == 5, $"slots on cooldown={onCd}/5 (mana before {mana0:0.00}, total cost {expectedCost:0.00})");
         Expect("Bio-Siphon (R) heals player", C.PlayerHp >= Mathf.Min(1.0f, hp0 + 0.1f) - 0.001f, $"hp {hp0:0.00} → {C.PlayerHp:0.00}");
         await Frames(6);
@@ -498,6 +573,7 @@ public partial class BeautyPlaytestDriver : Node
         }
         _heldKeys.Remove(path[seg]); KeyEvent(path[seg], false);
         Expect("microbes consumed", _kills - kills0 >= 2, $"kills={_kills - kills0}");
+        ExpectCleanPopupLayout(3);
         Expect("consumed microbes respawn (2.2 s timer)", _respawns - resp0 >= 1, $"respawns={_respawns - resp0}");
         await Seconds(2.5f);
         Expect("population recovers to 8", CountAlive() == 8, $"alive={CountAlive()}");

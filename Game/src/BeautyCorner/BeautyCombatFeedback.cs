@@ -21,6 +21,47 @@ public partial class BeautyCombatFeedback : Node3D
     private static readonly StringName ParamColorRay = new("u_color_ray");
     private static readonly StringName ParamSpin = new("u_spin");
 
+    // ---- Interactive damage numbers (playtest finding F-06) ----
+    /// <summary>Display scale: microbe HP fractions are shown as points out of this maximum (0.18 → "-540").</summary>
+    public const float DisplayMaxHp = 3000.0f;
+    private const int DamageStep = 10;
+    private const int DamageTableSize = (int)(DisplayMaxHp / DamageStep) + 1; // 0..3000 step 10
+    private const int InteractiveFontSize = 24;
+    private const float CritPopScale = 1.22f;
+    private const float LabelPadding = 4.0f;
+    private const float MinLabelTopY = 64.0f; // keep clear of the top-centre Target Health frame
+
+    // One-time pre-formatted tables so a hit never allocates a string.
+    private static readonly string[] DamageStrings = BuildDamageTable("-{0:N0}");
+    private static readonly string[] CritStrings = BuildDamageTable("-{0:N0}!");
+    private static readonly string[] KillStrings = BuildDamageTable("-{0:N0} CONSUMED");
+
+    private static readonly StringName ThemeFontSize = new("font_size");
+    private static readonly StringName ThemeFontColor = new("font_color");
+
+    private static readonly Color DamageColor = new(1.00f, 0.62f, 0.38f);
+    private static readonly Color CritColor = new(1.00f, 0.84f, 0.22f);
+    private static readonly Color KillColor = new(0.62f, 1.00f, 0.86f);
+
+    private static string[] BuildDamageTable(string format)
+    {
+        var table = new string[DamageTableSize];
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        for (int i = 0; i < DamageTableSize; i++) table[i] = string.Format(culture, format, i * DamageStep);
+        return table;
+    }
+
+    /// <summary>Displayed damage points for an HP fraction (rounded to the nearest 10).</summary>
+    public static int DamageToDisplay(float hpFraction)
+        => Mathf.Clamp(Mathf.RoundToInt(hpFraction * DisplayMaxHp / DamageStep), 0, DamageTableSize - 1) * DamageStep;
+
+    /// <summary>The exact popup string the interactive path shows for a hit (used by the playtest).</summary>
+    public static string DamageText(float hpFraction, bool crit, bool killed)
+    {
+        int idx = DamageToDisplay(hpFraction) / DamageStep;
+        return killed ? KillStrings[idx] : (crit ? CritStrings[idx] : DamageStrings[idx]);
+    }
+
     private static readonly string[] CombatStrings =
     {
         "-540",
@@ -241,6 +282,7 @@ void fragment() {
         public float Age;
         public float Duration;
         public bool IsCrit;
+        public Color Tint;
     }
 
     private Camera3D _camera = null!;
@@ -253,9 +295,16 @@ void fragment() {
     private readonly LiveFlare[] _liveFlares = new LiveFlare[FlarePoolSize];
     private readonly LivePopup[] _livePopups = new LivePopup[CombatTextPoolSize];
     private int _flareCursor;
-    private int _popupCursor;
     private float _interactiveTime;
     private bool _initialized;
+    private bool _labelsInInteractiveStyle;
+    private int _popupSerial;
+    // Per-frame label layout scratch (screen centre + half extents), resolved for overlaps.
+    private readonly Vector2[] _popCenter = new Vector2[CombatTextPoolSize];
+    private readonly Vector2[] _popHalf = new Vector2[CombatTextPoolSize];
+    private readonly bool[] _popVisible = new bool[CombatTextPoolSize];
+    private readonly float[] _popAlpha = new float[CombatTextPoolSize];
+    private readonly int[] _popOrder = new int[CombatTextPoolSize];
 
     public void SetOverlayVisible(bool visible)
     {
@@ -327,7 +376,7 @@ void fragment() {
         for (int i = 0; i < CombatTextPoolSize; i++)
         {
             bool isCrit = CombatIsCritical[i];
-            int fontSize = isCrit ? 29 : (i == 1 || i == 4 ? 26 : 23);
+            int fontSize = ShowcaseFontSize(i);
 
             var lbl = new Label
             {
@@ -369,10 +418,37 @@ void fragment() {
 
         float t = Mathf.PosMod(timelineTime, TimelineLoopDuration);
 
+        if (_labelsInInteractiveStyle) ApplyShowcaseLabelStyle();
         UpdateHitFlashesAndFlares(t);
         UpdateOverheadBars();
         UpdateFloatingCombatText(t);
     }
+
+    private void ApplyShowcaseLabelStyle()
+    {
+        for (int i = 0; i < CombatTextPoolSize; i++)
+        {
+            Label lbl = _combatLabels[i];
+            lbl.Text = CombatStrings[i];
+            lbl.AddThemeFontSizeOverride(ThemeFontSize, ShowcaseFontSize(i));
+            lbl.AddThemeColorOverride(ThemeFontColor, CombatTextColors[i]);
+            lbl.ResetSize();
+        }
+        _labelsInInteractiveStyle = false;
+    }
+
+    private void ApplyInteractiveLabelStyle()
+    {
+        for (int i = 0; i < CombatTextPoolSize; i++)
+        {
+            Label lbl = _combatLabels[i];
+            lbl.AddThemeFontSizeOverride(ThemeFontSize, InteractiveFontSize);
+            lbl.AddThemeColorOverride(ThemeFontColor, Colors.White); // tinted per hit through Modulate
+        }
+        _labelsInInteractiveStyle = true;
+    }
+
+    private static int ShowcaseFontSize(int i) => CombatIsCritical[i] ? 29 : (i == 1 || i == 4 ? 26 : 23);
 
     public void ResetInteractiveFeedback()
     {
@@ -399,11 +475,18 @@ void fragment() {
         }
     }
 
+    /// <summary>
+    /// Spawn a hit flare and (when <paramref name="damageFraction"/> ≥ 0) a floating damage number showing the
+    /// real HP removed, scaled by <see cref="DisplayMaxHp"/>. Crits get gold styling and a larger pop; killing blows
+    /// read "-N CONSUMED". Pass a negative fraction for a flare-only accent.
+    /// </summary>
     public void TriggerInteractiveHit(
         int targetMicrobe,
         Vector3 worldHitPos,
         Vector3 popupAnchorPos,
-        int textSlotIndex,
+        float damageFraction,
+        bool isCrit,
+        bool killed,
         Color coreCol,
         Color rayCol,
         float scale = 1.25f)
@@ -424,17 +507,61 @@ void fragment() {
             RayCol = rayCol,
         };
 
-        int pIdx = textSlotIndex >= 0 && textSlotIndex < CombatTextPoolSize ? textSlotIndex : _popupCursor;
-        _popupCursor = (pIdx + 1) % CombatTextPoolSize;
+        if (damageFraction < 0.0f) return;
+        if (!_labelsInInteractiveStyle) ApplyInteractiveLabelStyle();
+
+        // F-07: reuse a free label, else the oldest one — never a fixed slot that may still be on screen.
+        int pIdx = 0;
+        float oldest = -1.0f;
+        for (int i = 0; i < CombatTextPoolSize; i++)
+        {
+            if (!_livePopups[i].Active) { pIdx = i; oldest = float.MaxValue; break; }
+            if (_livePopups[i].Age > oldest) { oldest = _livePopups[i].Age; pIdx = i; }
+        }
+
+        // Seed a small horizontal stagger so simultaneous AoE hits fan out before overlap resolution.
+        float stagger = ((_popupSerial++ % 3) - 1) * 0.38f;
+
+        Label lbl = _combatLabels[pIdx];
+        lbl.Text = DamageText(damageFraction, isCrit, killed);
+        lbl.ResetSize();
+
         _livePopups[pIdx] = new LivePopup
         {
             Active = true,
-            WorldAnchor = popupAnchorPos,
+            WorldAnchor = popupAnchorPos + new Vector3(stagger, 0.0f, 0.0f),
             Age = 0.0f,
             Duration = 1.35f,
-            IsCrit = CombatIsCritical[pIdx],
+            IsCrit = isCrit || killed,
+            Tint = killed ? KillColor : (isCrit ? CritColor : DamageColor),
         };
     }
+
+    // ---- Playtest read-only accessors ----
+    public int CombatTextPoolCount => CombatTextPoolSize;
+
+    /// <summary>Screen rect, text and alpha of an on-screen interactive popup (test-only; allocates the text string).</summary>
+    public bool TryGetPopupDebug(int index, out string text, out Rect2 rect, out float alpha)
+    {
+        text = ""; rect = default; alpha = 0.0f;
+        if ((uint)index >= CombatTextPoolSize || !_livePopups[index].Active || !_popVisible[index]) return false;
+        text = _combatLabels[index].Text;
+        rect = new Rect2(_popCenter[index] - _popHalf[index], _popHalf[index] * 2.0f);
+        alpha = _popAlpha[index];
+        return true;
+    }
+
+    /// <summary>Screen rect covered by microbe <paramref name="m"/>'s overhead HP bar + status icons, if drawn.</summary>
+    public bool TryGetBarRect(int m, out Rect2 rect)
+    {
+        rect = default;
+        if (_overlay == null || (uint)m >= BeautyMicrobeRig.TotalMicrobeCount || !_overlay.BarVisible[m]) return false;
+        rect = BarRect(_overlay.BarPositions[m]);
+        return true;
+    }
+
+    // Matches FeedbackOverlayControl._Draw: 64×7 bar (+1.5 frame) with 11 px icons 5 px above it.
+    private static Rect2 BarRect(Vector2 pos) => new(pos.X - 34.0f, pos.Y - 18.0f, 68.0f, 27.0f);
 
     public void UpdateInteractiveFeedback(float dt, int hoveredMicrobe, int lockedMicrobe)
     {
@@ -550,47 +677,119 @@ void fragment() {
         }
         _overlay.QueueRedraw();
 
-        // Update live floating combat text
+        // Update live floating combat text: 1) desired positions, 2) resolve overlaps (F-07), 3) apply.
         for (int i = 0; i < CombatTextPoolSize; i++)
         {
             ref LivePopup lp = ref _livePopups[i];
-            Label lbl = _combatLabels[i];
-            if (!lp.Active)
-            {
-                lbl.Visible = false;
-                continue;
-            }
+            _popVisible[i] = false;
+            if (!lp.Active) continue;
 
             lp.Age += dt;
             if (lp.Age >= lp.Duration)
             {
                 lp.Active = false;
-                lbl.Visible = false;
                 continue;
             }
 
             float u = lp.Age / lp.Duration;
             Vector3 worldPos = lp.WorldAnchor + new Vector3(0.0f, u * 0.72f, 0.0f);
-            if (_camera.IsPositionBehind(worldPos))
+            if (_camera.IsPositionBehind(worldPos)) continue;
+
+            float pop = lp.IsCrit
+                ? (u < 0.15f ? Mathf.Lerp(1.48f, 1.05f, u / 0.15f) : Mathf.Lerp(1.05f, 0.96f, (u - 0.15f) / 0.85f)) * CritPopScale
+                : (u < 0.12f ? Mathf.Lerp(1.22f, 1.00f, u / 0.12f) : 1.00f);
+
+            _popVisible[i] = true;
+            _popCenter[i] = _camera.UnprojectPosition(worldPos);
+            _popHalf[i] = _combatLabels[i].GetCombinedMinimumSize() * (0.5f * pop) + new Vector2(LabelPadding, LabelPadding);
+            _popAlpha[i] = Mathf.Clamp(u < 0.10f ? u / 0.10f : (u > 0.68f ? 1.0f - (u - 0.68f) / 0.32f : 1.0f), 0.0f, 1.0f);
+        }
+
+        ResolvePopupOverlaps();
+
+        for (int i = 0; i < CombatTextPoolSize; i++)
+        {
+            Label lbl = _combatLabels[i];
+            if (!_popVisible[i])
             {
                 lbl.Visible = false;
                 continue;
             }
 
-            Vector2 screenPos = _camera.UnprojectPosition(worldPos);
-            float alpha = u < 0.10f ? u / 0.10f : (u > 0.68f ? 1.0f - (u - 0.68f) / 0.32f : 1.0f);
-            float pop = lp.IsCrit
-                ? (u < 0.15f ? Mathf.Lerp(1.48f, 1.05f, u / 0.15f) : Mathf.Lerp(1.05f, 0.96f, (u - 0.15f) / 0.85f))
-                : (u < 0.12f ? Mathf.Lerp(1.22f, 1.00f, u / 0.12f) : 1.00f);
-
-            Vector2 halfSize = lbl.Size * 0.5f;
-            lbl.PivotOffset = halfSize;
-            lbl.Position = screenPos - halfSize;
+            ref LivePopup lp = ref _livePopups[i];
+            Vector2 baseHalf = lbl.Size * 0.5f;
+            float pop = (_popHalf[i].Y - LabelPadding) / Mathf.Max(lbl.GetCombinedMinimumSize().Y * 0.5f, 1.0f);
+            lbl.PivotOffset = baseHalf;
+            lbl.Position = _popCenter[i] - baseHalf;
             lbl.Scale = new Vector2(pop, pop);
-            lbl.Modulate = new Color(1.0f, 1.0f, 1.0f, Mathf.Clamp(alpha, 0.0f, 1.0f));
+            lbl.Modulate = new Color(lp.Tint.R, lp.Tint.G, lp.Tint.B, _popAlpha[i]);
             lbl.Visible = true;
         }
     }
+
+    /// <summary>
+    /// Greedy, oldest-first label placement: each popup is settled against the popups already placed (older ones,
+    /// so text people are already reading stays still) and against every drawn HP bar. It is pushed upward past each
+    /// conflict; if that would cross the top margin it searches downward from its desired spot instead.
+    /// Fixed-size arrays only (zero allocation).
+    /// </summary>
+    private void ResolvePopupOverlaps()
+    {
+        int count = 0;
+        for (int i = 0; i < CombatTextPoolSize; i++)
+        {
+            if (!_popVisible[i]) continue;
+            int k = count++;
+            while (k > 0 && _livePopups[_popOrder[k - 1]].Age < _livePopups[i].Age) { _popOrder[k] = _popOrder[k - 1]; k--; }
+            _popOrder[k] = i;
+        }
+
+        for (int n = 0; n < count; n++)
+        {
+            int i = _popOrder[n];
+            float desiredY = _popCenter[i].Y;
+            if (!TrySettle(i, n, up: true))
+            {
+                _popCenter[i].Y = desiredY;
+                TrySettle(i, n, up: false);
+            }
+        }
+    }
+
+    private bool TrySettle(int i, int placedCount, bool up)
+    {
+        const int maxSteps = 24;
+        for (int step = 0; step < maxSteps; step++)
+        {
+            bool moved = false;
+            for (int m = 0; m < BeautyMicrobeRig.TotalMicrobeCount; m++)
+            {
+                if (!_overlay.BarVisible[m]) continue;
+                Rect2 bar = BarRect(_overlay.BarPositions[m]);
+                if (Overlaps(_popCenter[i], _popHalf[i], bar.GetCenter(), bar.Size * 0.5f))
+                {
+                    _popCenter[i].Y = up ? bar.Position.Y - _popHalf[i].Y - 0.5f : bar.End.Y + _popHalf[i].Y + 0.5f;
+                    moved = true;
+                }
+            }
+            for (int n = 0; n < placedCount; n++)
+            {
+                int j = _popOrder[n];
+                if (Overlaps(_popCenter[i], _popHalf[i], _popCenter[j], _popHalf[j]))
+                {
+                    _popCenter[i].Y = up ? _popCenter[j].Y - _popHalf[j].Y - _popHalf[i].Y - 0.5f
+                                         : _popCenter[j].Y + _popHalf[j].Y + _popHalf[i].Y + 0.5f;
+                    moved = true;
+                }
+            }
+            if (up && _popCenter[i].Y - _popHalf[i].Y < MinLabelTopY) return false;
+            if (!moved) return true;
+        }
+        return false;
+    }
+
+    private static bool Overlaps(Vector2 ca, Vector2 ha, Vector2 cb, Vector2 hb)
+        => Mathf.Abs(ca.X - cb.X) < ha.X + hb.X && Mathf.Abs(ca.Y - cb.Y) < ha.Y + hb.Y;
 
     private void UpdateHitFlashesAndFlares(float t)
     {

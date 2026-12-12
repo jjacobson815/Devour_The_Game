@@ -68,6 +68,14 @@ F-02 … F-04 were **fixed in a second follow-up commit**:
   where opaque geometry covers the vortex, judged against the depth buffer.
 - Added playtest scenario 14 (vortex under the arch). Result: 14 scenarios, **51/51**. Scripted captures unchanged vs. baseline (5.1–13.7).
 
+F-06 and F-07 were **fixed in a third follow-up commit** (`BeautyCombatFeedback`, `BeautyCornerController`):
+- Interactive popups show real damage × 3000 from pre-built string tables (zero-alloc), with crit and kill styling.
+- Labels are reused free-or-oldest and placed greedily oldest first against other labels and HP bars.
+- The showcase keeps its original text and styling.
+- The playtest gained an exact-text check and a per-frame overlap monitor, and screenshot writes now retry. The first overlap
+  attempt (4 relaxation passes) still overlapped in 4 frames; the greedy placement brought that to 0.
+- Result: 58/58 (three runs), captures unchanged.
+
 ## 5. Not done
 - The original repo's 4-gate suite (xUnit, `--smoke`) doesn't apply. Those projects were removed from this branch.
-- Findings F-05 … F-10 are recorded for follow-up and not fixed.
+- Findings F-05 and F-08 … F-10 are recorded for follow-up and not fixed.

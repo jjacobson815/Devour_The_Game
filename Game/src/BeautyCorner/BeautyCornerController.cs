@@ -535,7 +535,7 @@ public partial class BeautyCornerController : Node3D
             {
                 _ambientTickTimer = 0.0f;
                 int victim = _nearestScratch[0];
-                ApplyInteractiveDamage(victim, 0.09f, pullStrength: 0.45f, textSlot: 0,
+                ApplyInteractiveDamage(victim, 0.09f, pullStrength: 0.45f, crit: false,
                     coreCol: new Color(1.0f, 0.96f, 0.78f), rayCol: new Color(1.0f, 0.64f, 0.22f), flareScale: 0.95f);
             }
 
@@ -607,7 +607,7 @@ public partial class BeautyCornerController : Node3D
                 if (primary >= 0)
                 {
                     AssignCastTether(0, primary, 0.55f, warmGold: false, intensity: 1.55f);
-                    ApplyInteractiveDamage(primary, 0.18f, pullStrength: 0.65f, textSlot: 0,
+                    ApplyInteractiveDamage(primary, 0.18f, pullStrength: 0.65f, crit: false,
                         coreCol: new Color(0.92f, 0.98f, 1.00f), rayCol: new Color(0.32f, 0.88f, 1.00f), flareScale: 1.15f);
                 }
                 break;
@@ -624,7 +624,7 @@ public partial class BeautyCornerController : Node3D
                     {
                         int m = _nearestScratch[i];
                         AssignCastTether(i, m, 0.85f, warmGold: i == 0, intensity: 1.75f);
-                        ApplyInteractiveDamage(m, 0.28f, pullStrength: 1.10f, textSlot: i == 0 ? 1 : 3,
+                        ApplyInteractiveDamage(m, 0.28f, pullStrength: 1.10f, crit: false,
                             coreCol: new Color(1.00f, 0.92f, 0.96f), rayCol: new Color(0.92f, 0.34f, 0.96f), flareScale: 1.28f);
                     }
                 }
@@ -638,7 +638,7 @@ public partial class BeautyCornerController : Node3D
                     {
                         int m = _nearestScratch[i];
                         AssignCastTether(i, m, 1.15f, warmGold: true, intensity: 1.95f);
-                        ApplyInteractiveDamage(m, 0.35f, pullStrength: 1.75f, textSlot: i == 0 ? 2 : (i % 2 == 0 ? 5 : 1),
+                        ApplyInteractiveDamage(m, 0.35f, pullStrength: 1.75f, crit: i == 0,
                             coreCol: new Color(1.00f, 0.96f, 0.78f), rayCol: new Color(1.00f, 0.62f, 0.18f), flareScale: 1.45f);
                     }
                 }
@@ -653,7 +653,7 @@ public partial class BeautyCornerController : Node3D
                     {
                         int m = _nearestScratch[i];
                         AssignCastTether(i, m, 1.05f, warmGold: false, intensity: 1.65f);
-                        ApplyInteractiveDamage(m, 0.22f, pullStrength: 0.90f, textSlot: 3,
+                        ApplyInteractiveDamage(m, 0.22f, pullStrength: 0.90f, crit: false,
                             coreCol: new Color(0.84f, 1.00f, 0.88f), rayCol: new Color(0.28f, 0.96f, 0.56f), flareScale: 1.18f);
                     }
                 }
@@ -664,13 +664,16 @@ public partial class BeautyCornerController : Node3D
                 if (primary >= 0)
                 {
                     AssignCastTether(0, primary, 1.25f, warmGold: true, intensity: 2.20f);
-                    ApplyInteractiveDamage(primary, 0.48f, pullStrength: 1.85f, textSlot: 4,
+                    ApplyInteractiveDamage(primary, 0.48f, pullStrength: 1.85f, crit: true,
                         coreCol: new Color(1.00f, 0.98f, 0.82f), rayCol: new Color(1.00f, 0.54f, 0.14f), flareScale: 1.62f);
+                    // Secondary flare accent only (no second number: F-06 shows each hit's real damage once).
                     CombatFeedback?.TriggerInteractiveHit(
                         primary,
                         Microbes.GetMicrobeAnchor(primary),
                         ComputePopupNegativeSpacePos(Microbes.GetMicrobeAnchor(primary), 0.75f),
-                        textSlotIndex: 5,
+                        damageFraction: -1.0f,
+                        isCrit: false,
+                        killed: false,
                         coreCol: new Color(1.00f, 0.96f, 0.78f),
                         rayCol: new Color(1.00f, 0.64f, 0.18f),
                         scale: 1.38f);
@@ -683,7 +686,7 @@ public partial class BeautyCornerController : Node3D
         int microbeIdx,
         float hpLoss,
         float pullStrength,
-        int textSlot,
+        bool crit,
         Color coreCol,
         Color rayCol,
         float flareScale)
@@ -692,7 +695,9 @@ public partial class BeautyCornerController : Node3D
 
         Vector3 hitPos = Microbes.GetMicrobeAnchor(microbeIdx);
         Microbes.ApplyPullImpulse(microbeIdx, _vortexPos, pullStrength);
+        float hpBefore = Microbes.GetMicrobeHpRatio(microbeIdx);
         bool killed = Microbes.DamageMicrobe(microbeIdx, hpLoss);
+        float applied = Mathf.Min(hpLoss, hpBefore); // overkill is not shown
         if (killed)
         {
             _playerHp = Mathf.Min(1.0f, _playerHp + 0.08f);
@@ -700,7 +705,7 @@ public partial class BeautyCornerController : Node3D
         }
 
         Vector3 popupPos = ComputePopupNegativeSpacePos(hitPos, 0.0f);
-        CombatFeedback?.TriggerInteractiveHit(microbeIdx, hitPos, popupPos, textSlot, coreCol, rayCol, killed ? flareScale * 1.25f : flareScale);
+        CombatFeedback?.TriggerInteractiveHit(microbeIdx, hitPos, popupPos, applied, crit, killed, coreCol, rayCol, killed ? flareScale * 1.25f : flareScale);
     }
 
     private Vector3 ComputePopupNegativeSpacePos(Vector3 victimPos, float extraY)

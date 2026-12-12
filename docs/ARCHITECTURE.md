@@ -43,7 +43,7 @@ The controller's `[Export]` node paths (`Camera`, `ForegroundFrame`, `CavernAren
 | `BeautyLookDev.cs` | 107 | plain class | Swaps clay materials for `iridescent_tissue` look-dev materials (hero + background variants). Pushes `u_vortex_pos` / `u_time` each frame. `SetClayOverride` |
 | `BeautySingularity.cs` | 449 | `Node3D` | Pitch-black horizon core, two-layer HDR plasma disc, screen-space lensing quad, up to 8 curved Bézier pull tethers (24 segments each), 180 motes, an occlusion x-ray ring (`OcclusionXray`), surge pulses |
 | `BeautyMicrobeRig.cs` | 1213 | `Node3D` | 4 articulated 8-legged mites crawling along bridge splines, 4 flagellated swimmers (nucleus, organelles, 3 whip flagella), 18 orbiting shards. Holds per-microbe HP, pull offsets and respawn timers |
-| `BeautyCombatFeedback.cs` | 734 | `Node3D` | Pool of 4 additive sunburst flare quads, custom-drawn overhead HP/status bars, pooled floating combat-text labels, target-lock brackets and hover ring |
+| `BeautyCombatFeedback.cs` | 734 | `Node3D` | Pool of 4 additive sunburst flare quads, custom-drawn overhead HP/status bars, 6 pooled floating combat-text labels (real damage from pre-built string tables, greedy oldest-first overlap resolution against labels and HP bars), target-lock brackets and hover ring |
 | `BeautyArpgHud.cs` | 1264 | `CanvasLayer` | Vector-drawn HUD: split HP/mana globe, 5-slot hotbar with cooldown sweeps, buff/XP tray, top-centre Target Health, 2 passive slots, minimap with cavern contours and enemy pips, ARPG cursor reticle, controls hint. `HitTestHotbarSlot` |
 | `BeautyPlaytestDriver.cs` | 667 | `Node` | **Test only.** Input-injecting playtest added on `--playtest`. See [TESTING.md](TESTING.md) |
 

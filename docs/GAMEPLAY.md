@@ -65,5 +65,18 @@ Pull offsets decay by `exp(-2.2·dt)`. On entering interactive mode, microbe 2 s
 - **Cursor:** glowing cyan/gold reticle that turns crimson/gold when it is over an enemy.
 - **Bottom-right:** controls hint pill (`Tab`).
 
-Floating combat text comes from a fixed table (`-540`, `-1,200`, `CRITICAL!`, `-890`, `-1,450`). It is decorative and not tied to actual
-damage (finding F-06).
+**Floating combat text (interactive play)** shows the HP actually removed (capped at what the target had left) × `DisplayMaxHp` 3000,
+rounded to 10:
+
+| Source | Shown |
+|---|---|
+| Ambient accretion tick | `-270` |
+| Gravity Lance | `-540` |
+| Bio-Siphon | `-660` per target |
+| Tidal Shear | `-840` per target |
+| Implosion Pulse | `-1,050` (primary target in gold crit style: `-1,050!`) |
+| Solar Annihilation | `-1,440!` |
+| Killing blow | `-N CONSUMED` (mint) |
+
+Crit styling is presentation only; there is no crit damage multiplier. Labels stack without overlapping each other or HP bars
+(findings F-06/F-07). The F5 showcase timeline still uses its fixed decorative table so the scripted captures stay reproducible.
