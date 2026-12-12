@@ -47,6 +47,23 @@ powershell -ExecutionPolicy Bypass -File tools/run-playtests.ps1
 | `F5` | Interactive play ⇄ auto-showcase loop |
 | `H` / `Tab` / `Esc` | Hide HUD / hide controls hint / quit |
 | `F6` / `F7` (dev) | God mode toggle / take a 25 % hit (to test the collapse loop) |
+| `F8` | Render quality: Auto → High → Fast (also `--quality=auto\|high\|fast`) |
+
+## Performance
+
+Measured with `-- --bench` on an Intel Iris Xe at 1280×720 (see `.agents/artifacts/beauty_corner/bench/`):
+
+| | GPU ms / frame | ≈ fps |
+|---|---|---|
+| Quality **High** (original pore normals, signed-off look; used for all scripted captures) | 40 | 25 |
+| Quality **Fast** (analytic pore normals) | 17 | 55 |
+
+`Auto` (the default) renders High, measures GPU time after 1.5 s, and switches to Fast if a frame costs more than 22 ms.
+Startup (`_Ready`) takes about 0.9 s; it was 5.2 s before the cavern SDF build was parallelized.
+
+```powershell
+C:\Godot\godot_console.exe --path Game res://scenes/BeautyCorner.tscn -- --bench
+```
 
 ## Documentation
 
@@ -68,7 +85,7 @@ Game/
   Accretion.Game.csproj       Godot.NET.Sdk/4.7.2, net8.0 (no project references)
   project.godot               main_scene = res://scenes/BeautyCorner.tscn
   scenes/BeautyCorner.tscn    the only scene
-  src/BeautyCorner/           9 C# files (~6.6k lines)
+  src/BeautyCorner/           10 C# files (~7.5k lines; incl. playtest + bench drivers)
   shaders/beauty_corner/      10 spatial shaders
 tools/run-playtests.ps1       build + import + captures + input playtest
 .agents/artifacts/beauty_corner/

@@ -47,7 +47,7 @@ Build succeeded.    0 Warning(s)    0 Error(s)
 === Gate 3: --capture-pass1 ===         Saved pass1_clay.png, pass1_macro_lit.png (1280x720)
 === Gate 3: --capture-pass2 ===         Saved pass2_lookdev_vfx.png
 === Gate 3: --capture-pass3 ===         Saved pass3_combat_t00..t10.png, pass3_hero.png
-=== Gate 3: --capture-interactive ===   INTERACTIVE USER TEST OK mouseMode=Visible hovered=-1 locked=1 hpDelta=0.63 cd1=2.59 cd2=4.79 vortex=(1.60,0.55)
+=== Gate 3: --capture-interactive ===   INTERACTIVE USER TEST OK mouseMode=Visible hovered=-1 (pre-F-10 log format) locked=1 hpDelta=0.63 cd1=2.59 cd2=4.79 vortex=(1.60,0.55)
 === Gate 4: --playtest ===              [Playtest] RESULT PASS passed=48 failed=0
 ALL PLAYTEST GATES PASSED
 ```
@@ -86,4 +86,15 @@ F-05 was **fixed in a fourth follow-up commit** (`BeautyCornerController`, `Beau
 
 ## 5. Not done
 - The original repo's 4-gate suite (xUnit, `--smoke`) doesn't apply. Those projects were removed from this branch.
-- Findings F-08 … F-10 (renderer setting, iGPU performance, misleading capture log line) are recorded and not fixed.
+- All ten findings are fixed.
+
+F-08 … F-10 were **fixed in a fifth follow-up commit**:
+- F-10: the capture log reports hover before and after the cast.
+- New `BeautyBenchDriver` (`--bench`): GPU time per feature via `ViewportSetMeasureRenderTime`, triangle and draw-call counts,
+  startup timings.
+- F-08: benchmarked Mobile against Forward+. Mobile is about 15–30 % cheaper but loses glow, so Forward+ stays for desktop.
+  The feature tag is now `"Forward Plus"`, plus a `.mobile` override for mobile exports.
+- F-09: the bench showed the tissue shader's 4× pore evaluation dominating. Added a High/Fast pore-normal quality switch with Auto
+  selection by measured GPU time (40 → 17 ms GPU in Fast). An exact analytic gradient alone changed the signed-off look (diff
+  about 19/255, smoother dimples), which is why High was kept and Auto exists. Parallel SDF meshing: startup 5.2 → 0.9 s, identical mesh.
+- Result: 80/80 across 15 scenarios, playtest average 19.2 ms (was 39.5), High captures within noise of the previous commit.

@@ -9,6 +9,10 @@ uniform float u_pore_scale : hint_range(0.5, 10.0) = 3.2;
 uniform vec3 u_vortex_pos = vec3(3.8, 0.3, -1.2);
 uniform float u_time = 0.0;
 uniform bool u_is_background = false;
+// F-09 quality switch. false = original finite-difference pore normals (4 pore-field evaluations per pixel; the
+// signed-off look, whose dense dark-pit sparkle comes from the 0.035 step aliasing the fine octave).
+// true = exact analytic gradient from the same Voronoi pass (1 evaluation, about 2.3x cheaper; smoother, glossier dimples).
+uniform bool u_fast_pore_normals = false;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
@@ -23,13 +27,14 @@ vec3 hash33(vec3 p) {
 	return fract(sin(p) * 43758.5453123);
 }
 
-// Returns vec4(nearest_dist, edge_dist, cell_hash, 0.0)
-vec4 voronoi3d(vec3 x) {
+// Returns vec4(nearest_dist, edge_dist, cell_hash, 0.0); nearest_r = (nearest feature point - x).
+vec4 voronoi3d(vec3 x, out vec3 nearest_r) {
 	vec3 n = floor(x);
 	vec3 f = fract(x);
 	float md1 = 8.0;
 	float md2 = 8.0;
 	vec3 best_g = vec3(0.0);
+	nearest_r = vec3(1.0, 0.0, 0.0);
 	for (int k = -1; k <= 1; k++) {
 		for (int j = -1; j <= 1; j++) {
 			for (int i = -1; i <= 1; i++) {
@@ -41,6 +46,7 @@ vec4 voronoi3d(vec3 x) {
 					md2 = md1;
 					md1 = d;
 					best_g = n + g;
+					nearest_r = r;
 				} else if (d < md2) {
 					md2 = d;
 				}
@@ -53,15 +59,33 @@ vec4 voronoi3d(vec3 x) {
 	return vec4(d1, d2 - d1, cell_id, 0.0);
 }
 
-float eval_pore_field(vec3 wp, float scale, out float out_cell) {
+float smoothstep_slope(float e0, float e1, float x) {
+	float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+	return 6.0 * t * (1.0 - t) / (e1 - e0);
+}
+
+// Pore field plus its world-space gradient in one pass (F-09). The gradient is analytic: the distance to the
+// nearest Voronoi feature changes along -r/|r| (times the domain scale), multiplied by the smoothstep slope.
+// This replaces three extra finite-difference evaluations (6 of 8 Voronoi lookups per pixel). The warp term's
+// own derivative is ignored (amplitude 0.14), so the pore pattern is unchanged.
+float eval_pore_field(vec3 wp, float scale, out float out_cell, out vec3 grad) {
 	// Organic domain warp so micro-pores read as cellular tissue pits rather than uniform dots
 	vec3 warp = sin(wp.yzx * 2.7 + wp.zxy * 1.3) * 0.14;
-	vec4 v0 = voronoi3d((wp + warp) * scale);
-	vec4 v1 = voronoi3d((wp - warp * 0.6) * (scale * 2.45) + vec3(11.3, 4.7, 19.1));
+	vec3 r0;
+	vec3 r1;
+	float scale1 = scale * 2.45;
+	vec4 v0 = voronoi3d((wp + warp) * scale, r0);
+	vec4 v1 = voronoi3d((wp - warp * 0.6) * scale1 + vec3(11.3, 4.7, 19.1), r1);
 	float pit0 = smoothstep(0.14, 0.56, v0.x);
 	float pit1 = smoothstep(0.12, 0.50, v1.x);
 	out_cell = mix(v0.z, v1.z, 0.35);
-	return clamp(pit0 * 0.70 + pit1 * 0.30, 0.0, 1.0);
+	vec3 dd0 = -r0 / max(v0.x, 1e-4) * scale;
+	vec3 dd1 = -r1 / max(v1.x, 1e-4) * scale1;
+	float sum = pit0 * 0.70 + pit1 * 0.30;
+	grad = (sum > 0.0 && sum < 1.0)
+		? (smoothstep_slope(0.14, 0.56, v0.x) * 0.70) * dd0 + (smoothstep_slope(0.12, 0.50, v1.x) * 0.30) * dd1
+		: vec3(0.0);
+	return clamp(sum, 0.0, 1.0);
 }
 
 // Deep teal -> electric cyan -> violet -> hot magenta -> gold
@@ -94,13 +118,17 @@ void fragment() {
 
 	float scale = u_is_background ? u_pore_scale * 0.65 : u_pore_scale;
 	float micro_cell = 0.0;
-	float pore_center = eval_pore_field(v_world_pos, scale, micro_cell);
-	float eps = 0.035;
-	float dummy_c = 0.0;
-	float px = eval_pore_field(v_world_pos + vec3(eps, 0.0, 0.0), scale, dummy_c);
-	float py = eval_pore_field(v_world_pos + vec3(0.0, eps, 0.0), scale, dummy_c);
-	float pz = eval_pore_field(v_world_pos + vec3(0.0, 0.0, eps), scale, dummy_c);
-	vec3 pore_grad_world = vec3(px - pore_center, py - pore_center, pz - pore_center) / eps;
+	vec3 pore_grad_world;
+	float pore_center = eval_pore_field(v_world_pos, scale, micro_cell, pore_grad_world);
+	if (!u_fast_pore_normals) {
+		float eps = 0.035;
+		float dummy_c = 0.0;
+		vec3 dummy_g;
+		float px = eval_pore_field(v_world_pos + vec3(eps, 0.0, 0.0), scale, dummy_c, dummy_g);
+		float py = eval_pore_field(v_world_pos + vec3(0.0, eps, 0.0), scale, dummy_c, dummy_g);
+		float pz = eval_pore_field(v_world_pos + vec3(0.0, 0.0, eps), scale, dummy_c, dummy_g);
+		pore_grad_world = vec3(px - pore_center, py - pore_center, pz - pore_center) / eps;
+	}
 
 	vec3 n_world = normalize(v_world_normal - pore_grad_world * (u_is_background ? 0.14 : 0.30));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);

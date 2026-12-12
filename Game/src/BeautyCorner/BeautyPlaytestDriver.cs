@@ -649,6 +649,19 @@ public partial class BeautyPlaytestDriver : Node
         Expect("Tab hides controls hint", !C.IsControlsHintVisible, $"hint={C.IsControlsHintVisible}");
         await TapKey(Key.Tab); await Frames(1);
 
+        // F-09 quality: Auto has decided by now (it measures once after a 1.5 s warm-up); F8 cycles Auto → High → Fast → Auto.
+        bool autoFast = C.UsingFastPoreNormals;
+        Expect("auto quality decided from measured GPU time", C.QualitySetting == BeautyCornerController.RenderQuality.Auto && C.AutoQualityDecided,
+            $"measured {C.AutoQualityMeasuredGpuMs:0.0} ms vs budget {BeautyCornerController.AutoQualityGpuBudgetMs:0} ms → fast={autoFast}");
+        await TapKey(Key.F8);
+        Expect("F8 → High uses original pore normals", C.QualitySetting == BeautyCornerController.RenderQuality.High && !C.UsingFastPoreNormals, $"q={C.QualitySetting} fast={C.UsingFastPoreNormals}");
+        await TapKey(Key.F8);
+        Expect("F8 → Fast uses analytic pore normals", C.QualitySetting == BeautyCornerController.RenderQuality.Fast && C.UsingFastPoreNormals, $"q={C.QualitySetting} fast={C.UsingFastPoreNormals}");
+        await TapKey(Key.F8);
+        double wq = 0;
+        while (!C.AutoQualityDecided && wq < 8.0) wq += await OneFrame();
+        Expect("F8 → Auto re-measures and decides the same way", C.AutoQualityDecided && C.UsingFastPoreNormals == autoFast, $"decided={C.AutoQualityDecided} fast={C.UsingFastPoreNormals} (was {autoFast}) after {wq:0.0} s");
+
         Expect("all layers restored", C.ForegroundFrame?.Visible == true && C.CavernArena?.Visible == true && C.BackgroundAbyss?.Visible == true && C.ArpgHud?.Visible == true && C.IsControlsHintVisible,
             "fg/arena/abyss/hud/hint all visible");
         _current!.Screenshot = "12a_clay.png, 12b_no_foreground.png, 12c_no_cavern.png, 12d_hud_hidden.png";

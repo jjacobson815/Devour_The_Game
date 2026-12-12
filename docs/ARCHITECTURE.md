@@ -5,8 +5,10 @@ gameplay state (vortex position, cooldowns, mana, microbe HP) lives in `BeautyCo
 `_Process`. Everything in the scene is generated procedurally at `_Ready`. There are no imported meshes or textures.
 
 - **Engine:** Godot 4.7.2 .NET, `Godot.NET.Sdk/4.7.2`, `net8.0`, nullable enabled, `AllowUnsafeBlocks`.
-- **Renderer:** `project.godot` sets `renderer/rendering_method="forward_plus"` (Vulkan). The `config/features` list still
-  says `"Mobile"` and the original brief targeted the Mobile renderer. See finding F-08 in the playtest report.
+- **Renderer:** Forward+ (Vulkan) on desktop: `renderer/rendering_method="forward_plus"`, `config/features` tag `"Forward Plus"`.
+  Mobile exports use `rendering_method.mobile="mobile"`. Mobile was benchmarked on desktop (F-08): about 15–30 % less GPU time,
+  but visibly weaker glow on the vortex core, tethers and hit flares, plus more pore aliasing. Forward+ is kept for the beauty target.
+  Test Mobile any time with `godot --rendering-method mobile`.
 - **Namespace:** `Accretion.Game` for every class.
 - **Dependencies:** `Godot` and the BCL only (`System`, `System.IO`, `System.Collections.Generic`, `System.Threading.Tasks`).
 
@@ -135,8 +137,33 @@ fields so per-frame `SetShaderParameter` calls don't allocate.
   static string tables (combat numbers, cooldown labels `CooldownTableSize = 100`) and cached `StringName`s.
 - `PlaytestCursorOverride` is a `Vector2?`, a nullable struct, so reading it doesn't allocate.
 
-Measured on Intel Iris Xe with a 1280×720 window and Forward+: **about 39 ms/frame (≈26 fps)** steady. Screenshot frames reach
-about 140 ms because of GPU readback. See the playtest report for the per-scenario table.
+### Measured cost and render quality (F-09)
+
+`-- --bench` (`BeautyBenchDriver`) measures frame time and **GPU time** (`ViewportSetMeasureRenderTime`) with one feature off at
+a time, plus triangle counts and startup timings. Reports are written to `.agents/artifacts/beauty_corner/bench/bench_report_<renderer>.md`.
+
+Findings on Intel Iris Xe at 1280×720, Forward+:
+- The iGPU is limited by pixel count: 3D scale 0.75 saves about 30 % of GPU time.
+- Nearly all of the original cost was `iridescent_tissue`. It evaluated the pore field 4 times per pixel (value plus 3
+  finite-difference taps, each two 27-cell Voronoi lookups) on the cavern and the full-screen background dome.
+- Lights, shadows, glow, fog and the vortex effects cost 0.1–1.7 ms each.
+
+The fix is a quality switch on the tissue shader (`u_fast_pore_normals`, set through `BeautyLookDev.SetFastPoreNormals`):
+
+| Quality | Pore normals | GPU ms | Notes |
+|---|---|---|---|
+| High | original finite differences (4 evaluations) | ≈ 40 | Signed-off look: the dense dark-pit sparkle comes from the 0.035 step aliasing the fine octave |
+| Fast | exact analytic gradient from the same Voronoi pass (1 evaluation) | ≈ 17 | Same pore pattern and palette; smoother, glossier dimples |
+
+`RenderQuality.Auto` (default) starts at High, averages GPU time over 60 frames after a 1.5 s warm-up, and drops to Fast above
+`AutoQualityGpuBudgetMs` (22 ms). It decides once, so it never flip-flops. `--quality=high|fast|auto` or `F8` overrides it. All
+`--capture-*` modes force High, so the scripted screenshots stay comparable with the baseline.
+
+**Startup:** `BuildSurfaceNetsMesh` samples its SDF field (about 280k samples for the hero cavern) and bakes per-vertex colours with
+`Parallel.For`. The callbacks are pure functions of position and each sample writes its own index, so the mesh is identical
+(clay capture diff 1.2/255 = noise). Startup went from 5.2 s to 0.9 s on 12 cores. `_Ready` logs the per-step timings.
+
+Screenshot frames take about 140 ms because of GPU readback; that's expected.
 
 ## 7. Extending the slice
 

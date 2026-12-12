@@ -28,6 +28,7 @@ any microbe within 4.2 u lashes the vortex on its own timer. Let HP reach zero a
 | `H` / `Tab` | Toggle HUD / controls hint | same |
 | `F6` (dev) | God mode toggle (no damage taken; HUD shows `GOD MODE (F6)`) | same |
 | `F7` (dev) | Take a 25 % hit (respects god mode and shield) | – |
+| `F8` | Render quality Auto → High → Fast (see ARCHITECTURE §6) | same |
 | `Esc` | Quit | Quit |
 
 ## Abilities (`TryCastAbility`)

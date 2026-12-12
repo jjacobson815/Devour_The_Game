@@ -33,6 +33,13 @@ public partial class BeautyCornerController : Node3D
     public const float CollapseDuration = 3.0f;
     public const float RespawnInvulnerability = 2.0f;
     public const float DevSelfDamage = 0.25f;
+
+    // F-09 rendering quality. Auto measures GPU time once after warm-up and drops to Fast pore normals
+    // when a frame costs more than AutoQualityGpuBudgetMs; captures always render High (the signed-off look).
+    public enum RenderQuality { Auto, High, Fast }
+    public const float AutoQualityGpuBudgetMs = 22.0f;
+    private const float AutoQualityWarmupSeconds = 1.5f;
+    private const int AutoQualitySampleFrames = 60;
     private const int MiteCount = 4;          // microbes 0..3 are mites, 4..7 swimmers (BeautyMicrobeRig)
     private const int TetherCap = 8;          // BeautySingularity.MaxTethers
     private const float LashVisualDuration = 0.35f;
@@ -101,6 +108,12 @@ public partial class BeautyCornerController : Node3D
     private float _damageFlash;
     private int _collapseCount;
     private bool _godMode;
+    private RenderQuality _qualitySetting = RenderQuality.Auto;
+    private float _autoQualityTimer;
+    private int _autoQualitySamples;
+    private double _autoQualityGpuSum;
+    private bool _autoQualityDecided;
+    private double _autoQualityMeasuredGpuMs;
 
     // ---- Playtest harness surface (read-only state + virtual cursor; used by BeautyPlaytestDriver) ----
     /// <summary>When set, replaces the OS mouse position each frame so automated playtests never move the real cursor.</summary>
@@ -119,11 +132,23 @@ public partial class BeautyCornerController : Node3D
     public float InvulnerabilityRemaining => _invulnTimer;
     public int CollapseCount => _collapseCount;
     public bool IsGodMode => _godMode;
+    public RenderQuality QualitySetting => _qualitySetting;
+    public bool UsingFastPoreNormals => _lookDev?.FastPoreNormals ?? false;
+    public bool AutoQualityDecided => _autoQualityDecided;
+    public double AutoQualityMeasuredGpuMs => _autoQualityMeasuredGpuMs;
     public float GetAbilityCooldown(int slot) => (uint)slot < 5u ? _abilityCooldowns[slot] : 0.0f;
     public static float GetAbilityManaCost(int slot) => (uint)slot < 5u ? AbilityManaCosts[slot] : 0.0f;
 
+    /// <summary>Startup build timings in ms (cavern SDF, depth stack, look-dev, entities, total), measured once in _Ready.</summary>
+    public double StartupCavernMs { get; private set; }
+    public double StartupDepthStackMs { get; private set; }
+    public double StartupLookDevMs { get; private set; }
+    public double StartupEntitiesMs { get; private set; }
+    public double StartupTotalMs { get; private set; }
+
     public override void _Ready()
     {
+        long tStart = System.Diagnostics.Stopwatch.GetTimestamp();
         ResetRetaliationState();
         Camera ??= GetNodeOrNull<Camera3D>("CameraRig/Camera3D");
         ForegroundFrame ??= GetNodeOrNull<Node3D>("ForegroundFrame");
@@ -149,17 +174,20 @@ public partial class BeautyCornerController : Node3D
         var fgShader = GD.Load<Shader>("res://shaders/beauty_corner/foreground_tendril.gdshader");
         var volShader = GD.Load<Shader>("res://shaders/beauty_corner/cavern_volumetrics.gdshader");
 
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         if (CavernArena != null)
         {
             _cavernBuilder = new OrganicCavernBuilder();
             _cavernBuilder.Build(CavernArena, clayShader);
         }
+        long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
 
         if (ForegroundFrame != null && BackgroundAbyss != null)
         {
             _depthStack = new MacroDepthStack();
             _depthStack.Build(ForegroundFrame, BackgroundAbyss, clayShader, fgShader, volShader);
         }
+        long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
 
         if (_cavernBuilder != null && _depthStack != null)
         {
@@ -167,6 +195,10 @@ public partial class BeautyCornerController : Node3D
             Vector3 vortexPos = Singularity != null ? Singularity.GlobalPosition : new Vector3(3.8f, 0.3f, -1.2f);
             _lookDev.ApplyLookDev(_cavernBuilder, _depthStack, vortexPos);
         }
+        long t3 = System.Diagnostics.Stopwatch.GetTimestamp();
+        StartupCavernMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds;
+        StartupDepthStackMs = System.Diagnostics.Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds;
+        StartupLookDevMs = System.Diagnostics.Stopwatch.GetElapsedTime(t2, t3).TotalMilliseconds;
 
         Singularity?.Init();
         Microbes?.Init();
@@ -175,8 +207,14 @@ public partial class BeautyCornerController : Node3D
             CombatFeedback?.Init(Camera, Microbes);
         }
         ArpgHud?.Init(_cavernBuilder?.TopologyPolylines);
+        long t4 = System.Diagnostics.Stopwatch.GetTimestamp();
+        StartupEntitiesMs = System.Diagnostics.Stopwatch.GetElapsedTime(t3, t4).TotalMilliseconds;
+        StartupTotalMs = System.Diagnostics.Stopwatch.GetElapsedTime(tStart, t4).TotalMilliseconds;
+        GD.Print($"[BeautyCorner] startup ms: cavern={StartupCavernMs:0} depth={StartupDepthStackMs:0} lookdev={StartupLookDevMs:0} entities={StartupEntitiesMs:0} total={StartupTotalMs:0}");
 
         int capturePass = DetectCapturePass();
+        _qualitySetting = capturePass > 0 ? RenderQuality.High : ParseQualityArg();
+        ApplyQualitySetting();
         if (capturePass > 0)
         {
             _isCapturing = true;
@@ -186,6 +224,10 @@ public partial class BeautyCornerController : Node3D
         }
         else
         {
+            if (BeautyBenchDriver.IsRequested())
+            {
+                AddChild(new BeautyBenchDriver { Controller = this, Name = "BenchDriver" });
+            }
             if (BeautyPlaytestDriver.IsRequested())
             {
                 AddChild(new BeautyPlaytestDriver { Controller = this, Name = "PlaytestDriver" });
@@ -234,6 +276,7 @@ public partial class BeautyCornerController : Node3D
     public override void _Process(double delta)
     {
         if (_isCapturing) return;
+        StepAutoQuality((float)delta);
 
         float dt = Mathf.Min((float)delta, 0.05f);
         _elapsed += dt;
@@ -404,6 +447,11 @@ public partial class BeautyCornerController : Node3D
                     break;
                 case Key.F6: // dev: god mode (no damage taken)
                     _godMode = !_godMode;
+                    break;
+                case Key.F8: // quality: Auto → High → Fast → Auto
+                    _qualitySetting = _qualitySetting == RenderQuality.Auto ? RenderQuality.High
+                        : _qualitySetting == RenderQuality.High ? RenderQuality.Fast : RenderQuality.Auto;
+                    ApplyQualitySetting();
                     break;
                 case Key.F7: // dev: take a 25 % hit (respects god mode / shield) to test the collapse loop quickly
                     if (_interactivePlayMode) DamagePlayer(DevSelfDamage);
@@ -661,6 +709,65 @@ public partial class BeautyCornerController : Node3D
                 _playerHp,
                 _playerMana);
         }
+    }
+
+    // ---- Rendering quality (F-09) ----
+
+    /// <summary>Profiler / tooling hook: force a quality mode (same effect as F8).</summary>
+    public void SetRenderQuality(RenderQuality quality)
+    {
+        _qualitySetting = quality;
+        ApplyQualitySetting();
+    }
+
+    private static RenderQuality ParseQualityArg()
+    {
+        foreach (string a in OS.GetCmdlineUserArgs())
+        {
+            if (a == "--quality=high") return RenderQuality.High;
+            if (a == "--quality=fast") return RenderQuality.Fast;
+            if (a == "--quality=auto") return RenderQuality.Auto;
+        }
+        return RenderQuality.Auto;
+    }
+
+    private void ApplyQualitySetting()
+    {
+        Rid vp = GetViewport().GetViewportRid();
+        if (_qualitySetting == RenderQuality.Auto)
+        {
+            // Start at High and measure; StepAutoQuality decides once.
+            _lookDev?.SetFastPoreNormals(false);
+            _autoQualityDecided = false;
+            _autoQualityTimer = 0.0f;
+            _autoQualitySamples = 0;
+            _autoQualityGpuSum = 0.0;
+            RenderingServer.ViewportSetMeasureRenderTime(vp, true);
+        }
+        else
+        {
+            _lookDev?.SetFastPoreNormals(_qualitySetting == RenderQuality.Fast);
+            _autoQualityDecided = true;
+        }
+        GD.Print($"[BeautyCorner] quality={_qualitySetting} fastPoreNormals={UsingFastPoreNormals}");
+    }
+
+    private void StepAutoQuality(float dt)
+    {
+        if (_qualitySetting != RenderQuality.Auto || _autoQualityDecided) return;
+        _autoQualityTimer += dt;
+        if (_autoQualityTimer < AutoQualityWarmupSeconds) return;
+
+        double gpu = RenderingServer.ViewportGetMeasuredRenderTimeGpu(GetViewport().GetViewportRid());
+        if (gpu <= 0.0 || gpu > 500.0) return; // ignore empty / corrupt timestamp samples
+        _autoQualityGpuSum += gpu;
+        if (++_autoQualitySamples < AutoQualitySampleFrames) return;
+
+        _autoQualityMeasuredGpuMs = _autoQualityGpuSum / _autoQualitySamples;
+        _autoQualityDecided = true;
+        bool fast = _autoQualityMeasuredGpuMs > AutoQualityGpuBudgetMs;
+        _lookDev?.SetFastPoreNormals(fast);
+        GD.Print($"[BeautyCorner] auto quality: measured GPU {_autoQualityMeasuredGpuMs:0.0} ms (budget {AutoQualityGpuBudgetMs:0} ms) → fastPoreNormals={fast}");
     }
 
     // ---- Player survival (F-05) ----
@@ -1161,6 +1268,7 @@ public partial class BeautyCornerController : Node3D
                 _cursorScreenPos = Camera.UnprojectPosition(Microbes.GetMicrobeAnchor(1));
             }
             _hoveredMicrobe = FindHoveredMicrobe(_cursorScreenPos);
+            int hoveredAtCast = _hoveredMicrobe; // F-10: sample hover before the cast yanks the microbe off the cursor
             _lockedMicrobe = _hoveredMicrobe >= 0 ? _hoveredMicrobe : 1;
             TryCastAbility(1); // Tidal Shear
             TryCastAbility(2); // Implosion Pulse
@@ -1172,7 +1280,7 @@ public partial class BeautyCornerController : Node3D
             float hpAfter = Microbes != null ? Microbes.GetMicrobeHpRatio(1) : 1.0f;
             await WaitFramesAsync(2);
             await CaptureViewportPngAsync(Path.Combine(outDir, "interactive_user_test.png"));
-            GD.Print($"[BeautyCorner] INTERACTIVE USER TEST OK mouseMode={Input.MouseMode} hovered={_hoveredMicrobe} locked={_lockedMicrobe} hpDelta={hpBefore - hpAfter:0.00} cd1={_abilityCooldowns[1]:0.00} cd2={_abilityCooldowns[2]:0.00} vortex=({_vortexPos.X:0.00},{_vortexPos.Y:0.00})");
+            GD.Print($"[BeautyCorner] INTERACTIVE USER TEST OK mouseMode={Input.MouseMode} hoveredAtCast={hoveredAtCast} hoveredAfterPull={_hoveredMicrobe} locked={_lockedMicrobe} hpDelta={hpBefore - hpAfter:0.00} cd1={_abilityCooldowns[1]:0.00} cd2={_abilityCooldowns[2]:0.00} vortex=({_vortexPos.X:0.00},{_vortexPos.Y:0.00})");
         }
 
         GetTree().Quit(0);

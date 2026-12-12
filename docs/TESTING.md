@@ -9,7 +9,17 @@ kinds of automated run, and both need a GPU window (Vulkan). Neither works under
 | | `--capture-pass2` | Look-dev and singularity VFX (no microbes or HUD) | `pass2_lookdev_vfx.png` |
 | | `--capture-pass3` | Deterministic showcase timeline at t = 0, 2, 4, 6, 8, 9.95 s and the hero beat at 3.65 s | `pass3_combat_t00…t10.png`, `pass3_hero.png` |
 | | `--capture-interactive` | Calls `TryCastAbility(1/2)` directly after placing the cursor on microbe 1 | `interactive_user_test.png` + `INTERACTIVE USER TEST OK …` log line |
-| **Input playtest** | `--playtest` | 15 scenarios driven by real `InputEvent`s through the normal interactive loop, with 76 assertions | `playtest/*.png`, `playtest/playtest_report.md`, `playtest/playtest_report.json` |
+| **Input playtest** | `--playtest` | 15 scenarios driven by real `InputEvent`s through the normal interactive loop, with 80 assertions | `playtest/*.png`, `playtest/playtest_report.md`, `playtest/playtest_report.json` |
+
+**Rendering bench:** `-- --bench` profiles GPU time per feature, for both quality modes, and writes
+`bench/bench_report_<renderer>.md`. Add `--rendering-method mobile` to compare renderers. It is not part of `run-playtests.ps1`, because
+it takes about 90 s and is a measurement, not a pass/fail gate.
+
+Playtest screenshots are rendered at whatever quality Auto picks on the machine (Fast on the Iris Xe reference machine). Scripted
+captures always use High.
+
+`--capture-interactive` logs `hoveredAtCast` (the cursor's microbe when the cast fires) and `hoveredAfterPull` (after the
+pull has moved it). Before F-10 the log printed only the second value as `hovered=-1`, which looked like a failure.
 
 Everything is written under `.agents/artifacts/beauty_corner/` (the path comes from `res://../.agents/...`).
 
@@ -71,7 +81,7 @@ while it runs: real keyboard and mouse input mixes with the injected events.
 | 09 | 12 s circle-strafe brawl | ≥ 2 kills, ≥ 1 respawn, population back to 8, HP in [0,1], 0 overlap / 0 HP-bar-cover frames |
 | 10 | Wheel zoom in ×6 / out ×12, then back | clamps at `ZoomMin` / `ZoomMax` (−4.0 / +1.6), camera dolly moves, returns near 0 |
 | 11 | Hold A+S, then D+W | vortex clamps at `VortexMin/Max` X [−5.6, 7.2], Y [−2.5, 3.2] |
-| 12 | F1/C, F2, F3, F4, H, Tab | each toggle flips state, everything restored afterwards |
+| 12 | F1/C, F2, F3, F4, H, Tab, F8 ×3 | each toggle flips state, everything restored afterwards; Auto quality has decided from measured GPU time; F8 cycles High → Fast → Auto and Auto re-decides the same way |
 | 13 | F5 showcase and back | abilities ignored in showcase, return to play resets microbes |
 | 14 | LMB-drag the vortex under the main arch | vortex parked at (0.6, −1.9), `OcclusionXray` present and visible. The ring itself is checked by eye in `14_occlusion.png` |
 | 15 | Survival: idle 7 s beside the densest microbe group, cast R, tap F7 to collapse, try to move/cast, wait, F7 during shield, F6 god mode | no collapse during 01–14, ≥ 2 lashes, net HP loss, red popup with the real amount, Bio-Siphon heals, HP 0 → collapse counted, steering and abilities locked, re-form restores HP/mana/position/population, 2 s shield blocks damage, god mode blocks damage and toggles off |

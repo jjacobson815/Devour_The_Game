@@ -274,8 +274,10 @@ public sealed class OrganicCavernBuilder
         Vector3 step = new Vector3(size.X / (nx - 1), size.Y / (ny - 1), size.Z / (nz - 1));
 
         // 1. Sample scalar field
+        // Parallel over Z slices (F-09): sdfFunc is a pure function of position and every sample writes its own
+        // index, so the field and therefore the mesh are identical to the serial loop.
         var field = new float[nx * ny * nz];
-        for (int z = 0; z < nz; z++)
+        System.Threading.Tasks.Parallel.For(0, nz, z =>
         {
             float pz = minBounds.Z + z * step.Z;
             int zOff = z * nx * ny;
@@ -288,7 +290,7 @@ public sealed class OrganicCavernBuilder
                     field[yOff + x] = sdfFunc(new Vector3(minBounds.X + x * step.X, py, pz));
                 }
             }
-        }
+        });
 
         // 2. Surface Nets vertex placement per active cell
         int cnx = nx - 1;
@@ -429,12 +431,13 @@ public sealed class OrganicCavernBuilder
 
         var colors = new Color[vCount];
         var uvs = new Vector2[vCount];
-        for (int i = 0; i < vCount; i++)
+        // Per-vertex colours (baked AO probes the SDF) are independent per vertex: parallel, same result as serial.
+        System.Threading.Tasks.Parallel.For(0, vCount, i =>
         {
             normals[i] = normals[i].LengthSquared() > 1e-8f ? normals[i].Normalized() : Vector3.Up;
             colors[i] = colorFunc(posArr[i], normals[i], curvatureArr[i]);
             uvs[i] = new Vector2(posArr[i].X * 0.25f, posArr[i].Y * 0.25f);
-        }
+        });
 
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
