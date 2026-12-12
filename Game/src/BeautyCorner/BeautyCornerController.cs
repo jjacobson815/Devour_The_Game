@@ -70,6 +70,21 @@ public partial class BeautyCornerController : Node3D
     private bool _clayMode;
     private bool _isCapturing;
 
+    // ---- Playtest harness surface (read-only state + virtual cursor; used by BeautyPlaytestDriver) ----
+    /// <summary>When set, replaces the OS mouse position each frame so automated playtests never move the real cursor.</summary>
+    public Vector2? PlaytestCursorOverride { get; set; }
+    public Vector3 VortexPosition => _vortexPos;
+    public float PlayerHp => _playerHp;
+    public float PlayerMana => _playerMana;
+    public int HoveredMicrobe => _hoveredMicrobe;
+    public int LockedMicrobe => _lockedMicrobe;
+    public float ZoomOffset => _zoomOffset;
+    public bool IsClayMode => _clayMode;
+    public bool IsInteractivePlay => _interactivePlayMode;
+    public bool IsControlsHintVisible => _showControlsHint;
+    public float GetAbilityCooldown(int slot) => (uint)slot < 5u ? _abilityCooldowns[slot] : 0.0f;
+    public static float GetAbilityManaCost(int slot) => (uint)slot < 5u ? AbilityManaCosts[slot] : 0.0f;
+
     public override void _Ready()
     {
         Camera ??= GetNodeOrNull<Camera3D>("CameraRig/Camera3D");
@@ -133,6 +148,10 @@ public partial class BeautyCornerController : Node3D
         }
         else
         {
+            if (BeautyPlaytestDriver.IsRequested())
+            {
+                AddChild(new BeautyPlaytestDriver { Controller = this, Name = "PlaytestDriver" });
+            }
             EnsureInteractiveWindowAndCursor();
             _interactivePlayMode = true;
             _vortexPos = Singularity != null ? Singularity.GlobalPosition : DefaultVortexPos;
@@ -182,7 +201,7 @@ public partial class BeautyCornerController : Node3D
         _elapsed += dt;
 
         // Track live mouse cursor every frame (zero alloc)
-        _cursorScreenPos = GetViewport().GetMousePosition();
+        _cursorScreenPos = PlaytestCursorOverride ?? GetViewport().GetMousePosition();
         if (_cursorClickPulse > 0.0f)
         {
             _cursorClickPulse = Mathf.Max(0.0f, _cursorClickPulse - dt * 4.5f);

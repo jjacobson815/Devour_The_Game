@@ -1,0 +1,69 @@
+# Beauty Corner — Gameplay & Tuning
+
+## Loop
+
+You are a **singularity vortex** in a microscopic tissue cavern. Steer it near microbes, which ambient gravity pulls in and slowly
+damages. Burst them down with five abilities. Consumed microbes refund HP and mana and respawn 2.2 s later. Nothing damages the
+player in this slice, so there is no fail state (see finding F-05).
+
+## Inputs (`BeautyCornerController._UnhandledInput` + `StepInteractive`)
+
+| Input | Interactive play | Showcase (F5) |
+|---|---|---|
+| `WASD` / arrows (polled with `Input.IsKeyPressed`) | Steer the vortex | Camera sway |
+| `LMB` press on a microbe | Lock it and cast slot 1 | – |
+| `LMB` press on a hotbar slot | Cast that slot | – |
+| `LMB` hold on empty space | Drag-steer toward the cursor | – |
+| `RMB` | Lock the hovered microbe and cast slot 2 | – |
+| `1` / `Q` | Slot 1 | – |
+| `2` | Slot 2 | – |
+| `3` / `E` / `Space` | Slot 3 | `Space`: skip timeline +1.25 s |
+| `4` / `R` | Slot 4 | – |
+| `5` / `T` | Slot 5 | – |
+| Wheel up / down | Zoom offset −0.85 / +0.85, clamped to [−4.0, +4.5] | same |
+| `F1` / `C` | Clay render toggle | same |
+| `F2` / `F3` / `F4` | Toggle ForegroundFrame / CavernArena / BackgroundAbyss | same |
+| `F5` | Switch to showcase | Switch to play (resets microbes) |
+| `H` / `Tab` | Toggle HUD / controls hint | same |
+| `Esc` | Quit | Quit |
+
+## Abilities (`TryCastAbility`)
+
+A cast requires `cooldown == 0` and `mana ≥ cost`. The primary target is the hovered microbe, then the locked one, then the nearest alive one.
+
+| Slot | Name | Cooldown | Mana | Targets | HP damage (fraction) | Extra |
+|---|---|---|---|---|---|---|
+| 1 | Gravity Lance | 0.45 s | 0.06 | primary | 0.18 | cyan tether 0.55 s |
+| 2 | Tidal Shear | 2.8 s | 0.14 | 2 nearest ≤ 16 u (primary first) | 0.28 each | gold + violet tethers |
+| 3 | Implosion Pulse | 5.0 s | 0.22 | 4 nearest ≤ 16 u | 0.35 each | strongest yank (1.75) |
+| 4 | Bio-Siphon | 6.0 s | 0.12 | 3 nearest ≤ 16 u | 0.22 each | **+0.16 player HP** |
+| 5 | Solar Annihilation | 7.5 s | 0.28 | primary | 0.48 | second CRIT flare |
+
+Total mana for a full rotation: 0.82. Mana regenerates at 0.11/s, so a full rotation every 7.5 s is sustainable.
+
+**Ambient accretion:** the two nearest microbes within 5.5 u are tethered and pulled every frame. Every 0.75 s, the nearest
+microbe within 2.35 u takes 0.09 damage.
+
+**On kill:** player +0.08 HP and +0.16 mana. The microbe is hidden for 2.2 s, then respawns at full HP.
+
+## Microbes (`BeautyMicrobeRig`, `TotalMicrobeCount = 8`)
+
+| Index | Kind | Movement | Max pull offset |
+|---|---|---|---|
+| 0–3 | Spiky 8-legged mites | Crawl along the bridge splines (upper or lower spur) | 1.45 u |
+| 4–7 | Translucent flagellated swimmers | Bob and swim in open water, attracted to the vortex | 2.85 u |
+
+Pull offsets decay by `exp(-2.2·dt)`. On entering interactive mode, microbe 2 starts at 0.86 HP and the rest start at 1.0.
+18 crystal shards orbit the vortex but cannot be targeted.
+
+## HUD (`BeautyArpgHud`)
+
+- **Bottom-left:** split crimson/cyan HP-mana globe, 5-slot hotbar (46 px slots) with cooldown sweeps and numbers, buff and XP tray.
+- **Top-centre:** "Target Health" frame for the hovered target, or the locked one if nothing is hovered.
+- **Top-left:** 2 passive slots.
+- **Top-right:** 146 px minimap with cavern contours from `OrganicCavernBuilder.TopologyPolylines`, enemy pips by type, and a vortex marker.
+- **Cursor:** glowing cyan/gold reticle that turns crimson/gold when it is over an enemy.
+- **Bottom-right:** controls hint pill (`Tab`).
+
+Floating combat text comes from a fixed table (`-540`, `-1,200`, `CRITICAL!`, `-890`, `-1,450`). It is decorative and not tied to actual
+damage (finding F-06).

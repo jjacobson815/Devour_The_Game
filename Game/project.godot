@@ -14,8 +14,8 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 [application]
 
-config/name="Accretion"
-run/main_scene="res://scenes/Main.tscn"
+config/name="Accretion - Beauty Corner"
+run/main_scene="res://scenes/BeautyCorner.tscn"
 config/features=PackedStringArray("4.7", "C#", "Mobile")
 
 [display]
