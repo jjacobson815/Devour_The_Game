@@ -41,7 +41,7 @@ The controller's `[Export]` node paths (`Camera`, `ForegroundFrame`, `CavernAren
 | `OrganicCavernBuilder.cs` | 859 | plain class | 3D SDF → Naive Surface Nets → Taubin smoothing. Builds watertight bridges, arches and fenestrated trabecular webbing, bakes AO/curvature/thinness into vertex colours, exposes spline samplers and minimap `TopologyPolylines` |
 | `MacroDepthStack.cs` | 288 | plain class | Foreground framing tendrils and background abyss enclosure, mist and god-ray quads. `UpdateParallax(cameraDelta)` shifts layers for macro-lens depth |
 | `BeautyLookDev.cs` | 107 | plain class | Swaps clay materials for `iridescent_tissue` look-dev materials (hero + background variants). Pushes `u_vortex_pos` / `u_time` each frame. `SetClayOverride` |
-| `BeautySingularity.cs` | 449 | `Node3D` | Pitch-black horizon core, two-layer HDR plasma disc, screen-space lensing quad, up to 8 curved Bézier pull tethers (24 segments each), 180 motes, surge pulses |
+| `BeautySingularity.cs` | 449 | `Node3D` | Pitch-black horizon core, two-layer HDR plasma disc, screen-space lensing quad, up to 8 curved Bézier pull tethers (24 segments each), 180 motes, an occlusion x-ray ring (`OcclusionXray`), surge pulses |
 | `BeautyMicrobeRig.cs` | 1213 | `Node3D` | 4 articulated 8-legged mites crawling along bridge splines, 4 flagellated swimmers (nucleus, organelles, 3 whip flagella), 18 orbiting shards. Holds per-microbe HP, pull offsets and respawn timers |
 | `BeautyCombatFeedback.cs` | 734 | `Node3D` | Pool of 4 additive sunburst flare quads, custom-drawn overhead HP/status bars, pooled floating combat-text labels, target-lock brackets and hover ring |
 | `BeautyArpgHud.cs` | 1264 | `CanvasLayer` | Vector-drawn HUD: split HP/mana globe, 5-slot hotbar with cooldown sweeps, buff/XP tray, top-centre Target Health, 2 passive slots, minimap with cavern contours and enemy pips, ARPG cursor reticle, controls hint. `HitTestHotbarSlot` |
@@ -69,7 +69,8 @@ The controller's `[Export]` node paths (`Camera`, `ForegroundFrame`, `CavernAren
 1. Tick the 5 cooldowns. Regenerate mana (+0.11/s) and HP (+0.025/s).
 2. Steering: WASD/arrows set a normalised desired velocity (5.8 u/s X, 5.2 u/s Y). Otherwise a held LMB drag projects
    the cursor onto the `z = -1.2` plane and seeks it at ≤ 6.8 u/s. Velocity is lerped (`dt·10`), and the position is clamped to
-   **X ∈ [-6.8, 7.2], Y ∈ [-3.1, 3.2]**.
+   **X ∈ [-5.6, 7.2], Y ∈ [-2.5, 3.2]** (public consts `VortexMinX/MaxX/MinY/MaxY`). Zoom is clamped to
+   [`ZoomMin` −4.0, `ZoomMax` +1.6] in steps of `ZoomStep` 0.85. Both limits were tightened after playtest findings F-02 and F-04.
 3. Push the vortex position to the singularity, the vortex light, the look-dev shaders and the microbe rig.
 4. Camera follow plus sway, then `_zoomOffset` dolly and foreground parallax.
 5. `Microbes.UpdateInteractive`, then hover pick (screen distance < 58 px), then auto re-lock to the nearest alive microbe.
@@ -115,6 +116,7 @@ The default vortex focal well is `(3.8, 0.3, -1.2)`.
 | `cavern_volumetrics` | Mist curtains, god-rays | unshaded, mix, no depth write | `is_god_ray`, `mist_color_deep/glow`, `ray_color`, `density`, `time_offset`, `clay_mode` |
 | `vortex_plasma` | Singularity disc (2 layers) | unshaded, mix | `u_layer_mode` (0 core + inner spiral, 1 halo + sparks), `u_tilt`, `u_intensity`, `u_spin_speed`, `u_horizon_radius` |
 | `vortex_lensing` | Screen-space lens quad | unshaded, mix | `strength`, `horizon_radius`, `chromatic`, `swirl_strength`, `ring_tint` |
+| `vortex_xray` | `OcclusionXray` billboard on the singularity | unshaded, mix, **depth test off**, reads `hint_depth_texture` | `u_ring_color`, `u_core_color`, `u_ring_radius`, `u_ring_width`, `u_opacity`, `u_occlusion_bias`. Draws a dashed cyan ring only where opaque geometry is ≥ 0.15 m in front of the vortex (F-03) |
 | `pull_tether` | Tether ribbons | unshaded, **additive** | `u_p0/u_p1/u_p2` (quadratic Bézier), `u_width`, `u_color_outer`, `u_intensity` |
 | `microbe_biolum` | Mites and swimmers | opaque or translucent | `u_color_primary/secondary/rim`, `u_emission_strength`, `u_rim_power`, `u_cell_scale`, `u_pulse_speed`, `u_hit_flash`, `u_translucent` |
 | `crystal_shard` | Orbiting shards | opaque | `u_cyan_tint`, `u_violet_tint`, `u_core_white`, `u_glow_strength` |

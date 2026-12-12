@@ -61,6 +61,13 @@ F-01 (`--capture-pass1` "macro lit" rendered the Pass 2 look-dev materials) was 
 `ApplyClayMode` gained a `useLookDev` parameter, and Pass 1 bypasses `BeautyLookDev`. The baseline diff went from 74.8 to 9.1,
 `run-playtests.ps1` passes all gates again, and the playtest is still 48/48.
 
+F-02 … F-04 were **fixed in a second follow-up commit**:
+- F-02: `ZoomMax` +4.5 → +1.6.
+- F-04: `VortexMinX/MinY` −6.8/−3.1 → −5.6/−2.5. The limits are now public consts that the playtest asserts against.
+- F-03: new `Game/shaders/beauty_corner/vortex_xray.gdshader` on an `OcclusionXray` billboard in `BeautySingularity`. It shows a dashed ring only
+  where opaque geometry covers the vortex, judged against the depth buffer.
+- Added playtest scenario 14 (vortex under the arch). Result: 14 scenarios, **51/51**. Scripted captures unchanged vs. baseline (5.1–13.7).
+
 ## 5. Not done
 - The original repo's 4-gate suite (xUnit, `--smoke`) doesn't apply. Those projects were removed from this branch.
-- Findings F-02 … F-10 are recorded for follow-up and not fixed.
+- Findings F-05 … F-10 are recorded for follow-up and not fixed.

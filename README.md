@@ -26,7 +26,7 @@ C:\Godot\godot_console.exe --path Game
 ```
 
 `BeautyCorner.tscn` is the main scene, so the last command opens the playable sandbox directly. To run every automated check
-(build, import, the 4 scripted visual captures and the 13-scenario input playtest):
+(build, import, the 4 scripted visual captures and the 14-scenario input playtest):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools/run-playtests.ps1
@@ -41,7 +41,7 @@ powershell -ExecutionPolicy Bypass -File tools/run-playtests.ps1
 | `LMB` on a microbe | Lock target and cast slot 1 (Gravity Lance) |
 | `RMB` | Lock the hovered microbe and cast slot 2 (Tidal Shear) |
 | `1`–`5`, `Q` (1), `E` / `Space` (3), `R` (4), `T` (5), or click hotbar slots | Cast abilities |
-| Mouse wheel | Zoom (−4.0 … +4.5) |
+| Mouse wheel | Zoom (−4.0 … +1.6) |
 | `F1` / `C` | Clay (greyscale form) render |
 | `F2` / `F3` / `F4` | Toggle foreground / cavern / background layers |
 | `F5` | Interactive play ⇄ auto-showcase loop |
@@ -68,7 +68,7 @@ Game/
   project.godot               main_scene = res://scenes/BeautyCorner.tscn
   scenes/BeautyCorner.tscn    the only scene
   src/BeautyCorner/           9 C# files (~6.6k lines)
-  shaders/beauty_corner/      9 spatial shaders
+  shaders/beauty_corner/      10 spatial shaders
 tools/run-playtests.ps1       build + import + captures + input playtest
 .agents/artifacts/beauty_corner/
   *.png                       latest scripted captures

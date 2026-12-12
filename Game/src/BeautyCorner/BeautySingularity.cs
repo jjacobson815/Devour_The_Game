@@ -12,6 +12,7 @@ public partial class BeautySingularity : Node3D
     private const string LensingShaderPath = "res://shaders/beauty_corner/vortex_lensing.gdshader";
     private const string PlasmaShaderPath = "res://shaders/beauty_corner/vortex_plasma.gdshader";
     private const string TetherShaderPath = "res://shaders/beauty_corner/pull_tether.gdshader";
+    private const string XrayShaderPath = "res://shaders/beauty_corner/vortex_xray.gdshader";
 
     private static readonly StringName ParamLayerMode = new("u_layer_mode");
     private static readonly StringName ParamP0 = new("u_p0");
@@ -61,6 +62,7 @@ public partial class BeautySingularity : Node3D
     private MeshInstance3D _lensingQuad = null!;
     private MeshInstance3D _outerHaloQuad = null!;
     private MeshInstance3D _innerPlasmaQuad = null!;
+    private MeshInstance3D _xrayQuad = null!;
     private ArrayMesh _tetherUnitMesh = null!;
     private readonly TetherSlot[] _tethers = new TetherSlot[MaxTethers];
 
@@ -147,6 +149,22 @@ void fragment() {
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
         };
         AddChild(_innerPlasmaQuad);
+
+        // Occlusion silhouette: only renders where tissue/foreground geometry hides the vortex (F-03).
+        var xrayMat = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>(XrayShaderPath),
+            RenderPriority = 4,
+        };
+        _xrayQuad = new MeshInstance3D
+        {
+            Name = "OcclusionXray",
+            Mesh = new PlaneMesh { Size = new Vector2(3.2f, 3.2f) },
+            MaterialOverride = xrayMat,
+            Position = new Vector3(0f, 0f, 0.2f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        AddChild(_xrayQuad);
 
         _tetherUnitMesh = BuildUnitRibbonMesh(TetherSegments);
         var tetherAabb = new Aabb(new Vector3(-40f, -40f, -40f), new Vector3(80f, 80f, 80f));

@@ -9,7 +9,7 @@ kinds of automated run, and both need a GPU window (Vulkan). Neither works under
 | | `--capture-pass2` | Look-dev and singularity VFX (no microbes or HUD) | `pass2_lookdev_vfx.png` |
 | | `--capture-pass3` | Deterministic showcase timeline at t = 0, 2, 4, 6, 8, 9.95 s and the hero beat at 3.65 s | `pass3_combat_t00…t10.png`, `pass3_hero.png` |
 | | `--capture-interactive` | Calls `TryCastAbility(1/2)` directly after placing the cursor on microbe 1 | `interactive_user_test.png` + `INTERACTIVE USER TEST OK …` log line |
-| **Input playtest** | `--playtest` | 13 scenarios driven by real `InputEvent`s through the normal interactive loop, with 48 assertions | `playtest/*.png`, `playtest/playtest_report.md`, `playtest/playtest_report.json` |
+| **Input playtest** | `--playtest` | 14 scenarios driven by real `InputEvent`s through the normal interactive loop, with 51 assertions | `playtest/*.png`, `playtest/playtest_report.md`, `playtest/playtest_report.json` |
 
 Everything is written under `.agents/artifacts/beauty_corner/` (the path comes from `res://../.agents/...`).
 
@@ -66,10 +66,11 @@ while it runs: real keyboard and mouse input mixes with the injected events.
 | 07 | Spam Q for 6 s | cast count bounded by the 0.45 s cooldown, mana never negative |
 | 08 | Click hotbar slot 03, RMB on microbe | hotbar click casts and doesn't drag, RMB casts Tidal Shear and locks |
 | 09 | 12 s circle-strafe brawl | ≥ 2 kills, ≥ 1 respawn, population back to 8, HP in [0,1] |
-| 10 | Wheel zoom in ×5 / out ×12 | clamps at −4.0 / +4.5, camera dolly moves |
-| 11 | Hold A+S, then D+W | vortex clamps at X [−6.8, 7.2], Y [−3.1, 3.2] |
+| 10 | Wheel zoom in ×6 / out ×12, then back | clamps at `ZoomMin` / `ZoomMax` (−4.0 / +1.6), camera dolly moves, returns near 0 |
+| 11 | Hold A+S, then D+W | vortex clamps at `VortexMin/Max` X [−5.6, 7.2], Y [−2.5, 3.2] |
 | 12 | F1/C, F2, F3, F4, H, Tab | each toggle flips state, everything restored afterwards |
 | 13 | F5 showcase and back | abilities ignored in showcase, return to play resets microbes |
+| 14 | LMB-drag the vortex under the main arch | vortex parked at (0.6, −1.9), `OcclusionXray` present and visible. The ring itself is checked by eye in `14_occlusion.png` |
 
 ### Adding a scenario
 

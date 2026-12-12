@@ -14,6 +14,17 @@ namespace Accretion.Game;
 public partial class BeautyCornerController : Node3D
 {
     private const float TimelineDuration = 10.0f;
+
+    // Camera zoom and vortex arena limits (playtest findings F-02 / F-04).
+    // Zoom-out beyond ~+1.6 revealed the end of the cavern shell and flat background slabs;
+    // vortex X/Y below these minimums slid under the dark foreground tendril and the HP globe.
+    public const float ZoomMin = -4.0f;
+    public const float ZoomMax = 1.6f;
+    public const float ZoomStep = 0.85f;
+    public const float VortexMinX = -5.6f;
+    public const float VortexMaxX = 7.2f;
+    public const float VortexMinY = -2.5f;
+    public const float VortexMaxY = 3.2f;
     private static readonly Vector3 DefaultVortexPos = new(3.8f, 0.3f, -1.2f);
     private static readonly float[] AbilityCooldownDurations = { 0.45f, 2.8f, 5.0f, 6.0f, 7.5f };
     private static readonly float[] AbilityManaCosts = { 0.06f, 0.14f, 0.22f, 0.12f, 0.28f };
@@ -270,12 +281,12 @@ public partial class BeautyCornerController : Node3D
 
             if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp)
             {
-                _zoomOffset = Mathf.Clamp(_zoomOffset - 0.85f, -4.0f, 4.5f);
+                _zoomOffset = Mathf.Clamp(_zoomOffset - ZoomStep, ZoomMin, ZoomMax);
                 return;
             }
             if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown)
             {
-                _zoomOffset = Mathf.Clamp(_zoomOffset + 0.85f, -4.0f, 4.5f);
+                _zoomOffset = Mathf.Clamp(_zoomOffset + ZoomStep, ZoomMin, ZoomMax);
                 return;
             }
 
@@ -446,8 +457,8 @@ public partial class BeautyCornerController : Node3D
 
         _vortexVelocity = _vortexVelocity.Lerp(desiredVel, Mathf.Min(1.0f, dt * 10.0f));
         _vortexPos += _vortexVelocity * dt;
-        _vortexPos.X = Mathf.Clamp(_vortexPos.X, -6.8f, 7.2f);
-        _vortexPos.Y = Mathf.Clamp(_vortexPos.Y, -3.1f, 3.2f);
+        _vortexPos.X = Mathf.Clamp(_vortexPos.X, VortexMinX, VortexMaxX);
+        _vortexPos.Y = Mathf.Clamp(_vortexPos.Y, VortexMinY, VortexMaxY);
         _vortexPos.Z = DefaultVortexPos.Z;
 
         if (Singularity != null) Singularity.GlobalPosition = _vortexPos;

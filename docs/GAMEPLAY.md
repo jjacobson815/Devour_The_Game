@@ -20,7 +20,7 @@ player in this slice, so there is no fail state (see finding F-05).
 | `3` / `E` / `Space` | Slot 3 | `Space`: skip timeline +1.25 s |
 | `4` / `R` | Slot 4 | – |
 | `5` / `T` | Slot 5 | – |
-| Wheel up / down | Zoom offset −0.85 / +0.85, clamped to [−4.0, +4.5] | same |
+| Wheel up / down | Zoom offset −0.85 / +0.85, clamped to [`ZoomMin` −4.0, `ZoomMax` +1.6] | same |
 | `F1` / `C` | Clay render toggle | same |
 | `F2` / `F3` / `F4` | Toggle ForegroundFrame / CavernArena / BackgroundAbyss | same |
 | `F5` | Switch to showcase | Switch to play (resets microbes) |

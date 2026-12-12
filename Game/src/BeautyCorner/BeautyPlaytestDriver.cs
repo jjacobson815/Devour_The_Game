@@ -291,6 +291,7 @@ public partial class BeautyPlaytestDriver : Node
             await ScenarioBoundaryClamp();
             await ScenarioDebugToggles();
             await ScenarioShowcaseToggle();
+            await ScenarioOcclusionXray();
         }
         catch (Exception ex)
         {
@@ -505,21 +506,22 @@ public partial class BeautyPlaytestDriver : Node
 
     private async Task ScenarioZoom()
     {
-        Begin("10_zoom", "Mouse wheel: zoom in ×5 (clamp at -4.0), then out ×12 (clamp at +4.5)");
+        Begin("10_zoom", $"Mouse wheel: zoom in ×6 (clamp at {BeautyCornerController.ZoomMin:0.0}), then out ×12 (clamp at +{BeautyCornerController.ZoomMax:0.0})");
         Vector3 cam0 = C.Camera!.Position;
-        for (int i = 0; i < 5; i++) { SendMouseButton(Godot.MouseButton.WheelUp, true); await Frames(1); }
+        for (int i = 0; i < 6; i++) { SendMouseButton(Godot.MouseButton.WheelUp, true); await Frames(1); }
         await Seconds(1.0f);
-        Expect("zoom-in clamps at -4.0", Mathf.IsEqualApprox(C.ZoomOffset, -4.0f), $"zoom={C.ZoomOffset:0.00}");
+        Expect("zoom-in clamps at ZoomMin", Mathf.IsEqualApprox(C.ZoomOffset, BeautyCornerController.ZoomMin), $"zoom={C.ZoomOffset:0.00}");
         Expect("camera dolly moved in", C.Camera.Position.Z < cam0.Z - 2.0f, $"camZ {cam0.Z:0.00} → {C.Camera.Position.Z:0.00}");
         await Shot("10a_zoom_in.png");
         for (int i = 0; i < 12; i++) { SendMouseButton(Godot.MouseButton.WheelDown, true); await Frames(1); }
         await Seconds(1.0f);
-        Expect("zoom-out clamps at +4.5", Mathf.IsEqualApprox(C.ZoomOffset, 4.5f), $"zoom={C.ZoomOffset:0.00}");
+        Expect("zoom-out clamps at ZoomMax", Mathf.IsEqualApprox(C.ZoomOffset, BeautyCornerController.ZoomMax), $"zoom={C.ZoomOffset:0.00}");
         var shotResult = _current!;
         await Shot("10b_zoom_out.png");
         shotResult.Screenshot = "10a_zoom_in.png, 10b_zoom_out.png";
-        for (int i = 0; i < 5; i++) { SendMouseButton(Godot.MouseButton.WheelUp, true); await Frames(1); }
+        for (int i = 0; i < 2; i++) { SendMouseButton(Godot.MouseButton.WheelUp, true); await Frames(1); }
         await Seconds(0.8f);
+        Expect("zoom returns near default", Mathf.Abs(C.ZoomOffset) < 0.2f, $"zoom={C.ZoomOffset:0.00}");
     }
 
     private async Task ScenarioBoundaryClamp()
@@ -527,11 +529,11 @@ public partial class BeautyPlaytestDriver : Node
         Begin("11_bounds", "Hold A+S for 3 s, then D+W for 4.5 s → vortex clamps to arena bounds");
         await HoldKeys(3.0f, Key.A, Key.S);
         Vector3 lo = C.VortexPosition;
-        Expect("clamped at min X/Y", Mathf.IsEqualApprox(lo.X, -6.8f) && Mathf.IsEqualApprox(lo.Y, -3.1f), $"pos=({lo.X:0.00},{lo.Y:0.00}) bounds X[-6.8,7.2] Y[-3.1,3.2]");
+        Expect("clamped at min X/Y", Mathf.IsEqualApprox(lo.X, BeautyCornerController.VortexMinX) && Mathf.IsEqualApprox(lo.Y, BeautyCornerController.VortexMinY), $"pos=({lo.X:0.00},{lo.Y:0.00}) bounds X[{BeautyCornerController.VortexMinX},{BeautyCornerController.VortexMaxX}] Y[{BeautyCornerController.VortexMinY},{BeautyCornerController.VortexMaxY}]");
         await Shot("11a_bounds_min.png");
         await HoldKeys(4.5f, Key.D, Key.W);
         Vector3 hi = C.VortexPosition;
-        Expect("clamped at max X/Y", Mathf.IsEqualApprox(hi.X, 7.2f) && Mathf.IsEqualApprox(hi.Y, 3.2f), $"pos=({hi.X:0.00},{hi.Y:0.00})");
+        Expect("clamped at max X/Y", Mathf.IsEqualApprox(hi.X, BeautyCornerController.VortexMaxX) && Mathf.IsEqualApprox(hi.Y, BeautyCornerController.VortexMaxY), $"pos=({hi.X:0.00},{hi.Y:0.00})");
         var r = _current!;
         await Shot("11b_bounds_max.png");
         r.Screenshot = "11a_bounds_min.png, 11b_bounds_max.png";
@@ -587,6 +589,24 @@ public partial class BeautyPlaytestDriver : Node
         await TapKey(Key.F5); await Seconds(0.5f);
         Expect("F5 returns to play", C.IsInteractivePlay, $"interactive={C.IsInteractivePlay}");
         Expect("population reset to 8 on re-entry", CountAlive() == 8, $"alive={CountAlive()}");
+    }
+
+    private async Task ScenarioOcclusionXray()
+    {
+        Begin("14_occlusion", "Drag the vortex under the main tissue arch → x-ray ring stays visible through the bridge");
+        Vector3 under = new(0.6f, -1.9f, -1.2f); // behind Main Sweeping Bridge Arch sample (0.8, -1.9, 1.4)
+        Vector2 target = C.Camera!.UnprojectPosition(under);
+        SetCursor(target);
+        await Frames(2);
+        SendMouseButton(Godot.MouseButton.Left, true);
+        await Seconds(1.6f);
+        SendMouseButton(Godot.MouseButton.Left, false);
+        await Seconds(0.3f);
+        Vector3 p = C.VortexPosition;
+        Expect("vortex parked under the arch", Mathf.Abs(p.X - under.X) < 0.8f && Mathf.Abs(p.Y - under.Y) < 0.6f, $"pos=({p.X:0.00},{p.Y:0.00}) target=({under.X:0.00},{under.Y:0.00})");
+        var xray = C.Singularity?.GetNodeOrNull<MeshInstance3D>("OcclusionXray");
+        Expect("x-ray silhouette node present and visible", xray != null && xray.IsVisibleInTree(), $"node={(xray != null)}");
+        await Shot("14_occlusion.png");
     }
 
     private int CountAlive()

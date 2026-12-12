@@ -11,7 +11,7 @@
 | `dotnet build Game/BeautyCorner.sln` | ✅ 0 warnings, 0 errors (standalone, no `Accretion.Core` reference) |
 | Godot `--headless --import` | ✅ |
 | `--capture-pass1` / `pass2` / `pass3` / `interactive` | ✅ all exit 0, 11 PNGs (1280×720) |
-| `--playtest` (13 scenarios, 48 assertions) | ✅ **48/48 pass**, exit 0 on both runs after the harness fix |
+| `--playtest` (13 scenarios, 48 assertions) | ✅ **48/48 pass**, exit 0 on both runs after the harness fix. After the F-01…F-04 fixes: **14 scenarios, 51/51 pass** |
 | Frame time (playtest, all scenarios) | avg **38.8 ms (≈26 fps)**, p95 40.5 ms, max 148 ms (screenshot readback frames) |
 
 The first playtest run had one failure in my own harness: diagonal movement is normalised, so 3.5 s of D+W didn't cover the
@@ -19,16 +19,16 @@ The first playtest run had one failure in my own harness: diagonal movement is n
 
 All core interactions work as designed: keyboard and drag steering, hover and lock targeting, the five abilities with correct
 cooldown and mana gating, hotbar click-to-cast, kill → refund → 2.2 s respawn, zoom clamps, arena bounds, every debug toggle,
-and switching between showcase and play. The findings below cover **presentation, UX and tooling**, not broken mechanics. F-01 has since been fixed on this branch.
+and switching between showcase and play. The findings below cover **presentation, UX and tooling**, not broken mechanics. F-01 through F-04 have since been fixed on this branch. See the Follow-up fixes section.
 
 ## Findings
 
 | ID | Severity | Area | Finding | Evidence | Suggested fix |
 |---|---|---|---|---|---|
 | F-01 | ~~Medium~~ **Fixed** | Capture tooling | `--capture-pass1`'s "macro lit" frame showed the Pass 2 iridescent look-dev materials instead of the Pass 1 macro look. `_Ready` applied look-dev unconditionally, and `ApplyClayMode(false)` always re-applied it through `BeautyLookDev.SetClayOverride` (mean abs diff 74.8/255 vs. baseline). **Fix:** `ApplyClayMode(bool clay, bool useLookDev = true)`. Pass 1 passes `useLookDev: false`, so the cavern and background walls fall back to their own macro-lit materials. Interactive F1/C toggling is unchanged. Diff vs. baseline is now **9.1** (noise level), and all gates still pass. | [pass1_macro_lit.png](../.agents/artifacts/beauty_corner/pass1_macro_lit.png) vs. [baseline](../.agents/artifacts/beauty_corner/baseline_2026-12-02/pass1_macro_lit.png) | Done |
-| F-02 | Medium | Camera | Max zoom-out (+4.5) shows the edges of the world: the rectangular end of the cavern shell, flat background slabs and the full orange foreground blob. The macro-lens illusion breaks. | [10b_zoom_out.png](../.agents/artifacts/beauty_corner/playtest/10b_zoom_out.png) | Clamp zoom-out to about +1.5, or extend the background enclosure and foreground frame |
-| F-03 | Medium | Readability | The vortex sits at z = −1.2, behind the main bridge arch (z ≈ 1.4–1.8). When steered under the arch it is mostly hidden, with only its flare showing through. Players lose track of their own avatar. | [06_cast_all.png](../.agents/artifacts/beauty_corner/playtest/06_cast_all.png), [04_hover.png](../.agents/artifacts/beauty_corner/playtest/04_hover.png) | Draw a silhouette or outline pass for the vortex when occluded, or fade the occluding tissue near it |
-| F-04 | Low | Bounds | At the minimum bound (−6.8, −3.1), the vortex is under the dark foreground tendril and next to the HP globe, so it is barely visible. | [11a_bounds_min.png](../.agents/artifacts/beauty_corner/playtest/11a_bounds_min.png) | Raise the min X/Y clamp (for example X ≥ −5.8, Y ≥ −2.6) or make the bounds follow the visible frame |
+| F-02 | ~~Medium~~ **Fixed** | Camera | Max zoom-out (+4.5) showed the edges of the world: the end of the cavern shell, flat background slabs and the full orange foreground blob. **Fix:** `ZoomMax` = +1.6 (two wheel steps out). The 10b screenshot shows no shell edges. | [10b_zoom_out.png](../.agents/artifacts/beauty_corner/playtest/10b_zoom_out.png) | Done |
+| F-03 | ~~Medium~~ **Fixed** | Readability | The vortex (z = −1.2) disappeared behind the main bridge arch (z ≈ 1.4–1.8). **Fix:** new `vortex_xray.gdshader` on an `OcclusionXray` billboard. It renders with depth testing off and compares its view depth against the depth buffer, so a dashed cyan ring appears **only** on the covered arc. No CPU cost, no allocations. The scripted hero captures are unchanged (baseline diffs 5.1–6.6). New playtest scenario 14 covers it. | [14_occlusion.png](../.agents/artifacts/beauty_corner/playtest/14_occlusion.png) | Done |
+| F-04 | ~~Low~~ **Fixed** | Bounds | At the old minimum bound (−6.8, −3.1), the vortex sat under the dark foreground tendril next to the HP globe. **Fix:** `VortexMinX` = −5.6, `VortexMinY` = −2.5. The max bound (7.2, 3.2) was already readable and is unchanged. | [11a_bounds_min.png](../.agents/artifacts/beauty_corner/playtest/11a_bounds_min.png) | Done |
 | F-05 | Low (design) | Gameplay | Nothing damages the player, so HP stays at 1.00 for the whole session (HP regenerates and kills heal). Bio-Siphon's heal and the HP half of the globe have nothing to do. | Playtest state lines: `hp=1.00` throughout | Add a microbe retaliation or contact-damage source before balancing abilities |
 | F-06 | Low | Combat feedback | Floating combat numbers are a fixed decorative table (`-540`, `-1,200`, `CRITICAL!`, …), unrelated to the real damage fractions (0.09–0.48). | `BeautyCombatFeedback.CombatStrings` | Format real damage into a pre-allocated `char` buffer to keep zero-alloc |
 | F-07 | Low | Combat feedback | During burst casts, combat text stacks and overlaps overhead HP bars (for example "890540-1,200" run together). | [09_sustained_combat.png](../.agents/artifacts/beauty_corner/playtest/09_sustained_combat.png), [06_cast_all.png](../.agents/artifacts/beauty_corner/playtest/06_cast_all.png) | Per-slot vertical stagger or a collision nudge for active labels |
@@ -36,7 +36,19 @@ and switching between showcase and play. The findings below cover **presentation
 | F-09 | Info | Performance | About 26 fps steady on Intel Iris Xe at a 1280×720 window. That is below 60 fps, but on an integrated GPU. Screenshot frames reach about 140 ms (expected readback). Cavern SDF generation runs synchronously in `_Ready`. | Report table below | Profile on the target GPU and Steam Deck. Consider caching the generated cavern `ArrayMesh` to a `.res` |
 | F-10 | Info | Capture tooling | `--capture-interactive` logs `hovered=-1` even though it places the cursor on microbe 1. The cast yanks the microbe away from the cursor before the log line. Correct behaviour, misleading log. The new `--playtest` scenario 04 checks hover properly (`hovered=1 expected=1`). | log line | Log the hover state before casting |
 
-## Scenario results (latest run)
+## Follow-up fixes (same day)
+
+| Finding | Commit summary | Verification |
+|---|---|---|
+| F-01 | `ApplyClayMode(clay, useLookDev)`; Pass 1 bypasses look-dev | `pass1_macro_lit` baseline diff 74.8 → 9.1 |
+| F-02 | `ZoomMax` 4.5 → 1.6 | scenario 10 asserts the clamp; 10b screenshot shows no world edges |
+| F-03 | `vortex_xray.gdshader` depth-compared occlusion ring | scenario 14 + screenshot; hero captures unchanged |
+| F-04 | `VortexMinX` −6.8 → −5.6, `VortexMinY` −3.1 → −2.5 | scenario 11 asserts the clamp against the public consts |
+
+After these fixes the full `run-playtests.ps1` passes: 0 warnings, 4 capture modes OK, **51/51** playtest assertions across 14 scenarios.
+Average frame time is 39.5 ms, the same as before within run-to-run noise.
+
+## Scenario results (original run, before fixes)
 
 | # | Scenario | Checks | Avg ms | p95 ms | Max ms |
 |---|---|---|---|---|---|
@@ -65,10 +77,11 @@ and switching between showcase and play. The findings below cover **presentation
 | ![](../.agents/artifacts/beauty_corner/playtest/01_boot.png) **01** Boot: HUD, minimap, controls hint, reticle | ![](../.agents/artifacts/beauty_corner/playtest/03_lmb_drag.png) **03** LMB drag: vortex converging on cursor |
 | ![](../.agents/artifacts/beauty_corner/playtest/04_hover.png) **04** Hover: reticle on mite, Target Health frame | ![](../.agents/artifacts/beauty_corner/playtest/05_click_attack.png) **05** Click attack: Gravity Lance tether and hit flare |
 | ![](../.agents/artifacts/beauty_corner/playtest/06_cast_all.png) **06** All five abilities: cooldown sweeps 2.1/4.4/5.6/7.2 | ![](../.agents/artifacts/beauty_corner/playtest/09_sustained_combat.png) **09** Sustained combat mid-brawl |
-| ![](../.agents/artifacts/beauty_corner/playtest/10a_zoom_in.png) **10a** Zoom in (−4.0) | ![](../.agents/artifacts/beauty_corner/playtest/10b_zoom_out.png) **10b** Zoom out (+4.5): world edges visible (F-02) |
-| ![](../.agents/artifacts/beauty_corner/playtest/11a_bounds_min.png) **11a** Min bound: vortex hidden by tendril (F-04) | ![](../.agents/artifacts/beauty_corner/playtest/11b_bounds_max.png) **11b** Max bound |
+| ![](../.agents/artifacts/beauty_corner/playtest/10a_zoom_in.png) **10a** Zoom in (−4.0) | ![](../.agents/artifacts/beauty_corner/playtest/10b_zoom_out.png) **10b** Zoom out (now +1.6, F-02 fixed): no world edges |
+| ![](../.agents/artifacts/beauty_corner/playtest/11a_bounds_min.png) **11a** Min bound (now −5.6, −2.5, F-04 fixed): clear of tendril, x-ray ring through the spur | ![](../.agents/artifacts/beauty_corner/playtest/11b_bounds_max.png) **11b** Max bound |
 | ![](../.agents/artifacts/beauty_corner/playtest/12a_clay.png) **12a** F1 clay render | ![](../.agents/artifacts/beauty_corner/playtest/12c_no_cavern.png) **12c** F3 cavern hidden: abyss + vortex only |
 | ![](../.agents/artifacts/beauty_corner/playtest/12d_hud_hidden.png) **12d** H: HUD hidden | ![](../.agents/artifacts/beauty_corner/playtest/13_showcase.png) **13** F5 auto-showcase |
+| ![](../.agents/artifacts/beauty_corner/playtest/14_occlusion.png) **14** Vortex under the main arch: x-ray ring only on the covered arc (F-03 fixed) | |
 
 ### Scripted captures (`.agents/artifacts/beauty_corner/`)
 
