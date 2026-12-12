@@ -18,6 +18,17 @@ public sealed class BeautyLookDev
     private static readonly StringName ParamVortexPos = new("u_vortex_pos");
     private static readonly StringName ParamTime = new("u_time");
     private static readonly StringName ParamIsBackground = new("u_is_background");
+    private static readonly StringName ParamFastPoreNormals = new("u_fast_pore_normals");
+
+    public bool FastPoreNormals { get; private set; }
+
+    /// <summary>F-09: switch tissue pore normals between the original finite-difference look and the fast analytic gradient.</summary>
+    public void SetFastPoreNormals(bool fast)
+    {
+        FastPoreNormals = fast;
+        _heroMaterial?.SetShaderParameter(ParamFastPoreNormals, fast);
+        _backgroundMaterial?.SetShaderParameter(ParamFastPoreNormals, fast);
+    }
 
     private ShaderMaterial? _heroMaterial;
     private ShaderMaterial? _backgroundMaterial;

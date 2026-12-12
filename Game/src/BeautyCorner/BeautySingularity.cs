@@ -12,6 +12,7 @@ public partial class BeautySingularity : Node3D
     private const string LensingShaderPath = "res://shaders/beauty_corner/vortex_lensing.gdshader";
     private const string PlasmaShaderPath = "res://shaders/beauty_corner/vortex_plasma.gdshader";
     private const string TetherShaderPath = "res://shaders/beauty_corner/pull_tether.gdshader";
+    private const string XrayShaderPath = "res://shaders/beauty_corner/vortex_xray.gdshader";
 
     private static readonly StringName ParamLayerMode = new("u_layer_mode");
     private static readonly StringName ParamP0 = new("u_p0");
@@ -24,6 +25,7 @@ public partial class BeautySingularity : Node3D
     private static readonly Color WarmGoldOuter = new(1.00f, 0.58f, 0.16f);
     private static readonly Color CyanOuter = new(0.35f, 0.78f, 1.00f);
     private static readonly Color VioletOuter = new(0.68f, 0.35f, 1.00f);
+    private static readonly Color HostileOuter = new(1.00f, 0.12f, 0.16f); // microbe retaliation lash (F-05)
 
     private static readonly Vector3[] DefaultTetherTargets =
     {
@@ -40,6 +42,7 @@ public partial class BeautySingularity : Node3D
         public Vector3 StartPos;
         public bool Active;
         public bool WarmGold;
+        public bool Hostile;
         public float Intensity;
         public float ArcSign;
     }
@@ -61,6 +64,7 @@ public partial class BeautySingularity : Node3D
     private MeshInstance3D _lensingQuad = null!;
     private MeshInstance3D _outerHaloQuad = null!;
     private MeshInstance3D _innerPlasmaQuad = null!;
+    private MeshInstance3D _xrayQuad = null!;
     private ArrayMesh _tetherUnitMesh = null!;
     private readonly TetherSlot[] _tethers = new TetherSlot[MaxTethers];
 
@@ -148,6 +152,22 @@ void fragment() {
         };
         AddChild(_innerPlasmaQuad);
 
+        // Occlusion silhouette: only renders where tissue/foreground geometry hides the vortex (F-03).
+        var xrayMat = new ShaderMaterial
+        {
+            Shader = GD.Load<Shader>(XrayShaderPath),
+            RenderPriority = 4,
+        };
+        _xrayQuad = new MeshInstance3D
+        {
+            Name = "OcclusionXray",
+            Mesh = new PlaneMesh { Size = new Vector2(3.2f, 3.2f) },
+            MaterialOverride = xrayMat,
+            Position = new Vector3(0f, 0f, 0.2f),
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        };
+        AddChild(_xrayQuad);
+
         _tetherUnitMesh = BuildUnitRibbonMesh(TetherSegments);
         var tetherAabb = new Aabb(new Vector3(-40f, -40f, -40f), new Vector3(80f, 80f, 80f));
 
@@ -219,7 +239,7 @@ void fragment() {
         UpdateVortex(0.0f, 0.0f);
     }
 
-    public void SetTetherTarget(int index, Vector3 worldStart, bool active, bool warmGold, float intensity = 1.0f)
+    public void SetTetherTarget(int index, Vector3 worldStart, bool active, bool warmGold, float intensity = 1.0f, bool hostile = false)
     {
         if ((uint)index >= MaxTethers)
         {
@@ -230,6 +250,7 @@ void fragment() {
         slot.StartPos = worldStart;
         slot.Active = active;
         slot.WarmGold = warmGold;
+        slot.Hostile = hostile;
         slot.Intensity = intensity;
         slot.Mesh.Visible = active;
 
@@ -255,7 +276,7 @@ void fragment() {
         float arcOffset = Mathf.Clamp(delta.Length() * 0.24f, 0.45f, 1.95f) * slot.ArcSign;
         Vector3 control = mid + perp * arcOffset + new Vector3(0.0f, 0.35f, 0.25f);
 
-        Color outerColor = warmGold ? WarmGoldOuter : ((index & 2) == 0 ? CyanOuter : VioletOuter);
+        Color outerColor = hostile ? HostileOuter : (warmGold ? WarmGoldOuter : ((index & 2) == 0 ? CyanOuter : VioletOuter));
         slot.Material.SetShaderParameter(ParamP0, worldStart);
         slot.Material.SetShaderParameter(ParamP1, control);
         slot.Material.SetShaderParameter(ParamP2, vortexCenter);
@@ -297,7 +318,7 @@ void fragment() {
         {
             if (_tethers[i].Active)
             {
-                SetTetherTarget(i, _tethers[i].StartPos, true, _tethers[i].WarmGold, _tethers[i].Intensity);
+                SetTetherTarget(i, _tethers[i].StartPos, true, _tethers[i].WarmGold, _tethers[i].Intensity, _tethers[i].Hostile);
             }
         }
 

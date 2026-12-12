@@ -14,6 +14,38 @@ namespace Accretion.Game;
 public partial class BeautyCornerController : Node3D
 {
     private const float TimelineDuration = 10.0f;
+
+    // Camera zoom and vortex arena limits (playtest findings F-02 / F-04).
+    // Zoom-out beyond ~+1.6 revealed the end of the cavern shell and flat background slabs;
+    // vortex X/Y below these minimums slid under the dark foreground tendril and the HP globe.
+    public const float ZoomMin = -4.0f;
+    public const float ZoomMax = 1.6f;
+    public const float ZoomStep = 0.85f;
+    public const float VortexMinX = -5.6f;
+    public const float VortexMaxX = 7.2f;
+    public const float VortexMinY = -2.5f;
+    public const float VortexMaxY = 3.2f;
+
+    // Player survival (playtest finding F-05): microbes lash the vortex when it comes close.
+    public const float RetaliationRadius = 4.2f;
+    public const float MiteLashDamage = 0.07f;
+    public const float SwimmerLashDamage = 0.05f;
+    public const float CollapseDuration = 3.0f;
+    public const float RespawnInvulnerability = 2.0f;
+    public const float DevSelfDamage = 0.25f;
+
+    // F-09 rendering quality. Auto measures GPU time once after warm-up and drops to Fast pore normals
+    // when a frame costs more than AutoQualityGpuBudgetMs; captures always render High (the signed-off look).
+    public enum RenderQuality { Auto, High, Fast }
+    public const float AutoQualityGpuBudgetMs = 22.0f;
+    private const float AutoQualityWarmupSeconds = 1.5f;
+    private const int AutoQualitySampleFrames = 60;
+    private const int MiteCount = 4;          // microbes 0..3 are mites, 4..7 swimmers (BeautyMicrobeRig)
+    private const int TetherCap = 8;          // BeautySingularity.MaxTethers
+    private const float LashVisualDuration = 0.35f;
+    private static readonly Color HostileFlareCore = new(1.00f, 0.70f, 0.66f);
+    private static readonly Color HostileFlareRay = new(1.00f, 0.14f, 0.16f);
+    private static float LashInterval(int microbe) => 2.1f + 0.19f * microbe;
     private static readonly Vector3 DefaultVortexPos = new(3.8f, 0.3f, -1.2f);
     private static readonly float[] AbilityCooldownDurations = { 0.45f, 2.8f, 5.0f, 6.0f, 7.5f };
     private static readonly float[] AbilityManaCosts = { 0.06f, 0.14f, 0.22f, 0.12f, 0.28f };
@@ -69,9 +101,55 @@ public partial class BeautyCornerController : Node3D
     private bool _showControlsHint = true;
     private bool _clayMode;
     private bool _isCapturing;
+    private readonly float[] _lashTimers = new float[BeautyMicrobeRig.TotalMicrobeCount];
+    private readonly float[] _lashVisual = new float[BeautyMicrobeRig.TotalMicrobeCount];
+    private float _collapseTimer;
+    private float _invulnTimer;
+    private float _damageFlash;
+    private int _collapseCount;
+    private bool _godMode;
+    private RenderQuality _qualitySetting = RenderQuality.Auto;
+    private float _autoQualityTimer;
+    private int _autoQualitySamples;
+    private double _autoQualityGpuSum;
+    private bool _autoQualityDecided;
+    private double _autoQualityMeasuredGpuMs;
+
+    // ---- Playtest harness surface (read-only state + virtual cursor; used by BeautyPlaytestDriver) ----
+    /// <summary>When set, replaces the OS mouse position each frame so automated playtests never move the real cursor.</summary>
+    public Vector2? PlaytestCursorOverride { get; set; }
+    public Vector3 VortexPosition => _vortexPos;
+    public float PlayerHp => _playerHp;
+    public float PlayerMana => _playerMana;
+    public int HoveredMicrobe => _hoveredMicrobe;
+    public int LockedMicrobe => _lockedMicrobe;
+    public float ZoomOffset => _zoomOffset;
+    public bool IsClayMode => _clayMode;
+    public bool IsInteractivePlay => _interactivePlayMode;
+    public bool IsControlsHintVisible => _showControlsHint;
+    public bool IsCollapsed => _collapseTimer > 0.0f;
+    public float CollapseRemaining => _collapseTimer;
+    public float InvulnerabilityRemaining => _invulnTimer;
+    public int CollapseCount => _collapseCount;
+    public bool IsGodMode => _godMode;
+    public RenderQuality QualitySetting => _qualitySetting;
+    public bool UsingFastPoreNormals => _lookDev?.FastPoreNormals ?? false;
+    public bool AutoQualityDecided => _autoQualityDecided;
+    public double AutoQualityMeasuredGpuMs => _autoQualityMeasuredGpuMs;
+    public float GetAbilityCooldown(int slot) => (uint)slot < 5u ? _abilityCooldowns[slot] : 0.0f;
+    public static float GetAbilityManaCost(int slot) => (uint)slot < 5u ? AbilityManaCosts[slot] : 0.0f;
+
+    /// <summary>Startup build timings in ms (cavern SDF, depth stack, look-dev, entities, total), measured once in _Ready.</summary>
+    public double StartupCavernMs { get; private set; }
+    public double StartupDepthStackMs { get; private set; }
+    public double StartupLookDevMs { get; private set; }
+    public double StartupEntitiesMs { get; private set; }
+    public double StartupTotalMs { get; private set; }
 
     public override void _Ready()
     {
+        long tStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        ResetRetaliationState();
         Camera ??= GetNodeOrNull<Camera3D>("CameraRig/Camera3D");
         ForegroundFrame ??= GetNodeOrNull<Node3D>("ForegroundFrame");
         CavernArena ??= GetNodeOrNull<Node3D>("CavernArena");
@@ -96,17 +174,20 @@ public partial class BeautyCornerController : Node3D
         var fgShader = GD.Load<Shader>("res://shaders/beauty_corner/foreground_tendril.gdshader");
         var volShader = GD.Load<Shader>("res://shaders/beauty_corner/cavern_volumetrics.gdshader");
 
+        long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         if (CavernArena != null)
         {
             _cavernBuilder = new OrganicCavernBuilder();
             _cavernBuilder.Build(CavernArena, clayShader);
         }
+        long t1 = System.Diagnostics.Stopwatch.GetTimestamp();
 
         if (ForegroundFrame != null && BackgroundAbyss != null)
         {
             _depthStack = new MacroDepthStack();
             _depthStack.Build(ForegroundFrame, BackgroundAbyss, clayShader, fgShader, volShader);
         }
+        long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
 
         if (_cavernBuilder != null && _depthStack != null)
         {
@@ -114,6 +195,10 @@ public partial class BeautyCornerController : Node3D
             Vector3 vortexPos = Singularity != null ? Singularity.GlobalPosition : new Vector3(3.8f, 0.3f, -1.2f);
             _lookDev.ApplyLookDev(_cavernBuilder, _depthStack, vortexPos);
         }
+        long t3 = System.Diagnostics.Stopwatch.GetTimestamp();
+        StartupCavernMs = System.Diagnostics.Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds;
+        StartupDepthStackMs = System.Diagnostics.Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds;
+        StartupLookDevMs = System.Diagnostics.Stopwatch.GetElapsedTime(t2, t3).TotalMilliseconds;
 
         Singularity?.Init();
         Microbes?.Init();
@@ -122,8 +207,14 @@ public partial class BeautyCornerController : Node3D
             CombatFeedback?.Init(Camera, Microbes);
         }
         ArpgHud?.Init(_cavernBuilder?.TopologyPolylines);
+        long t4 = System.Diagnostics.Stopwatch.GetTimestamp();
+        StartupEntitiesMs = System.Diagnostics.Stopwatch.GetElapsedTime(t3, t4).TotalMilliseconds;
+        StartupTotalMs = System.Diagnostics.Stopwatch.GetElapsedTime(tStart, t4).TotalMilliseconds;
+        GD.Print($"[BeautyCorner] startup ms: cavern={StartupCavernMs:0} depth={StartupDepthStackMs:0} lookdev={StartupLookDevMs:0} entities={StartupEntitiesMs:0} total={StartupTotalMs:0}");
 
         int capturePass = DetectCapturePass();
+        _qualitySetting = capturePass > 0 ? RenderQuality.High : ParseQualityArg();
+        ApplyQualitySetting();
         if (capturePass > 0)
         {
             _isCapturing = true;
@@ -133,6 +224,14 @@ public partial class BeautyCornerController : Node3D
         }
         else
         {
+            if (BeautyBenchDriver.IsRequested())
+            {
+                AddChild(new BeautyBenchDriver { Controller = this, Name = "BenchDriver" });
+            }
+            if (BeautyPlaytestDriver.IsRequested())
+            {
+                AddChild(new BeautyPlaytestDriver { Controller = this, Name = "PlaytestDriver" });
+            }
             EnsureInteractiveWindowAndCursor();
             _interactivePlayMode = true;
             _vortexPos = Singularity != null ? Singularity.GlobalPosition : DefaultVortexPos;
@@ -177,12 +276,13 @@ public partial class BeautyCornerController : Node3D
     public override void _Process(double delta)
     {
         if (_isCapturing) return;
+        StepAutoQuality((float)delta);
 
         float dt = Mathf.Min((float)delta, 0.05f);
         _elapsed += dt;
 
         // Track live mouse cursor every frame (zero alloc)
-        _cursorScreenPos = GetViewport().GetMousePosition();
+        _cursorScreenPos = PlaytestCursorOverride ?? GetViewport().GetMousePosition();
         if (_cursorClickPulse > 0.0f)
         {
             _cursorClickPulse = Mathf.Max(0.0f, _cursorClickPulse - dt * 4.5f);
@@ -251,12 +351,12 @@ public partial class BeautyCornerController : Node3D
 
             if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelUp)
             {
-                _zoomOffset = Mathf.Clamp(_zoomOffset - 0.85f, -4.0f, 4.5f);
+                _zoomOffset = Mathf.Clamp(_zoomOffset - ZoomStep, ZoomMin, ZoomMax);
                 return;
             }
             if (mb.Pressed && mb.ButtonIndex == MouseButton.WheelDown)
             {
-                _zoomOffset = Mathf.Clamp(_zoomOffset + 0.85f, -4.0f, 4.5f);
+                _zoomOffset = Mathf.Clamp(_zoomOffset + ZoomStep, ZoomMin, ZoomMax);
                 return;
             }
 
@@ -345,6 +445,17 @@ public partial class BeautyCornerController : Node3D
                 case Key.F5:
                     ToggleInteractivePlayMode();
                     break;
+                case Key.F6: // dev: god mode (no damage taken)
+                    _godMode = !_godMode;
+                    break;
+                case Key.F8: // quality: Auto → High → Fast → Auto
+                    _qualitySetting = _qualitySetting == RenderQuality.Auto ? RenderQuality.High
+                        : _qualitySetting == RenderQuality.High ? RenderQuality.Fast : RenderQuality.Auto;
+                    ApplyQualitySetting();
+                    break;
+                case Key.F7: // dev: take a 25 % hit (respects god mode / shield) to test the collapse loop quickly
+                    if (_interactivePlayMode) DamagePlayer(DevSelfDamage);
+                    break;
                 case Key.H:
                     if (ArpgHud != null) ArpgHud.Visible = !ArpgHud.Visible;
                     break;
@@ -362,14 +473,17 @@ public partial class BeautyCornerController : Node3D
     {
         _interactivePlayMode = !_interactivePlayMode;
         _lmbMoveDragging = false;
+        ResetPlayerSurvival();
         if (_interactivePlayMode)
         {
             _vortexPos = Singularity != null ? Singularity.GlobalPosition : DefaultVortexPos;
             Microbes?.ResetInteractiveState();
             CombatFeedback?.ResetInteractiveFeedback();
+            ResetRetaliationState();
         }
         else
         {
+            ArpgHud?.SetPlayerStatus(0.0f, 0.0f, 0.0f, false);
             _vortexPos = DefaultVortexPos;
             if (Singularity != null) Singularity.GlobalPosition = DefaultVortexPos;
             if (_vortexLight != null) _vortexLight.GlobalPosition = new Vector3(DefaultVortexPos.X, DefaultVortexPos.Y, 0.2f);
@@ -380,6 +494,27 @@ public partial class BeautyCornerController : Node3D
 
     private void StepInteractive(float dt)
     {
+        // 0. Survival timers: damage flash, post-respawn shield, collapse → re-form (F-05)
+        _damageFlash = Mathf.Max(0.0f, _damageFlash - dt * 2.2f);
+        if (_invulnTimer > 0.0f) _invulnTimer = Mathf.Max(0.0f, _invulnTimer - dt);
+        bool collapsed = _collapseTimer > 0.0f;
+        if (collapsed)
+        {
+            _collapseTimer -= dt;
+            if (_collapseTimer <= 0.0f)
+            {
+                _collapseTimer = 0.0f;
+                RespawnAfterCollapse();
+                collapsed = false;
+            }
+        }
+        if (Singularity != null)
+        {
+            float p = collapsed ? 1.0f - _collapseTimer / CollapseDuration : 0.0f;
+            float s = collapsed ? (p < 0.25f ? Mathf.Lerp(1.0f, 0.12f, p / 0.25f) : 0.12f) : 1.0f;
+            Singularity.Scale = new Vector3(s, s, s);
+        }
+
         // 1. Cooldowns & resource regeneration
         for (int i = 0; i < 5; i++)
         {
@@ -388,8 +523,11 @@ public partial class BeautyCornerController : Node3D
                 _abilityCooldowns[i] = Mathf.Max(0.0f, _abilityCooldowns[i] - dt);
             }
         }
-        _playerMana = Mathf.Min(1.0f, _playerMana + dt * 0.11f);
-        _playerHp = Mathf.Min(1.0f, _playerHp + dt * 0.025f);
+        if (!collapsed)
+        {
+            _playerMana = Mathf.Min(1.0f, _playerMana + dt * 0.11f);
+            _playerHp = Mathf.Min(1.0f, _playerHp + dt * 0.025f);
+        }
 
         // 2. Steer singularity via WASD/Arrows or LMB drag on arena plane
         float inputX = 0.0f;
@@ -398,6 +536,13 @@ public partial class BeautyCornerController : Node3D
         if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) inputX += 1.0f;
         if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) inputY += 1.0f;
         if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) inputY -= 1.0f;
+
+        if (collapsed)
+        {
+            inputX = 0.0f;
+            inputY = 0.0f;
+            _lmbMoveDragging = false;
+        }
 
         Vector3 desiredVel = Vector3.Zero;
         if (inputX != 0.0f || inputY != 0.0f)
@@ -427,8 +572,8 @@ public partial class BeautyCornerController : Node3D
 
         _vortexVelocity = _vortexVelocity.Lerp(desiredVel, Mathf.Min(1.0f, dt * 10.0f));
         _vortexPos += _vortexVelocity * dt;
-        _vortexPos.X = Mathf.Clamp(_vortexPos.X, -6.8f, 7.2f);
-        _vortexPos.Y = Mathf.Clamp(_vortexPos.Y, -3.1f, 3.2f);
+        _vortexPos.X = Mathf.Clamp(_vortexPos.X, VortexMinX, VortexMaxX);
+        _vortexPos.Y = Mathf.Clamp(_vortexPos.Y, VortexMinY, VortexMaxY);
         _vortexPos.Z = DefaultVortexPos.Z;
 
         if (Singularity != null) Singularity.GlobalPosition = _vortexPos;
@@ -453,6 +598,7 @@ public partial class BeautyCornerController : Node3D
 
         // 4. Update microbes & hover/lock targeting
         Microbes?.UpdateInteractive(_elapsed, dt);
+        StepRetaliation(dt, collapsed);
         _hoveredMicrobe = FindHoveredMicrobe(_cursorScreenPos);
         if (Microbes != null && (_lockedMicrobe < 0 || !Microbes.IsMicrobeAlive(_lockedMicrobe)))
         {
@@ -484,7 +630,8 @@ public partial class BeautyCornerController : Node3D
             }
 
             // Attach soft ambient gravity tethers to closest 2 microbes within pull radius (5.5u)
-            int nearCount = FindNearestAliveMicrobes(_vortexPos, 2, 5.5f);
+            // Ambient gravity pauses while the singularity is collapsed (F-05).
+            int nearCount = collapsed ? 0 : FindNearestAliveMicrobes(_vortexPos, 2, 5.5f);
             for (int n = 0; n < nearCount && usedTethers < 6; n++)
             {
                 int mIdx = _nearestScratch[n];
@@ -505,8 +652,16 @@ public partial class BeautyCornerController : Node3D
             {
                 _ambientTickTimer = 0.0f;
                 int victim = _nearestScratch[0];
-                ApplyInteractiveDamage(victim, 0.09f, pullStrength: 0.45f, textSlot: 0,
+                ApplyInteractiveDamage(victim, 0.09f, pullStrength: 0.45f, crit: false,
                     coreCol: new Color(1.0f, 0.96f, 0.78f), rayCol: new Color(1.0f, 0.64f, 0.22f), flareScale: 0.95f);
+            }
+
+            // Crimson retaliation lashes from microbes that just hit the vortex (F-05)
+            for (int i = 0; i < BeautyMicrobeRig.TotalMicrobeCount && usedTethers < TetherCap; i++)
+            {
+                if (_lashVisual[i] <= 0.0f || !Microbes.IsMicrobeAlive(i)) continue;
+                Singularity.SetTetherTarget(usedTethers++, Microbes.GetMicrobeAnchor(i), active: true, warmGold: false,
+                    intensity: 1.1f + _lashVisual[i] / LashVisualDuration * 1.4f, hostile: true);
             }
 
             Singularity.UpdateVortex(_elapsed, dt);
@@ -545,6 +700,7 @@ public partial class BeautyCornerController : Node3D
                 showControlsHint: _showControlsHint,
                 isInteractivePlay: true);
 
+            ArpgHud.SetPlayerStatus(_damageFlash, _collapseTimer, _invulnTimer, _godMode);
             ArpgHud.UpdateHudState(
                 _elapsed,
                 targetHp,
@@ -555,9 +711,156 @@ public partial class BeautyCornerController : Node3D
         }
     }
 
+    // ---- Rendering quality (F-09) ----
+
+    /// <summary>Profiler / tooling hook: force a quality mode (same effect as F8).</summary>
+    public void SetRenderQuality(RenderQuality quality)
+    {
+        _qualitySetting = quality;
+        ApplyQualitySetting();
+    }
+
+    private static RenderQuality ParseQualityArg()
+    {
+        foreach (string a in OS.GetCmdlineUserArgs())
+        {
+            if (a == "--quality=high") return RenderQuality.High;
+            if (a == "--quality=fast") return RenderQuality.Fast;
+            if (a == "--quality=auto") return RenderQuality.Auto;
+        }
+        return RenderQuality.Auto;
+    }
+
+    private void ApplyQualitySetting()
+    {
+        Rid vp = GetViewport().GetViewportRid();
+        if (_qualitySetting == RenderQuality.Auto)
+        {
+            // Start at High and measure; StepAutoQuality decides once.
+            _lookDev?.SetFastPoreNormals(false);
+            _autoQualityDecided = false;
+            _autoQualityTimer = 0.0f;
+            _autoQualitySamples = 0;
+            _autoQualityGpuSum = 0.0;
+            RenderingServer.ViewportSetMeasureRenderTime(vp, true);
+        }
+        else
+        {
+            _lookDev?.SetFastPoreNormals(_qualitySetting == RenderQuality.Fast);
+            _autoQualityDecided = true;
+        }
+        GD.Print($"[BeautyCorner] quality={_qualitySetting} fastPoreNormals={UsingFastPoreNormals}");
+    }
+
+    private void StepAutoQuality(float dt)
+    {
+        if (_qualitySetting != RenderQuality.Auto || _autoQualityDecided) return;
+        _autoQualityTimer += dt;
+        if (_autoQualityTimer < AutoQualityWarmupSeconds) return;
+
+        double gpu = RenderingServer.ViewportGetMeasuredRenderTimeGpu(GetViewport().GetViewportRid());
+        if (gpu <= 0.0 || gpu > 500.0) return; // ignore empty / corrupt timestamp samples
+        _autoQualityGpuSum += gpu;
+        if (++_autoQualitySamples < AutoQualitySampleFrames) return;
+
+        _autoQualityMeasuredGpuMs = _autoQualityGpuSum / _autoQualitySamples;
+        _autoQualityDecided = true;
+        bool fast = _autoQualityMeasuredGpuMs > AutoQualityGpuBudgetMs;
+        _lookDev?.SetFastPoreNormals(fast);
+        GD.Print($"[BeautyCorner] auto quality: measured GPU {_autoQualityMeasuredGpuMs:0.0} ms (budget {AutoQualityGpuBudgetMs:0} ms) → fastPoreNormals={fast}");
+    }
+
+    // ---- Player survival (F-05) ----
+
+    private void ResetRetaliationState()
+    {
+        for (int i = 0; i < _lashTimers.Length; i++)
+        {
+            _lashTimers[i] = 1.2f + 0.23f * i; // staggered first lash so microbes never strike in unison
+            _lashVisual[i] = 0.0f;
+        }
+    }
+
+    private void ResetPlayerSurvival()
+    {
+        _collapseTimer = 0.0f;
+        _invulnTimer = 0.0f;
+        _damageFlash = 0.0f;
+        if (Singularity != null) Singularity.Scale = Vector3.One;
+    }
+
+    /// <summary>Every alive microbe within <see cref="RetaliationRadius"/> lashes the vortex on its own interval.</summary>
+    private void StepRetaliation(float dt, bool collapsed)
+    {
+        if (Microbes == null) return;
+        for (int i = 0; i < _lashVisual.Length; i++)
+        {
+            if (_lashVisual[i] > 0.0f) _lashVisual[i] = Mathf.Max(0.0f, _lashVisual[i] - dt);
+        }
+        if (collapsed) return;
+
+        int count = Microbes.MicrobeCount;
+        for (int i = 0; i < count; i++)
+        {
+            if (!Microbes.IsMicrobeAlive(i)) continue;
+            float dist = Microbes.GetMicrobeAnchor(i).DistanceTo(_vortexPos);
+            if (dist > RetaliationRadius)
+            {
+                _lashTimers[i] = Mathf.Max(_lashTimers[i], 0.8f); // wind-up when re-entering range
+                continue;
+            }
+
+            _lashTimers[i] -= dt;
+            if (_lashTimers[i] > 0.0f) continue;
+            _lashTimers[i] = LashInterval(i);
+            _lashVisual[i] = LashVisualDuration;
+            DamagePlayer(i < MiteCount ? MiteLashDamage : SwimmerLashDamage);
+        }
+    }
+
+    private void DamagePlayer(float amount)
+    {
+        if (_godMode || _invulnTimer > 0.0f || _collapseTimer > 0.0f) return;
+
+        float applied = Mathf.Min(amount, _playerHp);
+        _playerHp = Mathf.Max(0.0f, _playerHp - amount);
+        _damageFlash = Mathf.Min(1.0f, _damageFlash + 0.55f + amount * 4.0f);
+        CombatFeedback?.TriggerInteractiveHit(
+            -1,
+            _vortexPos,
+            new Vector3(_vortexPos.X, _vortexPos.Y + 1.35f, Mathf.Max(_vortexPos.Z, -0.45f)),
+            applied, isCrit: false, killed: false,
+            coreCol: HostileFlareCore, rayCol: HostileFlareRay, scale: 0.85f, playerDamage: true);
+
+        if (_playerHp <= 0.0001f)
+        {
+            _playerHp = 0.0f;
+            _collapseTimer = CollapseDuration;
+            _collapseCount++;
+            _lmbMoveDragging = false;
+            _vortexVelocity = Vector3.Zero;
+            for (int i = 0; i < _castTethers.Length; i++) _castTethers[i].TimeLeft = 0.0f;
+        }
+    }
+
+    private void RespawnAfterCollapse()
+    {
+        _playerHp = 1.0f;
+        _playerMana = 1.0f;
+        for (int i = 0; i < _abilityCooldowns.Length; i++) _abilityCooldowns[i] = 0.0f;
+        _vortexPos = DefaultVortexPos;
+        _vortexVelocity = Vector3.Zero;
+        Microbes?.ResetInteractiveState();
+        CombatFeedback?.ResetInteractiveFeedback();
+        ResetRetaliationState();
+        _invulnTimer = RespawnInvulnerability;
+        if (Singularity != null) Singularity.Scale = Vector3.One;
+    }
+
     private void TryCastAbility(int slot)
     {
         if (Microbes == null || Singularity == null || (uint)slot >= 5u) return;
+        if (_collapseTimer > 0.0f) return;
         if (_abilityCooldowns[slot] > 0.0f) return;
         if (_playerMana < AbilityManaCosts[slot]) return;
 
@@ -577,7 +880,7 @@ public partial class BeautyCornerController : Node3D
                 if (primary >= 0)
                 {
                     AssignCastTether(0, primary, 0.55f, warmGold: false, intensity: 1.55f);
-                    ApplyInteractiveDamage(primary, 0.18f, pullStrength: 0.65f, textSlot: 0,
+                    ApplyInteractiveDamage(primary, 0.18f, pullStrength: 0.65f, crit: false,
                         coreCol: new Color(0.92f, 0.98f, 1.00f), rayCol: new Color(0.32f, 0.88f, 1.00f), flareScale: 1.15f);
                 }
                 break;
@@ -594,7 +897,7 @@ public partial class BeautyCornerController : Node3D
                     {
                         int m = _nearestScratch[i];
                         AssignCastTether(i, m, 0.85f, warmGold: i == 0, intensity: 1.75f);
-                        ApplyInteractiveDamage(m, 0.28f, pullStrength: 1.10f, textSlot: i == 0 ? 1 : 3,
+                        ApplyInteractiveDamage(m, 0.28f, pullStrength: 1.10f, crit: false,
                             coreCol: new Color(1.00f, 0.92f, 0.96f), rayCol: new Color(0.92f, 0.34f, 0.96f), flareScale: 1.28f);
                     }
                 }
@@ -608,7 +911,7 @@ public partial class BeautyCornerController : Node3D
                     {
                         int m = _nearestScratch[i];
                         AssignCastTether(i, m, 1.15f, warmGold: true, intensity: 1.95f);
-                        ApplyInteractiveDamage(m, 0.35f, pullStrength: 1.75f, textSlot: i == 0 ? 2 : (i % 2 == 0 ? 5 : 1),
+                        ApplyInteractiveDamage(m, 0.35f, pullStrength: 1.75f, crit: i == 0,
                             coreCol: new Color(1.00f, 0.96f, 0.78f), rayCol: new Color(1.00f, 0.62f, 0.18f), flareScale: 1.45f);
                     }
                 }
@@ -623,7 +926,7 @@ public partial class BeautyCornerController : Node3D
                     {
                         int m = _nearestScratch[i];
                         AssignCastTether(i, m, 1.05f, warmGold: false, intensity: 1.65f);
-                        ApplyInteractiveDamage(m, 0.22f, pullStrength: 0.90f, textSlot: 3,
+                        ApplyInteractiveDamage(m, 0.22f, pullStrength: 0.90f, crit: false,
                             coreCol: new Color(0.84f, 1.00f, 0.88f), rayCol: new Color(0.28f, 0.96f, 0.56f), flareScale: 1.18f);
                     }
                 }
@@ -634,13 +937,16 @@ public partial class BeautyCornerController : Node3D
                 if (primary >= 0)
                 {
                     AssignCastTether(0, primary, 1.25f, warmGold: true, intensity: 2.20f);
-                    ApplyInteractiveDamage(primary, 0.48f, pullStrength: 1.85f, textSlot: 4,
+                    ApplyInteractiveDamage(primary, 0.48f, pullStrength: 1.85f, crit: true,
                         coreCol: new Color(1.00f, 0.98f, 0.82f), rayCol: new Color(1.00f, 0.54f, 0.14f), flareScale: 1.62f);
+                    // Secondary flare accent only (no second number: F-06 shows each hit's real damage once).
                     CombatFeedback?.TriggerInteractiveHit(
                         primary,
                         Microbes.GetMicrobeAnchor(primary),
                         ComputePopupNegativeSpacePos(Microbes.GetMicrobeAnchor(primary), 0.75f),
-                        textSlotIndex: 5,
+                        damageFraction: -1.0f,
+                        isCrit: false,
+                        killed: false,
                         coreCol: new Color(1.00f, 0.96f, 0.78f),
                         rayCol: new Color(1.00f, 0.64f, 0.18f),
                         scale: 1.38f);
@@ -653,7 +959,7 @@ public partial class BeautyCornerController : Node3D
         int microbeIdx,
         float hpLoss,
         float pullStrength,
-        int textSlot,
+        bool crit,
         Color coreCol,
         Color rayCol,
         float flareScale)
@@ -662,7 +968,9 @@ public partial class BeautyCornerController : Node3D
 
         Vector3 hitPos = Microbes.GetMicrobeAnchor(microbeIdx);
         Microbes.ApplyPullImpulse(microbeIdx, _vortexPos, pullStrength);
+        float hpBefore = Microbes.GetMicrobeHpRatio(microbeIdx);
         bool killed = Microbes.DamageMicrobe(microbeIdx, hpLoss);
+        float applied = Mathf.Min(hpLoss, hpBefore); // overkill is not shown
         if (killed)
         {
             _playerHp = Mathf.Min(1.0f, _playerHp + 0.08f);
@@ -670,7 +978,7 @@ public partial class BeautyCornerController : Node3D
         }
 
         Vector3 popupPos = ComputePopupNegativeSpacePos(hitPos, 0.0f);
-        CombatFeedback?.TriggerInteractiveHit(microbeIdx, hitPos, popupPos, textSlot, coreCol, rayCol, killed ? flareScale * 1.25f : flareScale);
+        CombatFeedback?.TriggerInteractiveHit(microbeIdx, hitPos, popupPos, applied, crit, killed, coreCol, rayCol, killed ? flareScale * 1.25f : flareScale);
     }
 
     private Vector3 ComputePopupNegativeSpacePos(Vector3 victimPos, float extraY)
@@ -812,10 +1120,15 @@ public partial class BeautyCornerController : Node3D
         }
     }
 
-    private void ApplyClayMode(bool clay)
+    /// <param name="clay">Greyscale clay audit materials when true.</param>
+    /// <param name="useLookDev">
+    /// When false (Pass 1 macro audit only), bypass <see cref="BeautyLookDev"/> so the cavern and background walls
+    /// fall back to their own macro-lit vertex-colour materials instead of the Pass 2 iridescent overrides.
+    /// </param>
+    private void ApplyClayMode(bool clay, bool useLookDev = true)
     {
         _clayMode = clay;
-        if (_lookDev != null)
+        if (_lookDev != null && useLookDev)
         {
             _lookDev.SetClayOverride(clay, _cavernBuilder, _depthStack);
         }
@@ -892,8 +1205,9 @@ public partial class BeautyCornerController : Node3D
             await WaitFramesAsync(3);
             await CaptureViewportPngAsync(Path.Combine(outDir, "pass1_clay.png"));
 
-            // Capture Pass 1 macro lit with foreground tint + deep blue-teal mist & god-rays
-            ApplyClayMode(false);
+            // Capture Pass 1 macro lit with foreground tint + deep blue-teal mist & god-rays.
+            // Bypass look-dev: Pass 1 audits form + light only, before Pass 2 iridescent materials.
+            ApplyClayMode(false, useLookDev: false);
             await WaitFramesAsync(3);
             await CaptureViewportPngAsync(Path.Combine(outDir, "pass1_macro_lit.png"));
         }
@@ -954,6 +1268,7 @@ public partial class BeautyCornerController : Node3D
                 _cursorScreenPos = Camera.UnprojectPosition(Microbes.GetMicrobeAnchor(1));
             }
             _hoveredMicrobe = FindHoveredMicrobe(_cursorScreenPos);
+            int hoveredAtCast = _hoveredMicrobe; // F-10: sample hover before the cast yanks the microbe off the cursor
             _lockedMicrobe = _hoveredMicrobe >= 0 ? _hoveredMicrobe : 1;
             TryCastAbility(1); // Tidal Shear
             TryCastAbility(2); // Implosion Pulse
@@ -965,7 +1280,7 @@ public partial class BeautyCornerController : Node3D
             float hpAfter = Microbes != null ? Microbes.GetMicrobeHpRatio(1) : 1.0f;
             await WaitFramesAsync(2);
             await CaptureViewportPngAsync(Path.Combine(outDir, "interactive_user_test.png"));
-            GD.Print($"[BeautyCorner] INTERACTIVE USER TEST OK mouseMode={Input.MouseMode} hovered={_hoveredMicrobe} locked={_lockedMicrobe} hpDelta={hpBefore - hpAfter:0.00} cd1={_abilityCooldowns[1]:0.00} cd2={_abilityCooldowns[2]:0.00} vortex=({_vortexPos.X:0.00},{_vortexPos.Y:0.00})");
+            GD.Print($"[BeautyCorner] INTERACTIVE USER TEST OK mouseMode={Input.MouseMode} hoveredAtCast={hoveredAtCast} hoveredAfterPull={_hoveredMicrobe} locked={_lockedMicrobe} hpDelta={hpBefore - hpAfter:0.00} cd1={_abilityCooldowns[1]:0.00} cd2={_abilityCooldowns[2]:0.00} vortex=({_vortexPos.X:0.00},{_vortexPos.Y:0.00})");
         }
 
         GetTree().Quit(0);

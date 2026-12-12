@@ -22,10 +22,6 @@ obj/
 *.app
 *.ipa
 
-# Obsidian Vault UI state
-vault/.obsidian/workspace.json
-vault/.obsidian/workspace-mobile.json
-vault/.obsidian/cache/
 
 # OS and system files
 .DS_Store
@@ -40,6 +36,3 @@ $RECYCLE.BIN/
 *.stackdump
 logs/
 
-# Generated Accretion_HQ staging & Repomix bundles
-.agents/artifacts/accretion_hq_staging/
-.agents/artifacts/repomix-accretion-core-and-game.md

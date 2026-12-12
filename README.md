@@ -1,107 +1,96 @@
-# Accretion (`Devour_The_Game`)
+# Accretion — Beauty Corner (isolated build)
 
-[![Engine: Godot 4 (.NET / C#)](https://img.shields.io/badge/Godot_4-.NET_%2F_C%23-478CBF?logo=godotengine&logoColor=white)](#requirements)
-[![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)](#requirements)
-[![Architecture: Deterministic Core](https://img.shields.io/badge/Architecture-Deterministic_Core-2ea44f)](#engineering-highlights)
+A self-contained **Godot 4.7 .NET (C#)** vertical slice of *Accretion / Devour The Game*: one handcrafted, electron-microscope-style
+cavern where the player steers a singularity vortex, pulls microbes in with gravity tethers and consumes them using a five-slot ARPG hotbar.
 
-You play a singularity that devours matter across five scale tiers—from sub-atomic/cellular arenas up to cosmic scale. Built with **Godot 4 (.NET / C#)**, featuring an engine-agnostic deterministic simulation core (`Accretion.Core`), a chunked SDF isometric stadium renderer, and automated headless smoke + visual regression capture pipelines.
+This branch (`claude/beaty-corner-worktree-playtests-d4f20c`) has **only** the Beauty Corner code, shaders, scene and artifacts.
+The deterministic simulation (`Accretion.Core`), xUnit tests, Area 1, vault and the other tiers were removed. Beauty Corner never
+referenced them, so the slice builds and runs by itself.
 
-| Midfield Combat (1080p) | Boss Rift Encounter | Non-Blocking Mutation Draft |
-| :---: | :---: | :---: |
-| ![Midfield Combat](docs/screenshots/area1-midfield-combat.jpg) | ![Boss Rift](docs/screenshots/area1-boss-rift.jpg) | ![Mutation Draft](docs/screenshots/area1-mutation-draft.jpg) |
+![Hero shot](.agents/artifacts/beauty_corner/pass3_hero.png)
 
----
+## Quick start
 
-## Engineering Highlights
-
-- **Decoupled Deterministic Core (`Game/Accretion.Core/`):** Pure C#/.NET 8 simulation separating physics, RPG scaling, progression tiers, save state, and networking boundaries from Godot scene/rendering presentation (`Game/src/`), enabling fast standalone `dotnet test` execution without launching the engine.
-- **Chunked SDF Isometric Renderer:** Custom `4×2` welded signed-distance-field (SDF) isometric stadium rendering with pooled entity/creature rigs and responsive ARPG HUD controls supporting both mouse/keyboard and gamepad parity (desktop 1080p & 1280×800 Steam Deck layouts).
-- **Automated Verification & Visual Capture Pipeline:** Headless 600-tick scripted gameplay smoke test (`--headless -- --smoke`) paired with deterministic screenshot capture commands (`--capture-area1`, `--capture-area1-deck`, `--capture-docs`) for regression validation.
-
----
-
-## Requirements
-
-| Tool | Version |
-|---|---|
-| Godot Engine, **.NET (mono) build** | 4.3+ (tested on 4.7.2) at `C:\Godot\godot.exe` |
-| .NET SDK | 8.0 (pinned in `Game/global.json`) |
-
-## Run the game
-
-From the repository root (PowerShell):
+Requirements: .NET SDK 8.0.4xx (see `Game/global.json`), and Godot **4.7.2 .NET** at `C:\Godot\` (or pass `-Godot` to the scripts).
 
 ```powershell
-dotnet build Game\Accretion.sln            # compile all C# assemblies (game + tests)
-C:\Godot\godot.exe --path Game             # launch the game window
+dotnet build Game/BeautyCorner.sln --nologo -v q
 ```
-
-If your terminal is already inside `Game\`, drop the `Game\` prefix:
 
 ```powershell
-dotnet build Accretion.Game.csproj
-C:\Godot\godot.exe --path .
+C:\Godot\godot_console.exe --path Game --headless --import
 ```
 
-> Launching from the command line does **not** compile C# for you. Run `dotnet build` again after you change code.
-> You can also open `Game/project.godot` in the Godot editor and press **F5**. The editor builds automatically.
+```powershell
+C:\Godot\godot_console.exe --path Game
+```
+
+`BeautyCorner.tscn` is the main scene, so the last command opens the playable sandbox directly. To run every automated check
+(build, import, the 4 scripted visual captures and the 15-scenario input playtest):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/run-playtests.ps1
+```
 
 ## Controls
 
-| Action | Keyboard / Mouse | Gamepad |
+| Input | Action |
+|---|---|
+| `WASD` / arrow keys | Steer the vortex |
+| Hold `LMB` on empty cavern | Drag the vortex toward the cursor |
+| `LMB` on a microbe | Lock target and cast slot 1 (Gravity Lance) |
+| `RMB` | Lock the hovered microbe and cast slot 2 (Tidal Shear) |
+| `1`–`5`, `Q` (1), `E` / `Space` (3), `R` (4), `T` (5), or click hotbar slots | Cast abilities |
+| Mouse wheel | Zoom (−4.0 … +1.6) |
+| `F1` / `C` | Clay (greyscale form) render |
+| `F2` / `F3` / `F4` | Toggle foreground / cavern / background layers |
+| `F5` | Interactive play ⇄ auto-showcase loop |
+| `H` / `Tab` / `Esc` | Hide HUD / hide controls hint / quit |
+| `F6` / `F7` (dev) | God mode toggle / take a 25 % hit (to test the collapse loop) |
+| `F8` | Render quality: Auto → High → Fast (also `--quality=auto\|high\|fast`) |
+
+## Performance
+
+Measured with `-- --bench` on an Intel Iris Xe at 1280×720 (see `.agents/artifacts/beauty_corner/bench/`):
+
+| | GPU ms / frame | ≈ fps |
 |---|---|---|
-| Move | Left click (point-and-click or hold to follow cursor) | Left stick |
-| Aim | Mouse cursor (or arrow keys) | Right stick |
-| Warp Blink (mobility) | `Q` | LB |
-| Gravitational Surge (primary) | `W` | RB |
-| Accretion Rail-Slingshot (offensive) | `E` | LT |
-| Quasar Jet Beam (ultimate) | `R` | RT |
-| Pick mutation card 1 / 2 / 3 | `1` / `2` / `3` | D-Pad ◄ / ▲ / ► |
+| Quality **High** (original pore normals, signed-off look; used for all scripted captures) | 40 | 25 |
+| Quality **Fast** (analytic pore normals) | 17 | 55 |
 
-The mutation draft does **not** pause the game. Pick a card while you keep playing.
-
-## Command-line modes
-
-Put user arguments after `--`:
+`Auto` (the default) renders High, measures GPU time after 1.5 s, and switches to Fast if a frame costs more than 22 ms.
+Startup (`_Ready`) takes about 0.9 s; it was 5.2 s before the cavern SDF build was parallelized.
 
 ```powershell
-# Headless 600-tick smoke test with scripted input; prints "SMOKE OK ..." and exits
-C:\Godot\godot_console.exe --path Game --headless -- --smoke
-
-# Capture the 4 onboarding screenshots to vault/Onboarding/assets/screenshots/ and exit
-# (needs a real window; do not use --headless)
-C:\Godot\godot_console.exe --path Game -- --capture-docs
-
-# Capture the tutorial flow screenshots and exit
-C:\Godot\godot_console.exe --path Game -- --capture-tutorial
-
-# Capture Area 1 Isometric Stadium screenshots (1080p desktop & 1280x800 Steam Deck)
-C:\Godot\godot_console.exe --path Game -- --capture-area1
-C:\Godot\godot_console.exe --path Game -- --capture-area1-deck
-
-# Launch directly into a specific scale tier (e.g. tier 1..5) for previewing
-C:\Godot\godot.exe --path Game -- --preview-tier 1
+C:\Godot\godot_console.exe --path Game res://scenes/BeautyCorner.tscn -- --bench
 ```
 
-`godot_console.exe` prints log output to the terminal. `godot.exe` does not.
+## Documentation
 
-## Run the tests
+| Doc | Contents |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Scene tree, components, frame loop, coordinate and vertex-colour contracts, shader catalogue, performance rules, how to extend |
+| [docs/GAMEPLAY.md](docs/GAMEPLAY.md) | Gameplay loop, abilities, tuning constants, microbe lifecycle, HUD |
+| [docs/TESTING.md](docs/TESTING.md) | Capture modes, the `--playtest` input driver, report format, adding scenarios |
+| [docs/PLAYTEST_REPORT_2026-12-11.md](docs/PLAYTEST_REPORT_2026-12-11.md) | This branch's playtest results, screenshots and findings |
+| [.agents/artifacts/plans/beauty-corner-vertical-slice.md](.agents/artifacts/plans/beauty-corner-vertical-slice.md) | Original slice plan (scene contract, splines) |
+| [.agents/artifacts/walkthroughs/](.agents/artifacts/walkthroughs/) | Original build walkthrough and this branch's isolation + playtest walkthrough |
+| [beauty_corner_prompt.txt](beauty_corner_prompt.txt) | Original generation brief |
 
-```powershell
-dotnet test Game\Accretion.Tests\Accretion.Tests.csproj
-dotnet test Game\Accretion.Tests\Accretion.Tests.csproj -c Release
-```
-
-## Project layout
+## Repository layout
 
 ```text
 Game/
-  project.godot          Godot project (main scene: scenes/Main.tscn)
-  Accretion.Game.csproj  Godot C# game assembly
-  src/                   Godot-side presentation: GameRoot, Area1 SDF renderer, HUD, ...
-  Accretion.Core/        Engine-agnostic deterministic sim: Physics, Rpg, Scale, Sim, Net, Save
-  Accretion.Tests/       Unit tests for the deterministic core sim
-  scenes/  shaders/
-docs/screenshots/        Verified gameplay captures
-vault/                   Design docs (Obsidian vault): pitch, GDD, architecture, milestones
+  BeautyCorner.sln            single-project solution
+  Accretion.Game.csproj       Godot.NET.Sdk/4.7.2, net8.0 (no project references)
+  project.godot               main_scene = res://scenes/BeautyCorner.tscn
+  scenes/BeautyCorner.tscn    the only scene
+  src/BeautyCorner/           10 C# files (~7.5k lines; incl. playtest + bench drivers)
+  shaders/beauty_corner/      10 spatial shaders
+tools/run-playtests.ps1       build + import + captures + input playtest
+.agents/artifacts/beauty_corner/
+  *.png                       latest scripted captures
+  baseline_2026-12-02/        captures from the original slice build (for visual diffing)
+  playtest/                   input-playtest screenshots + playtest_report.{md,json}
+docs/                         developer documentation
 ```

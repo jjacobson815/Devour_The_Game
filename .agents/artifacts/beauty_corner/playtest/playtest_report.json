@@ -1,0 +1,574 @@
+{
+  "failed": 0,
+  "frame_ms_avg": 19.2200466922752,
+  "frame_ms_max": 148.926333333333,
+  "frame_ms_p95": 38.8975555555556,
+  "passed": 80,
+  "scenarios": [
+    {
+      "checks": [
+        {
+          "detail": "IsInteractivePlay=True",
+          "name": "interactive mode on boot",
+          "passed": true
+        },
+        {
+          "detail": "MouseMode=Visible",
+          "name": "OS cursor visible",
+          "passed": true
+        },
+        {
+          "detail": "alive=8",
+          "name": "8 microbes alive",
+          "passed": true
+        },
+        {
+          "detail": "hud=True",
+          "name": "HUD visible",
+          "passed": true
+        },
+        {
+          "detail": "hint=True",
+          "name": "controls hint shown",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 41.6381632653062,
+      "frame_ms_max": 43.35,
+      "frame_ms_p95": 41.6666666666667,
+      "id": "01_boot",
+      "screenshot": "01_boot.png",
+      "state": "vortex=(3.80,0.30) hp=0.89 mana=1.00 hovered=-1 locked=2 zoom=0.00 clay=False interactive=True kills=0 respawns=8 cd=[0.0,0.0,0.0,0.0,0.0]",
+      "title": "Boot into interactive play, idle 2 s"
+    },
+    {
+      "checks": [
+        {
+          "detail": "x 3.80 → 7.20",
+          "name": "D moves vortex +X",
+          "passed": true
+        },
+        {
+          "detail": "y 0.30 → 3.17",
+          "name": "W moves vortex +Y",
+          "passed": true
+        },
+        {
+          "detail": "x 7.20 → 4.74",
+          "name": "Left arrow moves vortex -X",
+          "passed": true
+        },
+        {
+          "detail": "drift after release 0.469",
+          "name": "vortex settles after release (velocity damping)",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 27.0042765957447,
+      "frame_ms_max": 141.204,
+      "frame_ms_p95": 41.6666666666667,
+      "id": "02_wasd_move",
+      "screenshot": "02_wasd_move.png",
+      "state": "vortex=(4.27,3.20) hp=0.85 mana=1.00 hovered=-1 locked=2 zoom=0.00 clay=False interactive=True kills=0 respawns=8 cd=[0.0,0.0,0.0,0.0,0.0]",
+      "title": "Steer vortex with keyboard: D 0.9 s, then W 0.6 s, then Left-arrow 0.5 s"
+    },
+    {
+      "checks": [
+        {
+          "detail": "screen dist 834 px → 46 px (target 576,432)",
+          "name": "vortex moved toward cursor",
+          "passed": true
+        },
+        {
+          "detail": "cd0=0.00",
+          "name": "no ability fired by empty-space click",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 20.4132771084337,
+      "frame_ms_max": 141.077666666667,
+      "frame_ms_p95": 18.179,
+      "id": "03_lmb_drag",
+      "screenshot": "03_lmb_drag.png",
+      "state": "vortex=(-4.22,0.97) hp=0.89 mana=1.00 hovered=-1 locked=2 zoom=0.00 clay=False interactive=True kills=0 respawns=8 cd=[0.0,0.0,0.0,0.0,0.0]",
+      "title": "Hold LMB on empty cavern to drag the vortex toward the cursor (1.4 s)"
+    },
+    {
+      "checks": [
+        {
+          "detail": "idx=1 at (1018,608)",
+          "name": "found on-screen microbe",
+          "passed": true
+        },
+        {
+          "detail": "hovered=1 expected=1",
+          "name": "hover picks the microbe under cursor",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 16.9971666666667,
+      "frame_ms_max": 17.695,
+      "frame_ms_p95": 17.695,
+      "id": "04_hover",
+      "screenshot": "04_hover.png",
+      "state": "vortex=(-4.45,0.91) hp=0.89 mana=1.00 hovered=1 locked=2 zoom=0.00 clay=False interactive=True kills=0 respawns=8 cd=[0.0,0.0,0.0,0.0,0.0]",
+      "title": "Hover the cursor over a microbe → hover highlight, Target Health frame"
+    },
+    {
+      "checks": [
+        {
+          "detail": "locked=1 expected=1",
+          "name": "target locked",
+          "passed": true
+        },
+        {
+          "detail": "cd0=0.42",
+          "name": "slot 1 on cooldown",
+          "passed": true
+        },
+        {
+          "detail": "hp 1.00 → 0.82",
+          "name": "target took damage",
+          "passed": true
+        },
+        {
+          "detail": "mana 1.000 → 0.944",
+          "name": "mana spent",
+          "passed": true
+        },
+        {
+          "detail": "expected '-540' (0.18 × 3000); on screen: '-540' '-270' ",
+          "name": "damage number shows the real HP removed",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 32.8409583333333,
+      "frame_ms_max": 139.850333333333,
+      "frame_ms_p95": 139.850333333333,
+      "id": "05_click_attack",
+      "screenshot": "05_click_attack.png",
+      "state": "vortex=(-4.48,0.90) hp=0.90 mana=0.95 hovered=1 locked=1 zoom=0.00 clay=False interactive=True kills=0 respawns=8 cd=[0.3,0.0,0.0,0.0,0.0]",
+      "title": "LMB on a microbe → lock target + Gravity Lance (slot 1)"
+    },
+    {
+      "checks": [
+        {
+          "detail": "max simultaneous=6 (need ≥3)",
+          "name": "several damage numbers on screen at once",
+          "passed": true
+        },
+        {
+          "detail": "overlap frames=0 ",
+          "name": "damage numbers never overlap each other",
+          "passed": true
+        },
+        {
+          "detail": "bar-overlap frames=0 ",
+          "name": "damage numbers never cover an HP bar",
+          "passed": true
+        },
+        {
+          "detail": "slots on cooldown=5/5 (mana before 0.99, total cost 0.82)",
+          "name": "all 5 abilities fired",
+          "passed": true
+        },
+        {
+          "detail": "hp 0.84 → 1.00",
+          "name": "Bio-Siphon (R) heals player",
+          "passed": true
+        },
+        {
+          "detail": "slot 5 cooldown not reset by re-press",
+          "name": "re-tapping T during cooldown is ignored",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 20.9194199134199,
+      "frame_ms_max": 141.891333333333,
+      "frame_ms_p95": 20.8355555555554,
+      "id": "06_cast_all",
+      "screenshot": "06_cast_all.png",
+      "state": "vortex=(-4.49,0.90) hp=1.00 mana=0.60 hovered=-1 locked=0 zoom=0.00 clay=False interactive=True kills=2 respawns=8 cd=[0.0,1.9,4.1,5.2,6.7]",
+      "title": "Cast all five abilities via 1, 2, E, R, T within ~0.5 s"
+    },
+    {
+      "checks": [
+        {
+          "detail": "casts=13 in 6 s (cd 0.45 s)",
+          "name": "cooldown limits cast rate",
+          "passed": true
+        },
+        {
+          "detail": "min mana=0.913",
+          "name": "mana never negative",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 17.1393544474393,
+      "frame_ms_max": 18.0555555555556,
+      "frame_ms_p95": 17.6903333333333,
+      "id": "07_mana_gate",
+      "screenshot": "07_mana_gate.png",
+      "state": "vortex=(-4.49,0.90) hp=0.98 mana=1.00 hovered=-1 locked=4 zoom=0.00 clay=False interactive=True kills=5 respawns=12 cd=[0.2,0.0,0.0,0.0,0.0]",
+      "title": "Spam Gravity Lance (Q) for 6 s to verify mana gating + cooldown pacing"
+    },
+    {
+      "checks": [
+        {
+          "detail": "center=(263,1023)",
+          "name": "hotbar slot 03 hit-testable",
+          "passed": true
+        },
+        {
+          "detail": "cd2=4.97",
+          "name": "hotbar click casts Implosion Pulse",
+          "passed": true
+        },
+        {
+          "detail": "cd0=0.00",
+          "name": "hotbar click does not start drag-move",
+          "passed": true
+        },
+        {
+          "detail": "cd1=2.77",
+          "name": "RMB casts Tidal Shear",
+          "passed": true
+        },
+        {
+          "detail": "locked=1 expected=1",
+          "name": "RMB locks hovered microbe",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 18.5675,
+      "frame_ms_max": 148.926333333333,
+      "frame_ms_p95": 17.6453333333333,
+      "id": "08_hotbar_rmb",
+      "screenshot": "08_hotbar_rmb.png",
+      "state": "vortex=(-4.49,0.90) hp=1.00 mana=0.97 hovered=-1 locked=1 zoom=0.00 clay=False interactive=True kills=6 respawns=12 cd=[0.0,2.7,3.5,0.0,0.0]",
+      "title": "Click hotbar slot 03 with the mouse, then RMB on a microbe (Tidal Shear)"
+    },
+    {
+      "checks": [
+        {
+          "detail": "kills=12",
+          "name": "microbes consumed",
+          "passed": true
+        },
+        {
+          "detail": "max simultaneous=6 (need ≥3)",
+          "name": "several damage numbers on screen at once",
+          "passed": true
+        },
+        {
+          "detail": "overlap frames=0 ",
+          "name": "damage numbers never overlap each other",
+          "passed": true
+        },
+        {
+          "detail": "bar-overlap frames=0 ",
+          "name": "damage numbers never cover an HP bar",
+          "passed": true
+        },
+        {
+          "detail": "respawns=11",
+          "name": "consumed microbes respawn (2.2 s timer)",
+          "passed": true
+        },
+        {
+          "detail": "alive=8",
+          "name": "population recovers to 8",
+          "passed": true
+        },
+        {
+          "detail": "hp=0.96",
+          "name": "player HP stays in [0,1]",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 17.6413993519643,
+      "frame_ms_max": 138.502333333333,
+      "frame_ms_p95": 18.0555555555556,
+      "id": "09_sustained_combat",
+      "screenshot": "09_sustained_combat.png",
+      "state": "vortex=(-4.77,1.02) hp=1.00 mana=0.90 hovered=-1 locked=1 zoom=0.00 clay=False interactive=True kills=12 respawns=18 cd=[0.3,2.4,2.6,0.1,1.6]",
+      "title": "12 s brawl: circle-strafe with WASD while casting on cooldown; expect kills and respawns"
+    },
+    {
+      "checks": [
+        {
+          "detail": "zoom=-4.00",
+          "name": "zoom-in clamps at ZoomMin",
+          "passed": true
+        },
+        {
+          "detail": "camZ 16.50 → 12.53",
+          "name": "camera dolly moved in",
+          "passed": true
+        },
+        {
+          "detail": "zoom=1.60",
+          "name": "zoom-out clamps at ZoomMax",
+          "passed": true
+        },
+        {
+          "detail": "zoom=-0.10",
+          "name": "zoom returns near default",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 18.0737473118279,
+      "frame_ms_max": 134.997,
+      "frame_ms_p95": 17.241,
+      "id": "10_zoom",
+      "screenshot": "10a_zoom_in.png, 10b_zoom_out.png",
+      "state": "vortex=(-5.22,1.36) hp=0.90 mana=1.00 hovered=-1 locked=0 zoom=1.60 clay=False interactive=True kills=18 respawns=26 cd=[0.0,0.0,0.0,0.0,0.0]",
+      "title": "Mouse wheel: zoom in ×6 (clamp at -4.0), then out ×12 (clamp at +1.6)"
+    },
+    {
+      "checks": [
+        {
+          "detail": "pos=(-5.60,-2.50) bounds X[-5.6,7.2] Y[-2.5,3.2]",
+          "name": "clamped at min X/Y",
+          "passed": true
+        },
+        {
+          "detail": "pos=(7.20,3.20)",
+          "name": "clamped at max X/Y",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 17.8370088075881,
+      "frame_ms_max": 143.929999999999,
+      "frame_ms_p95": 18.0555555555556,
+      "id": "11_bounds",
+      "screenshot": "11a_bounds_min.png, 11b_bounds_max.png",
+      "state": "vortex=(7.20,3.20) hp=0.82 mana=1.00 hovered=6 locked=0 zoom=-0.10 clay=False interactive=True kills=18 respawns=26 cd=[0.0,0.0,0.0,0.0,0.0]",
+      "title": "Hold A+S for 3 s, then D+W for 4.5 s → vortex clamps to arena bounds"
+    },
+    {
+      "checks": [
+        {
+          "detail": "clay=True",
+          "name": "F1 enables clay render",
+          "passed": true
+        },
+        {
+          "detail": "clay=False",
+          "name": "C disables clay render",
+          "passed": true
+        },
+        {
+          "detail": "fg=False",
+          "name": "F2 hides foreground frame",
+          "passed": true
+        },
+        {
+          "detail": "arena=False",
+          "name": "F3 hides cavern arena",
+          "passed": true
+        },
+        {
+          "detail": "abyss=False",
+          "name": "F4 hides background abyss",
+          "passed": true
+        },
+        {
+          "detail": "hud=False",
+          "name": "H hides HUD",
+          "passed": true
+        },
+        {
+          "detail": "hint=False",
+          "name": "Tab hides controls hint",
+          "passed": true
+        },
+        {
+          "detail": "measured 39.9 ms vs budget 22 ms → fast=True",
+          "name": "auto quality decided from measured GPU time",
+          "passed": true
+        },
+        {
+          "detail": "q=High fast=False",
+          "name": "F8 → High uses original pore normals",
+          "passed": true
+        },
+        {
+          "detail": "q=Fast fast=True",
+          "name": "F8 → Fast uses analytic pore normals",
+          "passed": true
+        },
+        {
+          "detail": "decided=True fast=True (was True) after 4.0 s",
+          "name": "F8 → Auto re-measures and decides the same way",
+          "passed": true
+        },
+        {
+          "detail": "fg/arena/abyss/hud/hint all visible",
+          "name": "all layers restored",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 36.1811182795699,
+      "frame_ms_max": 139.985333333334,
+      "frame_ms_p95": 41.955,
+      "id": "12_toggles",
+      "screenshot": "12a_clay.png, 12b_no_foreground.png, 12c_no_cavern.png, 12d_hud_hidden.png",
+      "state": "vortex=(2.82,-0.73) hp=0.82 mana=1.00 hovered=-1 locked=0 zoom=-0.10 clay=False interactive=True kills=18 respawns=26 cd=[0.0,0.0,0.0,0.0,0.0]",
+      "title": "F1 clay, F2/F3/F4 depth layers, H HUD, Tab hint — each toggled on then off"
+    },
+    {
+      "checks": [
+        {
+          "detail": "interactive=False",
+          "name": "F5 enters showcase",
+          "passed": true
+        },
+        {
+          "detail": "cd3 0.00 → 0.00",
+          "name": "abilities ignored in showcase",
+          "passed": true
+        },
+        {
+          "detail": "interactive=True",
+          "name": "F5 returns to play",
+          "passed": true
+        },
+        {
+          "detail": "alive=8",
+          "name": "population reset to 8 on re-entry",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 18.5168051529791,
+      "frame_ms_max": 141.853333333334,
+      "frame_ms_p95": 19.2462222222228,
+      "id": "13_showcase",
+      "screenshot": "13_showcase.png",
+      "state": "vortex=(3.80,0.30) hp=0.64 mana=1.00 hovered=-1 locked=0 zoom=-0.10 clay=False interactive=False kills=18 respawns=26 cd=[0.0,0.0,0.0,0.0,0.0]",
+      "title": "F5 → auto-showcase loop for 3 s (abilities disabled), F5 → back to play"
+    },
+    {
+      "checks": [
+        {
+          "detail": "pos=(0.42,-1.98) target=(0.60,-1.90)",
+          "name": "vortex parked under the arch",
+          "passed": true
+        },
+        {
+          "detail": "node=True",
+          "name": "x-ray silhouette node present and visible",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 17.8699357798165,
+      "frame_ms_max": 26.1486666666667,
+      "frame_ms_p95": 18.0555555555556,
+      "id": "14_occlusion",
+      "screenshot": "14_occlusion.png",
+      "state": "vortex=(0.42,-1.98) hp=0.58 mana=1.00 hovered=-1 locked=0 zoom=-0.10 clay=False interactive=True kills=18 respawns=26 cd=[0.0,0.0,0.0,0.0,0.0]",
+      "title": "Drag the vortex under the main tissue arch → x-ray ring stays visible through the bridge"
+    },
+    {
+      "checks": [
+        {
+          "detail": "god=False",
+          "name": "god mode off by default",
+          "passed": true
+        },
+        {
+          "detail": "collapses so far=0, hp=0.58",
+          "name": "active play (scenarios 01–14) survives without collapsing",
+          "passed": true
+        },
+        {
+          "detail": "lash hits in 7 s=6 (crowd size 5), hp 0.56 → 0.46",
+          "name": "microbes in range lash the idle vortex",
+          "passed": true
+        },
+        {
+          "detail": "hp 0.56 → 0.46 over 7 s",
+          "name": "idling in a crowd costs net HP (regen + passive kills don't cancel it)",
+          "passed": true
+        },
+        {
+          "detail": "popup '-210' (mite -210 / swimmer -150)",
+          "name": "damage taken shows a popup with the real amount",
+          "passed": true
+        },
+        {
+          "detail": "hp 0.46 → 0.62",
+          "name": "Bio-Siphon heals real damage",
+          "passed": true
+        },
+        {
+          "detail": "collapsed=True hp=0.00",
+          "name": "HP 0 collapses the singularity",
+          "passed": true
+        },
+        {
+          "detail": "collapses 0 → 1",
+          "name": "collapse counted",
+          "passed": true
+        },
+        {
+          "detail": "moved 0.000",
+          "name": "steering locked while collapsed",
+          "passed": true
+        },
+        {
+          "detail": "cd0=0.00",
+          "name": "abilities locked while collapsed",
+          "passed": true
+        },
+        {
+          "detail": "collapsed=False",
+          "name": "re-forms after the collapse timer",
+          "passed": true
+        },
+        {
+          "detail": "hp=1.00 mana=1.00",
+          "name": "re-form restores HP and mana",
+          "passed": true
+        },
+        {
+          "detail": "pos=(3.80,0.30)",
+          "name": "re-form returns vortex to its focal well",
+          "passed": true
+        },
+        {
+          "detail": "alive=8",
+          "name": "re-form resets the microbe population",
+          "passed": true
+        },
+        {
+          "detail": "shield=2.00 s",
+          "name": "post-respawn shield active",
+          "passed": true
+        },
+        {
+          "detail": "hp=1.00",
+          "name": "shield blocks damage",
+          "passed": true
+        },
+        {
+          "detail": "god=True hp 1.00 → 1.00",
+          "name": "F6 god mode blocks damage",
+          "passed": true
+        },
+        {
+          "detail": "god=False",
+          "name": "F6 toggles god mode back off",
+          "passed": true
+        }
+      ],
+      "frame_ms_avg": 18.3292710481098,
+      "frame_ms_max": 140.954111111111,
+      "frame_ms_p95": 18.0555555555556,
+      "id": "15_survival",
+      "screenshot": "15a_taking_damage.png, 15b_collapsed.png, 15c_reformed.png",
+      "state": "vortex=(3.80,0.30) hp=1.00 mana=1.00 hovered=-1 locked=0 zoom=-0.10 clay=False interactive=True kills=19 respawns=27 cd=[0.0,0.0,0.0,0.0,0.0]",
+      "title": "Idle in a microbe crowd → lashes hurt; Bio-Siphon heals; F7 to collapse; locked out; re-form + shield; F6 god mode"
+    }
+  ]
+}

@@ -1,4 +1,0 @@
-Game Title: Accretion
-
-Premise: 
-Player is a being that must feed on matter to grow. It feeds through gravitational pull i.e. a black hole. Any and all matter within a certain vicinity "fall" into it. The game will be an action rpg that takes place in settings to be determined. Ideally it will starts out in a microscopic ecosystem and by end game it is devouring galaxies. There will be multiplayer (which originally was the central idea) that involves to players racing to outgrow and devour each other. Will add more details, lore, etc as we develop.

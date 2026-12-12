@@ -25,6 +25,12 @@ public partial class BeautyArpgHud : CanvasLayer
 
     private static readonly string[] SlotKeyLabels = { "01", "02", "03", "04", "05" };
     private const string TargetHealthLabel = "Target Health";
+    private const string CollapsedTitle = "SINGULARITY COLLAPSED";
+    private const string GodModeTag = "GOD MODE (F6)";
+    private const string ShieldedTag = "SHIELDED";
+    private const int CollapseCountdownSteps = 31; // 0.0 .. 3.0 s in 0.1 s steps
+    private static readonly string[] CollapseCountdownStrings = BuildCollapseCountdownTable();
+    private static readonly Color ColDamageVignette = new(0.85f, 0.04f, 0.08f, 1.0f);
     private const string ControlsHintInteractive = "LMB / WASD: Move Vortex  |  Click: Target  |  1-5 / Q-E-R-T / RMB: Cast  |  Wheel: Zoom  |  F1: Clay  |  F5: Demo  |  Tab: Hide";
     private const string ControlsHintShowcase = "AUTO-SHOWCASE  |  WASD: Parallax  |  F1: Clay  |  F2-F4: Layers  |  F5: Play Mode  |  H: HUD  |  Tab: Hide";
     private static readonly string[] CooldownStrings = BuildCooldownTable();
@@ -88,6 +94,10 @@ public partial class BeautyArpgHud : CanvasLayer
     private float _cursorClickPulse;
     private bool _showControlsHint;
     private bool _interactivePlayActive;
+    private float _damageFlash;
+    private float _collapseRemaining;
+    private float _invulnRemaining;
+    private bool _godMode;
 
     // Pre-allocated minimap polyline buffers (populated during Init only)
     private readonly Vector2[][] _worldPolylines = new Vector2[MaxCavernPolylines][];
@@ -203,6 +213,26 @@ public partial class BeautyArpgHud : CanvasLayer
         _surface?.QueueRedraw();
     }
 
+    private static string[] BuildCollapseCountdownTable()
+    {
+        var table = new string[CollapseCountdownSteps];
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        for (int i = 0; i < CollapseCountdownSteps; i++) table[i] = string.Format(culture, "Re-forming in {0:0.0} s", i * 0.1f);
+        return table;
+    }
+
+    /// <summary>
+    /// Player survival state from the controller (F-05): damage vignette strength (0..1), seconds until re-forming
+    /// after a collapse (0 = alive), post-respawn invulnerability seconds, and the F6 dev god-mode flag. Zero allocation.
+    /// </summary>
+    public void SetPlayerStatus(float damageFlash, float collapseRemaining, float invulnRemaining, bool godMode)
+    {
+        _damageFlash = Mathf.Clamp(damageFlash, 0.0f, 1.0f);
+        _collapseRemaining = Mathf.Max(0.0f, collapseRemaining);
+        _invulnRemaining = Mathf.Max(0.0f, invulnRemaining);
+        _godMode = godMode;
+    }
+
     public void ClearInteractiveHudExtras()
     {
         _useLiveCooldowns = false;
@@ -211,6 +241,10 @@ public partial class BeautyArpgHud : CanvasLayer
         _showCursorReticle = false;
         _showControlsHint = false;
         _interactivePlayActive = false;
+        _damageFlash = 0.0f;
+        _collapseRemaining = 0.0f;
+        _invulnRemaining = 0.0f;
+        _godMode = false;
     }
 
     public void SetInteractiveHudExtras(
@@ -352,6 +386,7 @@ public partial class BeautyArpgHud : CanvasLayer
 
         Font? font = ThemeDB.FallbackFont;
 
+        DrawDamageVignette(canvas, viewSize);
         DrawBottomLeftCluster(canvas, font, viewSize);
         DrawTopCenterTargetFrame(canvas, font, viewSize);
         DrawTopLeftPassives(canvas);
@@ -361,10 +396,76 @@ public partial class BeautyArpgHud : CanvasLayer
         {
             DrawControlsHintPill(canvas, font, viewSize);
         }
+        DrawPlayerStatusOverlay(canvas, font, viewSize);
         if (_showCursorReticle)
         {
             DrawCursorReticle(canvas);
         }
+    }
+
+    // =========================================================================
+    // PLAYER SURVIVAL FEEDBACK (F-05): damage vignette, collapse overlay, god-mode tag
+    // =========================================================================
+    private void DrawDamageVignette(Control c, Vector2 viewSize)
+    {
+        if (_damageFlash <= 0.01f) return;
+        // Nested edge bands fading inward: a cheap red screen-edge vignette (no textures, no allocation).
+        const int bands = 7;
+        const float bandW = 9.0f;
+        for (int b = 0; b < bands; b++)
+        {
+            float a = _damageFlash * 0.42f * (1.0f - b / (float)bands);
+            Color col = new(ColDamageVignette.R, ColDamageVignette.G, ColDamageVignette.B, a);
+            float o = b * bandW;
+            c.DrawRect(new Rect2(o, o, viewSize.X - o * 2.0f, bandW), col, true);
+            c.DrawRect(new Rect2(o, viewSize.Y - o - bandW, viewSize.X - o * 2.0f, bandW), col, true);
+            c.DrawRect(new Rect2(o, o + bandW, bandW, viewSize.Y - (o + bandW) * 2.0f), col, true);
+            c.DrawRect(new Rect2(viewSize.X - o - bandW, o + bandW, bandW, viewSize.Y - (o + bandW) * 2.0f), col, true);
+        }
+    }
+
+    private void DrawPlayerStatusOverlay(Control c, Font? font, Vector2 viewSize)
+    {
+        if (font == null) return;
+
+        if (_godMode)
+        {
+            Vector2 tagPos = new(18.0f, 128.0f);
+            c.DrawString(font, tagPos + new Vector2(1.0f, 1.0f), GodModeTag, HorizontalAlignment.Left, -1, 13, ColTextOutline);
+            c.DrawString(font, tagPos, GodModeTag, HorizontalAlignment.Left, -1, 13, ColGoldTick);
+        }
+
+        if (_invulnRemaining > 0.0f)
+        {
+            // Post-respawn shield: cyan tag on a dark pill right of the globe, above the buff row; fades in the last 0.5 s.
+            float a = Mathf.Clamp(_invulnRemaining * 2.0f, 0.0f, 1.0f);
+            float glow = 0.80f + 0.20f * Mathf.Sin(_invulnRemaining * 14.0f);
+            const int size = 16;
+            Vector2 tsz = font.GetStringSize(ShieldedTag, HorizontalAlignment.Left, -1, size);
+            Rect2 pill = new(146.0f, viewSize.Y - 194.0f, tsz.X + 16.0f, 24.0f);
+            c.DrawRect(pill, new Color(0.02f, 0.05f, 0.09f, 0.82f * a), true);
+            DrawBeveledBoxFrame(c, pill, new Color(0.40f, 0.95f, 1.00f, 0.85f * a), new Color(0.10f, 0.30f, 0.40f, 0.85f * a));
+            Vector2 tp = new(pill.Position.X + 8.0f, pill.End.Y - 6.0f);
+            c.DrawString(font, tp + new Vector2(1.0f, 1.0f), ShieldedTag, HorizontalAlignment.Left, -1, size, new Color(0.0f, 0.0f, 0.0f, a));
+            c.DrawString(font, tp, ShieldedTag, HorizontalAlignment.Left, -1, size, new Color(0.40f * glow + 0.2f, 0.95f, 1.00f, a));
+        }
+
+        if (_collapseRemaining <= 0.0f) return;
+
+        c.DrawRect(new Rect2(Vector2.Zero, viewSize), new Color(0.0f, 0.0f, 0.02f, 0.52f), true);
+        const int titleSize = 46;
+        const int subSize = 22;
+        Vector2 titleSz = font.GetStringSize(CollapsedTitle, HorizontalAlignment.Left, -1, titleSize);
+        Vector2 titlePos = new((viewSize.X - titleSz.X) * 0.5f, viewSize.Y * 0.46f);
+        c.DrawString(font, titlePos + new Vector2(2.0f, 2.0f), CollapsedTitle, HorizontalAlignment.Left, -1, titleSize, ColTextOutline);
+        c.DrawString(font, titlePos, CollapsedTitle, HorizontalAlignment.Left, -1, titleSize, new Color(1.00f, 0.36f, 0.30f, 0.98f));
+
+        int step = Mathf.Clamp(Mathf.CeilToInt(_collapseRemaining * 10.0f), 0, CollapseCountdownSteps - 1);
+        string sub = CollapseCountdownStrings[step];
+        Vector2 subSz = font.GetStringSize(sub, HorizontalAlignment.Left, -1, subSize);
+        Vector2 subPos = new((viewSize.X - subSz.X) * 0.5f, titlePos.Y + 40.0f);
+        c.DrawString(font, subPos + new Vector2(1.0f, 1.0f), sub, HorizontalAlignment.Left, -1, subSize, ColTextOutline);
+        c.DrawString(font, subPos, sub, HorizontalAlignment.Left, -1, subSize, ColTextSilver);
     }
 
     // =========================================================================
