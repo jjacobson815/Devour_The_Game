@@ -79,7 +79,7 @@ F-06 and F-07 were **fixed in a third follow-up commit** (`BeautyCombatFeedback`
 F-05 was **fixed in a fourth follow-up commit** (`BeautyCornerController`, `BeautySingularity`, `BeautyArpgHud`, `BeautyCombatFeedback`):
 - Microbe retaliation lashes with crimson tethers, red vignette and red damage numbers.
 - Collapse at HP 0: 3 s lockout and overlay, then re-form with full resources and a 2 s shield. F6 god mode and F7 dev hit.
-- Playtest scenario 15 (17 checks), including two balance checks: active play survives scenarios 01–14, and idling in a
+- Playtest scenario 15 (18 checks), including two balance checks: active play survives scenarios 01–14, and idling in a
   crowd costs net HP. The first tuning (0.045/0.03) failed the idle check in spirit (HP 0.93 → 0.93), so it was raised to 0.07/0.05.
 - Screenshots exposed an ambient tether on the collapsed vortex and a hard-to-read SHIELDED tag; both were fixed.
 - Result: 76/76 across 15 scenarios, captures unchanged (baseline diffs 6.0–13.7).

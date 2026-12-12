@@ -45,7 +45,7 @@ and switching between showcase and play. The findings below cover **presentation
 | F-03 | `vortex_xray.gdshader` depth-compared occlusion ring | scenario 14 + screenshot; hero captures unchanged |
 | F-04 | `VortexMinX` −6.8 → −5.6, `VortexMinY` −3.1 → −2.5 | scenario 11 asserts the clamp against the public consts |
 | F-06 | Real damage numbers: HP removed (capped at remaining HP) × `DisplayMaxHp` 3000, from pre-built string tables; crit styling for heavy hits, `-N CONSUMED` on kills | scenario 05 asserts the exact popup text (`-540` for 0.18) |
-| F-05 | Microbe retaliation lashes (range 4.2 u, mites 0.07 / swimmers 0.05), collapse at HP 0 with 3 s re-form and 2 s shield, HUD vignette/overlay/tags, F6 god mode and F7 dev hit | scenario 15 (17 checks); active play survives scenarios 01–14 at about 0.6 HP; idling in a crowd loses about 0.2 HP per 7 s |
+| F-05 | Microbe retaliation lashes (range 4.2 u, mites 0.07 / swimmers 0.05), collapse at HP 0 with 3 s re-form and 2 s shield, HUD vignette/overlay/tags, F6 god mode and F7 dev hit | scenario 15 (18 checks); active play survives scenarios 01–14 at about 0.6 HP; idling in a crowd loses about 0.2 HP per 7 s |
 | F-07 | Oldest/free label reuse, small horizontal stagger, greedy oldest-first placement against other labels and HP bars | per-frame monitor in scenarios 06 and 09: up to 6 numbers on screen, **0** overlapping frames, **0** frames covering an HP bar |
 
 After these fixes the full `run-playtests.ps1` passes: 0 warnings, 4 capture modes OK, **76/76** playtest assertions across 15 scenarios.
