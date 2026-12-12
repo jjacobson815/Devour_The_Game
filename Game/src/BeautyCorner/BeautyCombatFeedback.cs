@@ -42,6 +42,7 @@ public partial class BeautyCombatFeedback : Node3D
     private static readonly Color DamageColor = new(1.00f, 0.62f, 0.38f);
     private static readonly Color CritColor = new(1.00f, 0.84f, 0.22f);
     private static readonly Color KillColor = new(0.62f, 1.00f, 0.86f);
+    private static readonly Color PlayerDamageColor = new(1.00f, 0.24f, 0.26f); // damage taken by the vortex (F-05)
 
     private static string[] BuildDamageTable(string format)
     {
@@ -489,7 +490,8 @@ void fragment() {
         bool killed,
         Color coreCol,
         Color rayCol,
-        float scale = 1.25f)
+        float scale = 1.25f,
+        bool playerDamage = false)
     {
         if (!_initialized) return;
 
@@ -533,7 +535,7 @@ void fragment() {
             Age = 0.0f,
             Duration = 1.35f,
             IsCrit = isCrit || killed,
-            Tint = killed ? KillColor : (isCrit ? CritColor : DamageColor),
+            Tint = playerDamage ? PlayerDamageColor : (killed ? KillColor : (isCrit ? CritColor : DamageColor)),
         };
     }
 

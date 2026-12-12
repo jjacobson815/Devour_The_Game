@@ -3,8 +3,9 @@
 ## Loop
 
 You are a **singularity vortex** in a microscopic tissue cavern. Steer it near microbes, which ambient gravity pulls in and slowly
-damages. Burst them down with five abilities. Consumed microbes refund HP and mana and respawn 2.2 s later. Nothing damages the
-player in this slice, so there is no fail state (see finding F-05).
+damages. Burst them down with five abilities. Consumed microbes refund HP and mana and respawn 2.2 s later. Microbes fight back:
+any microbe within 4.2 u lashes the vortex on its own timer. Let HP reach zero and the singularity **collapses**, re-forming
+3 s later (see Survival below).
 
 ## Inputs (`BeautyCornerController._UnhandledInput` + `StepInteractive`)
 
@@ -25,6 +26,8 @@ player in this slice, so there is no fail state (see finding F-05).
 | `F2` / `F3` / `F4` | Toggle ForegroundFrame / CavernArena / BackgroundAbyss | same |
 | `F5` | Switch to showcase | Switch to play (resets microbes) |
 | `H` / `Tab` | Toggle HUD / controls hint | same |
+| `F6` (dev) | God mode toggle (no damage taken; HUD shows `GOD MODE (F6)`) | same |
+| `F7` (dev) | Take a 25 % hit (respects god mode and shield) | – |
 | `Esc` | Quit | Quit |
 
 ## Abilities (`TryCastAbility`)
@@ -45,6 +48,22 @@ Total mana for a full rotation: 0.82. Mana regenerates at 0.11/s, so a full rota
 microbe within 2.35 u takes 0.09 damage.
 
 **On kill:** player +0.08 HP and +0.16 mana. The microbe is hidden for 2.2 s, then respawns at full HP.
+
+## Survival (finding F-05)
+
+| Rule | Value (`BeautyCornerController` public consts) |
+|---|---|
+| Retaliation range | `RetaliationRadius` 4.2 u (3D distance from microbe anchor to vortex) |
+| Lash damage | mites (0–3) `MiteLashDamage` 0.07 → `-210`; swimmers (4–7) `SwimmerLashDamage` 0.05 → `-150` |
+| Lash interval | 2.1 s + 0.19 s × microbe index; first lash staggered 1.2 s + 0.23 s × index; 0.8 s wind-up when re-entering range |
+| Player HP regen | +0.025/s (paused while collapsed) |
+| Collapse | at HP 0: vortex shrinks, steering and abilities lock, ambient pull pauses, overlay "SINGULARITY COLLAPSED / Re-forming in N s" for `CollapseDuration` 3 s |
+| Re-form | full HP and mana, cooldowns cleared, vortex back at (3.8, 0.3), microbes reset, `RespawnInvulnerability` 2 s shield (HUD `SHIELDED` tag) |
+
+Feedback: crimson lash tethers from the attacker, a red screen-edge vignette, and a red damage number over the vortex.
+
+Measured in the playtest: active play (scenarios 01–14) ends around 0.6–0.7 HP with no collapse. Idling next to a
+4-microbe crowd loses about 0.16–0.24 HP per 7 s (passive kills and regen included), so collapse comes in roughly 30 s.
 
 ## Microbes (`BeautyMicrobeRig`, `TotalMicrobeCount = 8`)
 
@@ -77,6 +96,7 @@ rounded to 10:
 | Implosion Pulse | `-1,050` (primary target in gold crit style: `-1,050!`) |
 | Solar Annihilation | `-1,440!` |
 | Killing blow | `-N CONSUMED` (mint) |
+| Damage taken by the vortex | red `-210` (mite) / `-150` (swimmer) above the vortex |
 
 Crit styling is presentation only; there is no crit damage multiplier. Labels stack without overlapping each other or HP bars
 (findings F-06/F-07). The F5 showcase timeline still uses its fixed decorative table so the scripted captures stay reproducible.

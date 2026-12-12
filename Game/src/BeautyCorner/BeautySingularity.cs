@@ -25,6 +25,7 @@ public partial class BeautySingularity : Node3D
     private static readonly Color WarmGoldOuter = new(1.00f, 0.58f, 0.16f);
     private static readonly Color CyanOuter = new(0.35f, 0.78f, 1.00f);
     private static readonly Color VioletOuter = new(0.68f, 0.35f, 1.00f);
+    private static readonly Color HostileOuter = new(1.00f, 0.12f, 0.16f); // microbe retaliation lash (F-05)
 
     private static readonly Vector3[] DefaultTetherTargets =
     {
@@ -41,6 +42,7 @@ public partial class BeautySingularity : Node3D
         public Vector3 StartPos;
         public bool Active;
         public bool WarmGold;
+        public bool Hostile;
         public float Intensity;
         public float ArcSign;
     }
@@ -237,7 +239,7 @@ void fragment() {
         UpdateVortex(0.0f, 0.0f);
     }
 
-    public void SetTetherTarget(int index, Vector3 worldStart, bool active, bool warmGold, float intensity = 1.0f)
+    public void SetTetherTarget(int index, Vector3 worldStart, bool active, bool warmGold, float intensity = 1.0f, bool hostile = false)
     {
         if ((uint)index >= MaxTethers)
         {
@@ -248,6 +250,7 @@ void fragment() {
         slot.StartPos = worldStart;
         slot.Active = active;
         slot.WarmGold = warmGold;
+        slot.Hostile = hostile;
         slot.Intensity = intensity;
         slot.Mesh.Visible = active;
 
@@ -273,7 +276,7 @@ void fragment() {
         float arcOffset = Mathf.Clamp(delta.Length() * 0.24f, 0.45f, 1.95f) * slot.ArcSign;
         Vector3 control = mid + perp * arcOffset + new Vector3(0.0f, 0.35f, 0.25f);
 
-        Color outerColor = warmGold ? WarmGoldOuter : ((index & 2) == 0 ? CyanOuter : VioletOuter);
+        Color outerColor = hostile ? HostileOuter : (warmGold ? WarmGoldOuter : ((index & 2) == 0 ? CyanOuter : VioletOuter));
         slot.Material.SetShaderParameter(ParamP0, worldStart);
         slot.Material.SetShaderParameter(ParamP1, control);
         slot.Material.SetShaderParameter(ParamP2, vortexCenter);
@@ -315,7 +318,7 @@ void fragment() {
         {
             if (_tethers[i].Active)
             {
-                SetTetherTarget(i, _tethers[i].StartPos, true, _tethers[i].WarmGold, _tethers[i].Intensity);
+                SetTetherTarget(i, _tethers[i].StartPos, true, _tethers[i].WarmGold, _tethers[i].Intensity, _tethers[i].Hostile);
             }
         }
 

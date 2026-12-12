@@ -11,7 +11,7 @@
 | `dotnet build Game/BeautyCorner.sln` | ✅ 0 warnings, 0 errors (standalone, no `Accretion.Core` reference) |
 | Godot `--headless --import` | ✅ |
 | `--capture-pass1` / `pass2` / `pass3` / `interactive` | ✅ all exit 0, 11 PNGs (1280×720) |
-| `--playtest` (13 scenarios, 48 assertions) | ✅ **48/48 pass**, exit 0 on both runs after the harness fix. After the F-01…F-04 fixes: 14 scenarios, 51/51. After F-06/F-07: **14 scenarios, 58/58 pass** |
+| `--playtest` (13 scenarios, 48 assertions) | ✅ **48/48 pass**, exit 0 on both runs after the harness fix. After the F-01…F-04 fixes: 14 scenarios, 51/51. After F-06/F-07: 14 scenarios, 58/58. After F-05: **15 scenarios, 76/76 pass** |
 | Frame time (playtest, all scenarios) | avg **38.8 ms (≈26 fps)**, p95 40.5 ms, max 148 ms (screenshot readback frames) |
 
 The first playtest run had one failure in my own harness: diagonal movement is normalised, so 3.5 s of D+W didn't cover the
@@ -19,7 +19,7 @@ The first playtest run had one failure in my own harness: diagonal movement is n
 
 All core interactions work as designed: keyboard and drag steering, hover and lock targeting, the five abilities with correct
 cooldown and mana gating, hotbar click-to-cast, kill → refund → 2.2 s respawn, zoom clamps, arena bounds, every debug toggle,
-and switching between showcase and play. The findings below cover **presentation, UX and tooling**, not broken mechanics. F-01 through F-04, F-06 and F-07 have since been fixed on this branch. See the Follow-up fixes section.
+and switching between showcase and play. The findings below cover **presentation, UX and tooling**, not broken mechanics. F-01 through F-07 have since been fixed on this branch. See the Follow-up fixes section.
 
 ## Findings
 
@@ -29,7 +29,7 @@ and switching between showcase and play. The findings below cover **presentation
 | F-02 | ~~Medium~~ **Fixed** | Camera | Max zoom-out (+4.5) showed the edges of the world: the end of the cavern shell, flat background slabs and the full orange foreground blob. **Fix:** `ZoomMax` = +1.6 (two wheel steps out). The 10b screenshot shows no shell edges. | [10b_zoom_out.png](../.agents/artifacts/beauty_corner/playtest/10b_zoom_out.png) | Done |
 | F-03 | ~~Medium~~ **Fixed** | Readability | The vortex (z = −1.2) disappeared behind the main bridge arch (z ≈ 1.4–1.8). **Fix:** new `vortex_xray.gdshader` on an `OcclusionXray` billboard. It renders with depth testing off and compares its view depth against the depth buffer, so a dashed cyan ring appears **only** on the covered arc. No CPU cost, no allocations. The scripted hero captures are unchanged (baseline diffs 5.1–6.6). New playtest scenario 14 covers it. | [14_occlusion.png](../.agents/artifacts/beauty_corner/playtest/14_occlusion.png) | Done |
 | F-04 | ~~Low~~ **Fixed** | Bounds | At the old minimum bound (−6.8, −3.1), the vortex sat under the dark foreground tendril next to the HP globe. **Fix:** `VortexMinX` = −5.6, `VortexMinY` = −2.5. The max bound (7.2, 3.2) was already readable and is unchanged. | [11a_bounds_min.png](../.agents/artifacts/beauty_corner/playtest/11a_bounds_min.png) | Done |
-| F-05 | Low (design) | Gameplay | Nothing damages the player, so HP stays at 1.00 for the whole session (HP regenerates and kills heal). Bio-Siphon's heal and the HP half of the globe have nothing to do. | Playtest state lines: `hp=1.00` throughout | Add a microbe retaliation or contact-damage source before balancing abilities |
+| F-05 | ~~Low (design)~~ **Fixed** | Gameplay | Nothing damaged the player, so there was no fail state and Bio-Siphon's heal did nothing. **Fix:** microbes within 4.2 u lash the vortex on staggered per-microbe timers (mites 0.07, swimmers 0.05 HP), with crimson tethers, a red edge vignette and red damage numbers. At HP 0 the singularity collapses: it shrinks, input locks, and an overlay counts down 3 s; it then re-forms at the focal well with full HP/mana, reset microbes and a 2 s shield. Dev keys: F6 god mode, F7 25 % self-hit. Tuning note: at 0.045/0.03, passive kills and regen fully cancelled idle damage; 0.07/0.05 makes idling lethal in about 30 s while active play stays around 0.6 HP. | [15a](../.agents/artifacts/beauty_corner/playtest/15a_taking_damage.png) · [15b](../.agents/artifacts/beauty_corner/playtest/15b_collapsed.png) · [15c](../.agents/artifacts/beauty_corner/playtest/15c_reformed.png) | Done |
 | F-06 | ~~Low~~ **Fixed** | Combat feedback | Floating combat numbers were a fixed decorative table (`-540`, `-1,200`, `CRITICAL!`, …), unrelated to real damage. **Fix:** in interactive play each popup shows the HP actually removed (overkill excluded) × `DisplayMaxHp` (3000), rounded to 10. Gravity Lance 0.18 → `-540`, Tidal Shear `-840`, Implosion `-1,050` (primary target gets crit styling `!`), Bio-Siphon `-660`, Solar Annihilation `-1,440!`, ambient `-270`, kills `-N CONSUMED`. Strings come from three pre-built 301-entry tables, so a hit allocates nothing. There is no crit damage multiplier: crit styling marks the heavy hits. The showcase timeline keeps its original text so the scripted captures are unchanged. | [06_cast_all.png](../.agents/artifacts/beauty_corner/playtest/06_cast_all.png) | Done |
 | F-07 | ~~Low~~ **Fixed** | Combat feedback | During bursts, combat text stacked and covered HP bars. **Fix:** labels are reused free-or-oldest, never from a fixed slot. Each hit gets a small horizontal stagger. Every frame, labels are placed oldest first: a younger label moves up past older labels and drawn HP bars, or downward if it would hit the top margin. The playtest now checks every frame. | [09_sustained_combat.png](../.agents/artifacts/beauty_corner/playtest/09_sustained_combat.png) | Done |
 | F-08 | Info | Config | `project.godot` uses `renderer/rendering_method="forward_plus"` while `config/features` lists `"Mobile"`, and the original brief targeted the Mobile renderer. Performance numbers here are Forward+. | `Game/project.godot` | Decide on one renderer, then re-measure (Mobile is likely faster on iGPUs and the Steam Deck) |
@@ -45,9 +45,10 @@ and switching between showcase and play. The findings below cover **presentation
 | F-03 | `vortex_xray.gdshader` depth-compared occlusion ring | scenario 14 + screenshot; hero captures unchanged |
 | F-04 | `VortexMinX` −6.8 → −5.6, `VortexMinY` −3.1 → −2.5 | scenario 11 asserts the clamp against the public consts |
 | F-06 | Real damage numbers: HP removed (capped at remaining HP) × `DisplayMaxHp` 3000, from pre-built string tables; crit styling for heavy hits, `-N CONSUMED` on kills | scenario 05 asserts the exact popup text (`-540` for 0.18) |
+| F-05 | Microbe retaliation lashes (range 4.2 u, mites 0.07 / swimmers 0.05), collapse at HP 0 with 3 s re-form and 2 s shield, HUD vignette/overlay/tags, F6 god mode and F7 dev hit | scenario 15 (17 checks); active play survives scenarios 01–14 at about 0.6 HP; idling in a crowd loses about 0.2 HP per 7 s |
 | F-07 | Oldest/free label reuse, small horizontal stagger, greedy oldest-first placement against other labels and HP bars | per-frame monitor in scenarios 06 and 09: up to 6 numbers on screen, **0** overlapping frames, **0** frames covering an HP bar |
 
-After these fixes the full `run-playtests.ps1` passes: 0 warnings, 4 capture modes OK, **58/58** playtest assertions across 14 scenarios.
+After these fixes the full `run-playtests.ps1` passes: 0 warnings, 4 capture modes OK, **76/76** playtest assertions across 15 scenarios.
 Average frame time is 39.5 ms, the same as before within run-to-run noise.
 
 ## Scenario results (original run, before fixes)
@@ -83,7 +84,8 @@ Average frame time is 39.5 ms, the same as before within run-to-run noise.
 | ![](../.agents/artifacts/beauty_corner/playtest/11a_bounds_min.png) **11a** Min bound (now −5.6, −2.5, F-04 fixed): clear of tendril, x-ray ring through the spur | ![](../.agents/artifacts/beauty_corner/playtest/11b_bounds_max.png) **11b** Max bound |
 | ![](../.agents/artifacts/beauty_corner/playtest/12a_clay.png) **12a** F1 clay render | ![](../.agents/artifacts/beauty_corner/playtest/12c_no_cavern.png) **12c** F3 cavern hidden: abyss + vortex only |
 | ![](../.agents/artifacts/beauty_corner/playtest/12d_hud_hidden.png) **12d** H: HUD hidden | ![](../.agents/artifacts/beauty_corner/playtest/13_showcase.png) **13** F5 auto-showcase |
-| ![](../.agents/artifacts/beauty_corner/playtest/14_occlusion.png) **14** Vortex under the main arch: x-ray ring only on the covered arc (F-03 fixed) | |
+| ![](../.agents/artifacts/beauty_corner/playtest/14_occlusion.png) **14** Vortex under the main arch: x-ray ring only on the covered arc (F-03 fixed) | ![](../.agents/artifacts/beauty_corner/playtest/15a_taking_damage.png) **15a** Microbes lashing the vortex: red `-210` popups, edge vignette (F-05) |
+| ![](../.agents/artifacts/beauty_corner/playtest/15b_collapsed.png) **15b** HP 0: SINGULARITY COLLAPSED, re-form countdown | ![](../.agents/artifacts/beauty_corner/playtest/15c_reformed.png) **15c** Re-formed at the focal well, full HP, SHIELDED tag |
 
 ### Scripted captures (`.agents/artifacts/beauty_corner/`)
 

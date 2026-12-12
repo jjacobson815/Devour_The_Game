@@ -25,6 +25,20 @@ public partial class BeautyCornerController : Node3D
     public const float VortexMaxX = 7.2f;
     public const float VortexMinY = -2.5f;
     public const float VortexMaxY = 3.2f;
+
+    // Player survival (playtest finding F-05): microbes lash the vortex when it comes close.
+    public const float RetaliationRadius = 4.2f;
+    public const float MiteLashDamage = 0.07f;
+    public const float SwimmerLashDamage = 0.05f;
+    public const float CollapseDuration = 3.0f;
+    public const float RespawnInvulnerability = 2.0f;
+    public const float DevSelfDamage = 0.25f;
+    private const int MiteCount = 4;          // microbes 0..3 are mites, 4..7 swimmers (BeautyMicrobeRig)
+    private const int TetherCap = 8;          // BeautySingularity.MaxTethers
+    private const float LashVisualDuration = 0.35f;
+    private static readonly Color HostileFlareCore = new(1.00f, 0.70f, 0.66f);
+    private static readonly Color HostileFlareRay = new(1.00f, 0.14f, 0.16f);
+    private static float LashInterval(int microbe) => 2.1f + 0.19f * microbe;
     private static readonly Vector3 DefaultVortexPos = new(3.8f, 0.3f, -1.2f);
     private static readonly float[] AbilityCooldownDurations = { 0.45f, 2.8f, 5.0f, 6.0f, 7.5f };
     private static readonly float[] AbilityManaCosts = { 0.06f, 0.14f, 0.22f, 0.12f, 0.28f };
@@ -80,6 +94,13 @@ public partial class BeautyCornerController : Node3D
     private bool _showControlsHint = true;
     private bool _clayMode;
     private bool _isCapturing;
+    private readonly float[] _lashTimers = new float[BeautyMicrobeRig.TotalMicrobeCount];
+    private readonly float[] _lashVisual = new float[BeautyMicrobeRig.TotalMicrobeCount];
+    private float _collapseTimer;
+    private float _invulnTimer;
+    private float _damageFlash;
+    private int _collapseCount;
+    private bool _godMode;
 
     // ---- Playtest harness surface (read-only state + virtual cursor; used by BeautyPlaytestDriver) ----
     /// <summary>When set, replaces the OS mouse position each frame so automated playtests never move the real cursor.</summary>
@@ -93,11 +114,17 @@ public partial class BeautyCornerController : Node3D
     public bool IsClayMode => _clayMode;
     public bool IsInteractivePlay => _interactivePlayMode;
     public bool IsControlsHintVisible => _showControlsHint;
+    public bool IsCollapsed => _collapseTimer > 0.0f;
+    public float CollapseRemaining => _collapseTimer;
+    public float InvulnerabilityRemaining => _invulnTimer;
+    public int CollapseCount => _collapseCount;
+    public bool IsGodMode => _godMode;
     public float GetAbilityCooldown(int slot) => (uint)slot < 5u ? _abilityCooldowns[slot] : 0.0f;
     public static float GetAbilityManaCost(int slot) => (uint)slot < 5u ? AbilityManaCosts[slot] : 0.0f;
 
     public override void _Ready()
     {
+        ResetRetaliationState();
         Camera ??= GetNodeOrNull<Camera3D>("CameraRig/Camera3D");
         ForegroundFrame ??= GetNodeOrNull<Node3D>("ForegroundFrame");
         CavernArena ??= GetNodeOrNull<Node3D>("CavernArena");
@@ -375,6 +402,12 @@ public partial class BeautyCornerController : Node3D
                 case Key.F5:
                     ToggleInteractivePlayMode();
                     break;
+                case Key.F6: // dev: god mode (no damage taken)
+                    _godMode = !_godMode;
+                    break;
+                case Key.F7: // dev: take a 25 % hit (respects god mode / shield) to test the collapse loop quickly
+                    if (_interactivePlayMode) DamagePlayer(DevSelfDamage);
+                    break;
                 case Key.H:
                     if (ArpgHud != null) ArpgHud.Visible = !ArpgHud.Visible;
                     break;
@@ -392,14 +425,17 @@ public partial class BeautyCornerController : Node3D
     {
         _interactivePlayMode = !_interactivePlayMode;
         _lmbMoveDragging = false;
+        ResetPlayerSurvival();
         if (_interactivePlayMode)
         {
             _vortexPos = Singularity != null ? Singularity.GlobalPosition : DefaultVortexPos;
             Microbes?.ResetInteractiveState();
             CombatFeedback?.ResetInteractiveFeedback();
+            ResetRetaliationState();
         }
         else
         {
+            ArpgHud?.SetPlayerStatus(0.0f, 0.0f, 0.0f, false);
             _vortexPos = DefaultVortexPos;
             if (Singularity != null) Singularity.GlobalPosition = DefaultVortexPos;
             if (_vortexLight != null) _vortexLight.GlobalPosition = new Vector3(DefaultVortexPos.X, DefaultVortexPos.Y, 0.2f);
@@ -410,6 +446,27 @@ public partial class BeautyCornerController : Node3D
 
     private void StepInteractive(float dt)
     {
+        // 0. Survival timers: damage flash, post-respawn shield, collapse → re-form (F-05)
+        _damageFlash = Mathf.Max(0.0f, _damageFlash - dt * 2.2f);
+        if (_invulnTimer > 0.0f) _invulnTimer = Mathf.Max(0.0f, _invulnTimer - dt);
+        bool collapsed = _collapseTimer > 0.0f;
+        if (collapsed)
+        {
+            _collapseTimer -= dt;
+            if (_collapseTimer <= 0.0f)
+            {
+                _collapseTimer = 0.0f;
+                RespawnAfterCollapse();
+                collapsed = false;
+            }
+        }
+        if (Singularity != null)
+        {
+            float p = collapsed ? 1.0f - _collapseTimer / CollapseDuration : 0.0f;
+            float s = collapsed ? (p < 0.25f ? Mathf.Lerp(1.0f, 0.12f, p / 0.25f) : 0.12f) : 1.0f;
+            Singularity.Scale = new Vector3(s, s, s);
+        }
+
         // 1. Cooldowns & resource regeneration
         for (int i = 0; i < 5; i++)
         {
@@ -418,8 +475,11 @@ public partial class BeautyCornerController : Node3D
                 _abilityCooldowns[i] = Mathf.Max(0.0f, _abilityCooldowns[i] - dt);
             }
         }
-        _playerMana = Mathf.Min(1.0f, _playerMana + dt * 0.11f);
-        _playerHp = Mathf.Min(1.0f, _playerHp + dt * 0.025f);
+        if (!collapsed)
+        {
+            _playerMana = Mathf.Min(1.0f, _playerMana + dt * 0.11f);
+            _playerHp = Mathf.Min(1.0f, _playerHp + dt * 0.025f);
+        }
 
         // 2. Steer singularity via WASD/Arrows or LMB drag on arena plane
         float inputX = 0.0f;
@@ -428,6 +488,13 @@ public partial class BeautyCornerController : Node3D
         if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) inputX += 1.0f;
         if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) inputY += 1.0f;
         if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) inputY -= 1.0f;
+
+        if (collapsed)
+        {
+            inputX = 0.0f;
+            inputY = 0.0f;
+            _lmbMoveDragging = false;
+        }
 
         Vector3 desiredVel = Vector3.Zero;
         if (inputX != 0.0f || inputY != 0.0f)
@@ -483,6 +550,7 @@ public partial class BeautyCornerController : Node3D
 
         // 4. Update microbes & hover/lock targeting
         Microbes?.UpdateInteractive(_elapsed, dt);
+        StepRetaliation(dt, collapsed);
         _hoveredMicrobe = FindHoveredMicrobe(_cursorScreenPos);
         if (Microbes != null && (_lockedMicrobe < 0 || !Microbes.IsMicrobeAlive(_lockedMicrobe)))
         {
@@ -514,7 +582,8 @@ public partial class BeautyCornerController : Node3D
             }
 
             // Attach soft ambient gravity tethers to closest 2 microbes within pull radius (5.5u)
-            int nearCount = FindNearestAliveMicrobes(_vortexPos, 2, 5.5f);
+            // Ambient gravity pauses while the singularity is collapsed (F-05).
+            int nearCount = collapsed ? 0 : FindNearestAliveMicrobes(_vortexPos, 2, 5.5f);
             for (int n = 0; n < nearCount && usedTethers < 6; n++)
             {
                 int mIdx = _nearestScratch[n];
@@ -537,6 +606,14 @@ public partial class BeautyCornerController : Node3D
                 int victim = _nearestScratch[0];
                 ApplyInteractiveDamage(victim, 0.09f, pullStrength: 0.45f, crit: false,
                     coreCol: new Color(1.0f, 0.96f, 0.78f), rayCol: new Color(1.0f, 0.64f, 0.22f), flareScale: 0.95f);
+            }
+
+            // Crimson retaliation lashes from microbes that just hit the vortex (F-05)
+            for (int i = 0; i < BeautyMicrobeRig.TotalMicrobeCount && usedTethers < TetherCap; i++)
+            {
+                if (_lashVisual[i] <= 0.0f || !Microbes.IsMicrobeAlive(i)) continue;
+                Singularity.SetTetherTarget(usedTethers++, Microbes.GetMicrobeAnchor(i), active: true, warmGold: false,
+                    intensity: 1.1f + _lashVisual[i] / LashVisualDuration * 1.4f, hostile: true);
             }
 
             Singularity.UpdateVortex(_elapsed, dt);
@@ -575,6 +652,7 @@ public partial class BeautyCornerController : Node3D
                 showControlsHint: _showControlsHint,
                 isInteractivePlay: true);
 
+            ArpgHud.SetPlayerStatus(_damageFlash, _collapseTimer, _invulnTimer, _godMode);
             ArpgHud.UpdateHudState(
                 _elapsed,
                 targetHp,
@@ -585,9 +663,97 @@ public partial class BeautyCornerController : Node3D
         }
     }
 
+    // ---- Player survival (F-05) ----
+
+    private void ResetRetaliationState()
+    {
+        for (int i = 0; i < _lashTimers.Length; i++)
+        {
+            _lashTimers[i] = 1.2f + 0.23f * i; // staggered first lash so microbes never strike in unison
+            _lashVisual[i] = 0.0f;
+        }
+    }
+
+    private void ResetPlayerSurvival()
+    {
+        _collapseTimer = 0.0f;
+        _invulnTimer = 0.0f;
+        _damageFlash = 0.0f;
+        if (Singularity != null) Singularity.Scale = Vector3.One;
+    }
+
+    /// <summary>Every alive microbe within <see cref="RetaliationRadius"/> lashes the vortex on its own interval.</summary>
+    private void StepRetaliation(float dt, bool collapsed)
+    {
+        if (Microbes == null) return;
+        for (int i = 0; i < _lashVisual.Length; i++)
+        {
+            if (_lashVisual[i] > 0.0f) _lashVisual[i] = Mathf.Max(0.0f, _lashVisual[i] - dt);
+        }
+        if (collapsed) return;
+
+        int count = Microbes.MicrobeCount;
+        for (int i = 0; i < count; i++)
+        {
+            if (!Microbes.IsMicrobeAlive(i)) continue;
+            float dist = Microbes.GetMicrobeAnchor(i).DistanceTo(_vortexPos);
+            if (dist > RetaliationRadius)
+            {
+                _lashTimers[i] = Mathf.Max(_lashTimers[i], 0.8f); // wind-up when re-entering range
+                continue;
+            }
+
+            _lashTimers[i] -= dt;
+            if (_lashTimers[i] > 0.0f) continue;
+            _lashTimers[i] = LashInterval(i);
+            _lashVisual[i] = LashVisualDuration;
+            DamagePlayer(i < MiteCount ? MiteLashDamage : SwimmerLashDamage);
+        }
+    }
+
+    private void DamagePlayer(float amount)
+    {
+        if (_godMode || _invulnTimer > 0.0f || _collapseTimer > 0.0f) return;
+
+        float applied = Mathf.Min(amount, _playerHp);
+        _playerHp = Mathf.Max(0.0f, _playerHp - amount);
+        _damageFlash = Mathf.Min(1.0f, _damageFlash + 0.55f + amount * 4.0f);
+        CombatFeedback?.TriggerInteractiveHit(
+            -1,
+            _vortexPos,
+            new Vector3(_vortexPos.X, _vortexPos.Y + 1.35f, Mathf.Max(_vortexPos.Z, -0.45f)),
+            applied, isCrit: false, killed: false,
+            coreCol: HostileFlareCore, rayCol: HostileFlareRay, scale: 0.85f, playerDamage: true);
+
+        if (_playerHp <= 0.0001f)
+        {
+            _playerHp = 0.0f;
+            _collapseTimer = CollapseDuration;
+            _collapseCount++;
+            _lmbMoveDragging = false;
+            _vortexVelocity = Vector3.Zero;
+            for (int i = 0; i < _castTethers.Length; i++) _castTethers[i].TimeLeft = 0.0f;
+        }
+    }
+
+    private void RespawnAfterCollapse()
+    {
+        _playerHp = 1.0f;
+        _playerMana = 1.0f;
+        for (int i = 0; i < _abilityCooldowns.Length; i++) _abilityCooldowns[i] = 0.0f;
+        _vortexPos = DefaultVortexPos;
+        _vortexVelocity = Vector3.Zero;
+        Microbes?.ResetInteractiveState();
+        CombatFeedback?.ResetInteractiveFeedback();
+        ResetRetaliationState();
+        _invulnTimer = RespawnInvulnerability;
+        if (Singularity != null) Singularity.Scale = Vector3.One;
+    }
+
     private void TryCastAbility(int slot)
     {
         if (Microbes == null || Singularity == null || (uint)slot >= 5u) return;
+        if (_collapseTimer > 0.0f) return;
         if (_abilityCooldowns[slot] > 0.0f) return;
         if (_playerMana < AbilityManaCosts[slot]) return;
 

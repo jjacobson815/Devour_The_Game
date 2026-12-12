@@ -359,6 +359,7 @@ public partial class BeautyPlaytestDriver : Node
             await ScenarioDebugToggles();
             await ScenarioShowcaseToggle();
             await ScenarioOcclusionXray();
+            await ScenarioSurvival();
         }
         catch (Exception ex)
         {
@@ -683,6 +684,105 @@ public partial class BeautyPlaytestDriver : Node
         var xray = C.Singularity?.GetNodeOrNull<MeshInstance3D>("OcclusionXray");
         Expect("x-ray silhouette node present and visible", xray != null && xray.IsVisibleInTree(), $"node={(xray != null)}");
         await Shot("14_occlusion.png");
+    }
+
+    private async Task ScenarioSurvival()
+    {
+        Begin("15_survival", "Idle in a microbe crowd → lashes hurt; Bio-Siphon heals; F7 to collapse; locked out; re-form + shield; F6 god mode");
+        Expect("god mode off by default", !C.IsGodMode, $"god={C.IsGodMode}");
+        Expect("active play (scenarios 01–14) survives without collapsing", C.CollapseCount == 0, $"collapses so far={C.CollapseCount}, hp={C.PlayerHp:0.00}");
+
+        // a) Park the vortex next to the densest microbe group and idle (no casts).
+        var m = C.Microbes!;
+        int best = -1, bestN = -1;
+        for (int i = 0; i < m.MicrobeCount; i++)
+        {
+            if (!m.IsMicrobeAlive(i)) continue;
+            int n = 0;
+            for (int j = 0; j < m.MicrobeCount; j++)
+                if (m.IsMicrobeAlive(j) && m.GetMicrobeAnchor(i).DistanceTo(m.GetMicrobeAnchor(j)) < BeautyCornerController.RetaliationRadius) n++;
+            if (n > bestN) { bestN = n; best = i; }
+        }
+        Vector3 a = m.GetMicrobeAnchor(best);
+        Vector3 park = new(Mathf.Clamp(a.X, BeautyCornerController.VortexMinX, BeautyCornerController.VortexMaxX),
+                           Mathf.Clamp(a.Y - 2.6f, BeautyCornerController.VortexMinY, BeautyCornerController.VortexMaxY), -1.2f);
+        SetCursor(FindEmptyArenaPoint(C.Camera!.UnprojectPosition(park)));
+        await Frames(2);
+        SendMouseButton(Godot.MouseButton.Left, true);
+        await Seconds(1.2f);
+        SendMouseButton(Godot.MouseButton.Left, false);
+
+        float hpStart = C.PlayerHp;
+        int hits = 0; float lastHp = C.PlayerHp; bool shotHit = false; string hitText = ""; bool redPopup = false;
+        double t = 0;
+        while (t < 7.0)
+        {
+            t += await OneFrame();
+            if (C.PlayerHp < lastHp - 0.01f)
+            {
+                hits++;
+                float dmg = lastHp - C.PlayerHp;
+                for (int i = 0; i < C.CombatFeedback!.CombatTextPoolCount; i++)
+                    if (C.CombatFeedback.TryGetPopupDebug(i, out string txt, out _, out _) &&
+                        (txt == BeautyCombatFeedback.DamageText(BeautyCornerController.MiteLashDamage, false, false) ||
+                         txt == BeautyCombatFeedback.DamageText(BeautyCornerController.SwimmerLashDamage, false, false)))
+                    { redPopup = true; hitText = txt; }
+                if (!shotHit) { shotHit = true; await Frames(2); await Shot("15a_taking_damage.png"); }
+            }
+            lastHp = C.PlayerHp;
+        }
+        Expect("microbes in range lash the idle vortex", hits >= 2, $"lash hits in 7 s={hits} (crowd size {bestN}), hp {hpStart:0.00} → {C.PlayerHp:0.00}");
+        Expect("idling in a crowd costs net HP (regen + passive kills don't cancel it)", C.PlayerHp < hpStart - 0.05f, $"hp {hpStart:0.00} → {C.PlayerHp:0.00} over 7 s");
+        Expect("damage taken shows a popup with the real amount", redPopup, $"popup '{hitText}' (mite {BeautyCombatFeedback.DamageText(BeautyCornerController.MiteLashDamage, false, false)} / swimmer {BeautyCombatFeedback.DamageText(BeautyCornerController.SwimmerLashDamage, false, false)})");
+
+        // b) Bio-Siphon now has something to heal.
+        await WaitCooldown(3);
+        float hpBeforeHeal = C.PlayerHp;
+        await TapKey(Key.R);
+        Expect("Bio-Siphon heals real damage", C.PlayerHp > hpBeforeHeal + 0.1f || C.PlayerHp >= 0.999f, $"hp {hpBeforeHeal:0.00} → {C.PlayerHp:0.00}");
+
+        // c) Collapse (F7 dev hit speeds this up; the natural rate is ~30 s idling in a 3-microbe crowd).
+        int collapses0 = C.CollapseCount;
+        for (int i = 0; i < 8 && !C.IsCollapsed; i++) { await TapKey(Key.F7); await Frames(2); }
+        Expect("HP 0 collapses the singularity", C.IsCollapsed && C.PlayerHp <= 0.0f, $"collapsed={C.IsCollapsed} hp={C.PlayerHp:0.00}");
+        Expect("collapse counted", C.CollapseCount == collapses0 + 1, $"collapses {collapses0} → {C.CollapseCount}");
+        await Seconds(0.8f);
+        await Shot("15b_collapsed.png");
+        Vector3 pCollapsed = C.VortexPosition;
+        await HoldKeys(0.6f, Key.D);
+        Expect("steering locked while collapsed", C.VortexPosition.DistanceTo(pCollapsed) < 0.05f, $"moved {C.VortexPosition.DistanceTo(pCollapsed):0.000}");
+        await TapKey(Key.Key1);
+        Expect("abilities locked while collapsed", C.GetAbilityCooldown(0) <= 0.0f, $"cd0={C.GetAbilityCooldown(0):0.00}");
+
+        // d) Re-form.
+        double w = 0;
+        while (C.IsCollapsed && w < BeautyCornerController.CollapseDuration + 1.0f) w += await OneFrame();
+        Vector3 pr = C.VortexPosition;
+        Expect("re-forms after the collapse timer", !C.IsCollapsed, $"collapsed={C.IsCollapsed}");
+        Expect("re-form restores HP and mana", C.PlayerHp >= 0.999f && C.PlayerMana >= 0.999f, $"hp={C.PlayerHp:0.00} mana={C.PlayerMana:0.00}");
+        Expect("re-form returns vortex to its focal well", Mathf.Abs(pr.X - 3.8f) < 0.05f && Mathf.Abs(pr.Y - 0.3f) < 0.05f, $"pos=({pr.X:0.00},{pr.Y:0.00})");
+        Expect("re-form resets the microbe population", CountAlive() == 8, $"alive={CountAlive()}");
+        Expect("post-respawn shield active", C.InvulnerabilityRemaining > 1.0f, $"shield={C.InvulnerabilityRemaining:0.00} s");
+        await Frames(6);
+        await Shot("15c_reformed.png");
+
+        // e) Shield blocks damage; f) god mode blocks damage.
+        await TapKey(Key.F7);
+        Expect("shield blocks damage", C.PlayerHp >= 0.999f, $"hp={C.PlayerHp:0.00}");
+        await Seconds(BeautyCornerController.RespawnInvulnerability);
+        await TapKey(Key.F6);
+        float hpGod = C.PlayerHp;
+        await TapKey(Key.F7);
+        Expect("F6 god mode blocks damage", C.IsGodMode && C.PlayerHp >= hpGod - 0.001f, $"god={C.IsGodMode} hp {hpGod:0.00} → {C.PlayerHp:0.00}");
+        await TapKey(Key.F6);
+        Expect("F6 toggles god mode back off", !C.IsGodMode, $"god={C.IsGodMode}");
+        _current!.Screenshot = "15a_taking_damage.png, 15b_collapsed.png, 15c_reformed.png";
+    }
+
+    private async Task WaitCooldown(int slot, float maxSeconds = 8.0f)
+    {
+        double t = 0;
+        while ((C.GetAbilityCooldown(slot) > 0.0f || C.PlayerMana < BeautyCornerController.GetAbilityManaCost(slot)) && t < maxSeconds) t += await OneFrame();
     }
 
     private int CountAlive()

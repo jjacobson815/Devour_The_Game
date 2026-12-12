@@ -26,7 +26,7 @@ C:\Godot\godot_console.exe --path Game
 ```
 
 `BeautyCorner.tscn` is the main scene, so the last command opens the playable sandbox directly. To run every automated check
-(build, import, the 4 scripted visual captures and the 14-scenario input playtest):
+(build, import, the 4 scripted visual captures and the 15-scenario input playtest):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools/run-playtests.ps1
@@ -46,6 +46,7 @@ powershell -ExecutionPolicy Bypass -File tools/run-playtests.ps1
 | `F2` / `F3` / `F4` | Toggle foreground / cavern / background layers |
 | `F5` | Interactive play ⇄ auto-showcase loop |
 | `H` / `Tab` / `Esc` | Hide HUD / hide controls hint / quit |
+| `F6` / `F7` (dev) | God mode toggle / take a 25 % hit (to test the collapse loop) |
 
 ## Documentation
 

@@ -9,7 +9,7 @@ kinds of automated run, and both need a GPU window (Vulkan). Neither works under
 | | `--capture-pass2` | Look-dev and singularity VFX (no microbes or HUD) | `pass2_lookdev_vfx.png` |
 | | `--capture-pass3` | Deterministic showcase timeline at t = 0, 2, 4, 6, 8, 9.95 s and the hero beat at 3.65 s | `pass3_combat_t00…t10.png`, `pass3_hero.png` |
 | | `--capture-interactive` | Calls `TryCastAbility(1/2)` directly after placing the cursor on microbe 1 | `interactive_user_test.png` + `INTERACTIVE USER TEST OK …` log line |
-| **Input playtest** | `--playtest` | 14 scenarios driven by real `InputEvent`s through the normal interactive loop, with 58 assertions | `playtest/*.png`, `playtest/playtest_report.md`, `playtest/playtest_report.json` |
+| **Input playtest** | `--playtest` | 15 scenarios driven by real `InputEvent`s through the normal interactive loop, with 76 assertions | `playtest/*.png`, `playtest/playtest_report.md`, `playtest/playtest_report.json` |
 
 Everything is written under `.agents/artifacts/beauty_corner/` (the path comes from `res://../.agents/...`).
 
@@ -74,6 +74,7 @@ while it runs: real keyboard and mouse input mixes with the injected events.
 | 12 | F1/C, F2, F3, F4, H, Tab | each toggle flips state, everything restored afterwards |
 | 13 | F5 showcase and back | abilities ignored in showcase, return to play resets microbes |
 | 14 | LMB-drag the vortex under the main arch | vortex parked at (0.6, −1.9), `OcclusionXray` present and visible. The ring itself is checked by eye in `14_occlusion.png` |
+| 15 | Survival: idle 7 s beside the densest microbe group, cast R, tap F7 to collapse, try to move/cast, wait, F7 during shield, F6 god mode | no collapse during 01–14, ≥ 2 lashes, net HP loss, red popup with the real amount, Bio-Siphon heals, HP 0 → collapse counted, steering and abilities locked, re-form restores HP/mana/position/population, 2 s shield blocks damage, god mode blocks damage and toggles off |
 
 ### Adding a scenario
 

@@ -44,7 +44,7 @@ The controller's `[Export]` node paths (`Camera`, `ForegroundFrame`, `CavernAren
 | `BeautySingularity.cs` | 449 | `Node3D` | Pitch-black horizon core, two-layer HDR plasma disc, screen-space lensing quad, up to 8 curved Bézier pull tethers (24 segments each), 180 motes, an occlusion x-ray ring (`OcclusionXray`), surge pulses |
 | `BeautyMicrobeRig.cs` | 1213 | `Node3D` | 4 articulated 8-legged mites crawling along bridge splines, 4 flagellated swimmers (nucleus, organelles, 3 whip flagella), 18 orbiting shards. Holds per-microbe HP, pull offsets and respawn timers |
 | `BeautyCombatFeedback.cs` | 734 | `Node3D` | Pool of 4 additive sunburst flare quads, custom-drawn overhead HP/status bars, 6 pooled floating combat-text labels (real damage from pre-built string tables, greedy oldest-first overlap resolution against labels and HP bars), target-lock brackets and hover ring |
-| `BeautyArpgHud.cs` | 1264 | `CanvasLayer` | Vector-drawn HUD: split HP/mana globe, 5-slot hotbar with cooldown sweeps, buff/XP tray, top-centre Target Health, 2 passive slots, minimap with cavern contours and enemy pips, ARPG cursor reticle, controls hint. `HitTestHotbarSlot` |
+| `BeautyArpgHud.cs` | 1264 | `CanvasLayer` | Vector-drawn HUD: split HP/mana globe, red damage vignette, collapse overlay with countdown, SHIELDED and GOD MODE tags (`SetPlayerStatus`), 5-slot hotbar with cooldown sweeps, buff/XP tray, top-centre Target Health, 2 passive slots, minimap with cavern contours and enemy pips, ARPG cursor reticle, controls hint. `HitTestHotbarSlot` |
 | `BeautyPlaytestDriver.cs` | 667 | `Node` | **Test only.** Input-injecting playtest added on `--playtest`. See [TESTING.md](TESTING.md) |
 
 ### Boot order (`BeautyCornerController._Ready`)
@@ -66,6 +66,7 @@ The controller's `[Export]` node paths (`Camera`, `ForegroundFrame`, `CavernAren
 `_Process(delta)` clamps `dt ≤ 0.05`, reads the cursor (`PlaytestCursorOverride ?? viewport mouse`), then:
 
 **Interactive (`StepInteractive`)**
+0. Survival timers: fade the damage flash, tick the post-respawn shield, count down a collapse (re-form at 0). Scale the singularity down while collapsed.
 1. Tick the 5 cooldowns. Regenerate mana (+0.11/s) and HP (+0.025/s).
 2. Steering: WASD/arrows set a normalised desired velocity (5.8 u/s X, 5.2 u/s Y). Otherwise a held LMB drag projects
    the cursor onto the `z = -1.2` plane and seeks it at ≤ 6.8 u/s. Velocity is lerped (`dt·10`), and the position is clamped to
@@ -73,10 +74,11 @@ The controller's `[Export]` node paths (`Camera`, `ForegroundFrame`, `CavernAren
    [`ZoomMin` −4.0, `ZoomMax` +1.6] in steps of `ZoomStep` 0.85. Both limits were tightened after playtest findings F-02 and F-04.
 3. Push the vortex position to the singularity, the vortex light, the look-dev shaders and the microbe rig.
 4. Camera follow plus sway, then `_zoomOffset` dolly and foreground parallax.
-5. `Microbes.UpdateInteractive`, then hover pick (screen distance < 58 px), then auto re-lock to the nearest alive microbe.
+5. `Microbes.UpdateInteractive`, then `StepRetaliation` (microbes within 4.2 u lash the vortex on per-microbe timers → `DamagePlayer`; HP 0 starts a collapse), then hover pick (screen distance < 58 px), then auto re-lock to the nearest alive microbe.
 6. Tethers: cast tethers count down. Two ambient tethers attach to the nearest microbes within 5.5 u and apply pull impulses.
-   Every 0.75 s a microbe within 2.35 u takes 9 % ambient "accretion" damage.
-7. Feed `CombatFeedback.UpdateInteractiveFeedback` and `ArpgHud.SetInteractiveHudExtras` / `UpdateHudState`.
+   Every 0.75 s a microbe within 2.35 u takes 9 % ambient "accretion" damage. Crimson `hostile` tethers show recent lashes.
+   Ambient pull, tethers and passive damage pause while collapsed.
+7. Feed `CombatFeedback.UpdateInteractiveFeedback` and `ArpgHud.SetInteractiveHudExtras` / `SetPlayerStatus` / `UpdateHudState`.
 
 **Showcase (`StepShowcase`)** runs a deterministic 10 s looping timeline (`TimelineDuration`). Microbes, tethers, combat
 text and HUD values are pure functions of `t`, which is what makes the `--capture-pass3` frames reproducible.
