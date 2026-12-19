@@ -2097,6 +2097,8 @@ public sealed class GravityWorld : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void Consume(int a, ref Attractor at, int bi, ref AttractableBody b, float comboMult = 1.0f)
     {
+        // A zero horizon is the client prediction sentinel; even exact overlap cannot consume.
+        if (!(at.HorizonRadius > 0f)) return;
         if (Topology != null)
         {
             float dh = MathF.Abs(Topology.Elevation.SampleHeight(at.Position) - Topology.Elevation.SampleHeight(b.Position));
@@ -2504,6 +2506,8 @@ public sealed class GravityWorld : IDisposable
         shockImpulse = 0f;
         if ((uint)attractorIdx >= (uint)AttractorCount) return 0;
         ref var at = ref Attractors[attractorIdx];
+        // Prediction attractors must not consume orbiting matter or report a collapse combo.
+        if (!(at.HorizonRadius > 0f)) return 0;
         float collapseRSq = (at.HorizonRadius * 3.2f) * (at.HorizonRadius * 3.2f);
         float shockRSq = (at.HorizonRadius * 3.5f) * (at.HorizonRadius * 3.5f);
 

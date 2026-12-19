@@ -208,8 +208,14 @@ public sealed class Singularity
         float driftInc = MathF.Max(-0.90f, Mods.DriftInc + (atpActive ? 0.30f : 0f) + (overchargeActive ? 0.15f : 0f) - (paralysisActive ? 0.40f : 0f));
         s.MaxSpeed = (220f + 30f * drift) * (1f + driftInc) * Mods.DriftMult * s.Agility;
         s.Accel = 9f * s.Agility;
-        float baseThreshold = 2.0f + 14f * p + 16f * p * p + Mods.ThresholdAdd;
-        s.PullThreshold = baseThreshold * (jetActive ? 6f : 1f);
+        s.PullThreshold = CalculatePullThreshold(p, Mods.ThresholdAdd, jetActive);
+    }
+
+    // Shared by authoritative stats and snapshot reconstruction. The caller clamps progress.
+    internal static float CalculatePullThreshold(float progress, float thresholdAdd, bool jetActive)
+    {
+        float baseThreshold = 2.0f + 14f * progress + 16f * progress * progress + thresholdAdd;
+        return baseThreshold * (jetActive ? 6f : 1f);
     }
 
     public void ToAttractor(ref Attractor a)

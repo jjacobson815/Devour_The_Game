@@ -658,7 +658,8 @@ public sealed class SimClient
                 at.InfluenceRadius = (60f + 25f * r) * (1f + 0.5f * surge);
                 at.Softening = 6f + r;
                 at.Spin = 12f;
-                at.PullThreshold = (1.0f + 25f * p * p) * (jet > 0 ? 6f : 1f);
+                // Snapshot does not carry ThresholdAdd; approximate with the shared unmodified base.
+                at.PullThreshold = Singularity.CalculatePullThreshold(p, 0f, jet > 0);
                 at.HorizonRadius = 0f; // Client never consumes seed matter locally
                 at.ShedResist = 0f;
                 at.GainMultiplier = 1f;
