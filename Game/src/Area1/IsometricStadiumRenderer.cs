@@ -83,10 +83,10 @@ public sealed class IsometricStadiumRenderer
 
         _crystalMat = new ShaderMaterial { Shader = GD.Load<Shader>(CrystalShaderPath) };
         _crystalMat.SetShaderParameter("u_area1_facets", true);
-        _crystalMat.SetShaderParameter("u_glow_strength", 0.66f);
-        _crystalMat.SetShaderParameter("u_cyan_tint", new Color(0.045f, 0.67f, 1.00f));
-        _crystalMat.SetShaderParameter("u_violet_tint", new Color(0.43f, 0.09f, 0.92f));
-        _crystalMat.SetShaderParameter("u_core_white", new Color(0.58f, 0.86f, 1.00f));
+        _crystalMat.SetShaderParameter("u_glow_strength", 0.95f);
+        _crystalMat.SetShaderParameter("u_cyan_tint", new Color(0.29f, 0.85f, 1.00f));
+        _crystalMat.SetShaderParameter("u_violet_tint", new Color(0.78f, 0.42f, 1.00f));
+        _crystalMat.SetShaderParameter("u_core_white", new Color(0.83f, 0.94f, 1.00f));
 
         _sealMat = new ShaderMaterial { Shader = GD.Load<Shader>(MicrobeShaderPath) };
         _sealMat.SetShaderParameter("u_color_primary", new Color(0.38f, 0.13f, 0.19f, 1.0f));
@@ -597,6 +597,42 @@ public sealed class IsometricStadiumRenderer
                 CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             });
         }
+
+        // Two softly feathered vertical light shafts per chasm: spectral depth
+        // rather than a bright horizontal sheet. Keep their tops below deck level.
+        var shaftMat = new ShaderMaterial { Shader = shader, RenderPriority = 1 };
+        shaftMat.SetShaderParameter("u_area1_pit_layer", 3);
+        var shafts = new MultiMesh
+        {
+            TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+            Mesh = plane,
+            InstanceCount = pitCount * 2,
+        };
+        int shaftIndex = 0;
+        for (int i = 0; i < topo.PlateauCount; i++)
+        {
+            ref readonly var pit = ref topo.Plateaus[i];
+            if (pit.Band != ElevationBand.Chasm) continue;
+            float width = pit.HalfExtents.X * SimToWorldScale * 2f;
+            var yaw = new Basis(Vector3.Up, -pit.RotationRad + 0.55f);
+            for (int side = 0; side < 2; side++)
+            {
+                float w = MathF.Min(width * 0.28f, side == 0 ? 4.0f : 2.8f);
+                float h = side == 0 ? 4.0f : 3.1f;
+                var scale = new Basis(new Vector3(w, 0f, 0f), Vector3.Up, new Vector3(0f, 0f, h));
+                var basis = yaw * new Basis(Vector3.Right, -MathF.PI * 0.5f) * scale;
+                Vector3 center = new(pit.Center.X * SimToWorldScale, -4.75f + h * 0.5f, pit.Center.Y * SimToWorldScale);
+                center += yaw.X * (width * (side == 0 ? -0.12f : 0.16f));
+                shafts.SetInstanceTransform(shaftIndex++, new Transform3D(basis, center));
+            }
+        }
+        _root!.AddChild(new MultiMeshInstance3D
+        {
+            Name = "Area1PitLightShafts",
+            Multimesh = shafts,
+            MaterialOverride = shaftMat,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+        });
     }
 
     private void BuildDynamicBarrierNodes()
@@ -665,27 +701,37 @@ public sealed class IsometricStadiumRenderer
         NumVec2 dir = delta / len;
         NumVec2 perp = new(-dir.Y, dir.X);
 
-        const int shards = 9;
-        for (int i = 0; i < shards; i++)
+        // Three inequivalent roots retain the gate's full span while replacing
+        // the picket-fence silhouette with dense, outward-growing mineral fans.
+        for (int group = 0; group < 3; group++)
         {
-            float t = (i + 0.5f) / shards;
+            float t = group == 0 ? 0.18f : group == 1 ? 0.49f : 0.82f;
             NumVec2 p2 = startM + delta * t;
-            float tilt = ((i % 2 == 0) ? 1f : -1f) * 0.45f;
-            float h = MathF.Max(1.6f, heightM) * (0.85f + 0.38f * MathF.Sin(i * 1.7f + seed));
-            Vector3 baseP = new(p2.X, -0.35f, p2.Y);
-            Vector3 tipP = new(p2.X + perp.X * tilt, h, p2.Y + perp.Y * tilt);
-            AppendCrystalPrism(acc, baseP, tipP, 0.40f, (i & 1) == 0 ? 0.12f : 0.86f);
-            // Two shorter opposing facets every third spire; the mesh is still
-            // one surface per wall batch, and broken-wall handling is unchanged.
-            if (i % 3 == 1)
-            {
-                for (int side = -1; side <= 1; side += 2)
-                {
-                    Vector3 root = baseP + new Vector3(perp.X * side * 0.28f, 0.10f, perp.Y * side * 0.28f);
-                    Vector3 tip = root + new Vector3(perp.X * side * 0.82f, h * 0.64f, perp.Y * side * 0.82f);
-                    AppendCrystalPrism(acc, root, tip, 0.23f, side < 0 ? 0.92f : 0.04f);
-                }
-            }
+            Vector3 root = new(p2.X, -0.35f, p2.Y);
+            Vector3 along = new(dir.X, 0f, dir.Y);
+            Vector3 across = new(perp.X, 0f, perp.Y);
+            float h = MathF.Max(1.6f, heightM) * (group == 1 ? 1.08f : group == 0 ? 0.87f : 0.76f);
+            AppendCrystalFan(acc, root, Vector3.Up, along, across, h,
+                MathF.Min(1.15f, len * 0.15f), seed * 3 + group);
+        }
+    }
+
+    // Seven overlapping hexagonal shards with mixed length, tilt and thickness.
+    // Build-time only, no managed work during render ticks.
+    private static void AppendCrystalFan(OrganicCavernBuilder.OrganicMeshAccumulator acc,
+        Vector3 root, Vector3 axis, Vector3 fanU, Vector3 fanV, float height, float spread, int seed)
+    {
+        for (int i = 0; i < 7; i++)
+        {
+            float angle = i * 2.399963f + seed * 0.71f;
+            Vector3 radial = fanU * MathF.Cos(angle) + fanV * MathF.Sin(angle);
+            float fraction = i == 0 ? 1f : 0.35f + 0.53f * (0.5f + 0.5f * MathF.Sin(seed * 1.13f + i * 2.17f));
+            float lean = i == 0 ? 0.07f : 0.42f + 0.51f * (0.5f + 0.5f * MathF.Cos(i * 1.47f + seed));
+            Vector3 baseP = root + radial * spread * (i == 0 ? 0f : 0.13f + 0.10f * fraction);
+            Vector3 tipP = baseP + axis * (height * fraction) + radial * (spread * lean);
+            float radius = 0.18f + 0.27f * fraction;
+            float palette = ((i + seed) & 1) == 0 ? 0.08f : 0.88f;
+            AppendCrystalPrism(acc, baseP, tipP, radius, palette);
         }
     }
 
@@ -775,20 +821,16 @@ public sealed class IsometricStadiumRenderer
 
         // Crystal archway ring framing the Rift
         var ringAcc = new OrganicCavernBuilder.OrganicMeshAccumulator();
-        const int spikes = 12;
-        for (int i = 0; i < spikes; i++)
+        // Asymmetric crown and two rooted side fans frame the opening without
+        // a uniform ring of teeth; directions point away from the portal.
+        for (int group = 0; group < 3; group++)
         {
-            float ang = i * (MathF.Tau / spikes);
-            Vector3 p0 = new(0f, MathF.Sin(ang) * 2.5f + 1.0f, MathF.Cos(ang) * 2.5f);
-            Vector3 p1 = new(0f, MathF.Sin(ang) * 4.5f + 1.1f, MathF.Cos(ang) * 4.5f);
-            AppendCrystalPrism(ringAcc, p0, p1, 0.42f, (i & 1) == 0 ? 0.05f : 0.95f);
-            if ((i & 1) == 0)
-            {
-                // Small offset facet, leaning outward off the larger arch spike.
-                Vector3 sideBase = p0 + new Vector3(0.22f, 0f, 0f);
-                Vector3 sideTip = sideBase.Lerp(p1, 0.68f) + new Vector3(0.58f, 0f, 0f);
-                AppendCrystalPrism(ringAcc, sideBase, sideTip, 0.24f, 0.85f);
-            }
+            float ang = group == 0 ? 0.24f : group == 1 ? 1.66f : 3.18f;
+            Vector3 axis = new(0f, MathF.Sin(ang), MathF.Cos(ang));
+            Vector3 tangent = new(0f, MathF.Cos(ang), -MathF.Sin(ang));
+            Vector3 root = axis * 2.7f + Vector3.Up;
+            float height = group == 1 ? 2.15f : group == 0 ? 1.75f : 1.45f;
+            AppendCrystalFan(ringAcc, root, axis, tangent, Vector3.Right, height, 1.08f, 17 + group);
         }
         var archMi = new MeshInstance3D
         {

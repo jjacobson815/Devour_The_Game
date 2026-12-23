@@ -55,18 +55,20 @@ void fragment() {
 	CLEARCOAT_ROUGHNESS = 0.04;
 	EMISSION = (refraction_glow + edge_glint) * u_glow_strength * twinkle;
 	if (u_area1_facets) {
-		// Deep, alternating jewel faces with narrow bright facet borders. The
-		// optical look is opaque/specular, not screen-space refraction.
+		// Signed light direction gives each flat face its own luminance.
+		// The pale interior and bright point are continuous over the middle
+		// bevel: no horizontal grid line across the shard.
 		vec3 jewel = mix(u_cyan_tint.rgb, u_violet_tint.rgb, v_shard_palette);
-		float face = 0.45 + 0.55 * abs(dot(normalize(v_local_nrm), normalize(vec3(0.61, 0.47, 0.63))));
-		float edge = 1.0 - smoothstep(0.025, 0.12, min(UV.x, 1.0 - UV.x));
-		float crown = smoothstep(0.88, 1.0, UV.y);
-		float ridge_line = 1.0 - smoothstep(0.012, 0.04, abs(UV.y - 0.58));
-		float glint = max(edge * 0.85, max(crown * 0.70, ridge_line * 0.48));
-		ALBEDO = mix(jewel * face * 0.38, jewel * 0.86, glint);
-		ROUGHNESS = 0.10;
-		METALLIC = 0.22;
-		CLEARCOAT = 0.78;
-		EMISSION = (jewel * (0.12 + 0.15 * fresnel) + mix(jewel, u_core_white.rgb, 0.4) * glint * 0.65) * u_glow_strength;
+		float facing = clamp(dot(normalize(v_local_nrm), normalize(vec3(0.61, 0.47, 0.63))) * 0.5 + 0.5, 0.0, 1.0);
+		float face = smoothstep(0.14, 0.92, facing);
+		float tip = smoothstep(0.18, 1.0, UV.y);
+		float edge = 1.0 - smoothstep(0.018, 0.083, min(UV.x, 1.0 - UV.x));
+		float glint = max(edge * 0.75, smoothstep(0.90, 1.0, UV.y) * 0.65);
+		vec3 interior = mix(jewel, u_core_white.rgb, (0.10 + 0.32 * face + 0.24 * tip));
+		ALBEDO = interior * (0.43 + 0.57 * face) + u_core_white.rgb * glint * 0.18;
+		ROUGHNESS = 0.09;
+		METALLIC = 0.12;
+		CLEARCOAT = 0.85;
+		EMISSION = (interior * (0.18 + 0.34 * face + 0.20 * tip) + u_core_white.rgb * glint * 0.45) * u_glow_strength;
 	}
 }
