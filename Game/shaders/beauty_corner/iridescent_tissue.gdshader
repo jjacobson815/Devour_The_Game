@@ -92,7 +92,7 @@ void fragment() {
 	float vert_ao = clamp(v_vert_color.r, 0.05, 1.0);
 	float ridge = clamp(v_vert_color.g, 0.0, 1.0);
 	float thinness = clamp(v_vert_color.b, 0.0, 1.0);
-	float floor_mask = u_area1_floor_mask ? clamp(v_vert_color.a, 0.0, 1.0) : 0.0;
+	float floor_mask = u_area1_floor_mask ? smoothstep(0.0, 1.0, v_vert_color.a) : 0.0;
 	float zone = u_area1_floor_mask ? clamp((v_world_pos.x + 60.0) / 120.0, 0.0, 1.0) : clamp(v_vert_color.a, 0.0, 1.0);
 
 	float scale = u_is_background ? u_pore_scale * 0.65 : u_pore_scale;
@@ -164,5 +164,22 @@ void fragment() {
 		EMISSION = sss_col * sss_mask * (0.14 + 0.12 * thinness) * (0.4 + 0.6 * combined_ao);
 		// Keep the matte walkable deck visible as slate tissue, rather than looking like the void.
 		EMISSION += vec3(0.018, 0.030, 0.045) * floor_mask * (0.75 + 0.25 * pore_center);
+		if (u_area1_floor_mask && floor_mask > 0.001) {
+			// Broad tissue folds, warped in world space; the dark matte deck
+			// keeps its fine pores subdued and folds fade into the richer walls.
+			vec2 p = v_world_pos.xz;
+			vec2 warp = vec2(sin(p.y * 0.23 + sin(p.x * 0.13)), sin(p.x * 0.19 - sin(p.y * 0.16))) * 2.0;
+			vec2 q = p + warp;
+			float fold = 0.5 + 0.5 * sin(q.x * 0.63 + q.y * 0.18);
+			float cross_fold = 0.5 + 0.5 * sin(q.y * 0.46 - q.x * 0.21);
+			// Soft cellular seams between the large folds, not uniform dots.
+			vec4 cell = voronoi3d(vec3(q.x * 0.16, 0.37, q.y * 0.16));
+			float seam = 1.0 - smoothstep(0.035, 0.14, cell.y);
+			float shoulder = smoothstep(0.04, 0.12, cell.y) * (1.0 - smoothstep(0.14, 0.28, cell.y));
+			float tissue_shape = mix(fold, cross_fold, 0.42);
+			float deck_light = 0.62 + 0.62 * tissue_shape + 0.18 * cell.z - 0.25 * seam + 0.12 * shoulder;
+			ALBEDO *= mix(1.0, 0.78 + 0.44 * tissue_shape - 0.16 * seam, floor_mask);
+			EMISSION += vec3(0.018, 0.030, 0.045) * floor_mask * (deck_light - 1.0);
+		}
 	}
 }
