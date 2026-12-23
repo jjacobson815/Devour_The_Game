@@ -89,8 +89,10 @@ public sealed class IsometricStadiumRenderer
         _sealMat = new ShaderMaterial { Shader = GD.Load<Shader>(MicrobeShaderPath) };
         _sealMat.SetShaderParameter("u_color_primary", new Color(0.75f, 0.16f, 0.34f, 1.0f));
         _sealMat.SetShaderParameter("u_color_secondary", new Color(0.85f, 0.42f, 0.10f, 1.0f));
-        _sealMat.SetShaderParameter("u_color_rim", new Color(1.00f, 0.68f, 0.28f, 1.0f));
-        _sealMat.SetShaderParameter("u_emission_strength", 0.85f);
+        _sealMat.SetShaderParameter("u_color_rim", new Color(0.86f, 0.48f, 0.20f, 1.0f));
+        // The large orange obstruction in the midfield capture is the solid East seal,
+        // not a camera-attached tendril. Keep its collision-aligned outline, lower emission.
+        _sealMat.SetShaderParameter("u_emission_strength", 0.42f);
 
         PrecomputeBridgeSamples(map);
         BuildChunkedTerrain(map);
@@ -196,7 +198,7 @@ public sealed class IsometricStadiumRenderer
             mesh.Visible = alive;
             if (alive && _anchorTetherMats[a] != null)
             {
-                float pulse = 1.35f + 0.45f * MathF.Sin(_elapsed * 3.6f + a * 1.4f);
+                float pulse = 0.78f + 0.22f * MathF.Sin(_elapsed * 3.6f + a * 1.4f);
                 _anchorTetherMats[a]!.SetShaderParameter(ParamIntensity, pulse);
             }
         }
@@ -477,7 +479,7 @@ public sealed class IsometricStadiumRenderer
         var floor = new MeshInstance3D
         {
             Name = "AbyssFloor",
-            Mesh = new PlaneMesh { Size = new Vector2(180f, 120f) },
+            Mesh = new PlaneMesh { Size = new Vector2(320f, 260f) },
             MaterialOverride = floorMat,
             Position = new Vector3(0f, -23.0f, 0f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
@@ -489,11 +491,13 @@ public sealed class IsometricStadiumRenderer
         mistMat.SetShaderParameter("is_god_ray", false);
         mistMat.SetShaderParameter("mist_color_deep", new Color(0.04f, 0.18f, 0.32f));
         mistMat.SetShaderParameter("mist_color_glow", new Color(0.16f, 0.62f, 0.76f));
-        mistMat.SetShaderParameter("density", 0.74f);
+        mistMat.SetShaderParameter("density", 0.84f);
+        // Keep the mist texture frequency despite expanding the backdrop.
+        mistMat.SetShaderParameter("mist_uv_scale", new Vector2(320f / 150f, 260f / 95f));
         var mistPlane = new MeshInstance3D
         {
             Name = "AbyssMistPlane",
-            Mesh = new PlaneMesh { Size = new Vector2(150f, 95f) },
+            Mesh = new PlaneMesh { Size = new Vector2(320f, 260f) },
             MaterialOverride = mistMat,
             Position = new Vector3(0f, -18.0f, 0f),
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
@@ -666,8 +670,8 @@ public sealed class IsometricStadiumRenderer
             mat.SetShaderParameter(ParamP1, p1);
             mat.SetShaderParameter(ParamP2, p2);
             mat.SetShaderParameter(ParamColorOuter, TetherAmber);
-            mat.SetShaderParameter(ParamWidth, 0.24f);
-            mat.SetShaderParameter(ParamIntensity, 1.15f);
+            mat.SetShaderParameter(ParamWidth, 0.13f);
+            mat.SetShaderParameter(ParamIntensity, 0.78f);
 
             var mi = new MeshInstance3D
             {
