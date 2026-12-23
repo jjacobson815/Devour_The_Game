@@ -56,6 +56,9 @@ public partial class GameRoot : Node3D
     private float _area1Zoom = 1f;
     private const float MinZoom = 0.5f, MaxZoom = 4f;
     private const float Area1BaseCamDist = 34f, Area1MinCamDist = 26f, Area1MaxCamDist = 46f;
+    // Set to zero to disable all Area 1 camera shake.
+    private const float Area1CameraShakeStrength = 0.65f;
+    private bool _captureArea1Feedback;
     private bool _captureArea1;
     private bool _captureArea1Deck;
     private ConfirmationDialog _errorDialog = null!;
@@ -149,6 +152,7 @@ public partial class GameRoot : Node3D
         bool captureDocs = System.Array.IndexOf(userArgs, "--capture-docs") >= 0;
         bool captureTutorial = System.Array.IndexOf(userArgs, "--capture-tutorial") >= 0;
         _captureArea1 = System.Array.IndexOf(userArgs, "--capture-area1") >= 0;
+        _captureArea1Feedback = System.Array.IndexOf(userArgs, "--capture-area1-feedback") >= 0;
         _captureArea1Deck = System.Array.IndexOf(userArgs, "--capture-area1-deck") >= 0;
         int previewTier = 0;
         for (int i = 0; i < userArgs.Length; i++)
@@ -197,6 +201,11 @@ public partial class GameRoot : Node3D
         {
             _fsm.TransitionTo<InRunState>();
             CheckDocScreenshotMode();
+        }
+        else if (_captureArea1Feedback)
+        {
+            _fsm.TransitionTo<InRunState>();
+            _ = RunArea1FeedbackCaptureAsync();
         }
         else if (_captureArea1 || _captureArea1Deck)
         {
@@ -1107,6 +1116,7 @@ public partial class GameRoot : Node3D
 
             var s = _host.Singularities[PlayerId];
             var (myArena, myIdx) = _host.SlotOf(PlayerId);
+            if (IsCampaignStadium) ProcessArea1CombatEvents(myArena, myIdx);
             if (_audio != null)
             {
                 int evCount = myArena.World.EventCount;
@@ -1185,7 +1195,7 @@ public partial class GameRoot : Node3D
             if (_shakeTrauma > 0.001f)
             {
                 float t = (float)(Time.GetTicksMsec() * 0.045);
-                float amp = _shakeTrauma * _shakeTrauma * 0.65f;
+                float amp = _shakeTrauma * _shakeTrauma * Area1CameraShakeStrength;
                 a1Shake = _cam.GlobalBasis.X * (Mathf.Sin(t * 2.3f) * amp) + _cam.GlobalBasis.Y * (Mathf.Cos(t * 3.1f) * amp);
             }
             _cam.GlobalPosition = focus + _cam.GlobalBasis.Z * _camDistance + a1Shake;
@@ -1528,6 +1538,84 @@ public partial class GameRoot : Node3D
         return cmd;
     }
 
+    private void ProcessArea1CombatEvents(Arena arena, int attractorIndex)
+    {
+        if (_area1Hud.RecordCombatEvents(arena, attractorIndex))
+            _shakeTrauma = Mathf.Min(1f, _shakeTrauma + .35f);
+    }
+
+    // Explicit CLI-only exercise: actual Core lash events, not fake popup calls.
+    // Keep simulation frozen during screen evidence; restart validates pool reset.
+    private async Task RunArea1FeedbackCaptureAsync()
+    {
+        try
+        {
+            string gameDir = ProjectSettings.GlobalizePath("res://");
+            string outDir = Path.GetFullPath(Path.Combine(gameDir, "..", ".agents", "artifacts", "area1_captures"));
+            Directory.CreateDirectory(outDir);
+            DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
+            DisplayServer.WindowSetSize(new Vector2I(1920, 1080));
+            GetWindow().ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
+            await WaitFramesAsync(6);
+            _fsm.SetPhysicsProcess(false);
+            var (arena, index) = _host.SlotOf(PlayerId);
+            var world = arena.World;
+            var playerPos = world.Attractors[index].Position;
+            int target = -1;
+            for (int i = 0; i < world.BodyCount; i++)
+            {
+                var b = world.Bodies[i];
+                if (b.Alive != 0 && b.VisualType == BioVisual.CrawlingMite && b.ArmorPlates >= 2)
+                {
+                    target = i;
+                    break;
+                }
+            }
+            if (target < 0) throw new System.InvalidOperationException("No armored mite in capture world");
+            // Place an existing real target within the lash cone in the spawn
+            // basin; normal play never runs this diagnostic setup.
+            world.Bodies[target].Position = playerPos + new System.Numerics.Vector2(145f, 0f);
+            world.Bodies[target].Velocity = System.Numerics.Vector2.Zero;
+            _arena.Capture();
+            _host.Step();
+            // Real lash invokes the Core's own armor stripping and event emission.
+            int first = world.StepGravitationalLash(index, System.Numerics.Vector2.UnitX);
+            int second = world.StepGravitationalLash(index, System.Numerics.Vector2.UnitX);
+            int strips = 0;
+            for (int i = 0; i < world.EventCount; i++)
+                if (world.Events[i].Kind == PhysEventKind.ArmorStripped && world.Events[i].AttractorIndex == index) strips++;
+            if (first < 0 || second != first || strips != 2) throw new System.InvalidOperationException($"Expected two real armor strip events, got {strips} (hits {first},{second})");
+            long allocBefore = System.GC.GetAllocatedBytesForCurrentThread();
+            ProcessArea1CombatEvents(arena, index);
+            long hitBytes = System.GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+            // The regular production event path consumes each tick only once.
+            ProcessArea1CombatEvents(arena, index);
+            _arena.Capture();
+            await WaitFramesAsync(1);
+            await CaptureViewportPngAsync(Path.Combine(outDir, "area1_combat_feedback_1080p.png"));
+            int bars = _area1Hud.DrawnHitBars, flashes = _area1Hud.DrawnHitFlashes, numbers = _area1Hud.DrawnDamageNumbers;
+            if (bars != 1 || flashes != 1 || numbers != strips || hitBytes != 0) throw new System.InvalidOperationException($"Expected visible feedback: bars={bars} flashes={flashes} numbers={numbers} bytes={hitBytes}");
+            // Reused body slot: a different identity must not inherit the old bar or flash.
+            world.Bodies[first].EntityId ^= 1u;
+            await WaitFramesAsync(1);
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            if (_area1Hud.DrawnHitBars != 0 || _area1Hud.DrawnHitFlashes != 0)
+                throw new System.InvalidOperationException("Stale feedback attached to a different entity");
+            StartNewRun(PlayerArchetype, 0, WorldSeed, false, AllowRivalMovement, ArenaRuleset.CampaignStadium);
+            if (_area1Hud.HasActiveCombatFeedback || _area1Hud.DrawnDamageNumbers != 0 || _area1Hud.DrawnHitBars != 0 || _area1Hud.DrawnHitFlashes != 0 || _shakeTrauma != 0f)
+                throw new System.InvalidOperationException("Stale combat feedback after StartNewRun");
+            await WaitFramesAsync(2);
+            await CaptureViewportPngAsync(Path.Combine(outDir, "area1_combat_feedback_reset_1080p.png"));
+            GD.Print($"D06 FEEDBACK OK realArmorEvents={strips} bars={bars} flashes={flashes} damageNumbers={numbers} hitBytes={hitBytes} identityReuse=0 reset=0");
+            GetTree().Quit(0);
+        }
+        catch (System.Exception ex)
+        {
+            GD.PushError($"D06 FEEDBACK FAILED: {ex}");
+            GetTree().Quit(1);
+        }
+    }
+
     private async Task RunArea1CaptureSuiteAsync(bool deckMode)
     {
         string gameDir = ProjectSettings.GlobalizePath("res://");
@@ -1583,6 +1671,7 @@ public partial class GameRoot : Node3D
             Buttons = InputCmd.BtnLash,
         });
         _host.Step();
+        ProcessArea1CombatEvents(arena, _host.SlotOf(PlayerId).Item2);
         await WaitPhysicsTicksAsync(6);
         await WaitFramesAsync(6);
         await CaptureViewportPngAsync(Path.Combine(outDir, "area1_midfield_combat_1080p.png"));
@@ -1602,6 +1691,7 @@ public partial class GameRoot : Node3D
             Buttons = InputCmd.BtnLash,
         });
         _host.Step();
+        ProcessArea1CombatEvents(arena, _host.SlotOf(PlayerId).Item2);
         await WaitPhysicsTicksAsync(6);
         await WaitFramesAsync(6);
         await CaptureViewportPngAsync(Path.Combine(outDir, "area1_boss_rift_1080p.png"));

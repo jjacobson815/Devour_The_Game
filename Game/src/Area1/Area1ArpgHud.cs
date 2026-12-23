@@ -18,6 +18,9 @@ public partial class Area1ArpgHud : CanvasLayer
 {
     private const int MaxMinimapPolylines = 32;
     private const int MaxPopups = 24;
+    private const int MaxHitTargets = 16;
+    private const float HitFlashSeconds = 0.24f;
+    private const float HitBarSeconds = 1.65f;
     private const int OrbPoints = 28;
     private const int OrbWavePoints = 11;
     private const int CooldownTableSize = 100;
@@ -85,6 +88,34 @@ public partial class Area1ArpgHud : CanvasLayer
         public Color Tint;
         public float Age;
         public float MaxAge;
+        public bool IsDamage;
+    }
+
+    private struct HitTarget
+    {
+        public bool Active;
+        public int Index;
+        public uint EntityId;
+        public byte VisualType;
+        public float Age;
+        public float FlashAge;
+    }
+
+    private readonly HitTarget[] _hitTargets = new HitTarget[MaxHitTargets];
+    private readonly Rect2[] _feedbackRects = new Rect2[MaxPopups + MaxHitTargets];
+    private int _feedbackRectCount;
+    private int _hitCursor;
+    public int DrawnHitBars { get; private set; }
+    public int DrawnHitFlashes { get; private set; }
+    public int DrawnDamageNumbers { get; private set; }
+    public bool HasActiveCombatFeedback
+    {
+        get
+        {
+            for (int i = 0; i < MaxPopups; i++) if (_popups[i].Active) return true;
+            for (int i = 0; i < MaxHitTargets; i++) if (_hitTargets[i].Active) return true;
+            return false;
+        }
     }
 
     private SimHost? _host;
@@ -167,7 +198,7 @@ public partial class Area1ArpgHud : CanvasLayer
         float dt = MathF.Min((float)delta, 0.05f);
         _elapsed += dt;
 
-        PumpCombatPopups(dt);
+        AgeCombatFeedback(dt);
 
         bool cleared = _host.Outcome == MatchOutcome.VictoryAreaCleared;
         if (cleared && !_victoryShown)
@@ -222,52 +253,106 @@ public partial class Area1ArpgHud : CanvasLayer
 
     private void ClearPopups()
     {
-        for (int i = 0; i < MaxPopups; i++) _popups[i].Active = false;
-        _popupCursor = 0;
+        Array.Clear(_popups);
+        Array.Clear(_hitTargets);
+        _popupCursor = _hitCursor = _feedbackRectCount = 0;
+        DrawnHitBars = DrawnHitFlashes = DrawnDamageNumbers = 0;
     }
 
-    private void PumpCombatPopups(float dt)
+    private void AgeCombatFeedback(float dt)
     {
-        if (_host == null) return;
-        var arena = _host.GetArena(ScaleTiers.MinTier);
-        var world = arena.World;
-
         for (int i = 0; i < MaxPopups; i++)
         {
             if (!_popups[i].Active) continue;
             _popups[i].Age += dt;
             if (_popups[i].Age >= _popups[i].MaxAge) _popups[i].Active = false;
         }
-
-        if (arena.Tick == _lastEventTick) return;
-        _lastEventTick = arena.Tick;
-
-        NumVec2 playerPos = world.AttractorCount > 0 ? world.Attractors[0].Position : NumVec2.Zero;
-        for (int e = 0; e < world.EventCount; e++)
+        for (int i = 0; i < MaxHitTargets; i++)
         {
-            ref readonly var ev = ref world.Events[e];
-            if (ev.Kind == PhysEventKind.Consumed && ev.BodyClass != BodyClass.Sub)
-            {
-                SpawnPopup(ev.Position, playerPos, "DEVOURED", ColTextGold, 1.15f);
-            }
-            else if (ev.Kind == PhysEventKind.ArmorStripped)
-            {
-                SpawnPopup(ev.Position, playerPos, "ARMOR BREAK", new Color(1.0f, 0.56f, 0.24f), 0.95f);
-            }
-            else if (ev.Kind == PhysEventKind.WallShattered)
-            {
-                SpawnPopup(ev.Position, playerPos, "BREACHED!", ColTextCyan, 1.35f);
-            }
-            else if (ev.Kind == PhysEventKind.ShedHit)
-            {
-                SpawnPopup(ev.Position, playerPos, "SHED HIT", new Color(1.0f, 0.34f, 0.32f), 1.05f);
-            }
+            if (!_hitTargets[i].Active) continue;
+            _hitTargets[i].Age += dt;
+            _hitTargets[i].FlashAge += dt;
+            if (_hitTargets[i].Age >= HitBarSeconds) _hitTargets[i].Active = false;
         }
     }
 
-    private void SpawnPopup(NumVec2 simPos, NumVec2 playerPos, string text, Color tint, float maxAge)
+    // Called once after the authoritative simulation step, not from _Process:
+    // a slow rendering frame must not silently lose intermediate tick events.
+    public bool RecordCombatEvents(Arena arena, int attractorIndex)
     {
-        // Radially push popups outside the 2.2m (22 sim unit) vortex core so black core stays clear
+        if (_host == null || arena.Tick == _lastEventTick) return false;
+        _lastEventTick = arena.Tick;
+        var world = arena.World;
+        if ((uint)attractorIndex >= (uint)world.AttractorCount) return false;
+        NumVec2 playerPos = world.Attractors[attractorIndex].Position;
+        bool heavyHit = false;
+        for (int e = 0; e < world.EventCount; e++)
+        {
+            ref readonly var ev = ref world.Events[e];
+            if (ev.AttractorIndex != attractorIndex) continue;
+            bool liveTarget = IsLiveTarget(world, ev.BodyIndex, ev.EntityId, ev.VisualType);
+            NumVec2 pos = liveTarget ? world.Bodies[ev.BodyIndex].Position : ev.Position;
+            if (!liveTarget && pos == NumVec2.Zero) pos = playerPos;
+            switch (ev.Kind)
+            {
+                case PhysEventKind.Consumed when ev.BodyClass != BodyClass.Sub:
+                    SpawnPopup(pos, playerPos, "DEVOURED", ColTextGold, 1.15f);
+                    break;
+                case PhysEventKind.ArmorStripped:
+                    heavyHit |= !liveTarget || TrackHit(ev.BodyIndex, ev.EntityId, ev.VisualType);
+                    // Each actual armor-strip event removes one plate, not fictitious HP.
+                    SpawnPopup(pos, playerPos, "-1 ARMOR", new Color(1f, .70f, .30f), 1.05f, true);
+                    break;
+                case PhysEventKind.BallisticHit:
+                    heavyHit |= !liveTarget || TrackHit(ev.BodyIndex, ev.EntityId, ev.VisualType);
+                    break;
+                case PhysEventKind.TidalShearCrit:
+                    if (liveTarget) heavyHit |= TrackHit(ev.BodyIndex, ev.EntityId, ev.VisualType);
+                    // This is the existing MAS telemetry value emitted by Core.
+                    SpawnPopup(pos, playerPos, ev.Value == 14240f ? "14,240 MAS" : "CRIT",
+                        ColTextGold, 1.05f, ev.Value == 14240f);
+                    break;
+                case PhysEventKind.WallShattered:
+                    SpawnPopup(pos, playerPos, "BREACHED!", ColTextCyan, 1.35f);
+                    break;
+                case PhysEventKind.ShedHit:
+                    // ShedHit represents player damage; its body slot may already
+                    // contain debris. Never attach a health bar to this event.
+                    SpawnPopup(playerPos, playerPos, "SHED HIT", new Color(1f, .34f, .32f), 1.05f);
+                    break;
+            }
+        }
+        return heavyHit;
+    }
+
+    private static bool IsLiveTarget(GravityWorld world, int index, uint id, byte visualType)
+    {
+        if ((uint)index >= (uint)world.BodyCount) return false;
+        ref readonly var b = ref world.Bodies[index];
+        return b.Alive != 0 && b.EntityId == id && b.VisualType == visualType &&
+            (b.Class == BodyClass.Hazard || b.Class == BodyClass.Apex || b.Class == BodyClass.Tethered);
+    }
+
+    private bool TrackHit(int index, uint id, byte visualType)
+    {
+        for (int i = 0; i < MaxHitTargets; i++)
+        {
+            if (!_hitTargets[i].Active || _hitTargets[i].Index != index || _hitTargets[i].EntityId != id || _hitTargets[i].VisualType != visualType) continue;
+            _hitTargets[i].Age = 0f;
+            // Sustained shear refreshes the bar, but gives each flash a dark gap.
+            if (_hitTargets[i].FlashAge < HitFlashSeconds + .10f) return false;
+            _hitTargets[i].FlashAge = 0f;
+            return true;
+        }
+        _hitTargets[_hitCursor] = new HitTarget { Active = true, Index = index, EntityId = id, VisualType = visualType };
+        _hitCursor = (_hitCursor + 1) % MaxHitTargets;
+        return true;
+    }
+
+    private void SpawnPopup(NumVec2 simPos, NumVec2 playerPos, string text, Color tint, float maxAge, bool damage = false)
+    {
+        // Keep the player core clear. All text is literal/cached; no formatting or
+        // Label allocation on a hit. The bounded ring replaces the oldest entry.
         NumVec2 rel = simPos - playerPos;
         float distSq = rel.LengthSquared();
         if (distSq < 27f * 27f)
@@ -275,15 +360,16 @@ public partial class Area1ArpgHud : CanvasLayer
             NumVec2 dir = distSq > 1e-4f ? NumVec2.Normalize(rel) : new NumVec2(0.86f, -0.50f);
             simPos = playerPos + dir * 28f;
         }
+        // Continuous shear can emit every tick: keep it legible rather than
+        // flooding the pool. Discrete armor strips each retain their own popup.
+        if (text == "14,240 MAS" || text == "CRIT")
+            for (int i = 0; i < MaxPopups; i++)
+                if (_popups[i].Active && _popups[i].Text == text && _popups[i].Age < .25f &&
+                    NumVec2.DistanceSquared(_popups[i].SimPos, simPos) < 100f) return;
 
         ref var p = ref _popups[_popupCursor];
         _popupCursor = (_popupCursor + 1) % MaxPopups;
-        p.Active = true;
-        p.SimPos = simPos;
-        p.Text = text;
-        p.Tint = tint;
-        p.Age = 0f;
-        p.MaxAge = maxAge;
+        p = new CombatPopup { Active = true, SimPos = simPos, Text = text, Tint = tint, MaxAge = maxAge, IsDamage = damage };
     }
 
     private sealed partial class HudSurface : Control
@@ -305,6 +391,7 @@ public partial class Area1ArpgHud : CanvasLayer
         var arena = _host.GetArena(ScaleTiers.MinTier);
         var world = arena.World;
 
+        DrawWorldFeedback(c, arena, world, scale);
         DrawWorldPopups(c, font, world, scale);
         DrawBottomLeft(c, font, view, scale, s);
         DrawTopCenter(c, font, view, scale, arena, world);
@@ -858,23 +945,101 @@ public partial class Area1ArpgHud : CanvasLayer
     // =========================================================================
     // 5. WORLD POPUPS & VICTORY OVERLAY
     // =========================================================================
+    private bool ReserveFeedbackRect(Rect2 rect)
+    {
+        for (int i = 0; i < _feedbackRectCount; i++)
+            if (_feedbackRects[i].Intersects(rect)) return false;
+        if (_feedbackRectCount >= _feedbackRects.Length) return false;
+        _feedbackRects[_feedbackRectCount++] = rect;
+        return true;
+    }
+
+    private void DrawWorldFeedback(Control c, Arena arena, GravityWorld world, float sc)
+    {
+        _feedbackRectCount = 0;
+        DrawnHitBars = DrawnHitFlashes = DrawnDamageNumbers = 0;
+        if (_cam == null || !GodotObject.IsInstanceValid(_cam)) return;
+        for (int i = 0; i < MaxHitTargets; i++)
+        {
+            ref var hit = ref _hitTargets[i];
+            if (!hit.Active) continue;
+            if (!IsLiveTarget(world, hit.Index, hit.EntityId, hit.VisualType)) { hit.Active = false; continue; }
+            ref readonly var b = ref world.Bodies[hit.Index];
+            float elev = world.SampleElevation(b.Position) * IsometricStadiumRenderer.SimToWorldScale;
+            bool boss = b.VisualType == BioVisual.MitoticLeviathan;
+            float height = boss ? 2.6f : b.VisualType == BioVisual.BioticGenerator ? 1.25f : .8f;
+            var wp = new Vector3(b.Position.X * IsometricStadiumRenderer.SimToWorldScale, elev + height, b.Position.Y * IsometricStadiumRenderer.SimToWorldScale);
+            if (_cam.IsPositionBehind(wp)) continue;
+            Vector2 sp = _cam.UnprojectPosition(wp);
+            if (sp.X < 0f || sp.X > c.Size.X || sp.Y < 0f || sp.Y > c.Size.Y) continue;
+            float flash = MathF.Max(0f, 1f - hit.FlashAge / HitFlashSeconds);
+            if (flash > 0f)
+            {
+                float r = (boss ? 65f : 22f) * sc * (1f + .45f * (1f - flash));
+                c.DrawCircle(sp, r * .72f, new Color(1f, .80f, .36f, flash * .24f));
+                c.DrawArc(sp, r, 0f, Mathf.Tau, 28, new Color(1f, .94f, .65f, flash), 3f * sc, true);
+                for (int ray = 0; ray < 4; ray++)
+                {
+                    float a = Mathf.Pi * .25f + ray * Mathf.Pi * .5f;
+                    Vector2 dir = new(Mathf.Cos(a), Mathf.Sin(a));
+                    c.DrawLine(sp + dir * r, sp + dir * (r + 9f * sc), new Color(1f, .7f, .28f, flash), 2f * sc, true);
+                }
+                DrawnHitFlashes++;
+            }
+            float w = (boss ? 94f : 62f) * sc;
+            float h = 7f * sc;
+            var bar = new Rect2(sp.X - w * .5f, sp.Y - (boss ? 76f : 38f) * sc, w, h + 6f * sc);
+            if (!ReserveFeedbackRect(bar.Grow(3f * sc))) continue;
+            // Same existing health proxy as the target HUD; the boss has
+            // authoritative sovereign integrity, and gold pips are actual armor.
+            float ratio = boss ? arena.GetSovereignIntegrity() : Mathf.Clamp(1f - b.Strain * .45f, .12f, 1f);
+            float opacity = Mathf.Clamp((HitBarSeconds - hit.Age) * 4f, 0f, 1f);
+            c.DrawRect(new Rect2(bar.Position - Vector2.One, new Vector2(w + 2f, h + 2f)), new Color(.02f, .03f, .05f, opacity), true);
+            c.DrawRect(new Rect2(bar.Position, new Vector2(w, h)), new Color(.09f, .05f, .07f, opacity), true);
+            c.DrawRect(new Rect2(bar.Position, new Vector2(w * ratio, h)), new Color(.96f, .24f, .20f, opacity), true);
+            int pips = Math.Min((int)b.ArmorPlates, 6);
+            for (int pip = 0; pip < pips; pip++)
+                c.DrawRect(new Rect2(bar.Position.X + pip * 8f * sc, bar.Position.Y + h + 2f * sc, 6f * sc, 3f * sc), new Color(1f, .81f, .28f, opacity), true);
+            DrawnHitBars++;
+        }
+    }
+
     private void DrawWorldPopups(Control c, Font font, GravityWorld world, float sc)
     {
         if (_cam == null || !GodotObject.IsInstanceValid(_cam)) return;
-        int fs = Math.Max(12, Mathf.RoundToInt(14f * sc));
         for (int i = 0; i < MaxPopups; i++)
         {
             ref readonly var p = ref _popups[i];
             if (!p.Active) continue;
+            int fs = Math.Max(12, Mathf.RoundToInt((p.IsDamage ? 19f : 14f) * sc));
             float t = p.Age / p.MaxAge;
             float elevM = world.SampleElevation(p.SimPos) * IsometricStadiumRenderer.SimToWorldScale;
             Vector3 wp = new(p.SimPos.X * IsometricStadiumRenderer.SimToWorldScale, elevM + 1.6f + t * 1.8f, p.SimPos.Y * IsometricStadiumRenderer.SimToWorldScale);
             if (_cam.IsPositionBehind(wp)) continue;
             Vector2 sp = _cam.UnprojectPosition(wp);
-            Color col = new(p.Tint.R, p.Tint.G, p.Tint.B, 1.0f - t);
-            Color outCol = new(0f, 0f, 0f, 1.0f - t);
-            c.DrawStringOutline(font, sp + new Vector2(-60f, 0f), p.Text, HorizontalAlignment.Center, 120, fs, 4, outCol);
-            c.DrawString(font, sp + new Vector2(-60f, 0f), p.Text, HorizontalAlignment.Center, 120, fs, col);
+            if (sp.X < 0f || sp.X > c.Size.X || sp.Y < 0f || sp.Y > c.Size.Y) continue;
+            // Reserve generous fixed-width text boxes. If all lanes are occupied,
+            // drop a visual rather than draw an overlapping unreadable number.
+            float width = (p.IsDamage ? 164f : 140f) * sc;
+            float height = fs + 10f * sc;
+            float x = Mathf.Clamp(sp.X - width * .5f, 4f, MathF.Max(4f, c.Size.X - width - 4f));
+            bool placed = false;
+            Rect2 rect = default;
+            for (int lane = 0; lane < 6; lane++)
+            {
+                float y = sp.Y - height - lane * (height + 3f * sc);
+                if (y < 95f * sc) y = sp.Y + lane * (height + 3f * sc);
+                if (y + height > c.Size.Y - 70f * sc) continue;
+                rect = new Rect2(x, y, width, height);
+                if (ReserveFeedbackRect(rect)) { placed = true; break; }
+            }
+            if (!placed) continue;
+            Color col = new(p.Tint.R, p.Tint.G, p.Tint.B, 1f - t);
+            Color outCol = new(0f, 0f, 0f, 1f - t);
+            Vector2 baseline = rect.Position + new Vector2(0f, fs + 2f * sc);
+            c.DrawStringOutline(font, baseline, p.Text, HorizontalAlignment.Center, width, fs, 4, outCol);
+            c.DrawString(font, baseline, p.Text, HorizontalAlignment.Center, width, fs, col);
+            if (p.IsDamage) DrawnDamageNumbers++;
         }
     }
 
