@@ -780,7 +780,25 @@ void fragment() {
             // Presentation only: the simulated horizon and attractor radii are unchanged.
             float vortexScale = Mathf.Clamp(0.42f + at.HorizonRadius * 0.022f, 0.54f, 0.72f);
             _area1PlayerVortex.Visible = s0.Alive;
-            _area1PlayerVortex.Position = vortexWorldPos;
+            // The camera-facing rings span several metres: at a raised
+            // bridge the lower half intersects the terrain depth buffer.
+            // Move only the presentation along the view ray, and compensate
+            // scale for perspective so aim, screen centre and radius stay put.
+            Vector3 visualPos = vortexWorldPos;
+            if (_cam != null)
+            {
+                Vector3 toCamera = ToLocal(_cam.GlobalPosition) - vortexWorldPos;
+                float distance = toCamera.Length();
+                if (distance > 4f)
+                {
+                    const float clearance = 2.2f;
+                    float depthFactor = 1f - clearance / distance;
+                    visualPos += toCamera * (1f - depthFactor);
+                    if (_cam.Projection == Camera3D.ProjectionType.Perspective)
+                        vortexScale *= depthFactor;
+                }
+            }
+            _area1PlayerVortex.Position = visualPos;
             _area1PlayerVortex.Scale = Vector3.One * vortexScale;
 
             if (s0.SurgeTicks > 0 || s0.LashCooldownTicks >= Singularity.BaseLashCooldownTicks - 2)
