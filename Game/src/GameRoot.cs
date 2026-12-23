@@ -1623,7 +1623,9 @@ public partial class GameRoot : Node3D
         Directory.CreateDirectory(outDir);
 
         DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
-        Vector2I targetRes = deckMode ? new Vector2I(1280, 800) : new Vector2I(1920, 1080);
+        // Explicit capture modifier only; the existing deck capture keeps 1280x800 by default.
+        bool deck1080p = deckMode && System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture-area1-deck-1080p") >= 0;
+        Vector2I targetRes = deckMode && !deck1080p ? new Vector2I(1280, 800) : new Vector2I(1920, 1080);
         DisplayServer.WindowSetSize(targetRes);
         GetWindow().ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
         await WaitFramesAsync(6);
@@ -1646,7 +1648,7 @@ public partial class GameRoot : Node3D
             await WaitPhysicsTicksAsync(4);
             await WaitFramesAsync(6);
             CheckArea1CaptureProjection(-1);
-            await CaptureViewportPngAsync(Path.Combine(outDir, "area1_deck_draft_1280x800.png"));
+            await CaptureViewportPngAsync(Path.Combine(outDir, deck1080p ? "area1_deck_draft_1080p.png" : "area1_deck_draft_1280x800.png"));
             GetTree().Quit(0);
             return;
         }
