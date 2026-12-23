@@ -1,0 +1,206 @@
+name: Accretion playable Windows build
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  build:
+    # Standard public Windows runners only. No release or publication step.
+    if: ${{ github.event.repository.private == false }}
+    runs-on: windows-2025
+    timeout-minutes: 35
+    outputs:
+      artifact_name: ${{ steps.package.outputs.artifact_name }}
+      zip_sha256: ${{ steps.package.outputs.zip_sha256 }}
+      zip_bytes: ${{ steps.package.outputs.zip_bytes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Confirm revision
+        shell: pwsh
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $env:EXPECTED_SHA) {
+              throw "Expected $env:EXPECTED_SHA, checked out $actual"
+          }
+          Write-Host "Exported commit: $actual"
+
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
+        with:
+          global-json-file: Game/global.json
+
+      - name: Build solution before Godot export
+        run: dotnet build Game/Accretion.sln --nologo -v q
+
+      - name: Download pinned Godot .NET engine and export templates
+        id: godot
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $release = 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/'
+          $engineArchive = Join-Path $env:RUNNER_TEMP 'godot-mono-4.7.2.zip'
+          $templateArchive = Join-Path $env:RUNNER_TEMP 'godot-mono-templates-4.7.2.zip'
+          $engineDir = Join-Path $env:RUNNER_TEMP 'godot-mono-4.7.2'
+          $appData = Join-Path $env:RUNNER_TEMP 'accretion-export-appdata'
+          function Download-Verified([string] $uri, [string] $path, [string] $sha256) {
+              Invoke-WebRequest -Uri $uri -OutFile $path
+              if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $sha256) {
+                  throw "SHA-256 mismatch for $uri"
+              }
+          }
+          Download-Verified ($release + 'Godot_v4.7.2-stable_mono_win64.zip') $engineArchive 'a2a48473a7414c5f19fab690518caebb738c09ef9601f6bd2388676a7f53b3c0'
+          Download-Verified ($release + 'Godot_v4.7.2-stable_mono_export_templates.tpz') $templateArchive '92f8681e349ef1f90891b792da95e3b2b0bd1ed610b78018c58feb2d87e15a9d'
+          Expand-Archive -LiteralPath $engineArchive -DestinationPath $engineDir
+          $consoles = @(Get-ChildItem -LiteralPath $engineDir -Recurse -File -Filter '*_console.exe')
+          if ($consoles.Count -ne 1) { throw 'Expected exactly one Godot console executable' }
+
+          # Install the pinned templates only in this runner's isolated app data.
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($templateArchive)
+          try {
+              $versionEntry = $archive.GetEntry('templates/version.txt')
+              if ($null -eq $versionEntry) { throw 'Template archive missing version.txt' }
+              $reader = [IO.StreamReader]::new($versionEntry.Open())
+              try { $version = $reader.ReadToEnd().Trim() } finally { $reader.Dispose() }
+              if ($version -ne '4.7.2.stable.mono') { throw "Unexpected template version: $version" }
+              $templateDir = Join-Path $appData "Godot/export_templates/$version"
+              $root = [IO.Path]::GetFullPath($templateDir).TrimEnd('\') + '\'
+              New-Item -ItemType Directory -Path $root -Force | Out-Null
+              foreach ($entry in $archive.Entries) {
+                  if (-not $entry.FullName.StartsWith('templates/')) { continue }
+                  $relative = $entry.FullName.Substring('templates/'.Length)
+                  # Only Windows x86_64 templates, their support files and version marker.
+                  # The archive is verified above; reject path traversal before extracting.
+                  if (-not $relative -or $relative.EndsWith('/')) { continue }
+                  if ($relative -ne 'version.txt' -and $relative -notmatch '^windows_.*x86_64' -and $relative -notmatch '^windows_x86_64/') { continue }
+                  $target = [IO.Path]::GetFullPath((Join-Path $root $relative))
+                  if (-not $target.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe template archive path' }
+                  New-Item -ItemType Directory -Path (Split-Path -Parent $target) -Force | Out-Null
+                  [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $target, $false)
+              }
+          } finally { $archive.Dispose() }
+          foreach ($file in @('windows_release_x86_64.exe', 'windows_release_x86_64_console.exe')) {
+              if (-not (Test-Path -LiteralPath (Join-Path $root $file) -PathType Leaf)) { throw "Missing template $file" }
+          }
+          "console=$($consoles[0].FullName)" >> $env:GITHUB_OUTPUT
+          "appdata=$appData" >> $env:GITHUB_OUTPUT
+
+      - name: Import game assets
+        shell: pwsh
+        env:
+          GODOT_CONSOLE: ${{ steps.godot.outputs.console }}
+          GODOT_APPDATA: ${{ steps.godot.outputs.appdata }}
+        run: |
+          $env:APPDATA = $env:GODOT_APPDATA
+          & $env:GODOT_CONSOLE --path Game --headless --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Godot import failed: $LASTEXITCODE" }
+
+      - name: Export and package Windows x64
+        id: package
+        shell: pwsh
+        env:
+          GODOT_CONSOLE: ${{ steps.godot.outputs.console }}
+          GODOT_APPDATA: ${{ steps.godot.outputs.appdata }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $env:APPDATA = $env:GODOT_APPDATA
+          $stage = Join-Path $env:RUNNER_TEMP 'Accretion-Windows-x64'
+          $zip = Join-Path $env:RUNNER_TEMP 'Accretion-Windows-x64.zip'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          $exe = Join-Path $stage 'Accretion.exe'
+          & $env:GODOT_CONSOLE --path Game --headless --export-release 'Windows Desktop' $exe
+          if ($LASTEXITCODE -ne 0) { throw "Export failed: $LASTEXITCODE" }
+          foreach ($file in @('Accretion.exe', 'Accretion.pck', 'Accretion.console.exe')) {
+              $path = Join-Path $stage $file
+              if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
+                  throw "Missing or empty export file $file"
+              }
+          }
+          # Accompany the engine with its pinned MIT license and third-party notices.
+          $source = 'https://raw.githubusercontent.com/godotengine/godot/ed1daf0bf001b61586d9930840f2f1394092c079/'
+          $notices = @(
+              @{ Name='LICENSE.txt'; Digest='b0435e3b3e4e55238f05f4b306f30524a1b2e20147810d436eaa554fa6855c80' },
+              @{ Name='COPYRIGHT.txt'; Digest='cb1980c88089573bcacd7221d777c689bb8bbd778799f24c27fca0fe5f774d6d' }
+          )
+          foreach ($notice in $notices) {
+              $file = Join-Path $stage ('GODOT-' + $notice.Name)
+              Invoke-WebRequest -Uri ($source + $notice.Name) -OutFile $file
+              if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $notice.Digest) { throw "Notice hash mismatch: $($notice.Name)" }
+          }
+          @(
+              'Accretion Windows x64 - development build'
+              "Source commit: $env:EXPECTED_SHA"
+              'Godot .NET 4.7.2'
+              'Extract the entire ZIP into a folder, then start Accretion.exe. Keep the PCK and runtime data alongside it.'
+              'The executable is unsigned. Only use artifacts from the expected repository workflow. No public release was created.'
+          ) | Set-Content -LiteralPath (Join-Path $stage 'BUILD-INFO.txt') -Encoding utf8
+          [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+          $bytes = (Get-Item -LiteralPath $zip).Length
+          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          $artifact = "Accretion-Windows-x64-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          Write-Host "ZIP bytes: $bytes SHA-256: $hash"
+          "artifact_name=$artifact" >> $env:GITHUB_OUTPUT
+          "zip_sha256=$hash" >> $env:GITHUB_OUTPUT
+          "zip_bytes=$bytes" >> $env:GITHUB_OUTPUT
+          "zip_path=$zip" >> $env:GITHUB_OUTPUT
+
+      - name: Upload Windows ZIP for seven days
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ steps.package.outputs.artifact_name }}
+          path: ${{ steps.package.outputs.zip_path }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  smoke-unpacked:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      # Fresh runner: no repository checkout, SDK setup, or Godot installation.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: ${{ runner.temp }}/accretion-download
+
+      - name: Verify ZIP and launch extracted executable
+        shell: pwsh
+        env:
+          EXPECTED_HASH: ${{ needs.build.outputs.zip_sha256 }}
+          EXPECTED_BYTES: ${{ needs.build.outputs.zip_bytes }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 'accretion-download/Accretion-Windows-x64.zip'
+          if (-not (Test-Path -LiteralPath $zip -PathType Leaf)) { throw 'ZIP not downloaded' }
+          if ((Get-Item -LiteralPath $zip).Length -ne [long]$env:EXPECTED_BYTES -or
+              (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $env:EXPECTED_HASH) {
+              throw 'ZIP size/hash mismatch after artifact download'
+          }
+          $unpack = Join-Path $env:RUNNER_TEMP 'accretion-unpacked'
+          Expand-Archive -LiteralPath $zip -DestinationPath $unpack
+          $env:APPDATA = Join-Path $env:RUNNER_TEMP 'accretion-smoke-appdata'
+          New-Item -ItemType Directory -Path $env:APPDATA | Out-Null
+          Set-Location -LiteralPath $unpack
+          $output = & (Join-Path $unpack 'Accretion.console.exe') --headless -- --smoke 2>&1 | Out-String
+          $exitCode = $LASTEXITCODE
+          Write-Host $output
+          if ($exitCode -ne 0 -or $output -notmatch 'SMOKE OK' -or $output -match '(?im)^(ERROR|SCRIPT ERROR):') {
+              throw "Extracted Windows build smoke failed: exit=$exitCode"
+          }
+          Write-Host "Verified downloaded ZIP: $env:EXPECTED_BYTES bytes, SHA-256 $env:EXPECTED_HASH"
