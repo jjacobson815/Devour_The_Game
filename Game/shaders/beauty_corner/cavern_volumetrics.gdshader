@@ -8,6 +8,7 @@ uniform vec3 ray_color : source_color = vec3(0.42, 0.88, 0.96);
 uniform float density : hint_range(0.0, 1.0) = 0.42;
 uniform float time_offset = 0.0;
 uniform float clay_mode = 0.0;
+uniform vec2 mist_uv_scale = vec2(1.0);
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -57,7 +58,7 @@ void fragment() {
 	} else {
 		vec2 centered = UV - vec2(0.5);
 		float radial_fade = smoothstep(0.65, 0.12, length(centered * vec2(0.85, 1.05)));
-		vec2 flow_uv = UV * vec2(3.6, 2.4) + vec2(t * 0.03, -t * 0.018);
+		vec2 flow_uv = UV * vec2(3.6, 2.4) * mist_uv_scale + vec2(t * 0.03, -t * 0.018);
 		float f1 = fbm(flow_uv);
 		float f2 = fbm(flow_uv * 1.9 - vec2(t * 0.025, t * 0.012));
 		float mist = clamp(f1 * 0.62 + f2 * 0.48, 0.0, 1.0);

@@ -55,7 +55,7 @@ public partial class GameRoot : Node3D
     private float _zoom = 2f;          // doubled start height; mouse wheel adjusts
     private float _area1Zoom = 1f;
     private const float MinZoom = 0.5f, MaxZoom = 4f;
-    private const float Area1BaseCamDist = 52f, Area1MinCamDist = 38f, Area1MaxCamDist = 66f;
+    private const float Area1BaseCamDist = 34f, Area1MinCamDist = 26f, Area1MaxCamDist = 46f;
     private bool _captureArea1;
     private bool _captureArea1Deck;
     private ConfirmationDialog _errorDialog = null!;
@@ -1463,11 +1463,13 @@ public partial class GameRoot : Node3D
     }
 
     /// <summary>Intersects the mouse ray with the Y=0 XZ gameplay plane.</summary>
-    private bool TryGetMouseWorldPos(out Vector2 worldXz)
+    private bool TryGetMouseWorldPos(out Vector2 worldXz) =>
+        TryGetScreenWorldPos(GetViewport().GetMousePosition(), out worldXz);
+
+    private bool TryGetScreenWorldPos(Vector2 screenPosition, out Vector2 worldXz)
     {
-        var mp = GetViewport().GetMousePosition();
-        var from = _cam.ProjectRayOrigin(mp);
-        var dir = _cam.ProjectRayNormal(mp);
+        var from = _cam.ProjectRayOrigin(screenPosition);
+        var dir = _cam.ProjectRayNormal(screenPosition);
         if (Mathf.Abs(dir.Y) < 1e-4f) { worldXz = Vector2.Zero; return false; }
         float t = -from.Y / dir.Y;
         if (t < 0f) { worldXz = Vector2.Zero; return false; }
@@ -1555,6 +1557,7 @@ public partial class GameRoot : Node3D
             _arena.Capture();
             await WaitPhysicsTicksAsync(4);
             await WaitFramesAsync(6);
+            CheckArea1CaptureProjection(-1);
             await CaptureViewportPngAsync(Path.Combine(outDir, "area1_deck_draft_1280x800.png"));
             GetTree().Quit(0);
             return;
@@ -1562,6 +1565,7 @@ public partial class GameRoot : Node3D
 
         // 1. Spawn Basin (1920x1080)
         await WaitFramesAsync(10);
+        CheckArea1CaptureProjection(-2);
         await CaptureViewportPngAsync(Path.Combine(outDir, "area1_spawn_1080p.png"));
 
         // 2. Midfield Anchor Combat (1920x1080)
@@ -1601,8 +1605,66 @@ public partial class GameRoot : Node3D
         await WaitPhysicsTicksAsync(6);
         await WaitFramesAsync(6);
         await CaptureViewportPngAsync(Path.Combine(outDir, "area1_boss_rift_1080p.png"));
+        // Optional presentation-only evidence: all map corners at maximum zoom-out.
+        // This executes only from the explicit CLI capture suite, never during play.
+        if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture-area1-corners") >= 0 &&
+            arena.StadiumMap is { } map)
+        {
+            _area1Zoom = Area1MaxCamDist / Area1BaseCamDist;
+            _camDistance = Area1MaxCamDist;
+            var half = map.HalfExtents;
+            for (int corner = 0; corner < 4; corner++)
+            {
+                float x = ((corner & 1) == 0 ? -1f : 1f) * (half.X - 30f);
+                float z = ((corner & 2) == 0 ? -1f : 1f) * (half.Y - 30f);
+                _host.Place(PlayerId, 1, new System.Numerics.Vector2(x, z));
+                _arena.Capture();
+                await WaitPhysicsTicksAsync(2);
+                await WaitFramesAsync(8);
+                CheckArea1CaptureProjection(corner);
+                await CaptureViewportPngAsync(Path.Combine(outDir, $"area1_corner_{corner}_1080p.png"));
+            }
+        }
 
         GetTree().Quit(0);
+    }
+
+    // CLI-only validation of the same mouse ray intersection used in BuildCampaignInput.
+    // The stick transform is checked against camera axes, and corner rays against the abyss floor.
+    private void CheckArea1CaptureProjection(int corner)
+    {
+        Vector2 size = GetViewport().GetVisibleRect().Size;
+        float maxError = 0f;
+        float maxFloorX = 0f;
+        float maxFloorZ = 0f;
+        bool valid = true;
+        for (int i = 0; i < 4; i++)
+        {
+            Vector2 screen = new((i & 1) == 0 ? 0f : size.X, (i & 2) == 0 ? 0f : size.Y);
+            if (!TryGetScreenWorldPos(screen, out Vector2 ground))
+                valid = false;
+            else
+                maxError = Mathf.Max(maxError, _cam.UnprojectPosition(new Vector3(ground.X, 0f, ground.Y)).DistanceTo(screen));
+            Vector3 origin = _cam.ProjectRayOrigin(screen);
+            Vector3 ray = _cam.ProjectRayNormal(screen);
+            float floorT = Mathf.Abs(ray.Y) < 1e-4f ? -1f : (-23f - origin.Y) / ray.Y;
+            if (floorT < 0f)
+                valid = false;
+            else
+            {
+                Vector3 hit = origin + ray * floorT;
+                maxFloorX = Mathf.Max(maxFloorX, Mathf.Abs(hit.X));
+                maxFloorZ = Mathf.Max(maxFloorZ, Mathf.Abs(hit.Z));
+            }
+        }
+        float yaw = Mathf.DegToRad(_cam.RotationDegrees.Y);
+        Vector2 cameraRight = new Vector2(_cam.GlobalBasis.X.X, _cam.GlobalBasis.X.Z).Normalized();
+        Vector2 cameraDown = new Vector2(_cam.GlobalBasis.Z.X, _cam.GlobalBasis.Z.Z).Normalized();
+        float stickRight = Vector2.Right.Rotated(-yaw).Dot(cameraRight);
+        float stickDown = Vector2.Down.Rotated(-yaw).Dot(cameraDown);
+        bool passed = valid && maxError < 0.5f && maxFloorX <= 160f && maxFloorZ <= 130f &&
+            stickRight > 0.999f && stickDown > 0.999f;
+        GD.Print($"[Area1Capture] {(passed ? "PASS" : "FAIL")} corner={corner} mouseErrorPx={maxError:F3} floorAbs=({maxFloorX:F2},{maxFloorZ:F2}) stickDot=({stickRight:F4},{stickDown:F4})");
     }
 
     private static void BreakAllBioAnchorsAndOpenSanctum(Arena arena)

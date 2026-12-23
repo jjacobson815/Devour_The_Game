@@ -777,7 +777,8 @@ void fragment() {
             FocusPos = p;
             float elevY = world.SampleElevation(p) * IsometricStadiumRenderer.SimToWorldScale;
             vortexWorldPos = new Vector3(p.X * IsometricStadiumRenderer.SimToWorldScale, elevY + 0.95f, p.Y * IsometricStadiumRenderer.SimToWorldScale);
-            float vortexScale = Mathf.Clamp(0.32f + at.HorizonRadius * 0.018f, 0.42f, 0.95f);
+            // Presentation only: the simulated horizon and attractor radii are unchanged.
+            float vortexScale = Mathf.Clamp(0.42f + at.HorizonRadius * 0.022f, 0.54f, 0.72f);
             _area1PlayerVortex.Visible = s0.Alive;
             _area1PlayerVortex.Position = vortexWorldPos;
             _area1PlayerVortex.Scale = Vector3.One * vortexScale;
