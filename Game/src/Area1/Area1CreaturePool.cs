@@ -42,7 +42,7 @@ varying vec3 v_local_pos;
 void vertex() { v_local_pos = VERTEX; }
 void fragment() {
     float ndotv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
-    float fresnel = pow(1.0 - ndotv, 2.05);
+    float fresnel = pow(1.0 - ndotv, 1.55);
     vec3 col = mix(u_color_primary.rgb, u_color_secondary.rgb, clamp(v_local_pos.z * 0.65 + 0.5, 0.0, 1.0));
     vec3 flash_col = vec3(1.0, 0.94, 0.70);
     float fk = clamp(u_hit_flash, 0.0, 1.0);
@@ -50,7 +50,7 @@ void fragment() {
     ROUGHNESS = 0.08;
     SPECULAR = 0.94;
     ALPHA = clamp(mix(0.26, 0.90, fresnel) + fk * 0.45, 0.0, 1.0);
-    EMISSION = col * (0.42 + 0.35 * fresnel) + u_color_rim.rgb * (fresnel * 2.2) + flash_col * (fk * 5.2);
+    EMISSION = col * (0.42 + 0.35 * fresnel) + u_color_rim.rgb * (fresnel * 1.55) + flash_col * (fk * 5.2);
 }";
 
     private struct MiteLeg
@@ -516,8 +516,10 @@ void fragment() {
         var mat = new ShaderMaterial { Shader = _microbeShader };
         mat.SetShaderParameter("u_color_primary", new Color(0.08f, 0.56f, 0.54f, 1.0f));
         mat.SetShaderParameter("u_color_secondary", new Color(0.68f, 0.28f, 0.12f, 1.0f));
-        mat.SetShaderParameter("u_color_rim", new Color(0.32f, 0.92f, 0.96f, 1.0f));
-        mat.SetShaderParameter("u_emission_strength", 0.55f);
+        mat.SetShaderParameter("u_color_rim", new Color(0.28f, 0.78f, 1.00f, 1.0f));
+        mat.SetShaderParameter("u_emission_strength", 0.75f);
+        mat.SetShaderParameter("u_rim_power", 1.65f);
+        mat.SetShaderParameter("u_rim_intensity", 2.65f);
 
         // ~2.0m overall footprint: carapace body (~1.1m x 0.65m x 1.35m) + 8 articulated legs
         var body = new MeshInstance3D { Mesh = _unitSphere, MaterialOverride = mat, Scale = new Vector3(1.05f, 0.65f, 1.30f) };
@@ -547,11 +549,17 @@ void fragment() {
         _root!.AddChild(root);
 
         var memMat = new ShaderMaterial { Shader = _swimmerShader, RenderPriority = 2 };
+        memMat.SetShaderParameter("u_color_primary", new Color(0.42f, 0.88f, 0.18f, 1.0f));
+        memMat.SetShaderParameter("u_color_secondary", new Color(0.12f, 0.52f, 0.26f, 1.0f));
+        memMat.SetShaderParameter("u_color_rim", new Color(0.66f, 0.96f, 0.35f, 1.0f));
         var coreMat = new ShaderMaterial { Shader = _microbeShader };
         coreMat.SetShaderParameter("u_color_primary", new Color(0.18f, 0.78f, 0.46f, 1.0f));
         coreMat.SetShaderParameter("u_color_secondary", new Color(0.76f, 0.42f, 0.14f, 1.0f));
         coreMat.SetShaderParameter("u_translucent", true);
-        coreMat.SetShaderParameter("u_emission_strength", 1.05f);
+        coreMat.SetShaderParameter("u_emission_strength", 0.72f);
+        coreMat.SetShaderParameter("u_color_rim", new Color(0.64f, 0.92f, 0.32f, 1.0f));
+        coreMat.SetShaderParameter("u_rim_power", 1.75f);
+        coreMat.SetShaderParameter("u_rim_intensity", 2.15f);
 
         // ~2.2m total length with trailing flagella
         var body = new MeshInstance3D { Mesh = _unitSphere, MaterialOverride = memMat, Scale = new Vector3(0.72f, 0.56f, 1.38f) };
@@ -596,7 +604,9 @@ void fragment() {
         mat.SetShaderParameter("u_color_primary", new Color(0.76f, 0.36f, 0.10f, 1.0f));
         mat.SetShaderParameter("u_color_secondary", new Color(0.48f, 0.12f, 0.58f, 1.0f));
         mat.SetShaderParameter("u_color_rim", new Color(1.00f, 0.78f, 0.28f, 1.0f));
-        mat.SetShaderParameter("u_emission_strength", 0.85f);
+        mat.SetShaderParameter("u_emission_strength", 0.76f);
+        mat.SetShaderParameter("u_rim_power", 1.65f);
+        mat.SetShaderParameter("u_rim_intensity", 2.25f);
 
         // ~3.8m pulsing bioluminescent Bio-Anchor cyst
         var bulb = new Node3D { Name = "Bulb" };
@@ -625,8 +635,10 @@ void fragment() {
         var mat = new ShaderMaterial { Shader = _microbeShader };
         mat.SetShaderParameter("u_color_primary", new Color(0.08f, 0.52f, 0.62f, 1.0f));
         mat.SetShaderParameter("u_color_secondary", new Color(0.38f, 0.12f, 0.64f, 1.0f));
-        mat.SetShaderParameter("u_color_rim", new Color(0.32f, 0.96f, 0.92f, 1.0f));
-        mat.SetShaderParameter("u_emission_strength", 0.68f);
+        mat.SetShaderParameter("u_color_rim", new Color(1.00f, 0.34f, 0.58f, 1.0f));
+        mat.SetShaderParameter("u_emission_strength", 0.72f);
+        mat.SetShaderParameter("u_rim_power", 1.75f);
+        mat.SetShaderParameter("u_rim_intensity", 2.55f);
 
         // ~9.0m Mitotic Guardian carapace + twin glowing nuclei + 8 heavy legs + 6 trailing tendrils
         root.AddChild(new MeshInstance3D { Mesh = _unitSphere, MaterialOverride = mat, Scale = new Vector3(5.2f, 3.1f, 7.6f) });
@@ -660,8 +672,10 @@ void fragment() {
         var mat = new ShaderMaterial { Shader = _microbeShader };
         mat.SetShaderParameter("u_color_primary", new Color(0.58f, 0.16f, 0.68f, 1.0f));
         mat.SetShaderParameter("u_color_secondary", new Color(0.10f, 0.58f, 0.72f, 1.0f));
-        mat.SetShaderParameter("u_color_rim", new Color(0.88f, 0.48f, 1.00f, 1.0f));
-        mat.SetShaderParameter("u_emission_strength", 0.72f);
+        mat.SetShaderParameter("u_color_rim", new Color(0.72f, 0.56f, 1.00f, 1.0f));
+        mat.SetShaderParameter("u_emission_strength", 0.76f);
+        mat.SetShaderParameter("u_rim_power", 1.65f);
+        mat.SetShaderParameter("u_rim_intensity", 2.4f);
 
         // ~4.5m cleaved Mitotic Daughter
         root.AddChild(new MeshInstance3D { Mesh = _unitSphere, MaterialOverride = mat, Scale = new Vector3(2.8f, 1.8f, 3.9f) });
@@ -708,10 +722,10 @@ void fragment() {
     private void BuildShardAndMitoMultiMeshes(int shardCapacity)
     {
         var crystalMat = new ShaderMaterial { Shader = GD.Load<Shader>(CrystalShaderPath) };
-        crystalMat.SetShaderParameter("u_glow_strength", 0.45f);
-        crystalMat.SetShaderParameter("u_cyan_tint", new Color(0.08f, 0.72f, 1.00f));
-        crystalMat.SetShaderParameter("u_violet_tint", new Color(0.56f, 0.14f, 0.96f));
-        crystalMat.SetShaderParameter("u_core_white", new Color(0.58f, 0.86f, 1.00f));
+        crystalMat.SetShaderParameter("u_glow_strength", 0.28f);
+        crystalMat.SetShaderParameter("u_cyan_tint", new Color(0.20f, 0.54f, 0.76f));
+        crystalMat.SetShaderParameter("u_violet_tint", new Color(0.39f, 0.18f, 0.59f));
+        crystalMat.SetShaderParameter("u_core_white", new Color(0.37f, 0.56f, 0.68f));
         _shardMm = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
@@ -732,9 +746,11 @@ void fragment() {
         _root!.AddChild(_shardMmi);
 
         var mitoMat = new ShaderMaterial { Shader = _microbeShader };
-        mitoMat.SetShaderParameter("u_color_primary", new Color(0.24f, 0.96f, 0.62f, 1.0f));
-        mitoMat.SetShaderParameter("u_color_secondary", new Color(0.95f, 0.72f, 0.20f, 1.0f));
-        mitoMat.SetShaderParameter("u_emission_strength", 1.75f);
+        mitoMat.SetShaderParameter("u_color_primary", new Color(0.23f, 0.58f, 0.40f, 1.0f));
+        mitoMat.SetShaderParameter("u_color_secondary", new Color(0.46f, 0.36f, 0.12f, 1.0f));
+        mitoMat.SetShaderParameter("u_color_rim", new Color(0.24f, 0.54f, 0.38f, 1.0f));
+        mitoMat.SetShaderParameter("u_emission_strength", 0.62f);
+        mitoMat.SetShaderParameter("u_rim_intensity", 0.95f);
         _mitoMm = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,

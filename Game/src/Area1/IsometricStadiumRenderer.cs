@@ -73,6 +73,7 @@ public sealed class IsometricStadiumRenderer
         var tissueShader = GD.Load<Shader>(IridescentShaderPath);
         _tissueMat = new ShaderMaterial { Shader = tissueShader };
         _tissueMat.SetShaderParameter("u_is_background", false);
+        _tissueMat.SetShaderParameter("u_area1_floor_mask", true);
         _tissueMat.SetShaderParameter("u_irid_strength", 0.88f);
         _tissueMat.SetShaderParameter("u_sss_strength", 0.95f);
         _tissueMat.SetShaderParameter("u_ao_power", 2.15f);
@@ -87,12 +88,13 @@ public sealed class IsometricStadiumRenderer
         _crystalMat.SetShaderParameter("u_core_white", new Color(0.58f, 0.86f, 1.00f));
 
         _sealMat = new ShaderMaterial { Shader = GD.Load<Shader>(MicrobeShaderPath) };
-        _sealMat.SetShaderParameter("u_color_primary", new Color(0.75f, 0.16f, 0.34f, 1.0f));
-        _sealMat.SetShaderParameter("u_color_secondary", new Color(0.85f, 0.42f, 0.10f, 1.0f));
-        _sealMat.SetShaderParameter("u_color_rim", new Color(0.86f, 0.48f, 0.20f, 1.0f));
+        _sealMat.SetShaderParameter("u_color_primary", new Color(0.38f, 0.13f, 0.19f, 1.0f));
+        _sealMat.SetShaderParameter("u_color_secondary", new Color(0.47f, 0.24f, 0.11f, 1.0f));
+        _sealMat.SetShaderParameter("u_color_rim", new Color(0.50f, 0.27f, 0.15f, 1.0f));
         // The large orange obstruction in the midfield capture is the solid East seal,
         // not a camera-attached tendril. Keep its collision-aligned outline, lower emission.
-        _sealMat.SetShaderParameter("u_emission_strength", 0.42f);
+        _sealMat.SetShaderParameter("u_emission_strength", 0.30f);
+        _sealMat.SetShaderParameter("u_rim_intensity", 0.90f);
 
         PrecomputeBridgeSamples(map);
         BuildChunkedTerrain(map);
@@ -283,7 +285,7 @@ public sealed class IsometricStadiumRenderer
             new Vector3(maxX, maxY, maxZ),
             nx: 120, ny: 12, nz: 66,
             p => EvalStadiumSdf(p, map, elev, walls, wallCount),
-            (p, n, curv) => EvalStadiumVertexColor(p, n, curv),
+            (p, n, curv) => EvalStadiumVertexColor(p, n, curv, map, elev),
             smoothIterations: 2);
 
         if (fullMesh.GetSurfaceCount() == 0) return;
@@ -456,14 +458,31 @@ public sealed class IsometricStadiumRenderer
         return sdf;
     }
 
-    private static Color EvalStadiumVertexColor(Vector3 p, Vector3 n, float curv)
+    private static Color EvalStadiumVertexColor(Vector3 p, Vector3 n, float curv, CellularStadiumMap map, ElevationGrid elev)
     {
         float up = Math.Clamp(n.Y * 0.5f + 0.5f, 0f, 1f);
         float ao = Math.Clamp(0.22f + 0.74f * up - Math.Clamp(-p.Y * 0.10f, 0f, 0.42f), 0.08f, 1.0f);
         float ridge = Math.Clamp(0.32f + curv * 2.15f + (1f - up) * 0.35f, 0f, 1f);
         float thinness = Math.Clamp(MathF.Abs(p.X) > 26f || p.Y > 0.45f ? 0.78f : 0.35f, 0f, 1f);
-        float zone = Math.Clamp((p.X + 60f) / 120f, 0f, 1f);
-        return new Color(ao, ridge, thinness, zone);
+        // Area 1's shader variant reads alpha as a presentation-only floor mask.
+        // Use the same elevation and walk flags as the terrain SDF; steep faces,
+        // chasm/outer edges and raised walls retain the rich tissue response.
+        var simPos = new NumVec2(p.X / SimToWorldScale, p.Z / SimToWorldScale);
+        elev.GetBand(simPos, out CellWalkFlags flags);
+        bool bridge = (flags & CellWalkFlags.Bridge) != 0;
+        bool walkable = (flags & CellWalkFlags.Walkable) != 0 &&
+            ((flags & CellWalkFlags.ChasmVoid) == 0 || bridge);
+        float edgeDistance = MathF.Min(map.HalfExtents.X * SimToWorldScale - MathF.Abs(p.X),
+            map.HalfExtents.Y * SimToWorldScale - MathF.Abs(p.Z));
+        float deckY = elev.SampleHeight(simPos) * SimToWorldScale;
+        float undulate = 0.14f * MathF.Sin(p.X * 0.35f) * MathF.Cos(p.Z * 0.42f);
+        float heightMask = 1f - Math.Clamp((MathF.Abs(p.Y - deckY - undulate) - 0.42f)
+            / (bridge ? 1.35f : 0.72f), 0f, 1f);
+        float normalMask = Math.Clamp((n.Y - 0.58f) / 0.32f, 0f, 1f);
+        float edgeMask = Math.Clamp((edgeDistance - 0.45f) / 1.25f, 0f, 1f);
+        float cliffMask = (flags & CellWalkFlags.CliffEdge) != 0 ? 0.58f : 1f;
+        float floorMask = walkable ? heightMask * normalMask * edgeMask * cliffMask : 0f;
+        return new Color(ao, ridge, thinness, floorMask);
     }
 
     private void BuildAbyssVolumetrics(CellularStadiumMap map)

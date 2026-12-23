@@ -9,6 +9,8 @@ uniform float u_pore_scale : hint_range(0.5, 10.0) = 3.2;
 uniform vec3 u_vortex_pos = vec3(3.8, 0.3, -1.2);
 uniform float u_time = 0.0;
 uniform bool u_is_background = false;
+// Area 1 only: vertex alpha is the walkable top-surface mask; other users keep zone encoding.
+uniform bool u_area1_floor_mask = false;
 
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
@@ -90,7 +92,8 @@ void fragment() {
 	float vert_ao = clamp(v_vert_color.r, 0.05, 1.0);
 	float ridge = clamp(v_vert_color.g, 0.0, 1.0);
 	float thinness = clamp(v_vert_color.b, 0.0, 1.0);
-	float zone = clamp(v_vert_color.a, 0.0, 1.0);
+	float floor_mask = u_area1_floor_mask ? clamp(v_vert_color.a, 0.0, 1.0) : 0.0;
+	float zone = u_area1_floor_mask ? clamp((v_world_pos.x + 60.0) / 120.0, 0.0, 1.0) : clamp(v_vert_color.a, 0.0, 1.0);
 
 	float scale = u_is_background ? u_pore_scale * 0.65 : u_pore_scale;
 	float micro_cell = 0.0;
@@ -102,7 +105,8 @@ void fragment() {
 	float pz = eval_pore_field(v_world_pos + vec3(0.0, 0.0, eps), scale, dummy_c);
 	vec3 pore_grad_world = vec3(px - pore_center, py - pore_center, pz - pore_center) / eps;
 
-	vec3 n_world = normalize(v_world_normal - pore_grad_world * (u_is_background ? 0.14 : 0.30));
+	vec3 n_world = normalize(v_world_normal - pore_grad_world * (u_is_background ? 0.14 : mix(0.30, 0.045, floor_mask)));
+	pore_center = mix(pore_center, 0.65, floor_mask * 0.74);
 	NORMAL = normalize((VIEW_MATRIX * vec4(n_world, 0.0)).xyz);
 
 	float ndotv = clamp(dot(normalize(NORMAL), normalize(VIEW)), 0.0, 1.0);
@@ -132,10 +136,10 @@ void fragment() {
 			+ micro_cell * 0.55
 			+ dot(v_world_pos, vec3(0.11, 0.17, 0.09))
 			+ sin(u_time * 0.35) * 0.03;
-		vec3 irid_col = thin_film_palette(phase);
+		vec3 irid_col = mix(thin_film_palette(phase), vec3(0.08, 0.14, 0.18), floor_mask * 0.80);
 
 		float irid_mask = clamp((fresnel * 0.85 + ridge * 0.72) * (0.35 + 0.65 * pore_center), 0.0, 1.0);
-		vec3 lit_tissue = mix(flat_dark, irid_col * (0.65 + 0.55 * ridge), clamp(irid_mask * u_irid_strength, 0.0, 1.0));
+		vec3 lit_tissue = mix(flat_dark, irid_col * (0.65 + 0.55 * ridge), clamp(irid_mask * u_irid_strength * mix(1.0, 0.22, floor_mask), 0.0, 1.0));
 
 		vec3 to_vortex = u_vortex_pos - v_world_pos;
 		float dist_vortex = length(to_vortex);
@@ -143,7 +147,7 @@ void fragment() {
 		float prox = exp(-dist_vortex * 0.22);
 		float facing = clamp(dot(n_world, dir_vortex) * 0.5 + 0.5, 0.0, 1.0);
 		float right_arch_weight = smoothstep(0.55, 0.98, zone);
-		float sss_mask = clamp((thinness * 0.65 + right_arch_weight * 0.75) * (0.40 + 0.60 * prox) * (0.45 + 0.55 * facing), 0.0, 1.0) * u_sss_strength;
+		float sss_mask = clamp((thinness * 0.65 + right_arch_weight * 0.75) * (0.40 + 0.60 * prox) * (0.45 + 0.55 * facing), 0.0, 1.0) * u_sss_strength * mix(1.0, 0.16, floor_mask);
 
 		vec3 warm_amber = vec3(1.0, 0.46, 0.14);
 		vec3 fleshy_pink = vec3(0.95, 0.34, 0.44);
@@ -152,11 +156,13 @@ void fragment() {
 		ALBEDO = mix(lit_tissue, lit_tissue * 0.65 + sss_col * 0.32, sss_mask * 0.45) * ao_shaded;
 
 		float ridge_wet = clamp(ridge * 0.78 + fresnel * 0.45 * pore_center, 0.0, 1.0);
-		ROUGHNESS = mix(0.46, 0.08, ridge_wet);
-		SPECULAR = 0.88;
-		METALLIC = mix(0.12, 0.36, fresnel);
+		ROUGHNESS = mix(mix(0.46, 0.08, ridge_wet), 0.78, floor_mask);
+		SPECULAR = mix(0.88, 0.14, floor_mask);
+		METALLIC = mix(mix(0.12, 0.36, fresnel), 0.03, floor_mask);
 		AO = combined_ao;
 		BACKLIGHT = sss_col * sss_mask * 1.35;
 		EMISSION = sss_col * sss_mask * (0.14 + 0.12 * thinness) * (0.4 + 0.6 * combined_ao);
+		// Keep the matte walkable deck visible as slate tissue, rather than looking like the void.
+		EMISSION += vec3(0.018, 0.030, 0.045) * floor_mask * (0.75 + 0.25 * pore_center);
 	}
 }
