@@ -1,0 +1,291 @@
+{
+  "abiVersion": 1,
+  "assemblyName": "Accretion.WebWasm",
+  "exportNamespace": "Accretion.WebWasm.WebSimBridge",
+  "runtime": {
+    "targetFramework": "net8.0",
+    "runtimeIdentifier": "browser-wasm",
+    "singleThreaded": true,
+    "requiresCrossOriginIsolation": false,
+    "bootEntry": "_framework/dotnet.js",
+    "bootConfig": "_framework/blazor.boot.json",
+    "tickRateHz": 60
+  },
+  "exports": {
+    "InitMatch": {
+      "signature": "InitMatch(worldSeed: number, ruleset: number, archetype: number, rivalCount: number, autopilot: boolean): void",
+      "params": {
+        "worldSeed": "Non-negative integer seed (JS Number up to MAX_SAFE_INTEGER)",
+        "ruleset": "0 = ClassicArena (all 5 tiers), 1 = CampaignStadium (Area 1 Cellular Matrix)",
+        "archetype": "0 = SchwarzschildMaw, 1 = KerrVortex, 2 = QuasarEngine",
+        "rivalCount": "Clamped 0..3; pass -1 for ruleset default (3 in ClassicArena, 0 in CampaignStadium)",
+        "autopilot": "When true, a deterministic RivalBrain drives player id=0 until SetAutopilot(false)"
+      }
+    },
+    "SetAutopilot": {
+      "signature": "SetAutopilot(enabled: boolean): void"
+    },
+    "SetInput": {
+      "signature": "SetInput(moveX: number, moveY: number, aimX: number, aimY: number, buttons: number): void",
+      "notes": "One-shot button presses (Q/W/E/R, 1/2/3, Lash) are rising-edge latched across 60 Hz ticks."
+    },
+    "Step": {
+      "signature": "Step(ticks: number): number",
+      "notes": "Clamps ticks to 1..4, steps SimHost.Step() sequentially, and returns elapsed simulation step time in milliseconds."
+    },
+    "WriteFrameSnapshot": {
+      "signature": "WriteFrameSnapshot(): number",
+      "notes": "Zero-allocation pack into pinned WASM linear memory buffer. Returns total word length (50360)."
+    },
+    "GetSnapshotBufferPtr": {
+      "signature": "GetSnapshotBufferPtr(): number",
+      "notes": "Pinned byte pointer inside WASM linear memory. Compute wordStart = ptr >>> 2 and slice runtime.localHeapViewI32() and runtime.localHeapViewF32()."
+    },
+    "GetSnapshotBufferWordLength": {
+      "signature": "GetSnapshotBufferWordLength(): number",
+      "value": 50360
+    },
+    "GetSnapshotBufferByteLength": {
+      "signature": "GetSnapshotBufferByteLength(): number",
+      "value": 201440
+    },
+    "CopyFrameSnapshotTo": {
+      "signature": "CopyFrameSnapshotTo(destination: Int32Array): number",
+      "notes": "Optional MemoryView copy path if caller does not read linear memory directly via localHeapViewI32/F32."
+    },
+    "GetStaticMetadataJson": {
+      "signature": "GetStaticMetadataJson(): string",
+      "notes": "Call once after InitMatch. Returns JSON containing tiers, archetypes, skills, mutations, stadium layout (if CampaignStadium), and downsampled 64x64 elevationGrid (heights + chasmMask)."
+    }
+  },
+  "buffer": {
+    "wordSizeBytes": 4,
+    "totalWords": 50360,
+    "totalBytes": 201440,
+    "sections": {
+      "header": {
+        "wordOffset": 0,
+        "wordCount": 40,
+        "fields": {
+          "tick": { "offset": 0, "type": "u32" },
+          "tierIndex": { "offset": 1, "type": "i32" },
+          "ruleset": { "offset": 2, "type": "i32" },
+          "outcome": { "offset": 3, "type": "i32" },
+          "stage": { "offset": 4, "type": "i32" },
+          "bioAnchorsRemaining": { "offset": 5, "type": "i32" },
+          "worldExtentX": { "offset": 6, "type": "f32" },
+          "worldExtentY": { "offset": 7, "type": "f32" },
+          "playerAlive": { "offset": 8, "type": "i32" },
+          "playerLevel": { "offset": 9, "type": "i32" },
+          "playerDraftOpen": { "offset": 10, "type": "i32" },
+          "draftChoice0": { "offset": 11, "type": "i32" },
+          "draftChoice1": { "offset": 12, "type": "i32" },
+          "draftChoice2": { "offset": 13, "type": "i32" },
+          "playerPendingDrafts": { "offset": 14, "type": "i32" },
+          "playerMassLog10": { "offset": 15, "type": "f32" },
+          "playerProgress": { "offset": 16, "type": "f32" },
+          "playerRespawnsLeft": { "offset": 17, "type": "i32" },
+          "playerConsumedCount": { "offset": 18, "type": "i32" },
+          "playerKills": { "offset": 19, "type": "i32" },
+          "playerCooldown0": { "offset": 20, "type": "i32" },
+          "playerCooldown1": { "offset": 21, "type": "i32" },
+          "playerCooldown2": { "offset": 22, "type": "i32" },
+          "playerCooldown3": { "offset": 23, "type": "i32" },
+          "playerMaxCooldown0": { "offset": 24, "type": "i32" },
+          "playerMaxCooldown1": { "offset": 25, "type": "i32" },
+          "playerMaxCooldown2": { "offset": 26, "type": "i32" },
+          "playerMaxCooldown3": { "offset": 27, "type": "i32" },
+          "playerActiveFlags": { "offset": 28, "type": "i32" },
+          "playerSynergyFlags": { "offset": 29, "type": "i32" },
+          "playerMutationMask": { "offset": 30, "type": "u32" },
+          "autopilotActive": { "offset": 31, "type": "i32" },
+          "attractorCount": { "offset": 32, "type": "i32" },
+          "bodyCount": { "offset": 33, "type": "i32" },
+          "wallCount": { "offset": 34, "type": "i32" },
+          "zoneCount": { "offset": 35, "type": "i32" },
+          "eventCount": { "offset": 36, "type": "i32" },
+          "playerLanceDirX": { "offset": 37, "type": "f32" },
+          "playerLanceDirY": { "offset": 38, "type": "f32" },
+          "sovereignIntegrity": { "offset": 39, "type": "f32" }
+        }
+      },
+      "attractors": {
+        "wordOffset": 40,
+        "maxCount": 8,
+        "strideWords": 14,
+        "countHeaderField": "attractorCount",
+        "fields": {
+          "id": { "offset": 0, "type": "i32" },
+          "isRival": { "offset": 1, "type": "i32" },
+          "alive": { "offset": 2, "type": "i32" },
+          "archetype": { "offset": 3, "type": "i32" },
+          "posX": { "offset": 4, "type": "f32" },
+          "posY": { "offset": 5, "type": "f32" },
+          "velX": { "offset": 6, "type": "f32" },
+          "velY": { "offset": 7, "type": "f32" },
+          "horizonRadius": { "offset": 8, "type": "f32" },
+          "influenceRadius": { "offset": 9, "type": "f32" },
+          "progress": { "offset": 10, "type": "f32" },
+          "spin": { "offset": 11, "type": "f32" },
+          "activeFlags": { "offset": 12, "type": "i32" },
+          "orbitCount": { "offset": 13, "type": "i32" }
+        }
+      },
+      "bodies": {
+        "wordOffset": 152,
+        "maxCount": 4096,
+        "strideWords": 12,
+        "countHeaderField": "bodyCount",
+        "fields": {
+          "posX": { "offset": 0, "type": "f32" },
+          "posY": { "offset": 1, "type": "f32" },
+          "velX": { "offset": 2, "type": "f32" },
+          "velY": { "offset": 3, "type": "f32" },
+          "mass": { "offset": 4, "type": "f32" },
+          "massResistance": { "offset": 5, "type": "f32" },
+          "strain": { "offset": 6, "type": "f32" },
+          "entityId": { "offset": 7, "type": "u32" },
+          "visualType": { "offset": 8, "type": "i32" },
+          "bodyClass": { "offset": 9, "type": "i32" },
+          "orbitState": { "offset": 10, "type": "i32" },
+          "armorPlates": { "offset": 11, "type": "i32" }
+        }
+      },
+      "walls": {
+        "wordOffset": 49304,
+        "maxCount": 64,
+        "strideWords": 8,
+        "countHeaderField": "wallCount",
+        "fields": {
+          "startX": { "offset": 0, "type": "f32" },
+          "startY": { "offset": 1, "type": "f32" },
+          "endX": { "offset": 2, "type": "f32" },
+          "endY": { "offset": 3, "type": "f32" },
+          "thickness": { "offset": 4, "type": "f32" },
+          "kind": { "offset": 5, "type": "i32" },
+          "broken": { "offset": 6, "type": "i32" },
+          "strainRatio": { "offset": 7, "type": "f32" }
+        }
+      },
+      "zones": {
+        "wordOffset": 49816,
+        "maxCount": 32,
+        "strideWords": 7,
+        "countHeaderField": "zoneCount",
+        "fields": {
+          "centerX": { "offset": 0, "type": "f32" },
+          "centerY": { "offset": 1, "type": "f32" },
+          "dirX": { "offset": 2, "type": "f32" },
+          "dirY": { "offset": 3, "type": "f32" },
+          "radius": { "offset": 4, "type": "f32" },
+          "kind": { "offset": 5, "type": "i32" },
+          "active": { "offset": 6, "type": "i32" }
+        }
+      },
+      "events": {
+        "wordOffset": 50040,
+        "maxCount": 64,
+        "strideWords": 5,
+        "countHeaderField": "eventCount",
+        "fields": {
+          "kind": { "offset": 0, "type": "i32" },
+          "posX": { "offset": 1, "type": "f32" },
+          "posY": { "offset": 2, "type": "f32" },
+          "value": { "offset": 3, "type": "f32" },
+          "bodyClass": { "offset": 4, "type": "i32" }
+        }
+      }
+    }
+  },
+  "enums": {
+    "InputButtons": {
+      "BtnMobility": 1,
+      "BtnPrimary": 2,
+      "BtnOffensive": 4,
+      "BtnUltimate": 8,
+      "BtnDraft1": 16,
+      "BtnDraft2": 32,
+      "BtnDraft3": 64,
+      "BtnLash": 128
+    },
+    "ActiveFlags": {
+      "Surge": 1,
+      "Jet": 2,
+      "Dash": 4,
+      "PhaseParry": 8,
+      "Destabilized": 16,
+      "AtpSurge": 32,
+      "Paralysis": 64,
+      "Isolation": 128,
+      "Invuln": 256,
+      "LashCooldown": 512
+    },
+    "ArenaRuleset": {
+      "ClassicArena": 0,
+      "CampaignStadium": 1
+    },
+    "Archetype": {
+      "SchwarzschildMaw": 0,
+      "KerrVortex": 1,
+      "QuasarEngine": 2
+    },
+    "MatchOutcome": {
+      "Ongoing": 0,
+      "VictoryByConsumption": 1,
+      "VictoryGreatAttractor": 2,
+      "DefeatCollapsed": 3,
+      "VictoryAreaCleared": 4
+    },
+    "Area1Stage": {
+      "BreachAnchors": 0,
+      "HeartUnlocked": 1,
+      "RiftOpen": 2,
+      "Cleared": 3
+    },
+    "MutationTag": {
+      "Gravity": 0,
+      "Spin": 1,
+      "Mobility": 2,
+      "Economy": 3,
+      "Defense": 4
+    },
+    "BodyClass": {
+      "Sub": 0,
+      "Tethered": 1,
+      "Hazard": 2,
+      "Apex": 3,
+      "Debris": 4,
+      "Ballistic": 5
+    },
+    "OrbitState": {
+      "Free": 0,
+      "Orbiting": 1,
+      "BallisticProjectile": 2
+    },
+    "WallKind": {
+      "SolidBasalt": 0,
+      "DestructibleCrust": 1,
+      "SemiPermeableGate": 2,
+      "ReflectiveCrystal": 3
+    },
+    "HazardZoneKind": {
+      "LinearCurrent": 0,
+      "VortexEddy": 1,
+      "CrushingPressure": 2,
+      "SolarFlareSweep": 3,
+      "StealthPocket": 4
+    },
+    "PhysEventKind": {
+      "Consumed": 0,
+      "ShedHit": 1,
+      "TetherBroken": 2,
+      "ArmorStripped": 3,
+      "BallisticHit": 4,
+      "WallShattered": 5,
+      "TidalShearCrit": 6,
+      "GravityShift": 7,
+      "LensingDeflect": 8,
+      "PhaseShiftRebase": 9
+    }
+  }
+}

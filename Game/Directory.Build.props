@@ -1,0 +1,6 @@
+<Project>
+  <!-- Keep the isolated browser-wasm project out of Accretion.Game's wildcard compile glob without modifying Accretion.Game.csproj -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Accretion.Game'">
+    <DefaultItemExcludes>$(DefaultItemExcludes);Accretion.WebWasm/**</DefaultItemExcludes>
+  </PropertyGroup>
+</Project>
