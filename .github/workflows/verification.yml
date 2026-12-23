@@ -1,0 +1,92 @@
+name: Accretion verification gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: accretion-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  verify:
+    name: Build, Debug, Release, Godot smoke
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Confirm tested revision
+        shell: pwsh
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $env:EXPECTED_SHA) {
+              throw "Expected $env:EXPECTED_SHA, checked out $actual"
+          }
+          Write-Host "Tested commit: $actual"
+
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
+        with:
+          global-json-file: Game/global.json
+
+      - name: Gate 1 - Solution build
+        run: dotnet build Game/Accretion.sln --nologo -v q
+
+      - name: Gate 2 - Debug tests
+        run: dotnet test Game/Accretion.Tests/Accretion.Tests.csproj --no-build --no-restore --nologo -v m
+
+      - name: Gate 3 - Release tests
+        run: dotnet test Game/Accretion.Tests/Accretion.Tests.csproj -c Release --no-restore --nologo -v m
+
+      - name: Download pinned Godot .NET 4.7.2
+        id: godot
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'godot-mono-4.7.2.zip'
+          $destination = Join-Path $env:RUNNER_TEMP 'godot-mono-4.7.2'
+          $url = 'https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_mono_win64.zip'
+          $expected = 'a2a48473a7414c5f19fab690518caebb738c09ef9601f6bd2388676a7f53b3c0'
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+              throw 'Godot archive SHA-256 mismatch'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $destination
+          $consoles = @(Get-ChildItem -LiteralPath $destination -Recurse -File -Filter '*_console.exe')
+          if ($consoles.Count -ne 1) { throw 'Expected one Godot console executable' }
+          "console=$($consoles[0].FullName)" >> $env:GITHUB_OUTPUT
+
+      - name: Import assets in fresh runner
+        shell: pwsh
+        env:
+          GODOT_CONSOLE: ${{ steps.godot.outputs.console }}
+        run: |
+          & $env:GODOT_CONSOLE --path Game --headless --editor --import
+          if ($LASTEXITCODE -ne 0) { throw "Godot import failed: $LASTEXITCODE" }
+
+      - name: Gate 4 - Godot headless smoke (requires SMOKE OK)
+        shell: pwsh
+        env:
+          GODOT_CONSOLE: ${{ steps.godot.outputs.console }}
+        run: |
+          $output = & $env:GODOT_CONSOLE --path Game --headless -- --smoke 2>&1 | Out-String
+          $exitCode = $LASTEXITCODE
+          Write-Host $output
+          if ($exitCode -ne 0 -or $output -notmatch 'SMOKE OK') {
+              throw "Smoke gate failed: exit=$exitCode; required marker SMOKE OK"
+          }
