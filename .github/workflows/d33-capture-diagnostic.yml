@@ -1,0 +1,13 @@
+name: D33 temporary visual verification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/d33-capture-diagnostic.yml'
+permissions:
+  contents: read
+jobs:
+  d33-final:
+    uses: ./.github/workflows/area1-capture.yml
+    with:
+      target_ref: e4ae580196a333d8b4e9e74bc12bd3fdeef2bd8a
+      label: d33-final-e4ae580
