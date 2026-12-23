@@ -1,0 +1,18 @@
+name: Validate Windows export configuration
+
+# Validate only changes to the packaging workflow/preset, not ordinary game PRs.
+# The reusable workflow is otherwise started manually from Actions.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/windows-playable.yml'
+      - '.github/workflows/windows-playable-pr.yml'
+      - 'Game/export_presets.cfg'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    uses: ./.github/workflows/windows-playable.yml
