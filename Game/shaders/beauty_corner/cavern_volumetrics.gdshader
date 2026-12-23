@@ -2,6 +2,9 @@ shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 
 uniform bool is_god_ray = false;
+// Area 1 shallow pit layers, off for the existing deep backdrop and beauty scene.
+uniform int u_area1_pit_layer = 0;
+varying vec3 v_pit_world;
 uniform vec3 mist_color_deep : source_color = vec3(0.06, 0.19, 0.32);
 uniform vec3 mist_color_glow : source_color = vec3(0.18, 0.54, 0.68);
 uniform vec3 ray_color : source_color = vec3(0.42, 0.88, 0.96);
@@ -38,9 +41,49 @@ float fbm(vec2 p) {
 	return v;
 }
 
+void vertex() {
+	v_pit_world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
 void fragment() {
 	float t = TIME + time_offset;
-	if (is_god_ray) {
+	if (u_area1_pit_layer == 3) {
+		// Vertical, feathered deep-teal shafts. All four edges go to zero,
+		// with irregular sides instead of a hard-sided plane.
+		float wobble = (fbm(vec2(UV.y * 3.2, t * 0.026 + v_pit_world.x * 0.08)) - 0.5) * 0.16;
+		float horizontal = 1.0 - smoothstep(0.08, 0.47, abs(UV.x - 0.5 + wobble));
+		float vertical = smoothstep(0.0, 0.24, UV.y) * (1.0 - smoothstep(0.55, 1.0, UV.y));
+		float edge = smoothstep(0.0, 0.14, min(UV.x, 1.0 - UV.x));
+		ALBEDO = vec3(0.015, 0.19, 0.24);
+		ALPHA = horizontal * vertical * edge * 0.47;
+	} else if (u_area1_pit_layer > 0) {
+		// Keep horizontal mist much darker and thinner than the shafts.
+		// Elliptical noise feathering dissolves the previous straight edge.
+		vec2 p = v_pit_world.xz;
+		vec2 edge = min(UV, vec2(1.0) - UV);
+		float phase = float(u_area1_pit_layer);
+		vec2 drift = p * 0.18 + vec2(t * 0.022, -t * 0.014) + phase * vec2(3.7, 5.1);
+		float mist = smoothstep(0.26, 0.78, fbm(drift));
+		vec2 centered = (UV - vec2(0.5)) * 2.0;
+		float radius = length(centered) + (fbm(centered * 4.5 + phase) - 0.5) * 0.24;
+		float falloff = (1.0 - smoothstep(0.44, 0.97, radius))
+			* smoothstep(0.0, 0.20, edge.x) * smoothstep(0.0, 0.20, edge.y);
+		vec3 deep = vec3(0.006, 0.018, 0.045);
+		vec3 glow = vec3(0.015, 0.08, 0.12);
+		vec3 col = mix(deep, glow, mist);
+		// World-anchored cells move very slowly. Sparse soft spore points appear
+		// in two depths without particles, CPU updates, or allocation per frame.
+		vec2 cells = p * 1.25 + vec2(t * 0.055, -t * 0.043) + phase * 11.9;
+		vec2 cell = floor(cells);
+		float h = hash21(cell);
+		vec2 center = vec2(0.25) + 0.5 * vec2(h, hash21(cell + 19.7));
+		float distance_to_mote = length(fract(cells) - center);
+		float mote = (1.0 - smoothstep(0.045, 0.14, distance_to_mote)) * step(0.83, h);
+		mote *= 0.73 + 0.27 * sin(t * 0.53 + h * 24.0);
+		col += vec3(0.08, 0.29, 0.39) * mote;
+		ALBEDO = col;
+		ALPHA = falloff * max(u_area1_pit_layer == 1 ? 0.25 : 0.11, mote * 0.66);
+	} else if (is_god_ray) {
 		float edge_x = abs(UV.x - 0.5) * 2.0;
 		float radial = pow(clamp(1.0 - edge_x, 0.0, 1.0), 2.8) * smoothstep(1.0, 0.72, edge_x);
 		float fade_top = smoothstep(0.0, 0.28, UV.y);
