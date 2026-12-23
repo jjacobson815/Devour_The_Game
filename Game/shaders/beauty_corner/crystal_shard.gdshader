@@ -4,16 +4,20 @@ render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_sc
 uniform vec4 u_cyan_tint : source_color = vec4(0.14, 0.84, 1.00, 1.0);
 uniform vec4 u_violet_tint : source_color = vec4(0.76, 0.24, 0.98, 1.0);
 uniform vec4 u_core_white : source_color = vec4(0.82, 0.96, 1.00, 1.0);
+// Opt-in only for the Area 1 static/dynamic stadium architecture.
+uniform bool u_area1_facets = false;
 uniform float u_glow_strength : hint_range(0.0, 8.0) = 0.92;
 
 varying vec3 v_local_pos;
 varying vec3 v_local_nrm;
 varying vec4 v_custom;
+varying float v_shard_palette;
 
 void vertex() {
 	v_local_pos = VERTEX;
 	v_local_nrm = NORMAL;
 	v_custom = INSTANCE_CUSTOM;
+	v_shard_palette = COLOR.r;
 }
 
 void fragment() {
@@ -50,4 +54,19 @@ void fragment() {
 	CLEARCOAT = 0.90;
 	CLEARCOAT_ROUGHNESS = 0.04;
 	EMISSION = (refraction_glow + edge_glint) * u_glow_strength * twinkle;
+	if (u_area1_facets) {
+		// Deep, alternating jewel faces with narrow bright facet borders. The
+		// optical look is opaque/specular, not screen-space refraction.
+		vec3 jewel = mix(u_cyan_tint.rgb, u_violet_tint.rgb, v_shard_palette);
+		float face = 0.45 + 0.55 * abs(dot(normalize(v_local_nrm), normalize(vec3(0.61, 0.47, 0.63))));
+		float edge = 1.0 - smoothstep(0.025, 0.12, min(UV.x, 1.0 - UV.x));
+		float crown = smoothstep(0.88, 1.0, UV.y);
+		float ridge_line = 1.0 - smoothstep(0.012, 0.04, abs(UV.y - 0.58));
+		float glint = max(edge * 0.85, max(crown * 0.70, ridge_line * 0.48));
+		ALBEDO = mix(jewel * face * 0.38, jewel * 0.86, glint);
+		ROUGHNESS = 0.10;
+		METALLIC = 0.22;
+		CLEARCOAT = 0.78;
+		EMISSION = (jewel * (0.12 + 0.15 * fresnel) + mix(jewel, u_core_white.rgb, 0.4) * glint * 0.65) * u_glow_strength;
+	}
 }

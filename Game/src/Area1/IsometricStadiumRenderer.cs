@@ -82,9 +82,10 @@ public sealed class IsometricStadiumRenderer
         _tissueMat.SetShaderParameter(ParamVortexPos, new Vector3(map.PlayerSpawn.X * SimToWorldScale, 0f, map.PlayerSpawn.Y * SimToWorldScale));
 
         _crystalMat = new ShaderMaterial { Shader = GD.Load<Shader>(CrystalShaderPath) };
-        _crystalMat.SetShaderParameter("u_glow_strength", 0.48f);
-        _crystalMat.SetShaderParameter("u_cyan_tint", new Color(0.08f, 0.72f, 1.00f));
-        _crystalMat.SetShaderParameter("u_violet_tint", new Color(0.56f, 0.14f, 0.96f));
+        _crystalMat.SetShaderParameter("u_area1_facets", true);
+        _crystalMat.SetShaderParameter("u_glow_strength", 0.66f);
+        _crystalMat.SetShaderParameter("u_cyan_tint", new Color(0.045f, 0.67f, 1.00f));
+        _crystalMat.SetShaderParameter("u_violet_tint", new Color(0.43f, 0.09f, 0.92f));
         _crystalMat.SetShaderParameter("u_core_white", new Color(0.58f, 0.86f, 1.00f));
 
         _sealMat = new ShaderMaterial { Shader = GD.Load<Shader>(MicrobeShaderPath) };
@@ -99,6 +100,7 @@ public sealed class IsometricStadiumRenderer
         PrecomputeBridgeSamples(map);
         BuildChunkedTerrain(map);
         BuildAbyssVolumetrics(map);
+        BuildPitMist(map);
         BuildDynamicBarrierNodes();
         BuildBioAnchorTethers(map);
         BuildEastRiftPortal(map);
@@ -550,6 +552,53 @@ public sealed class IsometricStadiumRenderer
         }
     }
 
+    // The visible SDF chasm surface sits near Y=-4.8, well above the old -18m
+    // backdrop. Add two local, depth-tested translucent layers within each pit.
+    // All instance transforms are built once; drift comes entirely from shader TIME.
+    private void BuildPitMist(CellularStadiumMap map)
+    {
+        var topo = map.Topology;
+        int pitCount = 0;
+        for (int i = 0; i < topo.PlateauCount; i++)
+            if (topo.Plateaus[i].Band == ElevationBand.Chasm) pitCount++;
+        if (pitCount == 0) return;
+
+        var shader = GD.Load<Shader>(VolumetricsShaderPath);
+        var plane = new PlaneMesh { Size = Vector2.One };
+        for (int layer = 0; layer < 2; layer++)
+        {
+            var mat = new ShaderMaterial { Shader = shader, RenderPriority = layer - 1 };
+            mat.SetShaderParameter("u_area1_pit_layer", layer + 1);
+            var mesh = new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                Mesh = plane,
+                InstanceCount = pitCount,
+            };
+            int index = 0;
+            for (int i = 0; i < topo.PlateauCount; i++)
+            {
+                ref readonly var pit = ref topo.Plateaus[i];
+                if (pit.Band != ElevationBand.Chasm) continue;
+                // The edge fade begins inside the rounded pit; depth testing against
+                // existing bridges and cliffs also prevents fog washing over the deck.
+                float width = pit.HalfExtents.X * SimToWorldScale * 2f;
+                float depth = pit.HalfExtents.Y * SimToWorldScale * 2f;
+                var scale = new Basis(new Vector3(width, 0f, 0f), Vector3.Up, new Vector3(0f, 0f, depth));
+                var basis = new Basis(Vector3.Up, -pit.RotationRad) * scale;
+                mesh.SetInstanceTransform(index++, new Transform3D(basis,
+                    new Vector3(pit.Center.X * SimToWorldScale, layer == 0 ? -4.25f : -3.55f, pit.Center.Y * SimToWorldScale)));
+            }
+            _root!.AddChild(new MultiMeshInstance3D
+            {
+                Name = $"Area1PitMistLayer{layer}",
+                Multimesh = mesh,
+                MaterialOverride = mat,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            });
+        }
+    }
+
     private void BuildDynamicBarrierNodes()
     {
         _crystalGatesMesh = new MeshInstance3D
@@ -625,11 +674,22 @@ public sealed class IsometricStadiumRenderer
             float h = MathF.Max(1.6f, heightM) * (0.85f + 0.38f * MathF.Sin(i * 1.7f + seed));
             Vector3 baseP = new(p2.X, -0.35f, p2.Y);
             Vector3 tipP = new(p2.X + perp.X * tilt, h, p2.Y + perp.Y * tilt);
-            AppendCrystalPrism(acc, baseP, tipP, 0.46f);
+            AppendCrystalPrism(acc, baseP, tipP, 0.40f, (i & 1) == 0 ? 0.12f : 0.86f);
+            // Two shorter opposing facets every third spire; the mesh is still
+            // one surface per wall batch, and broken-wall handling is unchanged.
+            if (i % 3 == 1)
+            {
+                for (int side = -1; side <= 1; side += 2)
+                {
+                    Vector3 root = baseP + new Vector3(perp.X * side * 0.28f, 0.10f, perp.Y * side * 0.28f);
+                    Vector3 tip = root + new Vector3(perp.X * side * 0.82f, h * 0.64f, perp.Y * side * 0.82f);
+                    AppendCrystalPrism(acc, root, tip, 0.23f, side < 0 ? 0.92f : 0.04f);
+                }
+            }
         }
     }
 
-    private static void AppendCrystalPrism(OrganicCavernBuilder.OrganicMeshAccumulator acc, Vector3 baseP, Vector3 tipP, float radius)
+    private static void AppendCrystalPrism(OrganicCavernBuilder.OrganicMeshAccumulator acc, Vector3 baseP, Vector3 tipP, float radius, float palette)
     {
         Vector3 axis = tipP - baseP;
         float len = axis.Length();
@@ -638,7 +698,8 @@ public sealed class IsometricStadiumRenderer
         Vector3 refA = MathF.Abs(dir.Y) > 0.9f ? Vector3.Right : Vector3.Up;
         Vector3 u = dir.Cross(refA).Normalized();
         Vector3 v = dir.Cross(u).Normalized();
-        Vector3 midCenter = baseP + axis * 0.72f;
+        Vector3 midCenter = baseP + axis * 0.58f;
+        Color shardColor = new(palette, 1f, 1f, 1f);
 
         const int sides = 6;
         int baseIdx = acc.VertexCount;
@@ -655,18 +716,18 @@ public sealed class IsometricStadiumRenderer
 
             Vector3 fnSide = (m1 - b0).Cross(m0 - b0).Normalized();
             int s0 = acc.VertexCount;
-            acc.AddVertex(b0, fnSide, Colors.White, new Vector2(0f, 0f));
-            acc.AddVertex(b1, fnSide, Colors.White, new Vector2(1f, 0f));
-            acc.AddVertex(m1, fnSide, Colors.White, new Vector2(1f, 0.7f));
-            acc.AddVertex(m0, fnSide, Colors.White, new Vector2(0f, 0.7f));
+            acc.AddVertex(b0, fnSide, shardColor, new Vector2(0f, 0f));
+            acc.AddVertex(b1, fnSide, shardColor, new Vector2(1f, 0f));
+            acc.AddVertex(m1, fnSide, shardColor, new Vector2(1f, 0.58f));
+            acc.AddVertex(m0, fnSide, shardColor, new Vector2(0f, 0.58f));
             acc.AddTriangle(s0, s0 + 2, s0 + 1);
             acc.AddTriangle(s0, s0 + 3, s0 + 2);
 
             Vector3 fnTip = (tipP - m0).Cross(m1 - m0).Normalized();
             int t0 = acc.VertexCount;
-            acc.AddVertex(m0, fnTip, Colors.White, new Vector2(0f, 0.7f));
-            acc.AddVertex(m1, fnTip, Colors.White, new Vector2(1f, 0.7f));
-            acc.AddVertex(tipP, fnTip, Colors.White, new Vector2(0.5f, 1f));
+            acc.AddVertex(m0, fnTip, shardColor, new Vector2(0f, 0.58f));
+            acc.AddVertex(m1, fnTip, shardColor, new Vector2(1f, 0.58f));
+            acc.AddVertex(tipP, fnTip, shardColor, new Vector2(0.5f, 1f));
             acc.AddTriangle(t0, t0 + 2, t0 + 1);
         }
         _ = baseIdx;
@@ -720,7 +781,14 @@ public sealed class IsometricStadiumRenderer
             float ang = i * (MathF.Tau / spikes);
             Vector3 p0 = new(0f, MathF.Sin(ang) * 2.5f + 1.0f, MathF.Cos(ang) * 2.5f);
             Vector3 p1 = new(0f, MathF.Sin(ang) * 4.5f + 1.1f, MathF.Cos(ang) * 4.5f);
-            AppendCrystalPrism(ringAcc, p0, p1, 0.45f);
+            AppendCrystalPrism(ringAcc, p0, p1, 0.42f, (i & 1) == 0 ? 0.05f : 0.95f);
+            if ((i & 1) == 0)
+            {
+                // Small offset facet, leaning outward off the larger arch spike.
+                Vector3 sideBase = p0 + new Vector3(0.22f, 0f, 0f);
+                Vector3 sideTip = sideBase.Lerp(p1, 0.68f) + new Vector3(0.58f, 0f, 0f);
+                AppendCrystalPrism(ringAcc, sideBase, sideTip, 0.24f, 0.85f);
+            }
         }
         var archMi = new MeshInstance3D
         {
