@@ -3,7 +3,8 @@
 > **Project Title:** *Accretion* (Formerly: *Devour*)  
 > **Genre:** Gravitational Action RPG (Single-Player & Competitive Multiplayer)  
 > **Target Platform:** PC (Steam)  
-> **Vault Root:** `./` | **Game Source Root:** `../Game/`
+> **Vault Root:** `./` | **Game Source Root:** `../Game/`  
+> **Agent Entry Point:** Read `../AGENTS.md` and `../GEMINI.md` first for build/test gates, model routing, and architectural boundaries.
 
 ---
 
@@ -20,6 +21,12 @@
 - **[[09_Milestone_4_Tier2_Abyssal_Biosphere_Plan]]** — Milestone 4 Level Design Overhaul (Complete; 3D Volumetric & `ng` HUD Revision Verified 2026-11-18): deterministic serpentine abyssal trench, hydrothermal chimneys with convective plumes, breakable coral barriers, schooling krill, armored isopods, stinging siphonophores, two-phase Abyssal Behemoth to Containment Drone encounter, unified `organelle_3d.gdshader` / `depth_grid.gdshader` / `terrain_arpg.gdshader` 3D submerged presentation, bathymetric sonar radar, Tier 2 `ng` HUD/popup units, and Hadal Cavitation Core.
 - **[[10_Milestone_5_Tier3_Terrestrial_Orbital_Plan]]** — Milestone 5 Level Design Overhaul (Complete; Verified 2026-11-18): deterministic orbital defense rings, tectonic megacity shelves, power conduits & magnetic containment pylons (`OrbitalGridGenerator.cs`), Tier 3 entity taxonomy (`TierSpawner.GenerateTier3`), magnetic tether damping with Ram Dash escape & non-stacking EMP slow, two-phase Planetary Aegis Grid to Orbital Core Reactor boss FSM (`GravityWorld.cs`), Aegis Rail Conduit Core (`Defs.cs`), `orbital_depth.gdshader` / `orbital_matter.gdshader`, `OrbitalLandmarks.cs` 3D procedural meshes, and orbital telemetry radar (`HudOverlay.MiniMap`).
 - **[[04_Business_and_Steam]]** — LLC formation, business banking, Steam Direct onboarding, tax/legal checklists, and exact Steam capsule/library asset specifications.
+
+### Active / Post-M5 Initiatives & Recent Artifacts
+- **Accretion 2.0 Overhaul:** `../Accretion_2_0_Overhaul_Plan.md` — Master gameplay, 2.5D world & active physics combat overhaul specification.
+- **Studio Pipeline & Area 1 Isometric Master Template:** `../.agents/artifacts/plans/2026-12-06-studio-and-area1-index.md` — Index linking the Studio Pipeline (`Accretion_HQ` sync), Area 1 Isometric Stadium template plan, and design spec in `../docs/superpowers/`.
+- **Beauty Corner Vertical Slice:** `../.agents/artifacts/plans/beauty-corner-vertical-slice.md` — Scene contract & lookdev plan for `Game/scenes/BeautyCorner.tscn`.
+- **Recent Walkthroughs & Specs:** `../.agents/artifacts/walkthroughs/` (post-M2.5 walkthroughs, Area 1, Beauty Corner, Web/WASM bridge) and `../docs/superpowers/` (historical specs & plans).
 
 ### Current Milestone Status (Milestone 5 Complete ✅)
 > [!NOTE] Milestone Phase: **Milestone 5 (Tier 3 Terrestrial & Orbital Grid Overhaul)** — Complete

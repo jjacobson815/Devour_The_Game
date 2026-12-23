@@ -1,5 +1,8 @@
 # Accretion — M2 / M2.5 Architectural & Visual Walkthrough
 
+> [!NOTE]
+> For newer milestone and feature walkthroughs (M3–M5, Beauty Corner, Area 1 Isometric Stadium, and Web/WASM bridge), see `../.agents/artifacts/walkthroughs/`.
+
 This walkthrough summarizes the Milestone 2 & M2.5 architectural, rendering, and specification milestones connecting the deterministic `Accretion.Core` simulation to the Godot 4 3D presentation layer.
 
 ---

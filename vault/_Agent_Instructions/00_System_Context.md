@@ -87,12 +87,13 @@ All agents working in this repository have access to the **`godot` MCP server** 
 
 ---
 
-### Rule 7: Prompt Generation Protocol (Model, Effort & Argon Quota Optimization)
-Whenever the user asks you to draft a prompt for an agent (or handoff spec), you **MUST automatically include Model and Effort level recommendations** and **optimize the prompt to conserve weekly Gemini 4 Argon quota**:
-1. **Use Current Antigravity Models Only** (never recommend deprecated `Gemini 3.1 Pro`):
-   - **Primary Heavy Reasoning / Multi-File C# / Deterministic Sim & Netcode:** **Gemini 4 Argon** (or **Claude Opus 4.6** / **Claude Sonnet 4.6**) with **Medium** (preferred when specs are inlined) or **High** effort.
-   - **Fast Iteration / Routine Edits / Scene Wiring / Verification Runs / Documentation:** **Gemini 3.8 Flash** (or **Gemini 4 Argon** on **Low** effort).
-2. **Argon Quota-Conserving Prompt Design:**
-   - **Split Prompts by Cognitive Load:** Separate complex C#/math/architecture work (**Prompt A on Gemini 4 Argon**) from mechanical Godot node wiring, full CLI verification gates, and Markdown doc updates (**Prompt B on Gemini 3.8 Flash**).
-   - **Minimize Context Bloat:** Do not instruct Argon prompts to read `GEMINI.md` (already loaded in system context) or large vault documents. Inline the exact rules, formulas, and file paths/line ranges directly into the prompt so the agent reads only the files it needs to edit.
-   - Always include a 1–2 sentence rationale explaining the model/effort choice and how the prompt avoids wasting Argon quota.
+### Rule 7: Prompt Generation Protocol (Model, Effort & Quota Optimization)
+Whenever the user asks you to draft a prompt for an agent (or handoff spec), follow **Section 7 of `../GEMINI.md`** and `../AGENTS.md` (include **Model** and **Reasoning Effort** recommendations, and optimize to conserve shared Gemini quota):
+1. **Use Current Antigravity Models Only** (never recommend retiring/legacy models such as `Gemini 4 Argon`, `Gemini 3.8 Flash`, `Claude 4.6`, or `GPT-OSS-120B`):
+   - **Multi-Step Orchestration:** **Orchestrator (Neon)** (or **Orchestrator (Carbon)** for deep core).
+   - **Heavy / Architectural / Multi-File C# & Deterministic Sim:** **Gemini 4 Carbon** or **Gemini 4 Neon** (or **Claude Opus 5.5** / **Claude Sonnet 5.5** when Gemini quota is tight) with **Medium** or **High** effort.
+   - **Scoped C# / Godot 3D & Shader Wiring / UI / Verification / Docs:** **Gemini 4 Hydrogen** (**Low** or **Medium** effort; fallback **Claude Sonnet 5.5 (`Low`)**).
+2. **Quota-Conserving Prompt Design:**
+   - **Split Prompts by Cognitive Load:** Separate complex C#/math/architecture work (**Prompt A on Gemini 4 Neon / Carbon**) from mechanical Godot node wiring, full CLI verification gates, and Markdown doc updates (**Prompt B on Gemini 4 Hydrogen**).
+   - **Minimize Context Bloat:** Do not instruct prompts to read `GEMINI.md` (already loaded in system context) or large vault documents. Inline the exact rules, formulas, and file paths/line ranges directly into the prompt so the agent reads only the files it needs to edit.
+   - Always include a 1–2 sentence rationale explaining the model/effort choice and how the prompt avoids wasting quota.
