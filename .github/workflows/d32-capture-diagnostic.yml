@@ -1,0 +1,18 @@
+name: D32 temporary premerge capture verification
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/d32-capture-diagnostic.yml'
+permissions:
+  contents: read
+jobs:
+  main-baseline:
+    uses: ./.github/workflows/area1-capture.yml
+    with:
+      target_ref: ae6b4a6e6ac59454fc032616ea3472d3e68bd1a3
+      label: main-ae6b4a6
+  d07-baseline:
+    uses: ./.github/workflows/area1-capture.yml
+    with:
+      target_ref: b8b69cbacf29b18287922cbf0b364a6b2e07a804
+      label: d07-b8b69cb
