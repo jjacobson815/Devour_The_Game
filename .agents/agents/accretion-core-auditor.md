@@ -1,9 +1,10 @@
 ---
 name: accretion-core-auditor
 description: Read-only static analyzer that audits C# changes against Accretion's zero-allocation 60 Hz physics invariants, pure-C# boundary, compound stat math, and network packet safety.
-mainAgent: true
+mainAgent: false
 subagent: true
 permissionMode: default
+commandExecutionPolicy: sandbox
 tools: [view_file, list_dir, grep_search, find_by_name]
 ---
 

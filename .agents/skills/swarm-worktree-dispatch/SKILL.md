@@ -18,7 +18,7 @@ Standardizes parallel multi-agent execution under `.agents/rules/swarm-orchestra
      - Worker A (`arpg-tier-balancer` / Hydrogen): `Game/Accretion.Core/`
      - Worker B (Hydrogen): `Game/Accretion.Tests/`
      - Worker C (`godot-shader-ui-specialist` / Hydrogen): `Game/src/`, `Game/scenes/`, `Game/shaders/`
-     - Manager (`Orchestrator (Neon)`; optional escalation to `Orchestrator (Argon)` for heavy physics/architecture planning): Sequentially owns `.csproj`, `.sln`, `project.godot`, and shared contracts.
+     - Manager (`Orchestrator (Neon)`; optional escalation to `Orchestrator (Carbon)` for heavy physics/architecture planning): Sequentially owns `.csproj`, `.sln`, `project.godot`, and shared contracts.
 2. **Provision Isolated Workspaces**:
    - Prefer Antigravity native `swarm` (`workspace: "share"` for concurrent builds/edits) or `invoke_subagent` (`Workspace: "share"` / `"branch"`).
    - When using manual Git worktrees from the repo root:

@@ -1,6 +1,6 @@
 # Workspace Artifacts (`/.agents/artifacts/`)
 
-This directory stores persistent, cross-session engineering artifacts so follow-up sessions on `Orchestrator (Argon)`, `Gemini 4 Hydrogen`, or `Gemini 3.8 Flash` can chain context via `@`-mentions instead of re-indexing the entire repository.
+This directory stores persistent, cross-session engineering artifacts so follow-up sessions on `Orchestrator (Neon)`, `Gemini 4 Carbon`, or `Gemini 4 Hydrogen` can chain context via `@`-mentions instead of re-indexing the entire repository.
 
 ## Subdirectory Convention
 - `plans/` — Approved implementation plans and decomposition specs (`YYYY-MM-DD-<slug>.md`).
