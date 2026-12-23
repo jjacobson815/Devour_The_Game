@@ -84,8 +84,8 @@ public sealed class IsometricStadiumRenderer
         _crystalMat = new ShaderMaterial { Shader = GD.Load<Shader>(CrystalShaderPath) };
         _crystalMat.SetShaderParameter("u_area1_facets", true);
         _crystalMat.SetShaderParameter("u_glow_strength", 0.95f);
-        _crystalMat.SetShaderParameter("u_cyan_tint", new Color(0.29f, 0.85f, 1.00f));
-        _crystalMat.SetShaderParameter("u_violet_tint", new Color(0.78f, 0.42f, 1.00f));
+        _crystalMat.SetShaderParameter("u_cyan_tint", new Color(0.08f, 0.58f, 1.00f));
+        _crystalMat.SetShaderParameter("u_violet_tint", new Color(0.58f, 0.20f, 1.00f));
         _crystalMat.SetShaderParameter("u_core_white", new Color(0.83f, 0.94f, 1.00f));
 
         _sealMat = new ShaderMaterial { Shader = GD.Load<Shader>(MicrobeShaderPath) };

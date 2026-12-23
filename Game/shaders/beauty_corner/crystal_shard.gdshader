@@ -64,11 +64,11 @@ void fragment() {
 		float tip = smoothstep(0.18, 1.0, UV.y);
 		float edge = 1.0 - smoothstep(0.018, 0.083, min(UV.x, 1.0 - UV.x));
 		float glint = max(edge * 0.75, smoothstep(0.90, 1.0, UV.y) * 0.65);
-		vec3 interior = mix(jewel, u_core_white.rgb, (0.10 + 0.32 * face + 0.24 * tip));
-		ALBEDO = interior * (0.43 + 0.57 * face) + u_core_white.rgb * glint * 0.18;
+		vec3 interior = mix(jewel, u_core_white.rgb, (0.02 + 0.16 * face + 0.16 * tip));
+		ALBEDO = interior * (0.16 + 0.50 * face) + u_core_white.rgb * glint * 0.10;
 		ROUGHNESS = 0.09;
 		METALLIC = 0.12;
 		CLEARCOAT = 0.85;
-		EMISSION = (interior * (0.18 + 0.34 * face + 0.20 * tip) + u_core_white.rgb * glint * 0.45) * u_glow_strength;
+		EMISSION = (interior * (0.05 + 0.20 * face + 0.14 * tip) + u_core_white.rgb * glint * 0.30) * u_glow_strength;
 	}
 }
