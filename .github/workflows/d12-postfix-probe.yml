@@ -1,0 +1,256 @@
+name: D12 post-fix allocation probe (not a verification gate)
+
+on:
+  push:
+    branches: [dot/d12-postfix-probe-20261223]
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  diagnose:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
+        with:
+          global-json-file: Game/global.json
+      - name: Record exact diagnostic source
+        shell: pwsh
+        run: |
+          $head = git rev-parse HEAD
+          if ($head -ne $env:GITHUB_SHA) { throw 'Unexpected revision' }
+          Write-Host "Tested commit: $head"
+          dotnet --info
+
+      - name: Repeat original allocation tests, preserving actual exits
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $filter = 'FullyQualifiedName=Accretion.Tests.PhysicsTests.Step_Allocates_Zero_Bytes_Per_Frame|FullyQualifiedName=Accretion.Tests.Tier3OrbitalGridTests.Step_Tier3OrbitalGrid_Allocates_Zero_Bytes_Per_Frame'
+          foreach ($config in @('Debug','Release')) {
+            Write-Host "=== Original tests $config (diagnostic only) ==="
+            dotnet test Game/Accretion.Tests/Accretion.Tests.csproj -c $config --nologo -v m --filter $filter
+            $code = $LASTEXITCODE
+            Write-Host "ORIGINAL_TEST_EXIT configuration=$config code=$code"
+          }
+          # Continue to the standalone diagnosis even if an original test fails.
+          exit 0
+
+      - name: Run read-only synchronization and per-tick allocation probe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $repo = (Get-Location).Path
+          $temp = Join-Path $env:RUNNER_TEMP 'allocation-probe'
+          New-Item -ItemType Directory -Path $temp | Out-Null
+          Copy-Item -LiteralPath (Join-Path $repo 'Game/global.json') -Destination (Join-Path $temp 'global.json')
+          Push-Location $temp
+          try {
+            dotnet new console --framework net8.0 --no-restore
+            if ($LASTEXITCODE -ne 0) { throw 'Creating diagnostic console failed' }
+            dotnet add reference (Join-Path $repo 'Game/Accretion.Core/Accretion.Core.csproj')
+            if ($LASTEXITCODE -ne 0) { throw 'Adding diagnostic project reference failed' }
+          @'
+          using System;
+          using System.Numerics;
+          using System.Reflection;
+          using System.Runtime;
+          using System.Runtime.InteropServices;
+          using System.Threading;
+          using Accretion.Core.Physics;
+          using Accretion.Core.Rpg;
+          using Accretion.Core.Scale;
+          using Accretion.Core.World;
+          
+          const BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Instance;
+          var latchField = typeof(GravityWorld).GetField("_latch", Flags)
+              ?? throw new InvalidOperationException("GravityWorld._latch not found");
+          var eventField = typeof(CountdownEvent).GetField("_event", Flags)
+              ?? throw new InvalidOperationException("CountdownEvent._event not found");
+          var lockField = typeof(ManualResetEventSlim).GetField("m_lock", Flags)
+              ?? throw new InvalidOperationException("ManualResetEventSlim.m_lock not found");
+          
+          bool HasLock(CountdownEvent latch) => lockField.GetValue(eventField.GetValue(latch)) != null;
+          Console.WriteLine($"Runtime: {RuntimeInformation.FrameworkDescription} / {RuntimeInformation.ProcessArchitecture}; processors={Environment.ProcessorCount}; serverGC={GCSettings.IsServerGC}");
+          Console.WriteLine("Diagnostic only: no verification pass is conferred.");
+          
+          long ControlledWait(CountdownEvent latch, out bool beforeLock, out bool afterLock)
+          {
+              latch.Reset(1);
+              using var ready = new ManualResetEventSlim(false);
+              var worker = new Thread(() =>
+              {
+                  ready.Set();
+                  Thread.Sleep(60);
+                  latch.Signal();
+              }) { IsBackground = true };
+              worker.Start();
+              ready.Wait();
+              beforeLock = HasLock(latch);
+              long before = GC.GetAllocatedBytesForCurrentThread();
+              latch.Wait();
+              long delta = GC.GetAllocatedBytesForCurrentThread() - before;
+              afterLock = HasLock(latch);
+              worker.Join();
+              return delta;
+          }
+          
+          // Prime reflection, GC counters, delegate and wait paths on a different latch.
+          using (var warm = new CountdownEvent(1))
+          {
+              _ = HasLock(warm);
+              _ = ControlledWait(warm, out _, out _);
+              _ = ControlledWait(warm, out _, out _);
+          }
+          
+          for (int i = 0; i < 5; i++)
+          {
+              using var latch = new CountdownEvent(1);
+              long first = ControlledWait(latch, out bool pre, out bool post);
+              long next = ControlledWait(latch, out bool pre2, out bool post2);
+              Console.WriteLine($"LATCH_CONTROL sample={i} first_bytes={first} first_lock={pre}->{post} repeat_bytes={next} repeat_lock={pre2}->{post2}");
+          }
+          
+          GravityWorld MakeWorld(bool tier3, IntegratorMode mode)
+          {
+              if (!tier3)
+              {
+                  var world = new GravityWorld(1, 77UL) { Mode = mode };
+                  world.LoadSpawn(TierSpawner.Generate(77UL, 1));
+                  world.AddAttractor(new Attractor
+                  {
+                      Position = Vector2.Zero, PullStrength = 40000f, Softening = 8f,
+                      InfluenceRadius = 300f, HorizonRadius = 6f, Spin = 25f,
+                      PullThreshold = 3f, ShedResist = 0f, GainMultiplier = 1f, Log10Mass = -14.0
+                  });
+                  return world;
+              }
+          
+              var w = new GravityWorld(3, 777UL) { Mode = mode };
+              var map = OrbitalGridGenerator.Generate(777UL, ScaleTiers.WorldExtent);
+              w.BindOrbitalMap(map);
+              w.LoadTopology(TierSpawner.GenerateTopology(777UL, 3, TierSpawner.DefaultCount));
+              w.AddAttractor(new Attractor
+              {
+                  Position = new Vector2(240f, 0f), Velocity = new Vector2(0f, 80f),
+                  PullStrength = 45000f, Softening = 8f, InfluenceRadius = 260f,
+                  HorizonRadius = 6f, Spin = 25f, PullThreshold = 3.5f,
+                  ShedResist = 0.2f, GainMultiplier = 1f, Log10Mass = 2.0
+              });
+              return w;
+          }
+          
+          // Preserve each original scenario and warm-up length; inspect lock state outside
+          // the measured Step() interval. Reflection is read-only and not in the byte count.
+          foreach (bool tier3 in new[] { false, true })
+          foreach (var mode in new[] { IntegratorMode.Sequential, IntegratorMode.Pooled })
+          {
+              int warmup = tier3 ? 15 : 120;
+              int measured = tier3 ? 120 : 300;
+              int windowsAllocated = 0, lockAlreadyInitialized = 0, transitionsDuringMeasurement = 0;
+              long measuredBytes = 0;
+              for (int attempt = 0; attempt < 8; attempt++)
+              {
+                  using var w = MakeWorld(tier3, mode);
+                  var latch = (CountdownEvent)(latchField.GetValue(w) ?? throw new InvalidOperationException());
+                  int bodyCount = w.BodyCount;
+                  bool wasLocked = HasLock(latch);
+                  for (int tick = 0; tick < warmup; tick++) w.Step();
+                  bool initialLock = HasLock(latch);
+                  if (initialLock) lockAlreadyInitialized++;
+                  long total = 0;
+                  for (int tick = 0; tick < measured; tick++)
+                  {
+                      bool pre = HasLock(latch);
+                      long a0 = GC.GetAllocatedBytesForCurrentThread();
+                      w.Step();
+                      long bytes = GC.GetAllocatedBytesForCurrentThread() - a0;
+                      bool post = HasLock(latch);
+                      total += bytes;
+                      if (!pre && post) transitionsDuringMeasurement++;
+                      if (bytes != 0 || pre != post)
+                          Console.WriteLine($"WORLD_EVENT tier={(tier3 ? 3 : 1)} mode={mode} attempt={attempt} step={warmup+tick+1} bytes={bytes} lock={pre}->{post} bodyCount={bodyCount}");
+                  }
+                  if (total != 0) windowsAllocated++;
+                  measuredBytes += total;
+                  Console.WriteLine($"WORLD_WINDOW tier={(tier3 ? 3 : 1)} mode={mode} attempt={attempt} warmup={warmup} measured={measured} bytes={total} lock_before_warmup={wasLocked} lock_after_warmup={initialLock} final_lock={HasLock(latch)} bodyCount={bodyCount}");
+              }
+              Console.WriteLine($"WORLD_SUMMARY tier={(tier3 ? 3 : 1)} mode={mode} windows=8 windows_allocated={windowsAllocated} total_bytes={measuredBytes} lock_initialized_in_warmup={lockAlreadyInitialized} late_lock_transitions={transitionsDuringMeasurement}");
+          }
+          '@ | Set-Content -LiteralPath 'Program.cs' -Encoding utf8
+            dotnet restore
+            if ($LASTEXITCODE -ne 0) { throw 'Diagnostic restore failed' }
+            foreach ($config in @('Debug','Release')) {
+              Write-Host "=== Diagnostic console $config ==="
+              dotnet run --configuration $config --no-restore
+              if ($LASTEXITCODE -ne 0) { throw "Diagnostic probe failed: $config" }
+            }
+          }
+          finally { Pop-Location }
+
+      - name: Compare constructor time with prior Core
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 5b543b96557abbae324c9d023dc5fac1a8bb759e
+          path: constructor-baseline
+          persist-credentials: false
+
+      - name: Benchmark constructor overhead on this runner
+        shell: pwsh
+        run: |
+          $repo = (Get-Location).Path
+          foreach ($variant in @('baseline','fixed')) {
+            $project = Join-Path $env:RUNNER_TEMP "constructor-$variant"
+            New-Item -ItemType Directory -Path $project | Out-Null
+            Copy-Item -LiteralPath (Join-Path $repo 'Game/global.json') -Destination (Join-Path $project 'global.json')
+            $core = if ($variant -eq 'baseline') {
+              Join-Path $repo 'constructor-baseline/Game/Accretion.Core/Accretion.Core.csproj'
+            } else {
+              Join-Path $repo 'Game/Accretion.Core/Accretion.Core.csproj'
+            }
+            Push-Location $project
+            try {
+              dotnet new console --framework net8.0 --no-restore
+              if ($LASTEXITCODE -ne 0) { throw 'Benchmark project creation failed' }
+              dotnet add reference $core
+              if ($LASTEXITCODE -ne 0) { throw 'Benchmark reference failed' }
+          @'
+          using System;
+          using System.Diagnostics;
+          using Accretion.Core.Physics;
+
+          for (int i = 0; i < 10; i++)
+          {
+              using var w = new GravityWorld(3, 777UL, workers: 4);
+          }
+          var times = new double[60];
+          for (int i = 0; i < times.Length; i++)
+          {
+              var t = Stopwatch.GetTimestamp();
+              using var w = new GravityWorld(3, 777UL, workers: 4);
+              times[i] = Stopwatch.GetElapsedTime(t).TotalMilliseconds;
+          }
+          Array.Sort(times);
+          Console.WriteLine($"CONSTRUCTION variant={args[0]} n={times.Length} median_ms={times[times.Length / 2]:F4} p95_ms={times[(int)(times.Length * 0.95) - 1]:F4}");
+          '@ | Set-Content -LiteralPath 'Program.cs' -Encoding utf8
+              dotnet run -c Release -- $variant
+              if ($LASTEXITCODE -ne 0) { throw "Constructor benchmark failed: $variant" }
+            }
+            finally { Pop-Location }
+          }
+
+      - name: Verify no tracked source change
+        shell: pwsh
+        if: always()
+        run: |
+          git diff --exit-code
+          if ($LASTEXITCODE -ne 0) { throw 'Tracked source changed' }
