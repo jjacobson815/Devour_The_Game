@@ -424,6 +424,10 @@ public sealed class GravityWorld : IDisposable
         for (int i = 0; i < _workerCount; i++) _workers[i] = new Worker(this);
         _chunk = 256;
         _parallelBody = c => IntegrateRange(c * _chunk, Math.Min(BodyCount, (c + 1) * _chunk));
+
+        // Initialize the latch's lazily allocated blocking-wait lock before simulation.
+        // The count is still one and no worker can signal it, so this wait times out.
+        _ = _latch.Wait(1);
     }
 
     public void LoadSpawn(SpawnEntity[] spawn)
