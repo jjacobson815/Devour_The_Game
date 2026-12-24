@@ -84,6 +84,29 @@ public partial class GameRoot
         await WaitFramesAsync(3);
         Check(s.Cooldowns[3] > 0, "the new key casts it");
 
+        // A skill pressed in the instant before the choices or the codex open must not fire when they close.
+        s.Cooldowns[1] = 0;
+        at = _area1Hud.SlotRect(2).GetCenter();
+        await MouseAsync(at, null, false);
+        PressKey(Key.Q, true);
+        PressMouse(at, MouseButton.Left, true);
+        await WaitFramesAsync(2);
+        PressMouse(at, MouseButton.Left, false);
+        PressKey(Key.Q, false);
+        await WaitFramesAsync(2);
+        Check(IsPickingSkill && s.Cooldowns[1] == 0, "the choices open before the skill is cast");
+        await KeyAsync(Key.Escape);
+        await WaitFramesAsync(5);
+        Check(!IsPickingSkill && s.Cooldowns[1] == 0, "closing the choices casts nothing");
+        PressKey(Key.Q, true);
+        await KeyAsync(Key.Tab);
+        PressKey(Key.Q, false);
+        Check(_codex.Visible && s.Cooldowns[1] == 0, "the codex opens before the skill is cast");
+        await WaitFramesAsync(2);
+        _codex.HideCodex();
+        await WaitFramesAsync(5);
+        Check(s.Cooldowns[1] == 0, "closing the codex casts nothing");
+
         // An upgrade card can be clicked.
         s.AddEssence(Defs.EssenceForLevel(s.Level + 1));
         await WaitFramesAsync(3);
@@ -173,9 +196,12 @@ public partial class GameRoot
         GetViewport().WarpMouse(at);
         Input.ParseInputEvent(new InputEventMouseMotion { Position = at, GlobalPosition = at });
         await WaitFramesAsync(1);
-        if (button is { } b) Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = b, Pressed = down });
+        if (button is { } b) PressMouse(at, b, down);
         await WaitFramesAsync(2);
     }
+
+    private static void PressMouse(Vector2 at, MouseButton button, bool down) =>
+        Input.ParseInputEvent(new InputEventMouseButton { Position = at, GlobalPosition = at, ButtonIndex = button, Pressed = down });
 
     private async Task ClickAsync(Vector2 at, MouseButton button = MouseButton.Left)
     {

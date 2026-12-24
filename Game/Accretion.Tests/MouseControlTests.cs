@@ -133,7 +133,7 @@ public class MouseControlTests
     {
         var (host, player) = Campaign();
         var clicks = new ClickCommander();
-        clicks.PressStandStill();
+        clicks.PressStandStill(host.GetArena(1).World);
         int lashes = 0;
         for (int t = 0; t < 300; t++)
             if (Tick(host, player, clicks, held: true, new Vector2(1000f, 0f)).Lash) lashes++;
@@ -152,6 +152,46 @@ public class MouseControlTests
         Assert.NotEqual(Vector2.Zero, Tick(host, player, clicks, held: false, Vector2.Zero).Move);
         Assert.Equal(Vector2.Zero, Tick(host, player, clicks, held: false, Vector2.Zero, steering: true).Move);
         Assert.False(clicks.IsWalking);
+    }
+
+    [Fact]
+    public void The_First_Click_In_A_New_World_Counts_And_Old_Ones_Do_Not()
+    {
+        var (host, player) = Campaign();
+        var clicks = new ClickCommander();
+        clicks.Press(host.GetArena(1).World, Position(host, player) + new Vector2(300f, 0f), -1);
+        Tick(host, player, clicks, held: false, Vector2.Zero);
+
+        var (next, nextPlayer) = Campaign();
+        Assert.Equal(Vector2.Zero, Tick(next, nextPlayer, clicks, held: false, Vector2.Zero).Move);
+        Assert.False(clicks.IsWalking);
+
+        var (third, thirdPlayer) = Campaign();
+        clicks.Cancel();
+        clicks.Press(third.GetArena(1).World, Position(third, thirdPlayer) + new Vector2(300f, 0f), -1);
+        Assert.NotEqual(Vector2.Zero, Tick(third, thirdPlayer, clicks, held: false, Vector2.Zero).Move);
+
+        var (fourth, fourthPlayer) = Campaign();
+        clicks.PressStandStill(fourth.GetArena(1).World);
+        Assert.True(Tick(fourth, fourthPlayer, clicks, held: false, new Vector2(1000f, 0f)).Lash);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void A_Blink_Ends_An_Old_Click_But_Not_A_Held_Button(bool onEnemy, bool held)
+    {
+        var (host, player) = Campaign();
+        var world = host.GetArena(1).World;
+        int enemy = NearestEnemy(host, player, ClickCommander.AttackRange + 60f);
+        Vector2 goal = world.Bodies[enemy].Position;
+        var clicks = new ClickCommander();
+        clicks.Press(world, goal, onEnemy ? enemy : -1);
+        Assert.NotEqual(Vector2.Zero, Tick(host, player, clicks, held, goal, onEnemy ? enemy : -1).Move);
+        clicks.StopWalking(held);
+        Assert.Equal(held, Tick(host, player, clicks, held, goal, onEnemy ? enemy : -1).Move != Vector2.Zero);
     }
 
     [Fact]
