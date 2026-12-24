@@ -108,32 +108,81 @@ public static class Defs
         new(6, "Aegis Rail Conduit Core", new Mods { DriftInc = 0.35f, RailDamageInc = 0.65f, ShedResistAdd = 0.20f, PullMult = 1.15f }),
     };
 
+    public static readonly string[] MutationDescriptions =
+    {
+        "Adds +2 Horizon Density (+12% horizon radius, +10% shed resist up to 90% cap).",
+        "Increases Influence Radius by +25%.",
+        "Increases Gravitational Pull by +25%.",
+        "Adds +10 Orbital Spin.",
+        "Increases Drift Speed by +20%.",
+        "Increases Mass Gain by +10% and adds +10% Shed Resist.",
+        "Increases Dark Essence gain by +25%.",
+        "Reduces all skill cooldowns by +15%.",
+        "Adds +20% Shed Resist (up to the 90% cap).",
+        "Adds +1.5 flat Pull Threshold.",
+        "Increases Gravitational Pull by +10% and adds +4 Orbital Spin.",
+        "Increases Influence Radius by +15% and adds +5 Orbital Spin.",
+        "Increases Rail Hurl & Quasar Lance damage scaling by +50% and Drift Speed by +10%.",
+        "Extends Quasar Lance duration by +50% and reduces skill cooldowns by +5%.",
+        "Adds +20% Pull, +1.0 Pull Threshold, +25% Rail/Lance damage, and unlocks Nucleus Shear.",
+        "Adds +20% Influence, +6 Spin, +10% cooldown reduction, and spawns a 1.5s Lensing Well ahead of Rail Hurl.",
+    };
+
+    public static readonly string[] CoreDescriptions =
+    {
+        "Multiplies Gravitational Pull by 1.20x and adds +8 Orbital Spin.",
+        "Multiplies Mass Gain by 1.15x and adds +6 Orbital Spin.",
+        "Adds +3 Horizon Density and +2.0 flat Pull Threshold.",
+        "Multiplies Influence Radius by 1.30x.",
+        "Multiplies skill cooldowns by 0.80x and Drift Speed by 1.15x.",
+        "Adds +80% Rail/Lance damage, +6 Spin, +1.0 Pull Threshold, and triggers Cavitation Dash shockwaves on Rail Hurl.",
+        "Adds +35% Drift Speed, +65% Rail/Lance damage, +20% Shed Resist, 1.15x Pull, and fires an Aegis Rail Lance on Rail Hurl.",
+    };
+
+    public static readonly string[] SynergyNames =
+    {
+        "Gravity Well Synergy",
+        "Accretion Spin Synergy",
+        "Drift Vector Synergy",
+        "Dark Economy Synergy",
+        "Event Shield Synergy",
+    };
+
+    public static readonly string[] SynergyDescriptions =
+    {
+        "Owning 3+ Gravity mutations multiplies Gravitational Pull by 1.15x.",
+        "Owning 3+ Spin mutations adds +8 Orbital Spin.",
+        "Owning 3+ Mobility mutations multiplies Drift Speed by 1.15x.",
+        "Owning 3+ Economy mutations multiplies Mass Gain by 1.10x and boosts mass harvested from combat targets.",
+        "Owning 2+ Defense mutations adds +10% Shed Resist and grants a 2-second Phase Parry every 5 seconds.",
+    };
+
     public static readonly CodexTierEntry[] CodexTiers =
     {
         new(
             1,
             $"{ScaleTiers.Names[1]} — Apex: {ScaleTiers.ApexNames[1]}",
-            "CONTAINMENT LOG [TIER-01 // SUB-MICRON VAT]: Anomaly seeded inside nutrient suspension. Surrounding proto-cellular clusters exhibit involuntary orbital decay toward the nascent horizon. Bio-aggregate designation 'Mitotic Leviathan' deployed to quarantine the anomaly; subject instead stripped its cellular membrane into an ionized accretion ring."
+            "Your horizon wakes inside living fluid. Nutrient vesicles and crawling mites drift along tissue walls while three Bio-Anchors pin the East Seal shut. Break the anchors, starve the Mitotic Leviathan, and tear open the rift to the deep."
         ),
         new(
             2,
             $"{ScaleTiers.Names[2]} — Apex: {ScaleTiers.ApexNames[2]}",
-            "CONTAINMENT LOG [TIER-02 // HADAL TRENCH]: Sub-oceanic pressure seals breached at 11,000 meters. Hydrothermal vents and abyssal fauna are being sheared along hyperbolic trajectories. Deep-trench apex 'Abyssal Behemoth' engaged the singularity; acoustic telemetry recorded total structural spaghettification within 14 seconds."
+            "Eleven kilometers down, the water presses like bone. Feed on krill schools and vent pyrite until your pull can crack the Abyssal Behemoth's shell—then finish the Containment Drone that climbs out of its carcass."
         ),
         new(
             3,
             $"{ScaleTiers.Names[3]} — Apex: {ScaleTiers.ApexNames[3]}",
-            "CONTAINMENT LOG [TIER-03 // ORBITAL DEFENSE GRID]: Continental crust fracturing under sustained tidal gradient. Low-orbit defense satellites and tectonic plates spiral into the event horizon. Automated 'Planetary Aegis Grid' fired full rail-kinetic salvos; projectiles were captured into relativistic slingshot orbits."
+            "No grace respawn survives orbital scale. Megacity conduits shove debris through reflective canyons while patrol fleets circle the citadel. Strip the Aegis Grid's pylons to expose its spinning Orbital Core Reactor."
         ),
         new(
             4,
             $"{ScaleTiers.Names[4]} — Apex: {ScaleTiers.ApexNames[4]}",
-            "CONTAINMENT LOG [TIER-04 // HELIOSPHERE]: Inner planets and main-sequence photosphere stripped into a superheated plasma torus. Gravitational lensing now distorts background starlight across 4.2 astronomical units. System warden 'Binary Pulsar Dreadnought' attempted frame-drag suppression before core collapse."
+            "At stellar mass, the star itself fights back. Every three seconds a Solar Flare Sweep strips unshielded mass and hurls you outward—duck into the shadow of solid planetary cores while hunting the orbiting Binary Pulsar Dreadnought."
         ),
         new(
             5,
             $"{ScaleTiers.Names[5]} — Apex: {ScaleTiers.ApexNames[5]}",
-            "CONTAINMENT LOG [TIER-05 // SUPERCLUSTER CONVERGENCE]: Spiral arms and dark-matter halos are converging toward a single terminal geodesic. No external containment authority remains. Only 'The Great Attractor' stands at the center of the cosmic basin—two horizons locked in final inspiraling annihilation."
+            "Tissue, ocean, planet, and star are gone—only filament currents, crushing entropy rims, and one rival horizon at the center. Strip The Great Attractor's armor and devour it to end the run."
         ),
     };
 

@@ -759,10 +759,10 @@ public partial class HudOverlay : CanvasLayer
     private static readonly TierHudMeta[] TierMetaTable =
     {
         new("Cellular Class", "Tier 1 Cellular Matrix"),
-        new("Abyssal Class", "Tier 2 Abyssal Trench"),
-        new("Planetary Class", "Tier 3 Biosphere"),
-        new("Stellar Class", "Tier 4 Heliosphere"),
-        new("Supermassive Class", "Tier 5 Convergence"),
+        new("Abyssal Class", "Tier 2 Abyssal Biosphere"),
+        new("Planetary Class", "Tier 3 Orbital Defense Grid"),
+        new("Stellar Class", "Tier 4 Solar Heliosphere"),
+        new("Supermassive Class", "Tier 5 Supercluster Basin"),
     };
 
     public static string TierClassTitle(int tier) =>

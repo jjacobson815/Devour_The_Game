@@ -6,7 +6,7 @@ namespace Accretion.Game;
 
 /// <summary>
 /// Responsive Cosmic Codex overlay displaying Environmental Containment Logs (Tiers 1-5),
-/// all 14 Singularity Mutations, and all 5 Exotic Cores. Built once in code with zero per-frame allocations
+/// all 16 Singularity Mutations, and all 7 Exotic Cores. Built once in code with zero per-frame allocations
 /// and >= 22 px base font sizing for 1280x800 Steam Deck legibility.
 /// </summary>
 public partial class CodexOverlay : CanvasLayer
@@ -223,7 +223,8 @@ public partial class CodexOverlay : CanvasLayer
             nameLbl.AddThemeColorOverride("font_color", new Color(0.95f, 0.85f, 0.45f));
             row.AddChild(nameLbl);
 
-            var descLbl = MakeLabel(HudOverlay.Describe(m.Mods), FontSize);
+            string desc = m.Id >= 0 && m.Id < Defs.MutationDescriptions.Length ? Defs.MutationDescriptions[m.Id] : HudOverlay.Describe(m.Mods);
+            var descLbl = MakeLabel(desc, FontSize);
             descLbl.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             descLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             row.AddChild(descLbl);
@@ -259,7 +260,8 @@ public partial class CodexOverlay : CanvasLayer
             nameLbl.AddThemeColorOverride("font_color", new Color(0.75f, 0.6f, 1.0f));
             row.AddChild(nameLbl);
 
-            var descLbl = MakeLabel($"More Multiplier: {HudOverlay.Describe(c.Mods)}", FontSize);
+            string desc = c.Id >= 0 && c.Id < Defs.CoreDescriptions.Length ? Defs.CoreDescriptions[c.Id] : $"More Multiplier: {HudOverlay.Describe(c.Mods)}";
+            var descLbl = MakeLabel(desc, FontSize);
             descLbl.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             descLbl.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             row.AddChild(descLbl);

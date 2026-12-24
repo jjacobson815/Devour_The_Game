@@ -162,7 +162,7 @@ public partial class Area1ArpgHud
         {
             _victorySubtitleLabel.Text = clearedArea >= 2
                 ? "Containment Drone devoured. The deep trench belongs to your singularity."
-                : "Mitotic Guardian shattered and the East Rift stabilized.";
+                : "Mitotic Leviathan shattered and the East Rift stabilized.";
         }
 
         var sb = new StringBuilder(256);

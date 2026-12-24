@@ -207,6 +207,6 @@ public partial class Area1ArpgHud
             return targetName == BehemothName || targetName == DroneName;
         }
 
-        return arena.Stage == Area1Stage.HeartUnlocked && targetName == "MITOTIC GUARDIAN";
+        return arena.Stage == Area1Stage.HeartUnlocked && targetName == "MITOTIC LEVIATHAN";
     }
 }

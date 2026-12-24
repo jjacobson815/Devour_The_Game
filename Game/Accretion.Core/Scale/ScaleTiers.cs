@@ -17,11 +17,11 @@ public static class ScaleTiers
     public static readonly string[] Names =
     {
         "",
-        "Microscopic Cellular Matrix",
+        "Cellular Matrix",
         "Abyssal Biosphere",
-        "Terrestrial & Orbital Grid",
-        "Planetary & Stellar System",
-        "Galactic Endgame",
+        "Orbital Defense Grid",
+        "Solar Heliosphere",
+        "Supercluster Basin",
     };
 
     public static readonly string[] ApexNames =

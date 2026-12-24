@@ -150,10 +150,10 @@ public static class Keys
         "Nothing happens.",
         "Walk to the cursor. On an enemy: walk into reach and lash it.",
         "Walk to the cursor and never attack.",
-        "Yank an enemy closer and strip its armor.",
-        "Launch orbiting matter as slugs.",
-        "Jump a short way, also over chasms.",
-        "Crush what orbits you for a burst of mass.",
-        "A long beam that follows the cursor.",
+        "Snap a gravitational whip to yank enemies and crack armor plates.",
+        "Dash forward and sling orbiting matter as armor-breaking slugs.",
+        "Snap forward across chasms with a brief 0.2s Phase Parry.",
+        "Collapse orbiting matter for burst mass and a 3x pull spike.",
+        "Channel a steering beam that shreds armor plates and boosts pull.",
     };
 }
