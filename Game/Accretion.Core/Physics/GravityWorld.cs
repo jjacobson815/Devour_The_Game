@@ -1831,7 +1831,10 @@ public sealed class GravityWorld : IDisposable
                 {
                     if (b.MassResistance <= at.PullThreshold)
                     {
+                        // The Area 1 campaign teaches armor stripping before devouring.
+                        // Classic authority and Area 2's cracked-drone consumption stay unchanged.
                         if (dSq <= hSq
+                            && (StadiumMap == null || b.ArmorPlates == 0)
                             && b.VisualType != BioVisual.MitoticLeviathan
                             && (TierIndex != 2 || b.VisualType != AbyssalVisual.AbyssalBehemoth)
                             && (TierIndex != 3 || b.VisualType != OrbitalVisual.PlanetaryAegisGrid))
