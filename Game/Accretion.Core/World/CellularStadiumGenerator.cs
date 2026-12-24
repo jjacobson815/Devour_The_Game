@@ -190,7 +190,8 @@ public static class CellularStadiumGenerator
                 VisualType = BioVisual.CrawlingMite,
                 Position = scoutPositions[s],
                 Velocity = new Vector2(rng.Range(-4f, 4f), rng.Range(-4f, 4f)),
-                MassResistance = 2.2f,
+                MassResistance = 3.8f,
+                InitialArmorPlates = 1,
                 RelativeMass = 1.6f,
                 AnchorIndex = -1,
             });

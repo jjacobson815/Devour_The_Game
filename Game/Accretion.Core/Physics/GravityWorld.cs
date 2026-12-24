@@ -448,7 +448,7 @@ public sealed class GravityWorld : IDisposable
                 Anchor = s.AnchorIndex, EntityId = s.EntityId, VisualType = s.VisualType, Alive = 1,
                 Class = (BodyClass)(byte)s.Class,
                 OrbitState = 0,
-                ArmorPlates = (byte)(s.Class == MatterClass.Apex ? 6 : (s.Class == MatterClass.Hazard || s.VisualType == BioVisual.BioticGenerator ? 2 : 0)),
+                ArmorPlates = s.InitialArmorPlates ?? (byte)(s.Class == MatterClass.Apex ? 6 : (s.Class == MatterClass.Hazard || s.VisualType == BioVisual.BioticGenerator ? 2 : 0)),
             };
         }
     }
