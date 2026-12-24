@@ -91,6 +91,7 @@ public partial class ArenaView : Node3D
     private SimHost _host = null!;
     private readonly Dictionary<int, Layer> _layers = new();
     private BossModelView? _bossModel;
+    private Node3D? _area1Props;
     private readonly Dictionary<int, SingularityVisual> _visuals = new();
     private readonly Dictionary<int, int> _visualTier = new();
     private readonly Stack<OrganismVisual> _amoebaPool = new(32);
@@ -320,6 +321,8 @@ void fragment() {
     {
         _stadiumRenderer?.Dispose();
         _stadiumRenderer = null;
+        if (_area1Props != null && GodotObject.IsInstanceValid(_area1Props)) _area1Props.QueueFree();
+        _area1Props = null;
         _area1Pool?.Dispose();
         _area1Pool = null;
         if (_area1PlayerVortex != null && GodotObject.IsInstanceValid(_area1PlayerVortex))
@@ -377,6 +380,8 @@ void fragment() {
         _stadiumRenderer = new IsometricStadiumRenderer();
         _stadiumRenderer.Build(this, map);
         _stadiumRenderer.AttachForegroundToCamera(_cam);
+
+        _area1Props = Area1PropScatter.Build(this, map, _host.WorldSeed);
 
         _area1Pool = new Area1CreaturePool();
         _area1Pool.Init(this, maxMites: 36, maxSwimmers: 36, maxShards: 256);

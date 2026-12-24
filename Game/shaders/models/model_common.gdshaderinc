@@ -90,11 +90,11 @@ void fragment() {
 	light += primary_light_color * near * near * (0.35 + 1.4 * max(dot(wn, normalize(to_hole + vec3(0.0, 0.001, 0.0))), 0.0));
 
 	float ndv = clamp(dot(n, v), 0.0, 1.0);
-	float rim = pow(1.0 - ndv, 2.6);
+	float rim = pow(1.0 - ndv, 3.4);
 	float spec = pow(max(dot(wn, normalize(KEY_DIR + wv)), 0.0), mix(14.0, 60.0, gloss)) * gloss;
 
 	vec3 c = base * light;
-	c += rim * RIM_COLOR * (0.30 + 0.5 * wn.y * wn.y);
+	c += rim * RIM_COLOR * (0.16 + 0.30 * wn.y * wn.y) * (0.35 + base * 1.3);
 	c += spec * KEY_COLOR * 0.9;
 #ifdef FILM_SHEEN
 	c += (0.5 + 0.5 * cos(6.28318 * (vec3(0.0, 0.33, 0.67) + ndv * 1.6 + v_inst.x))) * rim * gloss * FILM_SHEEN;

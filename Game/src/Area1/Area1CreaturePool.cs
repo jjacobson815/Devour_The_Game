@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using Accretion.Core.Physics;
+using Accretion.Core.Scale;
 using Accretion.Core.World;
 using NumVec2 = System.Numerics.Vector2;
 
@@ -111,6 +112,7 @@ void fragment() {
     private BossRig _boss;
     private readonly DaughterRig[] _daughters = new DaughterRig[MaxDaughters];
 
+    private ModelInstancer? _models;
     private MultiMesh? _shardMm;
     private MultiMeshInstance3D? _shardMmi;
     private MultiMesh? _mitoMm;
@@ -150,6 +152,10 @@ void fragment() {
         _unitSphere = new SphereMesh { Radius = 0.5f, Height = 1.0f, RadialSegments = 14, Rings = 8 };
         _unitCapsule = new CapsuleMesh { Radius = 0.12f, Height = 0.72f, RadialSegments = 8, Rings = 2 };
         _unitSpike = new CylinderMesh { TopRadius = 0.01f, BottomRadius = 0.08f, Height = 0.35f, RadialSegments = 6 };
+
+        // Creatures with a real model are drawn by the instancer, so their old rigs are not built at all.
+        if (ModelLibrary.Find(ScaleTiers.MinTier, BioVisual.CrawlingMite) != null) maxMites = 0;
+        if (ModelLibrary.Find(ScaleTiers.MinTier, BioVisual.FlagellateSwimmer) != null) maxSwimmers = 0;
 
         _mites = new MiteRig[maxMites];
         for (int i = 0; i < maxMites; i++)
@@ -209,6 +215,14 @@ void fragment() {
         int trackLimit = Math.Min(n, MaxBodyTrack);
         int shardCap = _shardMm?.InstanceCount ?? 0;
 
+        if (_models == null)
+        {
+            _models = new ModelInstancer { Name = "Models" };
+            _root.AddChild(_models);
+            _models.Bind(world, ScaleTiers.MinTier, 9f, static vt => ModelMetres(vt) > 0f);
+        }
+        _models.Begin(new Vector3(playerPos.X * SimToWorldScale, 1.2f, playerPos.Y * SimToWorldScale), ModelHoleLight);
+
         for (int i = 0; i < n; i++)
         {
             ref readonly var b = ref world.Bodies[i];
@@ -248,6 +262,18 @@ void fragment() {
             {
                 float dSq = NumVec2.DistanceSquared(bp, playerPos);
                 InsertTetherCandidate(i, dSq, ref tetherCandidates);
+            }
+
+            float metres = ModelMetres(b.VisualType);
+            if (metres > 0f && b.Class != BodyClass.Ballistic && b.OrbitState != 2 && _models!.Has(b.VisualType))
+            {
+                uint hash = b.EntityId * 2654435761u;
+                hash ^= hash >> 16;
+                float seed = (hash & 0xFFFFu) / 65536f;
+                float lift = b.VisualType == BioVisual.CrawlingMite ? 0.42f : 0.62f + 0.12f * MathF.Sin(_elapsed * 2.2f + i);
+                _models.Add(b.VisualType, hash, new Vector3(bp.X * SimToWorldScale, MathF.Max(elevM, -0.5f) + lift, bp.Y * SimToWorldScale), Vector3.Up,
+                    new Vector2(b.Velocity.X, b.Velocity.Y), metres * (0.86f + 0.28f * seed), seed, MathF.Min(b.Strain * 0.5f, 1f), 1f, 1f + flash * 5f);
+                continue;
             }
 
             switch (b.VisualType)
@@ -322,6 +348,8 @@ void fragment() {
             }
         }
 
+        _models.End();
+
         // Hide unused pooled rigs
         for (int i = miteUsed; i < _mites.Length; i++) _mites[i].Root.Visible = false;
         for (int i = swimmerUsed; i < _swimmers.Length; i++) _swimmers[i].Root.Visible = false;
@@ -334,6 +362,20 @@ void fragment() {
         SyncTethers(world, playerPos, tetherCandidates);
     }
 
+    private static readonly Color ModelHoleLight = new(1.0f, 0.82f, 0.58f);
+
+    /// <summary>Drawn length in metres before each model's own scale; 0 for anything still drawn by a rig or shard.</summary>
+    private static float ModelMetres(byte visual) => visual switch
+    {
+        BioVisual.CrawlingMite => 0.95f,
+        BioVisual.FlagellateSwimmer => 0.92f,
+        BioVisual.ViralCapsid => 1.05f,
+        BioVisual.Lysosome => 1.0f,
+        BioVisual.Mitochondrion => 1.05f,
+        BioVisual.NutrientVesicle => 0.62f,
+        _ => 0f,
+    };
+
     public void Dispose()
     {
         if (_root != null && GodotObject.IsInstanceValid(_root))
@@ -342,6 +384,7 @@ void fragment() {
             _root.QueueFree();
         }
         _root = null;
+        _models = null;
         _mites = Array.Empty<MiteRig>();
         _swimmers = Array.Empty<SwimmerRig>();
         _shardMm = null;
