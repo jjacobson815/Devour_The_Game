@@ -69,7 +69,8 @@ public partial class GameRoot
         await ShotAsync(outDir, "play_09_lost");
         GD.Print($"PLAYTHROUGH outcome {_host.Outcome} in area {_host.Singularities[PlayerId].TierIndex} at {_host.Tick / 3600.0:0.0} min");
 
-        await PressAsync("Play Again");
+        await PressAsync("Play Again (Lobby)"); // The defeat screen goes back through the lobby.
+        await PressAsync("Launch Singularity");
         _pilot = new CampaignPilot(WorldSeed);
         await WaitFramesAsync(120);
         await ShotAsync(outDir, "play_10_restart_area1");
