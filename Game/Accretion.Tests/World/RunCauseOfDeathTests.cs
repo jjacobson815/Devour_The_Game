@@ -91,4 +91,44 @@ public class RunCauseOfDeathTests
         Assert.False(player.Alive);
         Assert.Null(tracker.LastCauseOfDeath);
     }
+
+    [Fact]
+    public void A_Pulse_That_Is_Only_Due_On_The_Next_Tick_Is_Not_Blamed()
+    {
+        var (host, player, world, tracker) = AboutToCollapse();
+        world.Zones[0] = new EnvironmentalZone { Active = 1, Radius = 260f, Kind = HazardZoneKind.CrushingPressure, PulsePeriodTicks = 30, PhaseOffsetTicks = 1000 * 30 - (int)(world.Tick + 1) };
+        world.ZoneCount = 1;
+        SetMass(player, world, -0.01);
+        host.Step();
+        tracker.Tick(host, player.Id);
+        Assert.False(player.Alive);
+        Assert.Null(tracker.LastCauseOfDeath);
+    }
+
+    [Fact]
+    public void A_Flare_Blocked_By_Rock_Is_Not_Blamed_For_The_Pressure()
+    {
+        var (host, player, world, tracker) = AboutToCollapse();
+        Vector2 at = world.Attractors[0].Position;
+        // Both pulse together and the flare comes first in the list, but the rock keeps it off the player.
+        world.Zones[0] = new EnvironmentalZone { Active = 1, Center = at + new Vector2(400f, 0f), Radius = 900f, ForceMagnitude = 50f, Kind = HazardZoneKind.SolarFlareSweep, PulsePeriodTicks = 30 };
+        world.Zones[1] = new EnvironmentalZone { Active = 1, Center = at, Radius = 260f, Kind = HazardZoneKind.CrushingPressure, PulsePeriodTicks = 30 };
+        world.ZoneCount = 2;
+        world.Walls[0] = new TerrainWallSegment { Start = at + new Vector2(200f, -300f), End = at + new Vector2(200f, 300f), Thickness = 20f, Kind = WallKind.SolidBasalt };
+        world.WallCount = 1;
+        StepUntilDead(host, player, tracker, 60);
+        Assert.False(player.Alive);
+        Assert.StartsWith("Crushed by Deep-Trench Pressure", tracker.LastCauseOfDeath);
+    }
+
+    [Fact]
+    public void A_Flare_That_Reaches_The_Player_Is_Named()
+    {
+        var (host, player, world, tracker) = AboutToCollapse();
+        world.Zones[0] = new EnvironmentalZone { Active = 1, Radius = 900f, ForceMagnitude = 50f, Kind = HazardZoneKind.SolarFlareSweep, PulsePeriodTicks = 30 };
+        world.ZoneCount = 1;
+        StepUntilDead(host, player, tracker, 60);
+        Assert.False(player.Alive);
+        Assert.Equal("Scorched by a Solar Flare Sweep", tracker.LastCauseOfDeath);
+    }
 }

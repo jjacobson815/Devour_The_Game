@@ -56,6 +56,9 @@ public sealed class GravityWorld : IDisposable
     public int WallCount;
     public readonly EnvironmentalZone[] Zones = new EnvironmentalZone[32];
     public int ZoneCount;
+    // Which zone last really took mass from each attractor, and when. For the HUD only: never read by the simulation, saved or sent.
+    private readonly ulong[] _zoneStripTick = CreateNeverStripped();
+    private readonly HazardZoneKind[] _zoneStripKind = new HazardZoneKind[MaxAttractors];
     public AbyssalTrenchMap? AbyssalMap { get; private set; }
     public OrbitalGridMap? OrbitalMap { get; private set; }
     public CellularStadiumMap? StadiumMap { get; private set; }
@@ -650,7 +653,7 @@ public sealed class GravityWorld : IDisposable
                         if ((Tick + (ulong)zone.PhaseOffsetTicks) % (ulong)period == 0 && at.OrbitCount < 4)
                         {
                             double strip = 0.08 * (1.0 - at.ShedResist);
-                            if (strip > 0.0) ShedFrom(a, strip, 3);
+                            if (strip > 0.0) StripByZone(a, strip, 3, zone.Kind);
                         }
                         break;
                     }
@@ -661,7 +664,7 @@ public sealed class GravityWorld : IDisposable
                             Vector2 outDir = d > 1e-4f ? diff / d : Vector2.UnitX;
                             at.Velocity += outDir * (zone.ForceMagnitude * 3.5f);
                             double strip = 0.12 * (1.0 - at.ShedResist);
-                            if (strip > 0.0) ShedFrom(a, strip, 4);
+                            if (strip > 0.0) StripByZone(a, strip, 4, zone.Kind);
                         }
                         break;
                     }
@@ -2477,6 +2480,29 @@ public sealed class GravityWorld : IDisposable
     }
 
     /// <summary>Strips Hyper-Mass chunks from an attractor (Hawking Instability bounty / PvP hits).</summary>
+    private static ulong[] CreateNeverStripped()
+    {
+        var ticks = new ulong[MaxAttractors];
+        Array.Fill(ticks, ulong.MaxValue);
+        return ticks;
+    }
+
+    private void StripByZone(int a, double decades, int debrisCount, HazardZoneKind kind)
+    {
+        _zoneStripTick[a] = Tick;
+        _zoneStripKind[a] = kind;
+        ShedFrom(a, decades, debrisCount);
+    }
+
+    /// <summary>True if an environmental zone took mass from this attractor during the step that just finished.</summary>
+    public bool WasStrippedByZoneInLastStep(int a, out HazardZoneKind kind)
+    {
+        kind = default;
+        if ((uint)a >= MaxAttractors || Tick == 0 || _zoneStripTick[a] != Tick - 1) return false;
+        kind = _zoneStripKind[a];
+        return true;
+    }
+
     public void ShedFrom(int a, double decades, int debrisCount)
     {
         if ((uint)a >= (uint)AttractorCount || decades <= 0 || !double.IsFinite(decades)) return;

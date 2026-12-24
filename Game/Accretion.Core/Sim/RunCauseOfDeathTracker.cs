@@ -1,5 +1,3 @@
-using System;
-using System.Numerics;
 using Accretion.Core.Physics;
 using Accretion.Core.Rpg;
 using Accretion.Core.World;
@@ -8,15 +6,13 @@ namespace Accretion.Core.Sim;
 
 /// <summary>
 /// Zero-allocation observer, never part of the simulation, that records what damaged or collapsed the local player
-/// by observing authoritative simulation events and zone ticks once per advancing <see cref="SimHost.Tick"/>.
+/// by observing authoritative simulation events once per advancing <see cref="SimHost.Tick"/>.
 /// Only a hit on the very tick of the collapse counts as its cause, and no cause is given when none was seen.
 /// </summary>
 public sealed class RunCauseOfDeathTracker
 {
     private SimHost? _boundHost;
     private long _lastTick = -1;
-    private double _prevMass = double.NaN;
-    private int _prevTier = -1;
     private string? _fatalCause;
     private bool _ended;
 
@@ -29,18 +25,11 @@ public sealed class RunCauseOfDeathTracker
     {
         _boundHost = host;
         _lastTick = -1;
-        _prevMass = double.NaN;
-        _prevTier = -1;
         _fatalCause = null;
         _ended = false;
 
         if (host != null && playerId >= 0 && playerId < host.Singularities.Count)
-        {
-            var s = host.Singularities[playerId];
             _lastTick = (long)host.Tick;
-            _prevMass = s.Log10Mass;
-            _prevTier = s.TierIndex;
-        }
     }
 
     /// <summary>
@@ -73,11 +62,13 @@ public sealed class RunCauseOfDeathTracker
                 cause = DescribeShedHit(in ev, arena.TierIndex);
         }
 
-        // Environmental zone mass stripping (CrushingPressure / SolarFlareSweep) calls ShedFrom without emitting ShedHit.
-        // The attractor is already inactive after a fatal strip, and its mass is held at the collapse floor, so any loss counts then.
-        bool lost = !double.IsNaN(_prevMass) && s.Log10Mass < _prevMass - (s.Alive ? 0.01 : 0.0);
-        if (cause == null && lost && _prevTier == s.TierIndex && myIdx >= 0 && myIdx < world.AttractorCount)
-            cause = DetectZoneStripCause(world, in world.Attractors[myIdx]);
+        // Zones take mass without a ShedHit event, so the world itself says which zone did it on this very step.
+        if (cause == null && world.WasStrippedByZoneInLastStep(myIdx, out var zoneKind))
+        {
+            cause = zoneKind == HazardZoneKind.SolarFlareSweep
+                ? "Scorched by a Solar Flare Sweep"
+                : "Crushed by Deep-Trench Pressure (fewer than 4 orbiting bodies)";
+        }
 
         bool rivalWon = host.Outcome == MatchOutcome.VictoryByConsumption && host.WinnerId != playerId;
         if (!_ended && (!s.Alive || rivalWon || host.Outcome == MatchOutcome.DefeatCollapsed))
@@ -85,9 +76,6 @@ public sealed class RunCauseOfDeathTracker
             _ended = true;
             _fatalCause = cause ?? (rivalWon ? "Devoured by a larger rival singularity" : null);
         }
-
-        _prevMass = s.Log10Mass;
-        _prevTier = s.TierIndex;
     }
 
     private static string DescribeShedHit(in PhysEvent ev, int tier)
@@ -138,44 +126,5 @@ public sealed class RunCauseOfDeathTracker
                 _ => "Shattered by a Cosmic Hazard",
             },
         };
-    }
-
-    private static string? DetectZoneStripCause(GravityWorld world, in Attractor at)
-    {
-        if (world.ZoneCount <= 0) return null;
-
-        ElevationBand atBand = ElevationBand.LowerBasin;
-        CellWalkFlags atFlags = CellWalkFlags.Walkable;
-        if (world.Topology != null)
-        {
-            atBand = world.Topology.Elevation.GetBand(at.Position, out atFlags);
-        }
-
-        // The step has already moved on to the next tick, so the pulse may belong to this one or the one before.
-        for (int z = 0; z < world.ZoneCount; z++)
-        {
-            ref readonly var zone = ref world.Zones[z];
-            if (zone.Active == 0 || zone.Radius <= 1e-4f) continue;
-            if (zone.Kind != HazardZoneKind.CrushingPressure && zone.Kind != HazardZoneKind.SolarFlareSweep) continue;
-            if (world.Topology != null && zone.Kind != HazardZoneKind.SolarFlareSweep && atBand != zone.Band && (atFlags & (CellWalkFlags.Ramp | CellWalkFlags.Bridge)) == 0)
-                continue;
-
-            float dSq = Vector2.DistanceSquared(at.Position, zone.Center);
-            if (dSq > zone.Radius * zone.Radius) continue;
-
-            int period = Math.Max(1, zone.PulsePeriodTicks);
-            ulong tNow = world.Tick;
-            ulong tPrev = tNow > 0 ? tNow - 1 : 0;
-            bool fired = ((tNow + (ulong)zone.PhaseOffsetTicks) % (ulong)period == 0)
-                      || ((tPrev + (ulong)zone.PhaseOffsetTicks) % (ulong)period == 0);
-            if (!fired) continue;
-
-            if (zone.Kind == HazardZoneKind.CrushingPressure && at.OrbitCount < 4)
-                return "Crushed by Deep-Trench Pressure (fewer than 4 orbiting bodies)";
-            if (zone.Kind == HazardZoneKind.SolarFlareSweep)
-                return "Scorched by a Solar Flare Sweep";
-        }
-
-        return null;
     }
 }

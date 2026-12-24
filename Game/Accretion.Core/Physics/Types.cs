@@ -439,7 +439,7 @@ public struct Attractor
     public int OrbitCount;        // Count of live bodies currently in this attractor's Orbital Accretion Ring
     public int PhaseParryTicks;   // Remaining phase-parry frames from Phase-Shear Blink
     public int WallSplatTicks;    // Remaining drag/stun frames from high-speed Wall-Splat
-    public byte SynergyFlags;     // Bitmask of active 3-tag Keystones (1 << (int)MutationTag)
+    public byte SynergyFlags;     // Bitmask of active tag Keystones (1 << (int)MutationTag)
     public byte AbilityFlags;     // Bitmask of active core mutations (FlagNucleusShear, FlagGravitonBurst)
     public byte Active;
 

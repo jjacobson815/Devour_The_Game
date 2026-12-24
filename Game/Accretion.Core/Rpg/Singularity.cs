@@ -131,7 +131,7 @@ public sealed class Singularity
             if ((MutationMask & (1u << i)) != 0) { m.ApplyIncreased(Defs.Mutations[i].Mods); tagCount[(int)Defs.Mutations[i].Tag]++; }
         byte syn = 0;
         for (int t = 0; t < 5; t++)
-            if (tagCount[t] >= 3)
+            if (tagCount[t] >= Defs.SynergyCardCount((MutationTag)t))
             {
                 m.ApplyMore(Defs.SynergyFor((MutationTag)t));
                 syn |= (byte)(1 << t);
