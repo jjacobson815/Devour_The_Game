@@ -54,7 +54,7 @@ public partial class PauseOverlay : CanvasLayer
             var s = host.Singularities[playerId];
             uint sec = host.Tick / 60;
             string area = isCampaign
-                ? (s.TierIndex <= 1 ? "Area 1: Cellular Matrix" : "Area 2: Abyssal Biosphere")
+                ? Area3CampaignNames.CampaignAreaName(s.TierIndex)
                 : $"Tier {s.TierIndex}: {ScaleTiers.Names[Math.Clamp(s.TierIndex, 1, ScaleTiers.MaxTier)]}";
             _runInfo.Text = $"{area}  \u2022  {sec / 60:00}:{sec % 60:00}  \u2022  Lv {s.Level}  \u2022  Respawns Left: {s.RespawnsLeft}";
         }

@@ -16,6 +16,8 @@ public partial class GameRoot
     private PauseOverlay? _pauseOverlay;
     private FirstMinuteGuideOverlay? _guideOverlay;
     private Area2DangerTelegraphOverlay? _dangerTelegraphs;
+    private Area3CampaignHudOverlay? _area3Hud;
+    private Area3DangerTelegraphOverlay? _area3DangerTelegraphs;
     private readonly RunCauseOfDeathTracker _deathTracker = new();
     private SimHost? _uiFlowBoundHost;
     private bool _runPaused;
@@ -76,6 +78,9 @@ public partial class GameRoot
         _skillPicker?.Close();
         _guideOverlay?.StopGuide();
         _dangerTelegraphs?.HideOverlay();
+        _area3Hud?.HideOverlay();
+        _area3Hud?.ResetArrivalNotice();
+        _area3DangerTelegraphs?.HideOverlay();
     }
 
     public void TickUiFlowPhysics()
@@ -99,6 +104,8 @@ public partial class GameRoot
         _area1Hud?.SyncVictoryOverlayPolish();
         bool showDanger = !_runPaused && !IsCrossing && (_codex == null || !_codex.Visible);
         _dangerTelegraphs?.Sync(_host, PlayerId, _cam, (float)delta, showDanger);
+        _area3Hud?.Sync(_host, PlayerId, (float)delta, showDanger);
+        _area3DangerTelegraphs?.Sync(_host, PlayerId, _cam, (float)delta, showDanger);
         SyncOutcomeAudio();
     }
 
@@ -238,6 +245,12 @@ public partial class GameRoot
 
         _dangerTelegraphs = new Area2DangerTelegraphOverlay { Name = "Area2DangerTelegraphOverlay" };
         AddChild(_dangerTelegraphs);
+
+        _area3Hud = new Area3CampaignHudOverlay { Name = "Area3CampaignHudOverlay" };
+        AddChild(_area3Hud);
+
+        _area3DangerTelegraphs = new Area3DangerTelegraphOverlay { Name = "Area3DangerTelegraphOverlay" };
+        AddChild(_area3DangerTelegraphs);
     }
 
     private void OpenPauseScreen()

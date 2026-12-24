@@ -153,16 +153,12 @@ public partial class Area1ArpgHud
 
         if (_victoryTitleLabel != null)
         {
-            _victoryTitleLabel.Text = clearedArea >= 2
-                ? "CAMPAIGN VICTORY \u2014 ABYSSAL BIOSPHERE CLEARED"
-                : "AREA 1 CLEARED \u2014 CELLULAR RIFT BREACHED";
+            _victoryTitleLabel.Text = Area3CampaignNames.CampaignVictoryTitle(clearedArea);
         }
 
         if (_victorySubtitleLabel != null)
         {
-            _victorySubtitleLabel.Text = clearedArea >= 2
-                ? "Containment Drone devoured. The deep trench belongs to your singularity."
-                : "Mitotic Guardian shattered and the East Rift stabilized.";
+            _victorySubtitleLabel.Text = Area3CampaignNames.CampaignVictorySubtitle(clearedArea);
         }
 
         var sb = new StringBuilder(256);

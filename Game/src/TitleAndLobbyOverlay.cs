@@ -197,7 +197,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         int mins = (int)(sec / 60f);
         float remSec = sec - mins * 60f;
         string areaLabel = host.IsCampaign
-            ? (s.TierIndex <= 1 ? "Area 1: Cellular Matrix" : "Area 2: Abyssal Biosphere")
+            ? Area3CampaignNames.CampaignAreaName(s.TierIndex)
             : $"Tier {s.TierIndex}: {ScaleTiers.Names[clampedTier]}";
         int coreCount = 0;
         for (int i = 0; i < Defs.CoreSockets; i++)
@@ -207,9 +207,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
             if ((s.SynergyFlags & (1 << i)) != 0) synergies++;
 
         string defaultLossLine = host.IsCampaign
-            ? (s.TierIndex <= 1
-                ? "Your mass fell below critical stability in the Cellular Matrix."
-                : "Your mass fell below critical stability in the Abyssal Biosphere.")
+            ? Area3CampaignNames.CampaignLossSubtitle(s.TierIndex)
             : "Your singularity collapsed below the critical mass horizon.";
 
         _summarySubtitleLabel.Text = playerWon
@@ -237,9 +235,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
             ? "Next Step: Select Play Again (Lobby) to try another Archetype or World Seed."
             : !host.IsCampaign
                 ? "Tip: Rail Hurl knocks gold armor off before you close in. After a Shed Hit, collect the glowing debris to win mass back."
-            : (s.TierIndex >= 2
-                ? "Tip: Feed on Krill & Vent Pyrite until 45% mass, use Rail Hurl & Quasar Lance on the boss, and Blink out of pulls."
-                : "Tip: Strip gold armor with Lash or Rail Hurl before closing in, and collect glowing debris orbs after a Shed Hit.");
+            : Area3CampaignNames.CampaignLossTip(s.TierIndex);
 
         // If this run was restored from a checkpoint, the selected ruleset on
         // the old title/lobby need not match it. Play Again follows the run just lost.
