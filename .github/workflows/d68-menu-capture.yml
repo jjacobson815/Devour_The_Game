@@ -1,0 +1,98 @@
+# Diagnostic branch only. Never merge.
+name: D68 title and results picture comparison
+on:
+  push:
+    branches: [dot/d68-menu-capture-diagnostic]
+permissions:
+  contents: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+jobs:
+  menus:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: before
+            revision: d098bd1c1b063c453466eb9ed45ae7059feaf428
+          - label: after
+            revision: 0be672496c9c0d09344c6680ab76697c9a0a31df
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: probe
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.revision }}
+          path: game
+          persist-credentials: false
+      - name: Install identical presentation probe in disposable checkout
+        run: |
+          set -euo pipefail
+          test "$(git -C game rev-parse HEAD)" = "${{ matrix.revision }}"
+          cp probe/diagnostics/D68Probe.cs game/Game/src/D68Probe.cs
+          cp probe/diagnostics/D68Probe.tscn game/Game/scenes/D68Probe.tscn
+          mkdir -p "$RUNNER_TEMP/menus"
+          printf 'source=%s\nprobe=%s\nrender=software Vulkan\n' "${{ matrix.revision }}" "$(git -C probe rev-parse HEAD)" > "$RUNNER_TEMP/menus/source.txt"
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d
+        with:
+          global-json-file: game/Game/global.json
+      - run: dotnet build game/Game/Accretion.sln --nologo -v q
+      - name: Install software display dependencies
+        run: |
+          set -euo pipefail
+          if ! command -v xvfb-run || ! compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json' >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb mesa-vulkan-drivers
+          fi
+          icd="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
+          test -n "$icd"
+          printf 'VK_DRIVER_FILES=%s\nVK_ICD_FILENAMES=%s\n' "$icd" "$icd" >> "$GITHUB_ENV"
+      - name: Download pinned Godot Mono 4.7.2
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          f=Godot_v4.7.2-stable_mono_linux_x86_64.zip
+          curl -fsSL --retry 3 -O "https://github.com/godotengine/godot/releases/download/4.7.2-stable/$f"
+          printf '%s  %s\n' '1855960b27ee3ef5e66e5e228cced69d55637b24334a7411162687dcd077d8f9f645348cdb8eae984bec8135d49ed855a1e3a16476786b8bce60774fd8402d13' "$f" | sha512sum --check --strict
+          unzip -q "$f"
+          echo "GODOT=$RUNNER_TEMP/Godot_v4.7.2-stable_mono_linux_x86_64/Godot_v4.7.2-stable_mono_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Import resources
+        run: |
+          set -euo pipefail
+          "$GODOT" --path game/Game --headless --editor --import 2>&1 | tee "$RUNNER_TEMP/menus/import.log"
+      - name: Capture actual screens under software Vulkan
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -euo pipefail
+          export D68_CAPTURE_DIR="$RUNNER_TEMP/menus"
+          timeout 300 xvfb-run -a -s "-screen 0 2048x1152x24" "$GODOT" --path game/Game --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --resolution 1920x1080 --fixed-fps 60 res://scenes/D68Probe.tscn -- --d68-render 2>&1 | tee "$D68_CAPTURE_DIR/capture.log"
+          grep -Ei 'llvmpipe|lavapipe' "$D68_CAPTURE_DIR/capture.log"
+          grep 'D68 DONE failures=0' "$D68_CAPTURE_DIR/capture.log"
+          python3 - "$D68_CAPTURE_DIR" <<'PY'
+          from pathlib import Path
+          import hashlib, struct, sys
+          root=Path(sys.argv[1])
+          seen=set()
+          for w,h in [(1280,720),(1920,1080)]:
+              for view in ["title","lobby","win","loss"]:
+                  p=root/f"{view}_{w}x{h}.png"
+                  data=p.read_bytes()
+                  assert data[:8]==b"\x89PNG\r\n\x1a\n" and struct.unpack(">II",data[16:24])==(w,h) and len(data)>20000,p
+                  digest=hashlib.sha256(data).hexdigest()
+                  assert digest not in seen,p
+                  seen.add(digest)
+                  print(digest,p.name,len(data))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: D68-${{ matrix.label }}-screens
+          path: ${{ runner.temp }}/menus
+          retention-days: 7
