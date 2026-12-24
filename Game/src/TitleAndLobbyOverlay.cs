@@ -122,7 +122,9 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
 
         string outcomeHeader = host.Outcome switch
         {
-            MatchOutcome.VictoryAreaCleared => "AREA 1 CLEARED  //  CELLULAR RIFT BREACHED",
+            MatchOutcome.VictoryAreaCleared => host.ClearedArea >= 2
+                ? "ABYSSAL BIOSPHERE CLEARED  //  CONTAINMENT DRONE DESTROYED"
+                : "AREA 1 CLEARED  //  CELLULAR RIFT BREACHED",
             MatchOutcome.VictoryGreatAttractor => playerWon
                 ? "COSMIC CONVERGENCE  //  YOU CONSUMED THE GREAT ATTRACTOR"
                 : $"DEFEAT  //  AI RIVAL P{host.WinnerId} CONSUMED THE GREAT ATTRACTOR",
@@ -226,7 +228,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         subtitle.AddThemeColorOverride("font_color", new Color(0.75f, 0.78f, 0.88f));
         vbox.AddChild(subtitle);
 
-        var singleBtn = MakeButton("Single-Player Campaign (Area 1)", 520);
+        var singleBtn = MakeButton("Single-Player Campaign", 520);
         singleBtn.Modulate = new Color(0.65f, 1.0f, 0.82f);
         singleBtn.Pressed += () =>
         {
@@ -443,7 +445,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         };
         configRow.AddChild(_modeToggleBtn);
 
-        _rulesetToggleBtn = MakeButton("Area 1 Campaign", 260);
+        _rulesetToggleBtn = MakeButton("Campaign", 260);
         _rulesetToggleBtn.Pressed += () =>
         {
             SelectedRuleset = SelectedRuleset == ArenaRuleset.CampaignStadium
@@ -578,7 +580,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         {
             bool campaign = !IsP2PMode && SelectedRuleset == ArenaRuleset.CampaignStadium;
             _rulesetToggleBtn.Visible = !IsP2PMode;
-            _rulesetToggleBtn.Text = campaign ? "Ruleset: Area 1 Campaign" : "Ruleset: Classic Arena";
+            _rulesetToggleBtn.Text = campaign ? "Ruleset: Campaign" : "Ruleset: Classic Arena";
             _rulesetToggleBtn.Modulate = campaign ? new Color(0.55f, 0.95f, 1.0f) : Colors.White;
         }
         _modeStatusLabel.Text = IsP2PMode
@@ -586,7 +588,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
                 ? $"P2P Lobby ID: {ActiveLobbyId} | SDR Relay: {RelayStatus} (Authoritative Host Active)"
                 : "P2P Lockstep Preview: Local authoritative host active (UDP lockstep transport ready for peer binding).")
             : (SelectedRuleset == ArenaRuleset.CampaignStadium
-                ? "Area 1 Campaign Stadium: Breach 3 Bio-Anchors, devour Mitotic Guardian, and enter the East Cellular Rift."
+                ? "Campaign: breach the Bio-Anchors, devour the Mitotic Guardian, fall through the rift and destroy what waits in the Abyssal Biosphere."
                 : "Classic 5-Tier Rival Arena: Deterministic 60 Hz simulation with AI singularity rivals.");
     }
 

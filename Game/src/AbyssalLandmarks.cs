@@ -35,7 +35,7 @@ public partial class AbyssalLandmarks : Node3D
             AlbedoColor = new Color(1.0f, 0.45f, 0.12f),
             EmissionEnabled = true,
             Emission = new Color(1.0f, 0.5f, 0.15f),
-            EmissionEnergyMultiplier = 2.5f
+            EmissionEnergyMultiplier = 1.4f
         };
 
         var coralShelfMat = new StandardMaterial3D
@@ -122,12 +122,23 @@ public partial class AbyssalLandmarks : Node3D
 
         _droneMat = new StandardMaterial3D
         {
-            AlbedoColor = new Color(0.2f, 0.85f, 1.0f),
+            AlbedoColor = new Color(0.08f, 0.45f, 0.62f),
             EmissionEnabled = true,
             Emission = new Color(0.3f, 0.95f, 1.0f),
-            EmissionEnergyMultiplier = 3.0f,
+            EmissionEnergyMultiplier = 0.55f,
             Metallic = 0.9f,
             Roughness = 0.2f
+        };
+
+        // Pale steel, so the machine's shell reads against the dark sea floor.
+        var plateMat = new StandardMaterial3D
+        {
+            AlbedoColor = new Color(0.52f, 0.60f, 0.68f),
+            Metallic = 0.35f,
+            Roughness = 0.38f,
+            EmissionEnabled = true,
+            Emission = new Color(0.10f, 0.42f, 0.55f),
+            EmissionEnergyMultiplier = 0.35f
         };
 
         _bossNode = new Node3D { Name = "AbyssalBoss3D", Visible = false };
@@ -152,7 +163,7 @@ public partial class AbyssalLandmarks : Node3D
                 {
                     Size = new Vector3(8.0f, 6.0f, 18.0f)
                 },
-                MaterialOverride = chimneyMat,
+                MaterialOverride = plateMat,
                 Position = new Vector3(MathF.Cos(pAngle) * 22f, 0f, MathF.Sin(pAngle) * 22f),
                 Rotation = new Vector3(0f, -pAngle, 0f)
             };
@@ -162,9 +173,35 @@ public partial class AbyssalLandmarks : Node3D
         AddChild(_bossNode);
     }
 
+    /// <summary>Ticks after the Behemoth breaks before the machine shows, and how long it takes to unfold.</summary>
+    public const int DroneRevealTicks = 34;
+    private const int DroneUnfoldTicks = 30;
+
+    /// <summary>The campaign draws the Behemoth as a sprite and only the machine inside it as this model.</summary>
+    private void SyncCampaignDrone(GravityWorld world, AbyssalCampaign campaign, float dt)
+    {
+        ref readonly var b0 = ref world.Bodies[AbyssalCampaign.BossBodyIndex];
+        bool shown = b0.Alive != 0 && b0.EntityId == campaign.BossEntityId && campaign.DroneAgeTicks >= DroneRevealTicks;
+        _bossNode!.Visible = shown;
+        if (!shown) return;
+        _bossCore!.MaterialOverride = _droneMat;
+        _bossCore.Scale = Vector3.One * 0.7f;
+        float t = Math.Clamp((campaign.DroneAgeTicks - DroneRevealTicks) / (float)DroneUnfoldTicks, 0f, 1f);
+        float size = 0.35f + 0.75f * Mathf.SmoothStep(0f, 1f, t);
+        _bossNode.Scale = Vector3.One * size;
+        _bossNode.Position = new Vector3(b0.Position.X, MathF.Max(0f, world.SampleElevation(b0.Position)) + 14f, b0.Position.Y);
+        // It spins up while it drags its prey in.
+        _bossNode.RotateY(dt * (GravityWorld.DronePullActive(campaign) ? 5.5f : 0.9f));
+    }
+
     public override void _Process(double delta)
     {
         if (_world == null || _bossNode == null || _bossCore == null || _world.BodyCount == 0) return;
+        if (_world.Campaign is { } campaign)
+        {
+            SyncCampaignDrone(_world, campaign, (float)delta);
+            return;
+        }
 
         ref readonly var b0 = ref _world.Bodies[0];
         if (b0.Alive == 0)
