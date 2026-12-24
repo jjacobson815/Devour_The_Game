@@ -90,6 +90,7 @@ public partial class ArenaView : Node3D
     [Export] public PackedScene? CiliateScene;
     private SimHost _host = null!;
     private readonly Dictionary<int, Layer> _layers = new();
+    private BossModelView? _bossModel;
     private readonly Dictionary<int, SingularityVisual> _visuals = new();
     private readonly Dictionary<int, int> _visualTier = new();
     private readonly Stack<OrganismVisual> _amoebaPool = new(32);
@@ -266,6 +267,8 @@ void fragment() {
         }
         _bossVisual = null;
         _bossVisualTier = -1;
+        if (_bossModel != null && GodotObject.IsInstanceValid(_bossModel)) _bossModel.QueueFree();
+        _bossModel = null;
 
         // Clean up visual singularity instances from prior host
         foreach (var v in _visuals.Values)
@@ -631,6 +634,7 @@ void fragment() {
                     {
                         layer.TerrainBarriers.Mesh = TerrainMeshBuilder.BuildBarrierMesh(world);
                     }
+                    if (layer.TerrainRoot != null) TerrainMeshBuilder.RebuildWallModules(layer.TerrainRoot, world, tier);
                 }
             }
             float sc = ScaleRebaser.BackgroundScale(focusTier, tier);
@@ -1453,7 +1457,24 @@ void fragment() {
             }
         }
 
-        if (bossIdx >= 0 && SingularityScene != null)
+        bool bossHasModel = bossIdx >= 0 && BossModelView.Has(focusTier, world.Bodies[bossIdx].VisualType);
+        if (bossHasModel)
+        {
+            if (_bossModel == null || !GodotObject.IsInstanceValid(_bossModel) || _bossModel.GetParent() != layer.Root)
+            {
+                if (_bossModel != null && GodotObject.IsInstanceValid(_bossModel)) _bossModel.QueueFree();
+                _bossModel = new BossModelView { Name = "BossModel" };
+                layer.Root.AddChild(_bossModel);
+            }
+            ref readonly var apex = ref world.Bodies[bossIdx];
+            float apexY = world.SampleElevation(apex.Position);
+            _bossModel.Refresh(focusTier, apex.VisualType, new Vector3(apex.Position.X, apexY + 2.0f, apex.Position.Y),
+                new Vector2(apex.Velocity.X, apex.Velocity.Y), MathF.Max(265f, GravityWorld.HazardRadius(apex.Mass) * 18.0f),
+                apex.Strain, arena.SovereignSubScaleMode, arena.GetSovereignIntegrity(), new Vector3(FocusPos.X, apexY + 8f, FocusPos.Y), dt);
+        }
+        if (_bossModel != null && GodotObject.IsInstanceValid(_bossModel)) _bossModel.Visible = bossHasModel;
+
+        if (bossIdx >= 0 && !bossHasModel && SingularityScene != null)
         {
             if (_bossVisual == null || !GodotObject.IsInstanceValid(_bossVisual))
             {

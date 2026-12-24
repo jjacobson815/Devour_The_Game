@@ -139,6 +139,7 @@ void fragment() {
     private int _uploadedShadowCount;
     private float _layerAlpha = 1.0f;
     private bool _is3DOrganelleLayer;
+    private ModelInstancer? _models;
     public bool Is3DOrganelleLayer => _is3DOrganelleLayer;
     public GravityWorld? World => _world;
 
@@ -157,6 +158,13 @@ void fragment() {
         _shadowMmi = null;
         _shadowMm = null;
         _shadowMaterial = null;
+        if (_models == null)
+        {
+            _models = new ModelInstancer { Name = "Models" };
+            AddChild(_models);
+        }
+        _models.Bind(world, world.TierIndex, 190f);
+        _models.Visible = _layerAlpha > 0.05f;
 
         _world = world;
         _tint = tint;
@@ -274,6 +282,10 @@ void fragment() {
         {
             _shadowMmi.Visible = vis;
         }
+        if (_models != null)
+        {
+            _models.Visible = vis;
+        }
     }
 
     /// <summary>Call immediately BEFORE each simulation tick to remember the previous positions.</summary>
@@ -328,6 +340,12 @@ void fragment() {
         float sparkRadiusSq = sparkRadius * sparkRadius;
         int outIdx = 0;
         int shadowIdx = 0;
+        bool drawModels = _models is { Any: true, Visible: true };
+        if (drawModels)
+        {
+            float focusY = elevation != null ? MathF.Max(0f, elevation.SampleHeight(focusPos)) : 0f;
+            _models!.Begin(new Vector3(focusPos.X, focusY + 8f, focusPos.Y), primaryLightColor.A > 0f ? primaryLightColor : DefaultPrimaryLight);
+        }
 
         for (int i = 0; i < n; i++)
         {
@@ -659,6 +677,11 @@ void fragment() {
                 : (isOrbitalTier ? Math.Clamp(b.Strain * 0.5f, 0f, 1f) : Math.Max(sparkFactor, Math.Clamp(b.Strain * 0.35f, 0f, 0.35f)));
             float c3 = use3D ? 1.0f : (isOrbitalTier ? (playerPullThreshold >= b.MassResistance ? 1.0f : 0.0f) : randomSeed);
 
+            bool asModel = drawModels && _models!.Has(b.VisualType);
+            float modelStrain = Math.Clamp(MathF.Max(sparkFactor, b.Strain * 0.6f), 0f, 1f);
+            float modelStretch = 1f + sparkFactor * 0.8f;
+            Vector2 travel = new(b.Velocity.X, b.Velocity.Y);
+
             if (b.OrbitState == 1 && (uint)b.Anchor < (uint)_world.AttractorCount)
             {
                 ref readonly var anchor = ref _world.Attractors[b.Anchor];
@@ -697,7 +720,9 @@ void fragment() {
                 float zy = tz * nx - tx * nz;
                 float zz = tx * ny - ty * nx;
 
-                WriteInstance(
+                if (asModel)
+                    _models!.Add(b.VisualType, idHash, new Vector3(x, bodyY, z), new Vector3(nx, ny, nz), travel, size, randomSeed, modelStrain, modelStretch);
+                else WriteInstance(
                     buf, outIdx++,
                     tx * sx, nx * sy, zx * sz, x,
                     ty * sx, ny * sy, zy * sz, bodyY,
@@ -707,7 +732,9 @@ void fragment() {
             }
             else
             {
-                WriteInstance(
+                if (asModel)
+                    _models!.Add(b.VisualType, idHash, new Vector3(x, bodyY, z), Vector3.Up, travel, size, randomSeed, modelStrain, modelStretch);
+                else WriteInstance(
                     buf, outIdx++,
                     dirX * sx, 0f, -dirZ * sz, x,
                     0f, sy, 0f, bodyY,
@@ -726,6 +753,7 @@ void fragment() {
             }
         }
 
+        if (drawModels) _models!.End();
         for (int i = outIdx; i < _uploadedCount; i++) System.Array.Clear(buf, i * Stride, Stride);
         _uploadedCount = outIdx;
         _mm.VisibleInstanceCount = outIdx;

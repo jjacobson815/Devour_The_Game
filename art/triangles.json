@@ -1,0 +1,22 @@
+{
+ "tier1/crawling_mite_a": 1092,
+ "tier1/crawling_mite_b": 1098,
+ "tier1/flagellate_swimmer_a": 640,
+ "tier1/flagellate_swimmer_b": 556,
+ "tier1/lysosome": 2160,
+ "tier1/mitochondrion": 1080,
+ "tier1/nutrient_vesicle": 208,
+ "tier1/prop_atp_cluster": 848,
+ "tier1/prop_bone_lattice_arch": 948,
+ "tier1/prop_broken_cell_husk": 2184,
+ "tier1/prop_cilia_tuft": 1240,
+ "tier1/prop_collagen_bundle": 1428,
+ "tier1/prop_dna_root_coil": 992,
+ "tier1/prop_fibril_bridge": 892,
+ "tier1/prop_floating_debris": 560,
+ "tier1/prop_membrane_curtain": 1080,
+ "tier1/prop_pore_gate": 1440,
+ "tier1/prop_spore_pod": 1464,
+ "tier1/prop_stalked_anemone": 1140,
+ "tier1/viral_capsid": 1172
+}

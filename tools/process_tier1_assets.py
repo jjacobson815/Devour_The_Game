@@ -24,6 +24,36 @@ TERRAIN_DIR = REPO_ROOT / "Game" / "assets" / "tier1" / "terrain"
 HUD_DIR = REPO_ROOT / "Game" / "assets" / "tier1" / "hud"
 
 
+# Flow's "magenta" is about (253, 0, 252), not exactly #FF00FF.
+KEY_RGB = np.array([253.0, 0.0, 252.0], dtype=np.float32)
+KEY_CORE_DISTANCE = 42.0    # a solid 3x3 patch this close to the key is certainly background
+KEY_SPREAD_DISTANCE = 105.0  # enclosed holes only grow through pixels this close, so violet glow survives
+
+
+def enclosed_key_regions(rgb: np.ndarray, already: np.ndarray) -> np.ndarray:
+    """Background trapped inside a creature (between tails or legs), which a fill from the borders never reaches."""
+    dist = np.linalg.norm(rgb - KEY_RGB, axis=2)
+    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+    # Shadowed background keeps the key's hue: no green at all. Creature glow always carries some.
+    core = (dist < KEY_CORE_DISTANCE) | ((g < 26.0) & (r > 150.0) & (np.abs(r - b) < 48.0))
+    solid = core.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            solid &= np.roll(core, (dy, dx), axis=(0, 1))
+    region = solid & ~already
+    spread = (dist < KEY_SPREAD_DISTANCE) & ~already
+    while True:
+        grown = region.copy()
+        grown[1:, :] |= region[:-1, :]
+        grown[:-1, :] |= region[1:, :]
+        grown[:, 1:] |= region[:, :-1]
+        grown[:, :-1] |= region[:, 1:]
+        grown &= spread
+        if grown.sum() == region.sum():
+            return region
+        region = grown
+
+
 def find_raw(stems: list[str]) -> Path | None:
     if not RAW_DIR.exists():
         return None
@@ -61,16 +91,21 @@ def remove_magenta_chromakey(img: Image.Image) -> Image.Image:
             visited[y, x] = True
             queue.append((y, x))
 
+    # Grid seams can cross a creature, so a seam pixel only seeds the fill when it is the key colour itself.
+    is_key = np.linalg.norm(rgba[:, :, :3] - KEY_RGB, axis=2) < KEY_CORE_DISTANCE
+
     for x in range(w):
         seed(0, x)
         seed(h - 1, x)
         for row in (1, 2, 3):
-            seed((h * row) // 4, x)
+            if is_key[(h * row) // 4, x]:
+                seed((h * row) // 4, x)
     for y in range(h):
         seed(y, 0)
         seed(y, w - 1)
         for col in (1, 2, 3):
-            seed(y, (w * col) // 4)
+            if is_key[y, (w * col) // 4]:
+                seed(y, (w * col) // 4)
 
     while queue:
         cy, cx = queue.popleft()
@@ -86,6 +121,8 @@ def remove_magenta_chromakey(img: Image.Image) -> Image.Image:
         if cx + 1 < w and not visited[cy, cx + 1] and is_bg_candidate[cy, cx + 1]:
             visited[cy, cx + 1] = True
             queue.append((cy, cx + 1))
+
+    visited |= enclosed_key_regions(rgba[:, :, :3], visited)
 
     # Build a 2-pixel dilation ring around the background mask for anti-aliased edge cleanup
     def dilate(mask: np.ndarray) -> np.ndarray:

@@ -13,7 +13,7 @@ namespace Accretion.Game;
 /// Builds the procedural 3D multi-elevation terrain hierarchy (walkable surface, sculpted stratified cliffs,
 /// stepped ramps, arched bridges, chasm mist, and 350 biome props) from a GravityWorld's BiomeTopology.
 /// </summary>
-public static class TerrainMeshBuilder
+public static partial class TerrainMeshBuilder
 {
     private readonly struct PropSpot
     {
@@ -87,7 +87,8 @@ public static class TerrainMeshBuilder
 
         AddChasmMistPlanes(root, topo, tier);
         AddGodRayShafts(root, topo, tier);
-        BuildBiomeProps(root, topo, tier);
+        BuildBiomeProps(root, world, topo, tier);
+        if (RebuildWallModules(root, world, tier) && root.GetNodeOrNull<MeshInstance3D>("TerrainBarriers") is { } slab) slab.Visible = false;
 
         return root;
     }
@@ -735,7 +736,7 @@ public static class TerrainMeshBuilder
         });
     }
 
-    private static void BuildBiomeProps(Node3D root, BiomeTopology topo, int tier)
+    private static void BuildBiomeProps(Node3D root, GravityWorld world, BiomeTopology topo, int tier)
     {
         const int targetProps = 350;
         var grid = topo.Elevation;
@@ -783,6 +784,12 @@ public static class TerrainMeshBuilder
         {
             int pick = (int)(((long)i * candidates.Count) / targetProps);
             selected[i] = candidates[Math.Clamp(pick, 0, candidates.Count - 1)];
+        }
+
+        if (HasModelScenery(tier))
+        {
+            BuildModelScenery(root, world, topo, tier, selected, highSanctumSpots);
+            return;
         }
 
         if (tier == 1)
