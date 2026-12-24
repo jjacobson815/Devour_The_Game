@@ -41,7 +41,7 @@ void fragment() {
 
     private ColorRect _water = null!;
     private ShaderMaterial _mat = null!;
-    private Label _areaLabel = null!, _nameLabel = null!, _skipLabel = null!;
+    private Label _areaLabel = null!, _nameLabel = null!, _subtitleLabel = null!, _skipLabel = null!;
     private Control _titleRoot = null!;
     private float _time;
     private float _titleTime = -1f;
@@ -63,6 +63,7 @@ void fragment() {
         AddChild(_titleRoot);
         _areaLabel = MakeLabel(26, new Color(0.55f, 0.92f, 1.0f), 0.22f);
         _nameLabel = MakeLabel(64, new Color(0.94f, 0.98f, 1.0f), 0.255f);
+        _subtitleLabel = MakeLabel(20, new Color(0.82f, 0.94f, 0.98f, 0.94f), 0.365f);
         _skipLabel = MakeLabel(20, new Color(0.75f, 0.86f, 0.94f, 0.8f), 0.92f);
         _skipLabel.Text = "SPACE / A  SKIP";
     }
@@ -78,11 +79,12 @@ void fragment() {
         return l;
     }
 
-    public void Begin(string areaNumber, string areaName)
+    public void Begin(string areaNumber, string areaName, string subtitle = "")
     {
         _areaLabel.Text = areaNumber;
         _nameLabel.Text = areaName;
-        _areaLabel.Visible = _nameLabel.Visible = false;
+        _subtitleLabel.Text = subtitle;
+        _areaLabel.Visible = _nameLabel.Visible = _subtitleLabel.Visible = false;
         _time = 0f;
         _titleTime = -1f;
         Playing = true;
@@ -118,6 +120,7 @@ void fragment() {
         {
             _titleTime = 0f;
             _areaLabel.Visible = _nameLabel.Visible = true;
+            _subtitleLabel.Visible = !string.IsNullOrEmpty(_subtitleLabel.Text);
         }
         if (_time >= Duration)
         {
