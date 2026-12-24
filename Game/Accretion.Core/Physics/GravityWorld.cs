@@ -323,7 +323,7 @@ public sealed class GravityWorld : IDisposable
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool IsBlockedBySolidBasalt(Vector2 a, Vector2 b)
+    public bool IsBlockedBySolidBasalt(Vector2 a, Vector2 b)
     {
         Vector2 ab = b - a;
         float abLenSq = ab.LengthSquared();

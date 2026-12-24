@@ -61,6 +61,7 @@ public partial class GameRoot
         _draftPressed = 0;
         _skillLatch = 0;
         _waitForRelease = true;
+        ReleaseMouseControls();
         SetActiveHudVisible(true);
     }
 
@@ -117,13 +118,14 @@ public partial class GameRoot
         }
     }
 
-    /// <summary>A skill key held through the crossing must be released first, so skipping with Space never wastes a blink.</summary>
+    /// <summary>
+    /// A gamepad button held through the crossing must be released first, so it never wastes a skill. Keys and mouse buttons
+    /// only count from a press during play, so <see cref="ReleaseMouseControls"/> already covers them.
+    /// </summary>
     private bool StillHoldingFromCrossing()
     {
         if (!_waitForRelease) return false;
-        _waitForRelease = Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsMouseButtonPressed(MouseButton.Right) ||
-            Input.IsKeyPressed(Key.Space) || Input.IsKeyPressed(Key.Q) || Input.IsKeyPressed(Key.R) ||
-            Input.IsJoyButtonPressed(0, JoyButton.RightShoulder) || Input.IsJoyButtonPressed(0, JoyButton.LeftShoulder) || Input.IsJoyButtonPressed(0, JoyButton.Y);
+        _waitForRelease = Input.IsJoyButtonPressed(0, JoyButton.RightShoulder) || Input.IsJoyButtonPressed(0, JoyButton.LeftShoulder) || Input.IsJoyButtonPressed(0, JoyButton.Y);
         return _waitForRelease;
     }
 }

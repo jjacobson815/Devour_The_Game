@@ -684,7 +684,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
                 : "Classic 5-Tier Rival Arena: Outgrow AI singularities from Cellular scale to The Great Attractor.");
 
         _lobbyControlsStrip.Text = campaign
-            ? "Controls: WASD / Left Stick Move  \u2022  LMB / RT Lash  \u2022  RMB / LT Rail Hurl  \u2022  Space / RB Blink  \u2022  Q / LB Implosion  \u2022  R / Y Quasar  \u2022  ESC / Start Pause"
+            ? "Left Click: move and attack  \u2022  WASD / Left Stick: move  \u2022  E / RT Lash  \u2022  RMB / LT Rail Hurl  \u2022  Space / RB Blink  \u2022  Q / LB Implosion  \u2022  R / Y Quasar  \u2022  ESC: menu, change keys"
             : "Controls: Click LMB Move  \u2022  Q Blink  \u2022  W Implosion  \u2022  E Rail Hurl  \u2022  R Quasar  \u2022  1/2/3 Draft  \u2022  ESC / Start Pause";
     }
 

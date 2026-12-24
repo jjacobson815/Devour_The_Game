@@ -364,6 +364,9 @@ void fragment() {
 
     private static readonly Color ModelHoleLight = new(1.0f, 0.82f, 0.58f);
 
+    /// <summary>Drawn length in metres, or 0 for anything still drawn by a rig or shard.</summary>
+    public static float DrawnLength(byte visual) => ModelMetres(visual) * (ModelLibrary.Find(ScaleTiers.MinTier, visual)?.Scale ?? 0f);
+
     /// <summary>Drawn length in metres before each model's own scale; 0 for anything still drawn by a rig or shard.</summary>
     private static float ModelMetres(byte visual) => visual switch
     {

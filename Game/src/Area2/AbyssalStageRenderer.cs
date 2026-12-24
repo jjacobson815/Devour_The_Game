@@ -241,7 +241,7 @@ public sealed class AbyssalStageRenderer
         float dt = MathF.Min((float)_boss.GetProcessDeltaTime(), 0.05f);
         _boss.Refresh(2, machine ? AbyssalVisual.ContainmentDrone : AbyssalVisual.AbyssalBehemoth,
             new Vector3(p.X, MathF.Max(0f, world.SampleElevation(p)) + 3f, p.Y), new Vector2(b.Velocity.X, b.Velocity.Y),
-            MathF.Max(machine ? 92f : 0f, 11.2f * GravityWorld.HazardRadius(MathF.Max(0.01f, mass))),
+            BossDiameter(mass, machine),
             machine || campaign.DroneAgeTicks < 0 ? 1f - campaign.BossIntegrity : 1f, mode, campaign.BossIntegrity, hole, dt);
     }
 
@@ -253,6 +253,21 @@ public sealed class AbyssalStageRenderer
         AbyssalVisual.AbyssalBehemoth => 1.5f,
         _ => 1.1f,
     };
+
+    private static float BodySize(BodyClass kind, float mass) => kind switch
+    {
+        BodyClass.Apex => 7f * GravityWorld.HazardRadius(mass),
+        BodyClass.Hazard => 2.4f * GravityWorld.HazardRadius(mass),
+        BodyClass.Tethered => 9f + 3f * MathF.Sqrt(mass),
+        _ => 6f + 2.6f * MathF.Sqrt(mass),
+    };
+
+    private static float BossDiameter(float mass, bool machine) => MathF.Max(machine ? 92f : 0f, 11.2f * GravityWorld.HazardRadius(MathF.Max(0.01f, mass)));
+
+    /// <summary>How long a creature is on the map as drawn, in simulation units. Much longer than what it collides with.</summary>
+    public static float DrawnLength(in AttractableBody b) => b.Class == BodyClass.Apex
+        ? BossDiameter(b.Mass, b.VisualType == AbyssalVisual.ContainmentDrone)
+        : BodySize(b.Class, b.Mass) * AbyssalLook.For(b.VisualType).Length * ModelLength(b.VisualType);
 
     private void SyncBarriers(GravityWorld world)
     {
@@ -294,13 +309,7 @@ public sealed class AbyssalStageRenderer
             if (MathF.Abs(p.X - focus.X) > ViewRadius || MathF.Abs(p.Y - focus.Y) > ViewRadius) continue;
 
             var look = AbyssalLook.For(visual);
-            float size = b.Class switch
-            {
-                BodyClass.Apex => 7f * GravityWorld.HazardRadius(mass),
-                BodyClass.Hazard => 2.4f * GravityWorld.HazardRadius(mass),
-                BodyClass.Tethered => 9f + 3f * MathF.Sqrt(mass),
-                _ => 6f + 2.6f * MathF.Sqrt(mass),
-            };
+            float size = BodySize(b.Class, mass);
             uint hash = b.EntityId * 2654435761u;
             float seed = ((hash >> 16) & 0xFFFFu) * (1f / 65536f);
             float speedSq = b.Velocity.LengthSquared();
