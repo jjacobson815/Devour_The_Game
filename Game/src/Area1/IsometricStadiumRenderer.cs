@@ -414,8 +414,11 @@ public sealed class IsometricStadiumRenderer
         }
         else if (inChasm)
         {
-            // Deep Abyssal Chasm cutout dropping down to reveal Y=-18m volumetrics
-            sdf = p.Y + 4.8f;
+            // Leave the existing bank/bridge field above the artificial shelf
+            // unchanged, but keep the pit void positive near its old bottom.
+            // No rectangular opaque floor at -4.8m: reveal the existing
+            // teal abyss mist and backdrop instead.
+            sdf = MathF.Max(p.Y + 4.8f, 0.35f);
         }
         else
         {
@@ -552,8 +555,8 @@ public sealed class IsometricStadiumRenderer
         }
     }
 
-    // The visible SDF chasm surface sits near Y=-4.8, well above the old -18m
-    // backdrop. Add two local, depth-tested translucent layers within each pit.
+    // Keep two local, depth-tested translucent layers within each open pit,
+    // above the deep -18m backdrop.
     // All instance transforms are built once; drift comes entirely from shader TIME.
     private void BuildPitMist(CellularStadiumMap map)
     {
