@@ -1603,7 +1603,9 @@ public sealed class GravityWorld : IDisposable
                     float dist = MathF.Sqrt(dSq);
                     float proxBoost = 1f + 0.5f * Math.Clamp(1f - dist / MathF.Max(1f, at.InfluenceRadius), 0f, 1f);
                     b.Strain = Math.Clamp(b.Strain + (at.PullThreshold / MathF.Max(1e-4f, b.MassResistance)) * 0.45f * proxBoost * elevAtten * Dt, 0f, 1.5f);
-                    if (b.Strain >= 0.5f)
+                    // Campaign cleavage is decided once, after the completed tick in
+                    // Arena, so its armor and minimum readable fight duration cannot be bypassed.
+                    if (StadiumMap == null && b.Strain >= 0.5f)
                     {
                         CleaveMitoticLeviathan(bi, ref b);
                         break;

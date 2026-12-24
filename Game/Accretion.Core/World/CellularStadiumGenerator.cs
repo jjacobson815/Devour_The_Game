@@ -71,6 +71,11 @@ public static class CellularStadiumGenerator
     public static readonly Vector2 DefaultBossPosition = new(440f, 0f);
     public static readonly Vector2 DefaultRiftCenter = new(480f, 0f);
     public const float EastSealX = 280f;
+    public const float BossInitialResistance = 85f;
+    public const float BossCleaveIntegrity = 0.45f;
+    public const float BossCleaveStrain = 0.65f;
+    public const byte BossCleaveMaxPlates = 2;
+    public const ulong BossMinimumCombatTicks = 61;
 
     public static CellularStadiumMap Generate(ulong worldSeed)
     {
@@ -116,7 +121,7 @@ public static class CellularStadiumGenerator
             VisualType = BioVisual.MitoticLeviathan,
             Position = DefaultBossPosition,
             Velocity = Vector2.Zero,
-            MassResistance = 65f,
+            MassResistance = BossInitialResistance,
             RelativeMass = 45f,
             AnchorIndex = -1,
         });

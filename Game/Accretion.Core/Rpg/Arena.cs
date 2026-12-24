@@ -73,6 +73,7 @@ public sealed class Arena
     private int _sovereignBodyIdx = -1;
     private float _sovereignInitialRes;
     private byte _sovereignPhaseFlags;
+    private ulong _stadiumBossDamageTick = ulong.MaxValue;
     private DetRng _rng;
 
     public Arena(int tier, ulong worldSeed, int bodyCount = TierSpawner.DefaultCount, IntegratorMode mode = IntegratorMode.Pooled, ArenaRuleset ruleset = ArenaRuleset.ClassicArena)
@@ -388,7 +389,16 @@ public sealed class Arena
             if (leviathanIdx >= 0)
             {
                 float integrity = GetSovereignIntegrity();
-                if (integrity <= 0.5f || World.Bodies[leviathanIdx].Strain >= 0.5f)
+                ref readonly var leviathan = ref World.Bodies[leviathanIdx];
+                // This is the first observed change to the awakened boss, not time
+                // spent traversing the stadium. Keep the phase readable for > 1 second.
+                if (_stadiumBossDamageTick == ulong.MaxValue && integrity < 1f)
+                    _stadiumBossDamageTick = World.Tick;
+                if (_stadiumBossDamageTick != ulong.MaxValue &&
+                    World.Tick - _stadiumBossDamageTick >= CellularStadiumGenerator.BossMinimumCombatTicks &&
+                    leviathan.ArmorPlates <= CellularStadiumGenerator.BossCleaveMaxPlates &&
+                    (integrity <= CellularStadiumGenerator.BossCleaveIntegrity ||
+                     leviathan.Strain >= CellularStadiumGenerator.BossCleaveStrain))
                 {
                     World.TriggerMitoticCleavage(leviathanIdx);
                 }
