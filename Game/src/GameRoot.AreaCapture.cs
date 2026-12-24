@@ -55,7 +55,7 @@ public partial class GameRoot
             await WaitFramesAsync(6);
 
             bool campaign = area == 2 && Array.IndexOf(args, "--campaign") >= 0; // the campaign draws Area 2 with its own renderer
-            string[] shots = campaign ? new[] { "wide", "crowd", "landmark", "boss", "boss_too_strong", "lineup" } : new[] { "wide", "crowd", "landmark", "boss" };
+            string[] shots = campaign ? new[] { "wide", "crowd", "landmark", "boss", "boss_too_strong", "lineup" } : area == 3 ? new[] { "wide", "crowd", "landmark", "boss", "boss_phase2" } : new[] { "wide", "crowd", "landmark", "boss" };
             for (int i = 0; i < shots.Length; i++)
             {
                 _fsm.SetPhysicsProcess(false);
@@ -193,6 +193,7 @@ public partial class GameRoot
             if (world.Bodies[i].Alive != 0 && world.Bodies[i].Class == BodyClass.Apex)
             {
                 boss = world.Bodies[i].Position;
+                if (shot == 4) world.Bodies[i].VisualType = OrbitalVisual.OrbitalCoreReactor; // staged run only
                 break;
             }
         }

@@ -1,10 +1,10 @@
 # Art manifest
 
-47 of 47 listed assets done. Written by `art/make_manifest.py`; edit `art/manifest_data.py`, not this file.
+68 of 68 listed assets done. Written by `art/make_manifest.py`; edit `art/manifest_data.py`, not this file.
 
 Models: `blender --background --factory-startup --python art/build_assets.py`. "Blender" rows are shapes written in code, with no generated content. "Flow" rows were made with Google's image model and belong in the Steam AI disclosure.
 
-**Next step:** Area 2 is done and measured. Next is Phase 3, Area 3: `art/area3.py` on `art/phase-3-orbital-grid`. Still open for later phases: floor, cliff and path textures (Phase 6).
+**Next step:** Finish Area 3 on `art/phase-3-orbital-grid`: time `--capture-area 3` with and without `--no-models`, at least 3 alternating runs each with no other game open, make mines and interceptors stand out in greyscale, and rerun the captures of the other areas. Then Phase 4, Area 4. Floor, cliff and path textures wait for Phase 6.
 
 | Name | Area | Id | Triangles | Source | Prompt or script | Status |
 |---|---|---|---|---|---|---|
@@ -51,6 +51,27 @@ Models: `blender --background --factory-startup --python art/build_assets.py`. "
 | wall_a | 2 | scenery | 1120 | Blender | `art/area2.py` wall_a() | in game |
 | wall_b | 2 | scenery | 1120 | Blender | `art/area2.py` wall_b() | in game |
 | wall_weak | 2 | scenery | 1120 | Blender | `art/area2.py` wall_weak() | in game |
+| orbital_satellite_a | 3 | `OrbitalSatellite` 30 | 76 | Blender | `art/area3.py` orbital_satellite_a() | in game |
+| orbital_satellite_b | 3 | `OrbitalSatellite` 30 | 72 | Blender | `art/area3.py` orbital_satellite_b() | in game |
+| orbital_satellite_c | 3 | `OrbitalSatellite` 30 | 54 | Blender | `art/area3.py` orbital_satellite_c() | in game |
+| capacitor_cluster | 3 | `CapacitorCluster` 31 | 196 | Blender | `art/area3.py` capacitor_cluster() | in game |
+| tectonic_plate_a | 3 | `TectonicPlateNode` 62 | 336 | Blender | `art/area3.py` tectonic_plate_a() | in game |
+| tectonic_plate_b | 3 | `TectonicPlateNode` 62 | 384 | Blender | `art/area3.py` tectonic_plate_b() | in game |
+| magnetic_pylon | 3 | `MagneticPylon` 63 | 1146 | Blender | `art/area3.py` magnetic_pylon() | in game |
+| fleet_interceptor | 3 | `DefenseFleetInterceptor` 112 | 944 | Blender | `art/area3.py` fleet_interceptor() | in game |
+| emp_mine | 3 | `EmpContainmentMine` 113 | 2612 | Blender | `art/area3.py` emp_mine() | in game |
+| planetary_aegis_grid | 3 | `PlanetaryAegisGrid` 205 | 15032 | Blender | `art/area3.py` planetary_aegis_grid() | in game |
+| orbital_core_reactor | 3 | `OrbitalCoreReactor` 208 | 8600 | Blender | `art/area3.py` orbital_core_reactor() | in game |
+| prop_solar_array | 3 | scenery | 768 | Blender | `art/area3.py` prop_solar_array() | in game |
+| prop_control_tower | 3 | scenery | 1140 | Blender | `art/area3.py` prop_control_tower() | in game |
+| prop_city_block | 3 | scenery | 820 | Blender | `art/area3.py` prop_city_block() | in game |
+| prop_pipe_run | 3 | scenery | 636 | Blender | `art/area3.py` prop_pipe_run() | in game |
+| prop_antenna_farm | 3 | scenery | 1004 | Blender | `art/area3.py` prop_antenna_farm() | in game |
+| prop_docking_arm | 3 | scenery | 756 | Blender | `art/area3.py` prop_docking_arm() | in game |
+| prop_shuttle_wreck | 3 | scenery | 848 | Blender | `art/area3.py` prop_shuttle_wreck() | in game |
+| wall_a | 3 | scenery | 932 | Blender | `art/area3.py` wall_a() | in game |
+| wall_b | 3 | scenery | 932 | Blender | `art/area3.py` wall_b() | in game |
+| wall_weak | 3 | scenery | 904 | Blender | `art/area3.py` wall_weak() | in game |
 | area2_targets/target.png | 2 | style target | - | Flow (Nano Banana 3) | "Top-down 2.5D action RPG view of a black hole tearing through a midnight ocean trench, basalt cliffs, glowing coral vaults, black-smoker vents with orange throats, ribbons of tiny krill bending toward it, an armoured isopod clinging to rock, a vast tentacled shape below." + shared style text below | chosen: Painterly had the most original layout of the six, and its dark water keeps cyan life and orange vents separate beside Area 1. |
 | area3_targets/target.png | 3 | style target | - | Flow (Nano Banana 3) | "Top-down 2.5D action RPG view of a black hole above a planet's night side, titanium armour decks, glowing city grids, solar arrays snapping loose, magnetic pylons firing blue beams, small orange interceptors, a giant golden defence ring closing in." + shared style text below | chosen: Painterly shows the gold ring, blue beams and city lights as three clear colour groups without the flat ink lines that would clash with Area 1. |
 | area4_targets/target.png | 4 | style target | - | Flow (Nano Banana 3) | "Top-down 2.5D action RPG view of a black hole inside a star system, cracked iron planet crust with magma veins, looping plasma arches, cratered moons being pulled apart, streams of solar plasma, twin neutron stars joined by a burning bridge." + shared style text below | chosen: Painterly keeps the crust near black, so magma and the cold blue twin stars carry the picture. |

@@ -78,7 +78,8 @@ public partial class OrbitalLandmarks : Node3D
         }
 
         // 2. Magnetic Containment Pylon Spires (RenderPriority = 1)
-        for (int p = 0; p < map.PylonCount; p++)
+        bool modelled = ModelLibrary.Find(3, OrbitalVisual.MagneticPylon) != null; // then the pylon bodies standing here have a model
+        for (int p = 0; p < map.PylonCount && !modelled; p++)
         {
             ref readonly var pylon = ref map.Pylons[p];
             float elevY = world.SampleElevation(pylon.Position);

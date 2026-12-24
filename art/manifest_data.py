@@ -7,6 +7,8 @@ IDS = {
         'flagellate_swimmer': ('FlagellateSwimmer', 71), 'lysosome': ('Lysosome', 110), 'viral_capsid': ('ViralCapsid', 120)},
     2: {'schooling_krill': ('SchoolingKrill', 10), 'vent_pyrite': ('VentPyrite', 20), 'coral_membrane': ('CoralMembrane', 55), 'armored_isopod': ('ArmoredIsopod', 70),
         'stinging_siphonophore': ('StingingSiphonophore', 130), 'abyssal_behemoth': ('AbyssalBehemoth', 203), 'behemoth_tentacle': ('AbyssalBehemoth limbs', 203), 'containment_drone': ('ContainmentDrone', 204)},
+    3: {'orbital_satellite': ('OrbitalSatellite', 30), 'capacitor_cluster': ('CapacitorCluster', 31), 'tectonic_plate': ('TectonicPlateNode', 62), 'magnetic_pylon': ('MagneticPylon', 63),
+        'fleet_interceptor': ('DefenseFleetInterceptor', 112), 'emp_mine': ('EmpContainmentMine', 113), 'planetary_aegis_grid': ('PlanetaryAegisGrid', 205), 'orbital_core_reactor': ('OrbitalCoreReactor', 208)},
 }
 
 STYLE = 'Reference: area1_targets/flow_isometric_field_target.png. "Use the reference only for camera height, black hole look and rendering finish; completely new layout, no organic tissue. Art style: Dark Bioluminescent Painterly - deep abyss shadows, rich textured brushstrokes, glowing ethereal highlights, oil-painted depth. No text, no UI, no humans."'
@@ -22,5 +24,5 @@ TARGETS = [
 ]
 # (name, area, id, source, prompt or script, status)
 PICTURES = []
-NEXT_STEP = ('Area 2 is done and measured. Next is Phase 3, Area 3: `art/area3.py` on `art/phase-3-orbital-grid`. '
-             'Still open for later phases: floor, cliff and path textures (Phase 6).')
+NEXT_STEP = ('Finish Area 3 on `art/phase-3-orbital-grid`: time `--capture-area 3` with and without `--no-models`, at least 3 alternating runs each with no other game open, '
+             'make mines and interceptors stand out in greyscale, and rerun the captures of the other areas. Then Phase 4, Area 4. Floor, cliff and path textures wait for Phase 6.')
