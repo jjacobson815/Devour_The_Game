@@ -177,6 +177,36 @@ public class CampaignCheckpointTests
     }
 
     [Fact]
+    public void SaveId_StaysWithItsSave_AndDiffersForAnotherRunInTheSameArea()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "accretion-checkpoint-" + Guid.NewGuid());
+        try
+        {
+            string path = Path.Combine(dir, CampaignCheckpointStore.FileName);
+            Assert.True(CampaignCheckpointStore.TryWrite(path, NewCampaign(), out _, out string? mine));
+            Assert.NotNull(mine);
+            Assert.Equal(1, CampaignCheckpointStore.ReadSavedArea(path, out string? read));
+            Assert.Equal(mine, read);
+
+            var other = new SimHost(4242, ruleset: ArenaRuleset.CampaignStadium);
+            other.AddSingularity(Archetype.KerrVortex, false);
+            Assert.True(CampaignCheckpointStore.TryWrite(path, other, out _, out string? others));
+            Assert.NotEqual(mine, others);
+            Assert.Equal(1, CampaignCheckpointStore.ReadSavedArea(path, out read));
+            Assert.Equal(others, read);
+
+            File.Delete(path); // interrupted rotation: the backup is the first save
+            Assert.True(CampaignCheckpointStore.TryLoad(path, out _, out _, out string? fromBackup));
+            Assert.Equal(mine, fromBackup);
+
+            File.WriteAllText(path, "broken");
+            Assert.Equal(0, CampaignCheckpointStore.ReadSavedArea(path, out read));
+            Assert.Null(read);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void SeparateSlot_InvalidPrimaryStays_AndVictoryRetiresBothCopies()
     {
         string dir = Path.Combine(Path.GetTempPath(), "accretion-checkpoint-" + Guid.NewGuid());

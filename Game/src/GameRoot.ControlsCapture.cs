@@ -2,6 +2,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Accretion.Core.Physics;
 using Accretion.Core.Rpg;
+using Accretion.Core.Save;
 using Accretion.Core.Sim;
 using Accretion.Game.States;
 using Godot;
@@ -224,6 +225,19 @@ public partial class GameRoot
             Check(System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(save), broken), "the menu leaves the broken file alone");
             await KeyAsync(Key.Escape);
             await KeyAsync(Key.Escape);
+
+            // A second copy of the game saves its own run in the same area.
+            var other = SaveCodec.DecodeSession(good);
+            other.Tick += 60;
+            byte[] others = SaveCodec.Encode(other);
+            File.WriteAllBytes(save, others);
+            await Says("Exit Game", "still have an earlier save at the start of Area 2", unsaved: true, "another run's save in the same area is not taken for this run's");
+            Check(System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(save), others), "the menu leaves the other run's save alone");
+
+            // Only the backup is left, as after a crash in the middle of a write. Continue would load it.
+            File.Delete(save);
+            File.WriteAllBytes(save + ".bak", good);
+            await Says("Exit Game", "back to the start of Area 2", unsaved: false, "this run's save is recognized in the backup");
             File.WriteAllBytes(save, good);
 
             Directory.CreateDirectory(save + ".tmp"); // A folder in its place blocks the write and leaves the old save alone.
@@ -232,14 +246,14 @@ public partial class GameRoot
             await Says("Restart Run", "replaces your earlier save at the start of Area 2", unsaved: true, "a failed write still warns about the older save");
             await Says("Exit Game", "still have an earlier save at the start of Area 2", unsaved: true, "leaving an unsaved run names the older save");
             RetireCampaignCheckpoint();
-            Check(_savedCampaignArea == 2 && ReadSavedCampaignArea() == 2 && !_thisRunIsSaved, "a save that could not be removed after a win is still known");
+            Check(CheckCampaignSave() == (2, false), "a save that could not be removed after a win is still known");
 
             Directory.Delete(save + ".tmp");
             Restart();
             await WaitFramesAsync(5);
             await Says("Restart Run", "back to the start of Area 1", unsaved: false, "a good write replaces the older save");
             RetireCampaignCheckpoint();
-            Check(_savedCampaignArea == 0 && ReadSavedCampaignArea() == 0, "a win removes the save");
+            Check(CheckCampaignSave() == (0, false), "a win removes the save");
         }
         finally
         {
