@@ -1302,7 +1302,13 @@ public partial class Area1ArpgHud : CanvasLayer
     private static string[][] BuildMutationEffects()
     {
         var t = new string[Defs.Mutations.Length][];
-        for (int i = 0; i < t.Length; i++) t[i] = HudOverlay.Describe(Defs.Mutations[i].Mods).Split(", ", StringSplitOptions.RemoveEmptyEntries);
+        for (int i = 0; i < t.Length; i++)
+        {
+            var def = Defs.Mutations[i];
+            string effects = HudOverlay.Describe(def.Mods);
+            if (def.Tag == MutationTag.Defense) effects += $", {Defs.SynergyCardCount(def.Tag)} cards unlock synergy";
+            t[i] = effects.Split(", ", StringSplitOptions.RemoveEmptyEntries);
+        }
         return t;
     }
 }
