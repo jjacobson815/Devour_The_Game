@@ -33,7 +33,6 @@ public partial class Area1ArpgHud : CanvasLayer
 
     private static readonly string[] CooldownStrings = BuildCooldownTable();
     private static readonly string[] LevelStrings = BuildLevelTable();
-    private static readonly string[] KeycapKbm = { "LMB", "RMB", "SPC", "Q", "R" };
     private static readonly string[] KeycapPad = { "RT", "LT", "RB", "LB", "Y" };
     private static readonly string[] DraftKeysKbm = { "KEY 1", "KEY 2", "KEY 3" };
     private static readonly string[] DraftKeysPad = { "D-PAD ←", "D-PAD ↑", "D-PAD →" };
@@ -394,6 +393,7 @@ public partial class Area1ArpgHud : CanvasLayer
         var arena = _host.SlotOf(_playerId).Item1;
         var world = arena.World;
 
+        DrawMouseTargets(c, arena, world, scale);
         DrawWorldFeedback(c, arena, world, scale);
         DrawWorldPopups(c, font, world, scale);
         DrawBottomLeft(c, font, view, scale, s);
@@ -429,7 +429,8 @@ public partial class Area1ArpgHud : CanvasLayer
         float badgeH = 15f * sc;
         float badgeY = view.Y - margin - badgeH;
         float slotY = badgeY - 3f * sc - slotSize;
-        float hotbarW = 5f * slotSize + 4f * slotGap;
+        int slots = SlotsShown;
+        float hotbarW = slots * slotSize + (slots - 1) * slotGap;
 
         float xpH = 10f * sc;
         float xpY = slotY - 6f * sc - xpH;
@@ -439,14 +440,17 @@ public partial class Area1ArpgHud : CanvasLayer
         float buffY = xpY - 6f * sc - buffSize;
         DrawStatusTray(c, new Vector2(hotbarX, buffY), buffSize, 5f * sc, s);
 
-        string[] keys = _useControllerGlyphs ? KeycapPad : KeycapKbm;
-        for (int i = 0; i < 5; i++)
+        string[] keys = _useControllerGlyphs ? KeycapPad : _slotKeys;
+        for (int i = 0; i < slots; i++)
         {
-            float sx = hotbarX + i * (slotSize + slotGap);
-            GetSlotCooldown(s, i, out float remainSec, out float totalSec);
-            DrawHotbarSlot(c, font, new Vector2(sx, slotY), slotSize, i, remainSec, totalSec, sc);
+            Rect2 slot = SlotRect(view, i);
+            float sx = slot.Position.X;
+            int icon = SkillShown(i);
+            float remainSec = 0f, totalSec = 0f;
+            if (icon <= 4) GetSlotCooldown(s, icon < 0 ? 0 : icon, out remainSec, out totalSec);
+            DrawHotbarSlot(c, font, slot.Position, slotSize, icon, remainSec, totalSec, sc);
 
-            float badgeW = 30f * sc;
+            float badgeW = 38f * sc;
             float bx = sx + (slotSize - badgeW) * 0.5f;
             Rect2 br = new(bx, badgeY, badgeW, badgeH);
             c.DrawRect(br, ColMetalDark, true);
@@ -454,6 +458,7 @@ public partial class Area1ArpgHud : CanvasLayer
             int keyFont = Math.Max(9, Mathf.RoundToInt(10f * sc));
             c.DrawString(font, new Vector2(br.Position.X, br.Position.Y + badgeH - 3f * sc), keys[i], HorizontalAlignment.Center, (int)badgeW, keyFont, ColTextSilver);
         }
+        if (!_useControllerGlyphs) DrawSlotTip(c, font, view, sc);
     }
 
     private static void GetSlotCooldown(Singularity s, int slotIdx, out float remainSec, out float totalSec)
@@ -606,6 +611,14 @@ public partial class Area1ArpgHud : CanvasLayer
         float r = size * 0.34f;
         switch (index)
         {
+            case IconMoveAttack:
+            case IconMove:
+                DrawWalkIcon(c, ctr, r, sc, index == IconMoveAttack);
+                break;
+            case IconEmpty:
+                c.DrawLine(ctr + new Vector2(-r * 0.3f, 0f), ctr + new Vector2(r * 0.3f, 0f), ColMetalBevelHi, 2f * sc, true);
+                c.DrawLine(ctr + new Vector2(0f, -r * 0.3f), ctr + new Vector2(0f, r * 0.3f), ColMetalBevelHi, 2f * sc, true);
+                break;
             case 0: // Lash
                 c.DrawLine(ctr + new Vector2(-r, r), ctr + new Vector2(r, -r), new Color(0.22f, 0.86f, 1.0f, 0.92f), 3.4f * sc, true);
                 c.DrawCircle(ctr + new Vector2(r * 0.7f, -r * 0.7f), 3.2f * sc, Colors.White);

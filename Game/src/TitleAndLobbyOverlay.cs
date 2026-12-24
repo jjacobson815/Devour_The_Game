@@ -210,8 +210,8 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         _summaryNextStepLabel.Text = (playerWon && s.Alive)
             ? "Next Step: Select Play Again (Lobby) to try another Archetype or World Seed."
             : (host.IsCampaign && s.TierIndex >= 2
-                ? "Tip: Feed on Krill & Vent Pyrite until 45% mass, use RMB Rail Hurl & R Quasar Lance on the boss, and Blink (Space) out of pulls."
-                : "Tip: Strip gold armor with LMB Lash or RMB Rail Hurl before closing in, and collect glowing debris orbs after a Shed Hit.");
+                ? "Tip: Feed on Krill & Vent Pyrite until 45% mass, use Rail Hurl & Quasar Lance on the boss, and Blink out of pulls."
+                : "Tip: Strip gold armor with Lash or Rail Hurl before closing in, and collect glowing debris orbs after a Shed Hit.");
 
         _summaryPlayAgainBtn.GrabFocus();
     }
@@ -683,7 +683,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
                 : "Classic 5-Tier Rival Arena: Outgrow AI singularities from Cellular scale to The Great Attractor.");
 
         _lobbyControlsStrip.Text = campaign
-            ? "Controls: WASD / Left Stick Move  \u2022  LMB / RT Lash  \u2022  RMB / LT Rail Hurl  \u2022  Space / RB Blink  \u2022  Q / LB Implosion  \u2022  R / Y Quasar  \u2022  ESC / Start Pause"
+            ? "Left Click: move and attack  \u2022  WASD / Left Stick: move  \u2022  E / RT Lash  \u2022  RMB / LT Rail Hurl  \u2022  Space / RB Blink  \u2022  Q / LB Implosion  \u2022  R / Y Quasar  \u2022  ESC: menu, change keys"
             : "Controls: Click LMB Move  \u2022  Q Blink  \u2022  W Implosion  \u2022  E Rail Hurl  \u2022  R Quasar  \u2022  1/2/3 Draft  \u2022  ESC / Start Pause";
     }
 

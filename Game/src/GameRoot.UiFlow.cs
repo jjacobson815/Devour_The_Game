@@ -51,6 +51,7 @@ public partial class GameRoot
     /// </summary>
     public bool IsRunPausedOrBlockedByUi =>
         _runPaused
+        || IsPickingSkill
         || (_codex != null && _codex.Visible)
         || (IsCampaignRun && _host != null && _host.Outcome == MatchOutcome.VictoryAreaCleared && _area1Hud != null && _area1Hud.IsVictoryOverlayVisible);
 
@@ -69,6 +70,7 @@ public partial class GameRoot
         _runPaused = false;
         _returnToPauseAfterCodex = false;
         _pauseOverlay?.HidePause();
+        _skillPicker?.Close();
         _guideOverlay?.StopGuide();
     }
 
@@ -102,18 +104,26 @@ public partial class GameRoot
         if (e is InputEventJoypadButton || (e is InputEventJoypadMotion jm && Mathf.Abs(jm.AxisValue) > 0.25f))
         {
             _guideOverlay?.SetControllerMode(true);
-            _pauseOverlay?.SetControllerMode(true);
         }
         else if (e is InputEventKey || e is InputEventMouseButton)
         {
             _guideOverlay?.SetControllerMode(false);
-            _pauseOverlay?.SetControllerMode(false);
         }
 
         // Never open pause during automated smoke, capture suites, crossing cutscene, or Tutorial Demo (Esc exits demo).
         if (_smoke || _suppressGuideForCli || IsTutorialDemoMode || IsCrossing) return false;
         if (_codex != null && _codex.Visible) return true;
         if (_area1Hud != null && _area1Hud.IsVictoryOverlayVisible) return true;
+
+        if (IsPickingSkill)
+        {
+            if (e.IsActionPressed("ui_cancel") || e is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.B })
+            {
+                GetViewport().SetInputAsHandled();
+                _skillPicker!.Close();
+            }
+            return true;
+        }
 
         bool togglePause =
             e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }
@@ -122,7 +132,7 @@ public partial class GameRoot
         if (togglePause)
         {
             GetViewport().SetInputAsHandled();
-            if (_runPaused) ResumeFromPause();
+            if (_runPaused) GoBackInPauseMenu();
             else OpenPauseScreen();
             return true;
         }
@@ -132,7 +142,7 @@ public partial class GameRoot
             if (e is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.B } || e.IsActionPressed("ui_cancel"))
             {
                 GetViewport().SetInputAsHandled();
-                ResumeFromPause();
+                GoBackInPauseMenu();
                 return true;
             }
             // Block unhandled gameplay keys while paused (GUI controls already handled clicks and ui_* navigation).
@@ -160,27 +170,13 @@ public partial class GameRoot
     {
         if (_uiFlowInitialized) return;
         _uiFlowInitialized = true;
-        _suppressGuideForCli = DetectCliCaptureOrSmokeArgs();
+        _suppressGuideForCli = DetectCliCaptureOrSmokeArgs() && !CapturingControls;
 
         _pauseOverlay = new PauseOverlay { Name = "PauseOverlay" };
         AddChild(_pauseOverlay);
-        if (_audio != null)
-        {
-            _pauseOverlay.SetAudioState(_audio.MasterVolume, _audio.IsMuted);
-        }
-
-        _pauseOverlay.MasterVolumeChanged += vol =>
-        {
-            if (_audio == null) return;
-            _audio.SetMasterVolume(vol);
-            _audio.PlayVolumePreview();
-        };
-        _pauseOverlay.MasterMuteChanged += muted =>
-        {
-            if (_audio == null) return;
-            _audio.SetMuted(muted);
-            if (!muted) _audio.PlayVolumePreview();
-        };
+        BuildControlOverlays();
+        _pauseOverlay.OptionsRequested += OpenOptions;
+        _pauseOverlay.ExitGameRequested += () => GetTree().Quit(0);
         _pauseOverlay.ButtonHovered += () => _audio?.PlayUiHover();
         _pauseOverlay.ResumeRequested += ResumeFromPause;
         _pauseOverlay.RestartRunRequested += () =>
@@ -225,7 +221,7 @@ public partial class GameRoot
             };
         }
 
-        _guideOverlay = new FirstMinuteGuideOverlay { Name = "FirstMinuteGuideOverlay" };
+        _guideOverlay = new FirstMinuteGuideOverlay(Settings.Controls) { Name = "FirstMinuteGuideOverlay" };
         AddChild(_guideOverlay);
         _guideOverlay.StepCompleted += () => _audio?.PlayGuideStepComplete();
         _guideOverlay.GuideSkipped += () => _audio?.PlayUiCancel();
@@ -239,12 +235,8 @@ public partial class GameRoot
         _skillLatch = 0;
         _draftPressed = 0;
         _hasMoveTarget = false;
-        bool ctrl = _area1Hud != null && _area1Hud.IsControllerMode;
-        if (_audio != null)
-        {
-            _pauseOverlay.SetAudioState(_audio.MasterVolume, _audio.IsMuted);
-        }
-        _pauseOverlay.ShowPause(_host, PlayerId, IsCampaignRun, ctrl);
+        ReleaseMouseControls();
+        _pauseOverlay.ShowPause(_host, PlayerId, IsCampaignRun);
         _audio?.PlayPauseToggle(paused: true);
         _audio?.SetSimState(
             _host.Singularities.Count > PlayerId ? _host.Singularities[PlayerId].TierIndex : 1,
