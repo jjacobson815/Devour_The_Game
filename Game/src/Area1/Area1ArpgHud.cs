@@ -35,8 +35,8 @@ public partial class Area1ArpgHud : CanvasLayer
     private static readonly string[] LevelStrings = BuildLevelTable();
     private static readonly string[] KeycapKbm = { "LMB", "RMB", "SPC", "Q", "R" };
     private static readonly string[] KeycapPad = { "RT", "LT", "RB", "LB", "Y" };
-    private static readonly string[] DraftKeysKbm = { "[1]", "[2]", "[3]" };
-    private static readonly string[] DraftKeysPad = { "[D-L]", "[D-U]", "[D-R]" };
+    private static readonly string[] DraftKeysKbm = { "KEY 1", "KEY 2", "KEY 3" };
+    private static readonly string[] DraftKeysPad = { "D-PAD ←", "D-PAD ↑", "D-PAD →" };
     private static readonly string[] AnchorObjectives =
     {
         "RUPTURE BIO-ANCHORS: 0/3",
@@ -49,7 +49,7 @@ public partial class Area1ArpgHud : CanvasLayer
     private const string ObjectiveCleared = "AREA 1 CLEARED \u2014 CELLULAR RIFT BREACHED";
     private static readonly string[] MutationTitles = BuildMutationTitles();
     private static readonly string[] MutationTags = BuildMutationTags();
-    private static readonly string[] MutationDescs = BuildMutationDescs();
+    private static readonly string[][] MutationEffects = BuildMutationEffects();
     private static readonly string[] CoreShortNames = { "BIN", "PLS", "NTR", "TCH", "VOD", "HAD", "AEG" };
 
     // Pre-allocated color palette
@@ -395,7 +395,8 @@ public partial class Area1ArpgHud : CanvasLayer
         DrawWorldPopups(c, font, world, scale);
         DrawBottomLeft(c, font, view, scale, s);
         DrawTopCenter(c, font, view, scale, arena, world);
-        DrawTopLeftCoresAndDraft(c, font, scale, s);
+        DrawTopLeftCores(c, font, scale, s);
+        DrawDraftCards(c, font, view, scale, s);
         DrawTopRightMinimap(c, view, scale, arena, world);
     }
 
@@ -781,61 +782,164 @@ public partial class Area1ArpgHud : CanvasLayer
     }
 
     // =========================================================================
-    // 3. TOP-LEFT: Socketed Exotic Cores + Non-Pausing 1/2/3 Draft Toast
+    // 3. TOP-LEFT: Socketed Exotic Cores / LOWER-CENTER: live mutation choices
     // =========================================================================
-    private void DrawTopLeftCoresAndDraft(Control c, Font font, float sc, Singularity s)
+    private void DrawTopLeftCores(Control c, Font font, float sc, Singularity s)
     {
         float margin = 16f * sc;
         float slotSz = 40f * sc;
         float gap = 8f * sc;
-
         for (int i = 0; i < Defs.CoreSockets; i++)
         {
+            int coreId = s.CoreSockets[i];
+            if (coreId < 0 || coreId >= Defs.Cores.Length) continue; // Empty sockets are not unexplained dark boxes.
             Rect2 r = new(margin + i * (slotSz + gap), margin, slotSz, slotSz);
             c.DrawRect(r, ColMetalDark, true);
-            int coreId = s.CoreSockets[i];
-            if (coreId >= 0 && coreId < Defs.Cores.Length)
-            {
-                c.DrawRect(new Rect2(r.Position.X + 3f, r.Position.Y + 3f, slotSz - 6f, slotSz - 6f), new Color(0.10f, 0.24f, 0.38f, 0.95f), true);
-                c.DrawCircle(r.GetCenter(), slotSz * 0.24f, ColTextCyan);
-                int fs = Math.Max(9, Mathf.RoundToInt(10f * sc));
-                c.DrawString(font, new Vector2(r.Position.X, r.Position.Y + slotSz - 6f * sc), CoreShortNames[coreId], HorizontalAlignment.Center, (int)slotSz, fs, ColTextGold);
-                DrawBevel(c, r, ColTextCyan, ColMetalBevelLo);
-            }
-            else
-            {
-                c.DrawRect(new Rect2(r.Position.X + 3f, r.Position.Y + 3f, slotSz - 6f, slotSz - 6f), ColRecessBg, true);
-                DrawBevel(c, r, ColMetalBevelHi, ColMetalBevelLo);
-            }
+            c.DrawRect(new Rect2(r.Position.X + 3f, r.Position.Y + 3f, slotSz - 6f, slotSz - 6f), new Color(0.10f, 0.24f, 0.38f, 0.95f), true);
+            c.DrawCircle(r.GetCenter(), slotSz * 0.24f, ColTextCyan);
+            int fs = Math.Max(9, Mathf.RoundToInt(10f * sc));
+            c.DrawString(font, new Vector2(r.Position.X, r.Position.Y + slotSz - 6f * sc), CoreShortNames[coreId], HorizontalAlignment.Center, (int)slotSz, fs, ColTextGold);
+            DrawBevel(c, r, ColTextCyan, ColMetalBevelLo);
         }
+    }
 
+    private static float DraftScale(Vector2 view) => Mathf.Clamp(view.X / 1280f, 1f, 1.5f);
+
+    private static Rect2 DraftCardRect(Vector2 view, float hudScale, int index)
+    {
+        float ui = DraftScale(view);
+        float gap = 12f * ui;
+        float width = MathF.Min(282f * ui, (view.X - 48f * ui - gap * 2f) / 3f);
+        float height = 142f * ui;
+        // Above the hotbar, below the camera-focused singularity. A separate
+        // draft scale keeps the cards legible at the Deck/720p size.
+        float bottom = view.Y - MathF.Max(90f, 145f * hudScale);
+        float left = (view.X - 3f * width - 2f * gap) * .5f;
+        return new Rect2(left + index * (width + gap), bottom - height, width, height);
+    }
+
+    private static Color DraftCategoryColor(MutationTag tag) => tag switch
+    {
+        MutationTag.Gravity => new Color(.46f, .75f, 1f),
+        MutationTag.Spin => new Color(1f, .77f, .31f),
+        MutationTag.Mobility => new Color(.42f, .96f, .95f),
+        MutationTag.Economy => new Color(.43f, .96f, .60f),
+        _ => new Color(1f, .49f, .63f),
+    };
+
+    private static void DrawDraftCategoryIcon(Control c, Vector2 center, float ui, MutationTag tag, Color tint)
+    {
+        float r = 10f * ui, lw = 2f * ui;
+        switch (tag)
+        {
+            case MutationTag.Gravity:
+                c.DrawArc(center, r, 0f, MathF.Tau, 24, tint, lw, true);
+                c.DrawCircle(center, 3.6f * ui, tint);
+                c.DrawLine(center + new Vector2(-r, 0f), center + new Vector2(-4f * ui, 0f), tint, lw, true);
+                c.DrawLine(center + new Vector2(r, 0f), center + new Vector2(4f * ui, 0f), tint, lw, true);
+                break;
+            case MutationTag.Spin:
+                c.DrawArc(center, r, .3f, MathF.Tau - .5f, 24, tint, lw, true);
+                c.DrawLine(center + new Vector2(r, -4f * ui), center + new Vector2(r + 4f * ui, 3f * ui), tint, lw, true);
+                c.DrawLine(center + new Vector2(r, -4f * ui), center + new Vector2(3f * ui, -5f * ui), tint, lw, true);
+                c.DrawCircle(center, 3f * ui, tint);
+                break;
+            case MutationTag.Mobility:
+                for (int i = 0; i < 2; i++)
+                {
+                    float x = (i * 8f - 7f) * ui;
+                    c.DrawLine(center + new Vector2(x, -8f * ui), center + new Vector2(x + 7f * ui, 0f), tint, lw, true);
+                    c.DrawLine(center + new Vector2(x + 7f * ui, 0f), center + new Vector2(x, 8f * ui), tint, lw, true);
+                }
+                break;
+            case MutationTag.Economy:
+                c.DrawArc(center - new Vector2(0f, 4f * ui), 7f * ui, 0f, MathF.Tau, 20, tint, lw, true);
+                c.DrawArc(center + new Vector2(0f, 4f * ui), 7f * ui, 0f, MathF.Tau, 20, tint, lw, true);
+                break;
+            default:
+                Vector2 a = center + new Vector2(-9f * ui, -8f * ui), b = center + new Vector2(9f * ui, -8f * ui);
+                Vector2 l = center + new Vector2(-7f * ui, 5f * ui), rr = center + new Vector2(7f * ui, 5f * ui);
+                Vector2 tip = center + new Vector2(0f, 11f * ui);
+                c.DrawLine(a, b, tint, lw, true); c.DrawLine(a, l, tint, lw, true);
+                c.DrawLine(b, rr, tint, lw, true); c.DrawLine(l, tip, tint, lw, true); c.DrawLine(rr, tip, tint, lw, true);
+                break;
+        }
+    }
+
+    private void DrawDraftCards(Control c, Font font, Vector2 view, float sc, Singularity s)
+    {
         if (!s.DraftOpen) return;
-
-        float draftY = margin + slotSz + 14f * sc;
-        float cardW = 268f * sc;
-        float cardH = 62f * sc;
-        float cardGap = 6f * sc;
-        int hdrFs = Math.Max(10, Mathf.RoundToInt(11f * sc));
-        c.DrawStringOutline(font, new Vector2(margin, draftY + 12f * sc), "MUTATION DRAFT (LIVE)", HorizontalAlignment.Left, (int)cardW, hdrFs, 3, ColTextOutline);
-        c.DrawString(font, new Vector2(margin, draftY + 12f * sc), "MUTATION DRAFT (LIVE)", HorizontalAlignment.Left, (int)cardW, hdrFs, ColTextGold);
-
-        string[] draftKeys = _useControllerGlyphs ? DraftKeysPad : DraftKeysKbm;
-        float startY = draftY + 18f * sc;
-        int titleFs = Math.Max(11, Mathf.RoundToInt(12f * sc));
-        int descFs = Math.Max(9, Mathf.RoundToInt(10f * sc));
-
+        float ui = DraftScale(view);
+        int text = Math.Max(18, Mathf.RoundToInt(18f * ui));
+        int title = Math.Max(20, Mathf.RoundToInt(20f * ui));
+        Rect2 first = DraftCardRect(view, sc, 0);
+        float fullWidth = DraftCardRect(view, sc, 2).End.X - first.Position.X;
+        c.DrawStringOutline(font, new Vector2(first.Position.X, first.Position.Y - 10f * ui),
+            "CHOOSE A MUTATION • LIVE", HorizontalAlignment.Center, (int)fullWidth, text, 4, ColTextOutline);
+        c.DrawString(font, new Vector2(first.Position.X, first.Position.Y - 10f * ui),
+            "CHOOSE A MUTATION • LIVE", HorizontalAlignment.Center, (int)fullWidth, text, ColTextGold);
+        string[] keys = _useControllerGlyphs ? DraftKeysPad : DraftKeysKbm;
         for (int i = 0; i < 3; i++)
         {
-            int mutId = Math.Clamp(s.DraftChoices[i], 0, Defs.Mutations.Length - 1);
-            Rect2 card = new(margin, startY + i * (cardH + cardGap), cardW, cardH);
-            c.DrawRect(card, new Color(0.04f, 0.07f, 0.14f, 0.92f), true);
-            DrawBevel(c, card, ColTextCyan, ColMetalBevelLo);
-
-            c.DrawString(font, new Vector2(card.Position.X + 8f * sc, card.Position.Y + 18f * sc), draftKeys[i], HorizontalAlignment.Left, 54, titleFs, ColTextGold);
-            c.DrawString(font, new Vector2(card.Position.X + 56f * sc, card.Position.Y + 18f * sc), MutationTitles[mutId], HorizontalAlignment.Left, (int)(cardW - 64f * sc), titleFs, ColTextSilver);
-            c.DrawString(font, new Vector2(card.Position.X + 8f * sc, card.Position.Y + 36f * sc), MutationTags[mutId], HorizontalAlignment.Left, 80, descFs, ColTextCyan);
-            c.DrawString(font, new Vector2(card.Position.X + 8f * sc, card.Position.Y + 52f * sc), MutationDescs[mutId], HorizontalAlignment.Left, (int)(cardW - 16f * sc), descFs, ColTextSilver);
+            int id = Math.Clamp(s.DraftChoices[i], 0, Defs.Mutations.Length - 1);
+            var tag = Defs.Mutations[id].Tag;
+            Color accent = DraftCategoryColor(tag);
+            Rect2 card = DraftCardRect(view, sc, i);
+            c.DrawRect(new Rect2(card.Position + new Vector2(3f * ui, 4f * ui), card.Size), ColMetalShadow, true);
+            c.DrawRect(card, new Color(.035f, .052f, .09f, .97f), true);
+            c.DrawRect(new Rect2(card.Position, new Vector2(card.Size.X, 4f * ui)), accent);
+            DrawBevel(c, card, accent, ColMetalBevelLo);
+            DrawDraftCategoryIcon(c, card.Position + new Vector2(20f * ui, 22f * ui), ui, tag, accent);
+            c.DrawString(font, card.Position + new Vector2(36f * ui, 28f * ui), MutationTags[id],
+                HorizontalAlignment.Left, (int)(card.Size.X - 145f * ui), text, accent);
+            Rect2 key = new(card.End.X - 106f * ui, card.Position.Y + 9f * ui, 96f * ui, 25f * ui);
+            c.DrawRect(key, ColMetalMid, true); c.DrawRect(key, accent, false, 1f);
+            c.DrawString(font, key.Position + new Vector2(0f, 19f * ui), keys[i],
+                HorizontalAlignment.Center, (int)key.Size.X, text, ColTextSilver);
+            c.DrawString(font, card.Position + new Vector2(12f * ui, 53f * ui), MutationTitles[id],
+                HorizontalAlignment.Left, (int)(card.Size.X - 24f * ui), title, ColTextSilver);
+            c.DrawLine(card.Position + new Vector2(12f * ui, 61f * ui), new Vector2(card.End.X - 12f * ui, card.Position.Y + 61f * ui), ColMetalMid, ui);
+            string[] effects = MutationEffects[id];
+            for (int row = 0; row < effects.Length; row++)
+            {
+                float y = (82f + row * 22f) * ui;
+                c.DrawCircle(card.Position + new Vector2(15f * ui, y - 6f * ui), 2.5f * ui, accent);
+                c.DrawString(font, card.Position + new Vector2(24f * ui, y), effects[row],
+                    HorizontalAlignment.Left, (int)(card.Size.X - 36f * ui), text, ColTextSilver);
+            }
         }
+    }
+
+    // The explicit capture-only audit checks the actual layout constants and
+    // fonts for all choices at both requested sizes, not just the sampled draft.
+    public void AuditDraftCards(Vector2 view)
+    {
+        float ui = DraftScale(view);
+        float sc = Mathf.Clamp(Mathf.Min(view.X / 1920f, view.Y / 1080f), .68f, 1.15f);
+        Font font = ThemeDB.FallbackFont;
+        int text = Math.Max(18, Mathf.RoundToInt(18f * ui)), title = Math.Max(20, Mathf.RoundToInt(20f * ui));
+        Rect2 card = DraftCardRect(view, sc, 0);
+        Rect2 last = DraftCardRect(view, sc, 2);
+        if (card.Position.X < 0f || last.End.X > view.X || card.Position.Y < view.Y * .62f || card.End.Y > view.Y - 90f)
+            throw new InvalidOperationException("D36 draft bounds overlap central or bottom HUD.");
+        for (int id = 0; id < MutationTitles.Length; id++)
+        {
+            if (font.GetStringSize(MutationTitles[id], HorizontalAlignment.Left, -1, title).X > card.Size.X - 24f * ui)
+                throw new InvalidOperationException("D36 title overflow: " + MutationTitles[id]);
+            if (font.GetStringSize(MutationTags[id], HorizontalAlignment.Left, -1, text).X > card.Size.X - 145f * ui)
+                throw new InvalidOperationException("D36 category overflow: " + MutationTags[id]);
+            foreach (string effect in MutationEffects[id])
+                if (font.GetStringSize(effect, HorizontalAlignment.Left, -1, text).X > card.Size.X - 36f * ui)
+                    throw new InvalidOperationException("D36 effect overflow: " + effect);
+            if (MutationEffects[id].Length > 3) throw new InvalidOperationException("D36 too many effect lines.");
+        }
+        foreach (string key in DraftKeysKbm)
+            if (font.GetStringSize(key, HorizontalAlignment.Left, -1, text).X > 96f * ui)
+                throw new InvalidOperationException("D36 keyboard label overflow.");
+        foreach (string key in DraftKeysPad)
+            if (font.GetStringSize(key, HorizontalAlignment.Left, -1, text).X > 96f * ui)
+                throw new InvalidOperationException("D36 controller label overflow.");
+        GD.Print($"D36 AUDIT PASS view={view} cards={card}...{last} text={text}px title={title}px mutations={MutationTitles.Length} keys=KEY 1/2/3,D-PAD LEFT/UP/RIGHT");
     }
 
     // =========================================================================
@@ -1167,10 +1271,10 @@ public partial class Area1ArpgHud : CanvasLayer
         return t;
     }
 
-    private static string[] BuildMutationDescs()
+    private static string[][] BuildMutationEffects()
     {
-        var t = new string[Defs.Mutations.Length];
-        for (int i = 0; i < t.Length; i++) t[i] = HudOverlay.Describe(Defs.Mutations[i].Mods).Replace('\n', ' ');
+        var t = new string[Defs.Mutations.Length][];
+        for (int i = 0; i < t.Length; i++) t[i] = HudOverlay.Describe(Defs.Mutations[i].Mods).Split(", ", StringSplitOptions.RemoveEmptyEntries);
         return t;
     }
 }

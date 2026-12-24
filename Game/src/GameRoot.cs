@@ -1635,7 +1635,9 @@ public partial class GameRoot : Node3D
 
         if (deckMode)
         {
-            _area1Hud.SetControllerMode(true);
+            // Capture-only keyboard variant; normal input remains unchanged.
+            bool deckKeyboard = System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--capture-area1-deck-kbm") >= 0;
+            _area1Hud.SetControllerMode(!deckKeyboard);
             BreakAllBioAnchorsAndOpenSanctum(arena);
             player.Log10Mass = ScaleTiers.FloorLog10Mass(1) + 0.72 * ScaleTiers.DecadesPerTier;
             player.SocketCore(0);
@@ -1648,7 +1650,24 @@ public partial class GameRoot : Node3D
             await WaitPhysicsTicksAsync(4);
             await WaitFramesAsync(6);
             CheckArea1CaptureProjection(-1);
-            await CaptureViewportPngAsync(Path.Combine(outDir, deck1080p ? "area1_deck_draft_1080p.png" : "area1_deck_draft_1280x800.png"));
+            if (System.Array.IndexOf(OS.GetCmdlineUserArgs(), "--area1-draft-audit") >= 0)
+            {
+                try
+                {
+                    _area1Hud.AuditDraftCards(new Vector2(1280f, 720f));
+                    _area1Hud.AuditDraftCards(new Vector2(1280f, 800f));
+                    _area1Hud.AuditDraftCards(new Vector2(1920f, 1080f));
+                    AuditDraftInputBindings(!deckKeyboard);
+                }
+                catch (System.Exception ex)
+                {
+                    GD.PushError("D36 AUDIT FAILED: " + ex);
+                    GetTree().Quit(1);
+                    return;
+                }
+            }
+            string captureName = deck1080p ? "area1_deck_draft_1080p" : "area1_deck_draft_1280x800";
+            await CaptureViewportPngAsync(Path.Combine(outDir, captureName + (deckKeyboard ? "_kbm" : "") + ".png"));
             GetTree().Quit(0);
             return;
         }
@@ -1719,6 +1738,35 @@ public partial class GameRoot : Node3D
         }
 
         GetTree().Quit(0);
+    }
+
+    // CLI capture-only: feed the actual campaign input handler one keyboard
+    // and one gamepad event per choice, inspect its latch, then restore it.
+    private void AuditDraftInputBindings(bool controllerMode)
+    {
+        ushort saved = _draftPressed;
+        try
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                ushort expected = i == 0 ? InputCmd.BtnDraft1 : i == 1 ? InputCmd.BtnDraft2 : InputCmd.BtnDraft3;
+                _draftPressed = 0;
+                var key = new InputEventKey { PhysicalKeycode = (Key)(49 + i), Pressed = true };
+                HandleRunInput(key);
+                bool keyboardOk = _draftPressed == expected && !_area1Hud.IsControllerMode;
+                _draftPressed = 0;
+                var pad = new InputEventJoypadButton { ButtonIndex = (JoyButton)(i == 0 ? 13 : i == 1 ? 11 : 14), Pressed = true };
+                HandleRunInput(pad);
+                bool padOk = _draftPressed == expected && _area1Hud.IsControllerMode;
+                if (!keyboardOk || !padOk) throw new System.InvalidOperationException($"D36 draft input {i + 1} mismatch");
+                GD.Print($"D36 INPUT PASS choice={i + 1} keyboard={keyboardOk} controller={padOk} latch={expected}");
+            }
+        }
+        finally
+        {
+            _draftPressed = saved;
+            _area1Hud.SetControllerMode(controllerMode);
+        }
     }
 
     // CLI-only validation of the same mouse ray intersection used in BuildCampaignInput.
