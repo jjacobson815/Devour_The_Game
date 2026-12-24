@@ -166,6 +166,9 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
 
         var s = host.Singularities[playerId];
         bool playerWon = host.HasWon(playerId);
+        var winner = host.WinnerId >= 0 && host.WinnerId < host.Singularities.Count
+            ? host.Singularities[host.WinnerId] : null;
+        string winnerLabel = winner?.IsRival == true ? $"AI Rival P{host.WinnerId}" : $"Player P{host.WinnerId}";
 
         string outcomeHeader = host.Outcome switch
         {
@@ -174,7 +177,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
                 : "AREA 1 CLEARED \u2014 CELLULAR RIFT BREACHED",
             MatchOutcome.VictoryGreatAttractor => playerWon
                 ? "COSMIC CONVERGENCE \u2014 GREAT ATTRACTOR DEVOURED"
-                : $"DEFEAT \u2014 AI RIVAL P{host.WinnerId} CLAIMED THE GREAT ATTRACTOR",
+                : $"DEFEAT \u2014 {winnerLabel.ToUpperInvariant()} CLAIMED THE GREAT ATTRACTOR",
             MatchOutcome.VictoryByConsumption => playerWon
                 ? "HORIZON SUPREMACY \u2014 ALL RIVALS DEVOURED"
                 : $"SINGULARITY DEVOURED \u2014 WINNER: P{host.WinnerId}",
@@ -213,13 +216,17 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
             ? "Your event horizon endured and dominated the biosphere."
             : (!string.IsNullOrEmpty(causeOfDeath)
                 ? $"Cause of Collapse: {causeOfDeath}"
-                : defaultLossLine);
+                : host.Outcome == MatchOutcome.VictoryGreatAttractor
+                    ? "Another singularity claimed the Great Attractor."
+                    : host.Outcome == MatchOutcome.VictoryByConsumption
+                        ? "Another singularity won by consumption."
+                        : defaultLossLine);
 
         var sb = new StringBuilder(256);
         if (host.WinnerId >= 0 && host.WinnerId != playerId && host.WinnerId < host.Singularities.Count)
         {
             var w = host.Singularities[host.WinnerId];
-            sb.Append($"Winner: AI Rival P{w.Id} ({Defs.Archetypes[(int)w.Archetype].Name}) \u2014 Tier {w.TierIndex}\n");
+            sb.Append($"Winner: {winnerLabel} ({Defs.Archetypes[(int)w.Archetype].Name}) \u2014 Tier {w.TierIndex}\n");
         }
         sb.Append($"Reached: {areaLabel}   |   Run Time: {mins:00}:{remSec:00.0}\n");
         sb.Append($"Archetype: {Defs.Archetypes[(int)s.Archetype].Name}   |   Level: {s.Level}\n");

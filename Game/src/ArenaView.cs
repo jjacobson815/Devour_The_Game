@@ -650,10 +650,12 @@ void fragment() {
         }
     }
 
+    public bool PresentationFrozen { get; set; }
+
     public void Refresh(int focusTier, float alpha, float dt = -1f)
     {
         float clampedAlpha = Mathf.Clamp(alpha, 0f, 1f);
-        float frameDt = dt >= 0f ? Mathf.Min(dt, 0.05f) : Mathf.Clamp((float)GetProcessDeltaTime(), 0f, 0.05f);
+        float frameDt = PresentationFrozen ? 0f : dt >= 0f ? Mathf.Min(dt, 0.05f) : Mathf.Clamp((float)GetProcessDeltaTime(), 0f, 0.05f);
         if (_view != AreaView.Classic)
         {
             // Title-screen demos and debug tools change area without a crossing.
@@ -955,7 +957,7 @@ void fragment() {
 
         _stadiumRenderer?.Sync(world, arena.Stage, vortexWorldPos, dt);
         if (!_leaving) _area1Pool?.SyncFromWorld(world, alpha, dt);
-        _abyss?.Sync(alpha, FocusPos, _host.Singularities.Count > 0 ? _host.Singularities[0].Stats.PullThreshold : 0f, FocusHorizon);
+        _abyss?.Sync(alpha, FocusPos, _host.Singularities.Count > 0 ? _host.Singularities[0].Stats.PullThreshold : 0f, FocusHorizon, dt);
         if (_abyss != null) SyncAbyssPullLines(world);
     }
 
@@ -1121,7 +1123,7 @@ void fragment() {
 
     public override void _Process(double delta)
     {
-        if (_host == null) return;
+        if (_host == null || PresentationFrozen) return;
         if (_view != AreaView.Classic)
         {
             if (_submergedLensLayer != null && GodotObject.IsInstanceValid(_submergedLensLayer))
