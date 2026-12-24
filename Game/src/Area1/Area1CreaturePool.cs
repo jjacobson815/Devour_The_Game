@@ -90,6 +90,7 @@ void fragment() {
     {
         public Node3D Root;
         public ShaderMaterial Mat;
+        public ShaderMaterial OrganMat;
         public MiteLeg[] Legs;
         public Node3D[] Tendrils;
     }
@@ -98,7 +99,9 @@ void fragment() {
     {
         public Node3D Root;
         public ShaderMaterial Mat;
+        public ShaderMaterial OrganMat;
         public MiteLeg[] Legs;
+        public Node3D[] Tendrils;
     }
 
     private Node3D? _root;
@@ -131,6 +134,10 @@ void fragment() {
     private SphereMesh _unitSphere = null!;
     private CapsuleMesh _unitCapsule = null!;
     private CylinderMesh _unitSpike = null!;
+    private ArrayMesh _guardianShell = null!;
+    private ArrayMesh _daughterShell = null!;
+    private ArrayMesh _guardianUpperLeg = null!;
+    private ArrayMesh _guardianClaw = null!;
 
     public void Init(Node3D parent, int maxMites = 36, int maxSwimmers = 36, int maxShards = 64)
     {
@@ -155,6 +162,11 @@ void fragment() {
         for (int i = 0; i < MaxAnchors; i++)
             _anchors[i] = BuildAnchorRig(i);
 
+        // Both phases share the procedural meshes built once during pool setup.
+        _guardianShell = BuildGuardianShell(false);
+        _daughterShell = BuildGuardianShell(true);
+        _guardianUpperLeg = BuildGuardianUpperLeg();
+        _guardianClaw = BuildGuardianClaw();
         _boss = BuildBossRig();
         for (int i = 0; i < MaxDaughters; i++)
             _daughters[i] = BuildDaughterRig(i);
@@ -395,6 +407,7 @@ void fragment() {
         _boss.Root.Position = new Vector3(bp.X * SimToWorldScale, elevM + 1.45f, bp.Y * SimToWorldScale);
         _boss.Root.Rotation = new Vector3(0f, yaw, 0f);
         _boss.Mat.SetShaderParameter(ParamHitFlash, flash);
+        _boss.OrganMat.SetShaderParameter(ParamHitFlash, flash);
 
         for (int l = 0; l < _boss.Legs.Length; l++)
         {
@@ -417,6 +430,7 @@ void fragment() {
         rig.Root.Position = new Vector3(bp.X * SimToWorldScale, elevM + 0.95f, bp.Y * SimToWorldScale);
         rig.Root.Rotation = new Vector3(0f, yaw, 0f);
         rig.Mat.SetShaderParameter(ParamHitFlash, flash);
+        rig.OrganMat.SetShaderParameter(ParamHitFlash, flash);
 
         for (int l = 0; l < rig.Legs.Length; l++)
         {
@@ -425,6 +439,11 @@ void fragment() {
             float baseYaw = leg.Side * (0.52f - leg.Pair * 0.36f);
             leg.Hip.Rotation = new Vector3(0.22f + stride * 0.18f, baseYaw + stride * 0.22f, leg.Side * -0.44f);
             leg.Knee.Rotation = new Vector3(0f, 0f, leg.Side * 0.90f);
+        }
+        for (int t = 0; t < rig.Tendrils.Length; t++)
+        {
+            float sway = MathF.Sin(_elapsed * 3.1f + t * 1.3f);
+            rig.Tendrils[t].Rotation = new Vector3(0.2f * sway, 0.35f * sway, 0f);
         }
     }
 
@@ -627,63 +646,188 @@ void fragment() {
         return new AnchorRig { Root = root, Bulb = bulb, Mat = mat };
     }
 
+    // D34: organic chitin carved from a bounded unit-volume SDF. The
+    // silhouette is still inside the former sphere envelope. Dorsal cavities
+    // are real concave surfaces, not white spots pasted onto a smooth capsule.
+    private static readonly Vector3[] GuardianSockets =
+    {
+        new(-.20f, .40f, .10f), new(.20f, .40f, .10f),
+        new(-.21f, .39f, -.17f), new(.21f, .39f, -.17f),
+        new(0f, .42f, -.26f),
+    };
+
+    private static readonly Vector3[] DaughterSockets =
+    {
+        new(0f, .45f, .06f), new(-.25f, .36f, -.12f), new(.25f, .36f, -.12f),
+        new(0f, .35f, -.32f),
+    };
+
+    private static ArrayMesh BuildGuardianShell(bool daughter)
+    {
+        Vector3[] sockets = daughter ? DaughterSockets : GuardianSockets;
+        return OrganicCavernBuilder.BuildSurfaceNetsMesh(
+            new Vector3(-.53f, -.53f, -.53f), new Vector3(.53f, .53f, .53f),
+            nx: 33, ny: 31, nz: 39,
+            p =>
+            {
+                Vector3 dir = p.LengthSquared() > .000001f ? p.Normalized() : Vector3.Up;
+                float ridge = MathF.Sin(dir.X * 15f + dir.Z * 10f) * MathF.Cos(dir.Y * 13f - dir.Z * 5f);
+                float nodules = MathF.Sin(dir.Z * 24f + dir.Y * 12f) * MathF.Cos(dir.X * 22f + dir.Z * 5f);
+                float radius = Math.Clamp(.471f + .018f * ridge + .011f * nodules, .44f, .50f);
+                float sdf = p.Length() - radius;
+                for (int i = 0; i < sockets.Length; i++)
+                {
+                    float r = daughter ? (i == 0 ? .20f : .105f) : (i < 2 ? .165f : .105f);
+                    sdf = MathF.Max(sdf, r - p.DistanceTo(sockets[i]));
+                }
+                return sdf;
+            },
+            (p, n, c) => new Color(.65f, .45f + Math.Clamp(c, 0f, .55f), .6f, 1f),
+            smoothIterations: 1);
+    }
+
+    private static ArrayMesh BuildGuardianUpperLeg()
+    {
+        var acc = new OrganicCavernBuilder.OrganicMeshAccumulator();
+        // Three overlapping chitin segments along the same .72m capsule axis.
+        for (int i = 0; i < 3; i++)
+            OrganicCavernBuilder.AppendOrganicNodule(acc, new Vector3(0f, (i - 1) * .205f, 0f),
+                new Vector3(.105f - i * .012f, .14f, .092f - i * .01f), 10, 6, .35f, 0f, 711 + i);
+        return acc.BuildMesh();
+    }
+
+    private static ArrayMesh BuildGuardianClaw()
+    {
+        const int rings = 9, sides = 8;
+        var acc = new OrganicCavernBuilder.OrganicMeshAccumulator();
+        for (int r = 0; r <= rings; r++)
+        {
+            float t = r / (float)rings;
+            float radius = Mathf.Lerp(.078f, .004f, t);
+            float x = .047f * MathF.Sin(t * MathF.PI * .85f);
+            for (int side = 0; side <= sides; side++)
+            {
+                float a = side * MathF.Tau / sides;
+                var n = new Vector3(MathF.Cos(a), .12f, MathF.Sin(a)).Normalized();
+                acc.AddVertex(new Vector3(x + n.X * radius, -.175f + .35f * t, n.Z * radius * .72f),
+                    n, new Color(.65f, .5f, .4f, 1f), new Vector2(t, side / (float)sides));
+            }
+        }
+        int stride = sides + 1;
+        for (int r = 0; r < rings; r++)
+            for (int side = 0; side < sides; side++)
+            {
+                int i0 = r * stride + side, i1 = i0 + 1, i2 = i0 + stride, i3 = i2 + 1;
+                acc.AddTriangle(i0, i1, i2);
+                acc.AddTriangle(i1, i3, i2);
+            }
+        return acc.BuildMesh();
+    }
+
+    private ShaderMaterial GuardianShellMaterial(bool daughter)
+    {
+        var mat = new ShaderMaterial { Shader = _microbeShader };
+        mat.SetShaderParameter("u_color_primary", daughter ? new Color(.22f, .33f, .40f) : new Color(.16f, .36f, .39f));
+        mat.SetShaderParameter("u_color_secondary", new Color(.28f, .12f, .43f));
+        mat.SetShaderParameter("u_color_rim", new Color(.83f, .48f, .32f));
+        mat.SetShaderParameter("u_emission_strength", .48f);
+        mat.SetShaderParameter("u_rim_power", 1.75f);
+        mat.SetShaderParameter("u_rim_intensity", 2.1f);
+        mat.SetShaderParameter("u_cell_scale", 16f);
+        return mat;
+    }
+
+    private ShaderMaterial GuardianOrganMaterial()
+    {
+        var mat = new ShaderMaterial { Shader = _microbeShader };
+        mat.SetShaderParameter("u_color_primary", new Color(.10f, .76f, .70f));
+        mat.SetShaderParameter("u_color_secondary", new Color(.31f, .25f, .60f));
+        mat.SetShaderParameter("u_color_rim", new Color(.38f, .93f, .87f));
+        mat.SetShaderParameter("u_translucent", true);
+        mat.SetShaderParameter("u_emission_strength", 1.1f);
+        mat.SetShaderParameter("u_rim_intensity", 1.3f);
+        return mat;
+    }
+
+    private void AddGuardianBody(Node3D root, ShaderMaterial shellMat, ShaderMaterial organMat, bool daughter)
+    {
+        Vector3 size = daughter ? new Vector3(2.8f, 1.8f, 3.9f) : new Vector3(5.2f, 3.1f, 7.6f);
+        root.AddChild(new MeshInstance3D { Name = "RecessedChitinCarapace", Mesh = daughter ? _daughterShell : _guardianShell,
+            MaterialOverride = shellMat, Scale = size });
+        // The luminous nuclei sit below the lip of the carved dorsal bowls.
+        var sockets = daughter ? DaughterSockets : GuardianSockets;
+        int organCount = daughter ? 1 : 2;
+        for (int i = 0; i < organCount; i++)
+        {
+            Vector3 center = sockets[i] - new Vector3(0f, daughter ? .125f : .090f, 0f);
+            float radius = daughter ? .115f : .102f;
+            root.AddChild(new MeshInstance3D { Name = $"RecessedNucleus{i}", Mesh = _unitSphere,
+                MaterialOverride = organMat, Position = center * size,
+                Scale = new Vector3(2f * radius, (daughter ? 1.40f : 1.50f) * radius, 2f * radius) * size });
+        }
+        // Swept ridges/spines stay within the original approximate body bounds.
+        for (int pair = 0; pair < 3; pair++)
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float z = (.24f - pair * .23f) * size.Z;
+                root.AddChild(new MeshInstance3D { Name = $"ShellCrest{pair}_{side}", Mesh = _unitSpike,
+                    MaterialOverride = shellMat, Position = new Vector3(side * .36f * size.X, .24f * size.Y, z),
+                    Rotation = new Vector3(-.46f + pair * .18f, 0f, -side * .55f),
+                    Scale = Vector3.One * (daughter ? .75f : 1.4f) });
+            }
+    }
+
+    private static Node3D[] BuildGuardianFilaments(Node3D root, ShaderMaterial mat, bool daughter)
+    {
+        int count = daughter ? 4 : 6;
+        var tendrils = new Node3D[count];
+        for (int t = 0; t < count; t++)
+        {
+            float side = t - (count - 1) * .5f;
+            float length = daughter ? .60f : 2.25f - .13f * MathF.Abs(side);
+            var pivot = new Node3D { Name = $"TrailingFilament{t}",
+                Position = daughter ? new Vector3(side * .30f, .23f, -1.32f) : new Vector3(side * .65f, .25f, -3.5f) };
+            root.AddChild(pivot);
+            var acc = new OrganicCavernBuilder.OrganicMeshAccumulator();
+            OrganicCavernBuilder.AppendSweptTube(acc, new[]
+            {
+                Vector3.Zero,
+                new Vector3(side * .075f, length * .17f, -length * .34f),
+                new Vector3(-side * .055f, length * .32f, -length * .70f),
+                new Vector3(side * .100f, length * .19f, -length)
+            }, 12, 6, daughter ? .026f : .047f, daughter ? .022f : .040f, .25f, 0f, false, 804 + t);
+            pivot.AddChild(new MeshInstance3D { Mesh = acc.BuildMesh(), MaterialOverride = mat,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+            tendrils[t] = pivot;
+        }
+        return tendrils;
+    }
+
     private BossRig BuildBossRig()
     {
         var root = new Node3D { Name = "MitoticGuardianBoss", Visible = false };
         _root!.AddChild(root);
-
-        var mat = new ShaderMaterial { Shader = _microbeShader };
-        mat.SetShaderParameter("u_color_primary", new Color(0.08f, 0.52f, 0.62f, 1.0f));
-        mat.SetShaderParameter("u_color_secondary", new Color(0.38f, 0.12f, 0.64f, 1.0f));
-        mat.SetShaderParameter("u_color_rim", new Color(1.00f, 0.34f, 0.58f, 1.0f));
-        mat.SetShaderParameter("u_emission_strength", 0.72f);
-        mat.SetShaderParameter("u_rim_power", 1.75f);
-        mat.SetShaderParameter("u_rim_intensity", 2.55f);
-
-        // ~9.0m Mitotic Guardian carapace + twin glowing nuclei + 8 heavy legs + 6 trailing tendrils
-        root.AddChild(new MeshInstance3D { Mesh = _unitSphere, MaterialOverride = mat, Scale = new Vector3(5.2f, 3.1f, 7.6f) });
-        root.AddChild(new MeshInstance3D { Mesh = _unitSphere, MaterialOverride = mat, Position = new Vector3(-1.1f, 1.15f, 0.9f), Scale = new Vector3(1.6f, 1.2f, 1.8f) });
-        root.AddChild(new MeshInstance3D { Mesh = _unitSphere, MaterialOverride = mat, Position = new Vector3(1.1f, 1.15f, 0.9f), Scale = new Vector3(1.6f, 1.2f, 1.8f) });
-
-        var legs = Build8Legs(root, mat, 2.15f, 3.4f, 2.4f);
-        var tendrils = new Node3D[6];
-        for (int t = 0; t < 6; t++)
-        {
-            var pivot = new Node3D { Position = new Vector3((t - 2.5f) * 0.65f, 0.25f, -3.5f) };
-            root.AddChild(pivot);
-            pivot.AddChild(new MeshInstance3D
-            {
-                Mesh = _unitCapsule,
-                MaterialOverride = mat,
-                Position = new Vector3(0f, 0f, -1.25f),
-                Rotation = new Vector3(MathF.PI * 0.5f, 0f, 0f),
-                Scale = new Vector3(1.4f, 3.5f, 1.4f),
-            });
-            tendrils[t] = pivot;
-        }
-        return new BossRig { Root = root, Mat = mat, Legs = legs, Tendrils = tendrils };
+        var mat = GuardianShellMaterial(false);
+        var organMat = GuardianOrganMaterial();
+        AddGuardianBody(root, mat, organMat, false);
+        var legs = Build8Legs(root, mat, 2.15f, 3.4f, 2.4f, guardian: true);
+        var tendrils = BuildGuardianFilaments(root, organMat, false);
+        return new BossRig { Root = root, Mat = mat, OrganMat = organMat, Legs = legs, Tendrils = tendrils };
     }
 
     private DaughterRig BuildDaughterRig(int index)
     {
         var root = new Node3D { Name = $"MitoticDaughter_{index}", Visible = false };
         _root!.AddChild(root);
-
-        var mat = new ShaderMaterial { Shader = _microbeShader };
-        mat.SetShaderParameter("u_color_primary", new Color(0.58f, 0.16f, 0.68f, 1.0f));
-        mat.SetShaderParameter("u_color_secondary", new Color(0.10f, 0.58f, 0.72f, 1.0f));
-        mat.SetShaderParameter("u_color_rim", new Color(0.72f, 0.56f, 1.00f, 1.0f));
-        mat.SetShaderParameter("u_emission_strength", 0.76f);
-        mat.SetShaderParameter("u_rim_power", 1.65f);
-        mat.SetShaderParameter("u_rim_intensity", 2.4f);
-
-        // ~4.5m cleaved Mitotic Daughter
-        root.AddChild(new MeshInstance3D { Mesh = _unitSphere, MaterialOverride = mat, Scale = new Vector3(2.8f, 1.8f, 3.9f) });
-        var legs = Build8Legs(root, mat, 1.15f, 1.8f, 1.25f);
-        return new DaughterRig { Root = root, Mat = mat, Legs = legs };
+        var mat = GuardianShellMaterial(true);
+        var organMat = GuardianOrganMaterial();
+        AddGuardianBody(root, mat, organMat, true);
+        var legs = Build8Legs(root, mat, 1.15f, 1.8f, 1.25f, guardian: true);
+        var tendrils = BuildGuardianFilaments(root, organMat, true);
+        return new DaughterRig { Root = root, Mat = mat, OrganMat = organMat, Legs = legs, Tendrils = tendrils };
     }
 
-    private MiteLeg[] Build8Legs(Node3D parent, ShaderMaterial mat, float hipRadiusX, float segScale, float zSpan)
+    private MiteLeg[] Build8Legs(Node3D parent, ShaderMaterial mat, float hipRadiusX, float segScale, float zSpan, bool guardian = false)
     {
         var legs = new MiteLeg[8];
         int idx = 0;
@@ -696,7 +840,7 @@ void fragment() {
                 parent.AddChild(hip);
                 hip.AddChild(new MeshInstance3D
                 {
-                    Mesh = _unitCapsule,
+                    Mesh = guardian ? _guardianUpperLeg : _unitCapsule,
                     MaterialOverride = mat,
                     Position = new Vector3(side * 0.25f * segScale, 0.10f * segScale, 0f),
                     Rotation = new Vector3(0f, 0f, side * -1.15f),
@@ -707,7 +851,7 @@ void fragment() {
                 hip.AddChild(knee);
                 knee.AddChild(new MeshInstance3D
                 {
-                    Mesh = _unitSpike,
+                    Mesh = guardian ? _guardianClaw : _unitSpike,
                     MaterialOverride = mat,
                     Position = new Vector3(side * 0.12f * segScale, -0.28f * segScale, 0f),
                     Rotation = new Vector3(0f, 0f, side * 0.22f + MathF.PI),
