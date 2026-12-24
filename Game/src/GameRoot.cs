@@ -155,6 +155,7 @@ public partial class GameRoot : Node3D
         _captureArea1 = System.Array.IndexOf(userArgs, "--capture-area1") >= 0;
         _captureArea1Feedback = System.Array.IndexOf(userArgs, "--capture-area1-feedback") >= 0;
         _captureArea1Deck = System.Array.IndexOf(userArgs, "--capture-area1-deck") >= 0;
+        _captureAreaIndex = System.Math.Clamp(ParseIntArg(userArgs, "--capture-area"), 0, ScaleTiers.MaxTier);
         int previewTier = 0;
         for (int i = 0; i < userArgs.Length; i++)
         {
@@ -183,7 +184,7 @@ public partial class GameRoot : Node3D
         _titleLobby.ConfigureDefaults(PlayerArchetype, RivalCount, WorldSeed, AllowRivalMovement);
         _codex.HideCodex();
 
-        bool legacyCli = _smoke || captureDocs || captureTutorial || previewTier > 0;
+        bool legacyCli = _smoke || captureDocs || captureTutorial || previewTier > 0 || _captureAreaIndex > 1;
         ArenaRuleset bootRuleset = legacyCli ? ArenaRuleset.ClassicArena : ArenaRuleset.CampaignStadium;
         StartNewRun(PlayerArchetype, bootRuleset == ArenaRuleset.CampaignStadium ? 0 : RivalCount, WorldSeed, false, AllowRivalMovement, bootRuleset);
         BuildErrorDialog();
@@ -215,6 +216,11 @@ public partial class GameRoot : Node3D
         {
             _fsm.TransitionTo<InRunState>();
             _ = RunArea1CaptureSuiteAsync(_captureArea1Deck);
+        }
+        else if (_captureAreaIndex > 0)
+        {
+            _fsm.TransitionTo<InRunState>();
+            _ = RunAreaCaptureSuiteAsync(_captureAreaIndex);
         }
         else if (TryRunControlsCommandLine() || TryRunPlaythroughCommandLine(userArgs) || TryRunArea2CommandLine(userArgs))
         {

@@ -707,8 +707,10 @@ public partial class Area1ArpgHud : CanvasLayer
             float barX = cx - barW * 0.5f;
 
             int lblFs = Math.Max(11, Mathf.RoundToInt(12f * sc));
-            c.DrawStringOutline(font, new Vector2(cx - 140f * sc, barY - 4f * sc), targetName, HorizontalAlignment.Center, Mathf.RoundToInt(280f * sc), lblFs, 3, ColTextOutline);
-            c.DrawString(font, new Vector2(cx - 140f * sc, barY - 4f * sc), targetName, HorizontalAlignment.Center, Mathf.RoundToInt(280f * sc), lblFs, ColTextSilver);
+            // As wide as the banner above, not the bar: the font stops shrinking at 11, so long names outgrow the bar on small screens.
+            Vector2 lblAt = new(bannerRect.Position.X, barY - 4f * sc);
+            c.DrawStringOutline(font, lblAt, targetName, HorizontalAlignment.Center, (int)bannerW, lblFs, 3, ColTextOutline);
+            c.DrawString(font, lblAt, targetName, HorizontalAlignment.Center, (int)bannerW, lblFs, ColTextSilver);
 
             Rect2 outer = new(barX, barY, barW, barH);
             Rect2 inner = new(barX + 2f, barY + 2f, barW - 4f, barH - 4f);

@@ -42,6 +42,8 @@ public partial class ArenaView : Node3D
 
     private static readonly StringName ParamAqueousFactor = new("aqueous_factor");
     private static readonly StringName ParamTierIndex = new("tier_index");
+    private static readonly StringName ParamPlayerPos = new("player_pos");
+    private static readonly StringName ParamSeeUnit = new("see_unit");
     private static readonly StringName ParamFocus = new("focus");
     private static readonly StringName ParamDebrisTint = new("debris_tint");
     private static readonly StringName ParamFocalDistance = new("focal_distance");
@@ -82,6 +84,8 @@ public partial class ArenaView : Node3D
         public MeshInstance3D? TerrainBarriers;
         public OrbitalLandmarks? OrbitalLandmarks;
         public int BarrierRevision = -1;
+        /// <summary>Walls and props that thin out in front of the player.</summary>
+        public readonly List<ShaderMaterial> Scenery = new();
     }
 
     [Export] public PackedScene? SingularityScene;
@@ -90,6 +94,7 @@ public partial class ArenaView : Node3D
     [Export] public PackedScene? CiliateScene;
     private SimHost _host = null!;
     private readonly Dictionary<int, Layer> _layers = new();
+    private BossModelView? _bossModel;
     private readonly Dictionary<int, SingularityVisual> _visuals = new();
     private readonly Dictionary<int, int> _visualTier = new();
     private readonly Stack<OrganismVisual> _amoebaPool = new(32);
@@ -273,6 +278,8 @@ void fragment() {
         }
         _bossVisual = null;
         _bossVisualTier = -1;
+        if (_bossModel != null && GodotObject.IsInstanceValid(_bossModel)) _bossModel.QueueFree();
+        _bossModel = null;
 
         // Clean up visual singularity instances from prior host
         foreach (var v in _visuals.Values)
@@ -438,6 +445,9 @@ void fragment() {
             _stadiumRenderer.Build(_stadiumRoot, map);
             _stadiumRenderer.AttachForegroundToCamera(_cam);
 
+            // Under the stadium's root, so the crossing shrinks and frees them together with the rest of Area 1.
+            Area1PropScatter.Build(_stadiumRoot, map, _host.WorldSeed);
+
             _area1Pool = new Area1CreaturePool();
             _area1Pool.Init(_stadiumRoot, maxMites: 36, maxSwimmers: 36, maxShards: 256);
         }
@@ -579,6 +589,7 @@ void fragment() {
             l.TerrainBarriers = l.TerrainRoot.GetNodeOrNull<MeshInstance3D>("TerrainBarriers");
             l.BarrierRevision = world.Topology.BarrierRevision;
             l.Root.AddChild(l.TerrainRoot);
+            FindLayerScenery(l);
         }
         if (tier == 3)
         {
@@ -708,6 +719,11 @@ void fragment() {
                     {
                         layer.TerrainBarriers.Mesh = TerrainMeshBuilder.BuildBarrierMesh(world);
                     }
+                    if (layer.TerrainRoot != null)
+                    {
+                        TerrainMeshBuilder.RebuildWallModules(layer.TerrainRoot, world, tier);
+                        FindLayerScenery(layer);
+                    }
                 }
             }
             float sc = ScaleRebaser.BackgroundScale(focusTier, tier);
@@ -716,6 +732,11 @@ void fragment() {
             float layerAlpha = k == 0 ? 1.0f : 0.04f;
             layer.Plane.Visible = (k == 0);
             if (layer.TerrainRoot != null) layer.TerrainRoot.Visible = (k == 0);
+            if (k == 0 && layer.Scenery.Count > 0)
+            {
+                var player = new Vector4(FocusPos.X, MathF.Max(0f, world.SampleElevation(FocusPos)), FocusPos.Y, 1f);
+                for (int i = 0; i < layer.Scenery.Count; i++) layer.Scenery[i].SetShaderParameter(ParamPlayerPos, player);
+            }
             if (layer.OrbitalLandmarks != null)
             {
                 layer.OrbitalLandmarks.Visible = (k == 0);
@@ -1550,6 +1571,14 @@ void fragment() {
         };
     }
 
+    /// <summary>This view draws in simulation units, so the see-through distances grow to match.</summary>
+    private static void FindLayerScenery(Layer layer)
+    {
+        layer.Scenery.Clear();
+        TerrainMeshBuilder.FindScenery(layer.TerrainRoot!, layer.Scenery);
+        foreach (var mat in layer.Scenery) mat.SetShaderParameter(ParamSeeUnit, 1f / IsometricStadiumRenderer.SimToWorldScale);
+    }
+
     private void UpdateBossAndTacticalVfx(int focusTier, float alpha, float dt)
     {
         if (!_layers.TryGetValue(focusTier, out var layer)) return;
@@ -1567,7 +1596,24 @@ void fragment() {
             }
         }
 
-        if (bossIdx >= 0 && SingularityScene != null)
+        bool bossHasModel = bossIdx >= 0 && BossModelView.Has(focusTier, world.Bodies[bossIdx].VisualType);
+        if (bossHasModel)
+        {
+            if (_bossModel == null || !GodotObject.IsInstanceValid(_bossModel) || _bossModel.GetParent() != layer.Root)
+            {
+                if (_bossModel != null && GodotObject.IsInstanceValid(_bossModel)) _bossModel.QueueFree();
+                _bossModel = new BossModelView { Name = "BossModel" };
+                layer.Root.AddChild(_bossModel);
+            }
+            ref readonly var apex = ref world.Bodies[bossIdx];
+            float apexY = world.SampleElevation(apex.Position);
+            _bossModel.Refresh(focusTier, apex.VisualType, new Vector3(apex.Position.X, apexY + 2.0f, apex.Position.Y),
+                new Vector2(apex.Velocity.X, apex.Velocity.Y), MathF.Max(265f, GravityWorld.HazardRadius(apex.Mass) * 18.0f),
+                apex.Strain, arena.SovereignSubScaleMode, arena.GetSovereignIntegrity(), new Vector3(FocusPos.X, apexY + 8f, FocusPos.Y), dt);
+        }
+        if (_bossModel != null && GodotObject.IsInstanceValid(_bossModel)) _bossModel.Visible = bossHasModel;
+
+        if (bossIdx >= 0 && !bossHasModel && SingularityScene != null)
         {
             if (_bossVisual == null || !GodotObject.IsInstanceValid(_bossVisual))
             {
