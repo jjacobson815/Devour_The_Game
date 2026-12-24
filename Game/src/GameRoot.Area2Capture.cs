@@ -125,17 +125,40 @@ public partial class GameRoot
         await WaitPhysicsTicksAsync(50);
         await CaptureViewportPngAsync(Path.Combine(outDir, "area2_2_feeding.png"));
 
+        for (int i = 0; i < world.BodyCount; i++)
+        {
+            var b = world.Bodies[i];
+            if (b.Alive == 0 || b.VisualType != AbyssalVisual.StingingSiphonophore) continue;
+            bool nearVent = false;
+            for (int z = 0; z < world.ZoneCount; z++) nearVent |= world.Zones[z].Kind == HazardZoneKind.LinearCurrent && NumVec2.Distance(world.Zones[z].Center, b.Position) < 170f;
+            if (!nearVent) continue;
+            _host.Place(PlayerId, 2, b.Position + new NumVec2(75f, 30f));
+            _arena.Capture();
+            await WaitPhysicsTicksAsync(6);
+            await CaptureViewportPngAsync(Path.Combine(outDir, "area2_2_hazards.png"));
+            break;
+        }
+
         SetArea2Progress(player, 0.6f);
         _host.Place(PlayerId, 2, abyss.LairCenter + new NumVec2(105f, 45f));
         _arena.Capture();
-        await WaitPhysicsTicksAsync(8);
+        // Late in the warning, just before the pulse lands.
+        while (world.Tick % Area2Tuning.PulsePeriodTicks != Area2Tuning.PulsePeriodTicks - 14) await WaitPhysicsTicksAsync(1);
+        _host.Place(PlayerId, 2, abyss.LairCenter + new NumVec2(105f, 45f));
+        _arena.Capture();
+        await WaitFramesAsync(2);
         await CaptureViewportPngAsync(Path.Combine(outDir, "area2_3_behemoth.png"));
 
         abyss.BossIntegrity = 0f;
-        while (abyss.DroneAgeTicks < 14) await WaitFramesAsync(1);
+        while (abyss.DroneAgeTicks < 26) await WaitFramesAsync(1);
         await CaptureViewportPngAsync(Path.Combine(outDir, "area2_4_change.png"));
-        while (abyss.DroneAgeTicks < Area2Tuning.DroneIntroTicks + 175) await WaitFramesAsync(1);
-        await CaptureViewportPngAsync(Path.Combine(outDir, "area2_5_drone.png"));
+        while (abyss.DroneAgeTicks < Area2Tuning.DroneIntroTicks + 26) await WaitFramesAsync(1);
+        await CaptureViewportPngAsync(Path.Combine(outDir, "area2_5_drone_intro.png"));
+        while (abyss.DroneAgeTicks < Area2Tuning.DroneIntroTicks + 145) await WaitFramesAsync(1);
+        _host.Place(PlayerId, 2, world.Bodies[AbyssalCampaign.BossBodyIndex].Position + new NumVec2(105f, 45f));
+        _arena.Capture();
+        await WaitPhysicsTicksAsync(6);
+        await CaptureViewportPngAsync(Path.Combine(outDir, "area2_6_drone.png"));
         GD.Print($"[Area2Capture] AREA2 OK stage={arena.AbyssStage}");
     }
 

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using Godot;
 using Accretion.Core.Physics;
 using Accretion.Core.Scale;
@@ -52,8 +51,8 @@ public sealed class AbyssalStageRenderer
     private const float ViewRadius = 520f;
     private static readonly StringName ParamFocus = new("focus");
     private static readonly StringName ParamVortexPos = new("vortex_pos");
+    private static readonly StringName ParamT = new("t");
 
-    private readonly List<Vector2[]> _minimapPolylines = new();
     private Node3D? _root;
     private GravityWorld? _world;
     private MultiMesh? _matter;
@@ -61,12 +60,14 @@ public sealed class AbyssalStageRenderer
     private NumVec2[] _prev = Array.Empty<NumVec2>();
     private uint[] _prevId = Array.Empty<uint>();
     private int _uploaded;
+    private float _behemothMass = 1f;
     private ShaderMaterial? _depthMat;
     private ShaderMaterial? _groundMat, _wallMat;
     private MeshInstance3D? _barriers;
     private int _barrierRevision = -1;
-
-    public IReadOnlyList<Vector2[]> MinimapPolylines => _minimapPolylines;
+    private readonly AbyssalWarnings _warnings = new();
+    private MeshInstance3D? _crack;
+    private ShaderMaterial? _crackMat;
 
     public void Build(Node3D parent, GravityWorld world)
     {
@@ -129,7 +130,14 @@ public sealed class AbyssalStageRenderer
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             CustomAabb = new Aabb(new Vector3(-2400f, -250f, -2400f), new Vector3(4800f, 500f, 4800f)),
         });
-        BuildMinimapPolylines(world);
+        _warnings.Build(_root);
+        if (world.AbyssalMap is { } map)
+        {
+            var landmarks = new AbyssalLandmarks { Name = "AbyssalLandmarks" };
+            landmarks.Build(map, world);
+            _root.AddChild(landmarks);
+        }
+        BuildCrack();
         Capture();
     }
 
@@ -147,9 +155,10 @@ public sealed class AbyssalStageRenderer
         _groundMat = null;
         _wallMat = null;
         _barriers = null;
+        _crack = null;
+        _crackMat = null;
         _barrierRevision = -1;
         _uploaded = 0;
-        _minimapPolylines.Clear();
     }
 
     /// <summary>Call immediately before each simulation tick.</summary>
@@ -164,14 +173,16 @@ public sealed class AbyssalStageRenderer
         }
     }
 
-    public void Sync(float alpha, NumVec2 focus, float pullThreshold)
+    public void Sync(float alpha, NumVec2 focus, float pullThreshold, float playerHorizon)
     {
         if (_world == null || _matter == null) return;
         _depthMat?.SetShaderParameter(ParamFocus, new Vector2(focus.X, focus.Y));
-        var vortex = new Vector3(focus.X, 0f, focus.Y) * SimToWorldScale;
+        var vortex = new Vector3(focus.X, MathF.Max(0f, _world.SampleElevation(focus)), focus.Y) * SimToWorldScale;
         _groundMat?.SetShaderParameter(ParamVortexPos, vortex);
         _wallMat?.SetShaderParameter(ParamVortexPos, vortex);
         SyncBarriers(_world);
+        _warnings.Sync(_world, focus, playerHorizon);
+        SyncCrack(_world);
         UploadMatter(_world, alpha, focus, pullThreshold);
     }
 
@@ -193,12 +204,21 @@ public sealed class AbyssalStageRenderer
         {
             ref readonly var b = ref world.Bodies[i];
             if (b.Alive == 0) continue;
+            byte visual = b.VisualType;
+            float mass = MathF.Max(0.01f, b.Mass);
+            if (visual == AbyssalVisual.ContainmentDrone)
+            {
+                // The machine is a model. Until it shows, the husk it is climbing out of stays on screen.
+                if (world.Campaign is not { } breaking || breaking.DroneAgeTicks >= AbyssalLandmarks.DroneRevealTicks) continue;
+                visual = AbyssalVisual.AbyssalBehemoth;
+                mass = _behemothMass;
+            }
+            else if (i == AbyssalCampaign.BossBodyIndex) _behemothMass = mass;
             NumVec2 p = b.Position;
             if (_prevId[i] == b.EntityId && NumVec2.DistanceSquared(_prev[i], p) < 10000f) p = NumVec2.Lerp(_prev[i], p, alpha);
             if (MathF.Abs(p.X - focus.X) > ViewRadius || MathF.Abs(p.Y - focus.Y) > ViewRadius) continue;
 
-            var look = AbyssalLook.For(b.VisualType);
-            float mass = MathF.Max(0.01f, b.Mass);
+            var look = AbyssalLook.For(visual);
             float size = b.Class switch
             {
                 BodyClass.Apex => 7f * GravityWorld.HazardRadius(mass),
@@ -211,7 +231,7 @@ public sealed class AbyssalStageRenderer
             float speedSq = b.Velocity.LengthSquared();
             NumVec2 dir = speedSq > 9f ? b.Velocity / MathF.Sqrt(speedSq) : new NumVec2(MathF.Cos(seed * MathF.Tau), MathF.Sin(seed * MathF.Tau));
             // The siphonophore and krill sprites face left.
-            if (b.VisualType is AbyssalVisual.SchoolingKrill or AbyssalVisual.StingingSiphonophore) dir = -dir;
+            if (visual is AbyssalVisual.SchoolingKrill or AbyssalVisual.StingingSiphonophore) dir = -dir;
             float sx = size * look.Length, sz = size * look.Width;
             float y = MathF.Max(0f, world.SampleElevation(p)) + 4f + size * 0.25f;
             float threat = b.Class is BodyClass.Hazard or BodyClass.Apex ? 1f : b.MassResistance <= pullThreshold ? 0f : 0.5f;
@@ -221,7 +241,7 @@ public sealed class AbyssalStageRenderer
             buf[o + 4] = 0f; buf[o + 5] = 1f; buf[o + 6] = 0f; buf[o + 7] = y;
             buf[o + 8] = dir.Y * sx; buf[o + 9] = 0f; buf[o + 10] = dir.X * sz; buf[o + 11] = p.Y;
             buf[o + 12] = look.Tint.R; buf[o + 13] = look.Tint.G; buf[o + 14] = look.Tint.B; buf[o + 15] = look.ShaderCode;
-            buf[o + 16] = look.ShaderCode; buf[o + 17] = seed; buf[o + 18] = Math.Clamp(b.Strain * 0.5f, 0f, 1f); buf[o + 19] = threat;
+            buf[o + 16] = look.ShaderCode; buf[o + 17] = seed; buf[o + 18] = i == AbyssalCampaign.BossBodyIndex && world.Campaign != null ? (world.Campaign.DroneAgeTicks >= 0 ? 1f : 1f - world.Campaign.BossIntegrity) : Math.Clamp(b.Strain * 0.5f, 0f, 1f); buf[o + 19] = threat;
         }
         if (count < _uploaded) Array.Clear(buf, count * Stride, (_uploaded - count) * Stride);
         _uploaded = count;
@@ -260,15 +280,58 @@ public sealed class AbyssalStageRenderer
     private static bool IsBasin(ElevationGrid grid, int cell) =>
         grid.BandField[cell] == ElevationBand.LowerBasin && (grid.FlagsField[cell] & CellWalkFlags.ChasmVoid) == 0;
 
-    private void BuildMinimapPolylines(GravityWorld world)
+    private const string CrackShader = @"
+shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled, depth_test_disabled, blend_add;
+uniform float t = 0.0; // 0..1 over the whole break
+void vertex() {
+    MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+    MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz),0,0,0), vec4(0,length(MODEL_MATRIX[1].xyz),0,0), vec4(0,0,1,0), vec4(0,0,0,1));
+}
+void fragment() {
+    vec2 p = (UV - 0.5) * 2.0;
+    float open = smoothstep(0.0, 0.45, t);
+    float fade = 1.0 - smoothstep(0.55, 1.0, t);
+    float saw = abs(fract(p.y * 3.1) - 0.5) + 0.6 * abs(fract(p.y * 7.7 + 0.3) - 0.5);
+    float jag = (saw - 0.4) * 0.13 + p.y * 0.10;
+    float w = mix(0.004, 0.026, open * open) * (1.0 - abs(p.y) * 0.9);
+    float reach = smoothstep(open * 0.95 + 0.05, open * 0.75, abs(p.y));
+    float line = smoothstep(w * 2.2 + 0.006, w * 0.5, abs(p.x + jag)) * reach;
+    float halo = exp(-abs(p.x + jag) * 13.0) * reach * 0.30 * open;
+    float a = atan(p.y, p.x);
+    float rays = pow(max(0.0, sin(a * 9.0 + 0.6) * sin(a * 5.0 + 2.1)), 3.0) * smoothstep(1.0, 0.1, length(p)) * smoothstep(0.35, 0.6, t);
+    float ring = smoothstep(0.09, 0.0, abs(length(p) - smoothstep(0.42, 1.0, t))) * step(0.42, t);
+    ALBEDO = (vec3(0.75, 0.97, 1.0) * line * 2.4 + vec3(0.25, 0.80, 1.0) * (halo + rays * 1.3 + ring * 0.9)) * fade;
+    ALPHA = clamp(line + halo + rays + ring, 0.0, 1.0) * fade * smoothstep(1.0, 0.9, length(p));
+}
+";
+
+    /// <summary>Ticks the light takes to split the Behemoth and fade once the machine is out.</summary>
+    private const int CrackTicks = 78;
+
+    private void BuildCrack()
     {
-        const float e = ScaleTiers.WorldExtent;
-        _minimapPolylines.Add(new Vector2[] { new(-e, -e), new(e, -e), new(e, e), new(-e, e), new(-e, -e) });
-        for (int w = 0; w < world.WallCount; w++)
+        _crackMat = new ShaderMaterial { Shader = new Shader { Code = CrackShader }, RenderPriority = 6 };
+        _crack = new MeshInstance3D
         {
-            ref readonly var wall = ref world.Walls[w];
-            if (wall.Kind == WallKind.SolidBasalt)
-                _minimapPolylines.Add(new Vector2[] { new(wall.Start.X, wall.Start.Y), new(wall.End.X, wall.End.Y) });
-        }
+            Name = "BehemothCrack",
+            Mesh = new QuadMesh { Size = Vector2.One },
+            MaterialOverride = _crackMat,
+            Scale = Vector3.One * 230f,
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            Visible = false,
+        };
+        _root!.AddChild(_crack);
+    }
+
+    private void SyncCrack(GravityWorld world)
+    {
+        if (_crack == null || world.Campaign is not { } campaign) return;
+        bool on = campaign.DroneAgeTicks >= 0 && campaign.DroneAgeTicks < CrackTicks;
+        _crack.Visible = on;
+        if (!on) return;
+        var p = world.Bodies[AbyssalCampaign.BossBodyIndex].Position;
+        _crack.Position = new Vector3(p.X, MathF.Max(0f, world.SampleElevation(p)) + 14f, p.Y);
+        _crackMat!.SetShaderParameter(ParamT, campaign.DroneAgeTicks / (float)CrackTicks);
     }
 }

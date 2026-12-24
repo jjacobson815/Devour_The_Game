@@ -1,4 +1,5 @@
 using Godot;
+using Accretion.Core.Physics;
 using Accretion.Core.Rpg;
 
 namespace Accretion.Game;
@@ -9,6 +10,9 @@ public partial class GameRoot
     private AreaCrossing _crossing = null!;
     private bool _crossingSwitched;
     private bool _waitForRelease;
+    /// <summary>Physics ticks the simulation still waits after the Behemoth breaks. Delaying steps never changes their result.</summary>
+    private int _bossBreakHold;
+    private const int BossBreakHoldTicks = 22;
     private System.Numerics.Vector2 _crossingFrom, _crossingRift;
 
     public bool IsCrossing => _crossing.Playing;
@@ -66,6 +70,41 @@ public partial class GameRoot
         _arena.SwitchToPlayerArea();
         _area1Hud.Bind(_host, PlayerId, _cam, _arena.MinimapPolylines);
         SetActiveHudVisible(false);
+    }
+
+    private bool HoldForBossBreak()
+    {
+        if (_bossBreakHold <= 0) return false;
+        _bossBreakHold--;
+        _arena.Capture();
+        return true;
+    }
+
+    /// <summary>Shake and sound for Area 2's boss: its pulse, the break, and the machine climbing out.</summary>
+    private void ProcessAbyssEvents(Arena arena, int attractorIndex)
+    {
+        if (arena.Abyss is not { } abyss) return;
+        var world = arena.World;
+        for (int i = 0; i < world.EventCount; i++)
+        {
+            ref readonly var ev = ref world.Events[i];
+            if (ev.Kind == PhysEventKind.BossShellBroken)
+            {
+                _bossBreakHold = BossBreakHoldTicks;
+                _shakeTrauma = Mathf.Max(_shakeTrauma, 0.45f);
+                _audio?.PlayShedHit();
+            }
+            else if (ev.Kind == PhysEventKind.BossPulse)
+            {
+                float dist = System.Numerics.Vector2.Distance(world.Attractors[attractorIndex].Position, ev.Position);
+                if (dist < ev.Value) _shakeTrauma = Mathf.Min(1f, _shakeTrauma + 0.45f * (1f - dist / ev.Value) + 0.1f);
+            }
+        }
+        if (abyss.DroneAgeTicks == AbyssalLandmarks.DroneRevealTicks)
+        {
+            _shakeTrauma = 1f;
+            _audio?.PlayAscension();
+        }
     }
 
     private void HandleCrossingInput(InputEvent e)

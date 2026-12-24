@@ -323,6 +323,7 @@ public partial class GameRoot : Node3D
         _area1Zoom = 1f;
         _crossing.Cancel();
         _waitForRelease = false;
+        _bossBreakHold = 0;
 
         _host = new SimHost(WorldSeed, TierSpawner.DefaultCount, ruleset) { Mode = IntegratorMode.Pooled, AllowRivalMovement = AllowRivalMovement, TutorialLeashMode = false };
         _host.AddSingularity(PlayerArchetype, false);
@@ -1111,7 +1112,7 @@ public partial class GameRoot : Node3D
         if (_simFaulted) return;
         try
         {
-            if (IsTutorialFrozen || _crossing.Playing) return;
+            if (IsTutorialFrozen || _crossing.Playing || HoldForBossBreak()) return;
             if (_host.Transport is SteamNetTransport steamNet)
             {
                 steamNet.PumpToHost(_host);
@@ -1566,6 +1567,7 @@ public partial class GameRoot : Node3D
     {
         if (_area1Hud.RecordCombatEvents(arena, attractorIndex))
             _shakeTrauma = Mathf.Min(1f, _shakeTrauma + .35f);
+        ProcessAbyssEvents(arena, attractorIndex);
     }
 
     // Explicit CLI-only exercise: actual Core lash events, not fake popup calls.

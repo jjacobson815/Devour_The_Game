@@ -43,6 +43,13 @@ void vertex() {
 }
 
 void fragment() {
+	// Rock between the camera and the player dissolves, so the player is never lost behind a wall.
+	vec3 pv = (VIEW_MATRIX * vec4(vortex_pos, 1.0)).xyz;
+	float in_front = smoothstep(0.1, 0.8, VERTEX.z - pv.z) * smoothstep(0.15, 0.5, v_pos.y - vortex_pos.y);
+	float off_axis = length(VERTEX.xy / VERTEX.z * pv.z - pv.xy);
+	float hide = in_front * smoothstep(3.6, 1.7, off_axis) * 0.86;
+	if (hide > fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))))) discard;
+
 	vec3 n = normalize(v_nrm);
 	if (dot(NORMAL, VIEW) < 0.0) { NORMAL = -NORMAL; n = -n; }
 	float side = 1.0 - smoothstep(0.45, 0.85, abs(n.y));

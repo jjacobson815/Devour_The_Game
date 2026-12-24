@@ -162,15 +162,25 @@ void fragment() {
 		ALBEDO = final_col;
 		ALPHA = alpha_total;
 	} else {
-		// Abyssal Behemoth / Containment Drone: pulsing bioluminescent cephalopod mantle + orbital shield arcs
+		// Abyssal Behemoth and its severed limbs: a ribbed mantle with eight curling arms round a lit maw.
 		float phi = atan(c.y, c.x);
-		float tentacles = 0.72 + 0.16 * cos(phi * 6.0 - TIME * 2.5 + d * 4.0);
-		float a = smoothstep(tentacles + 0.05, tentacles - 0.05, d);
-		float pulse = 0.5 + 0.5 * sin(TIME * 6.0);
-		float core = smoothstep(0.42, 0.08, d);
-		float ring = exp(-pow((d - 0.58) * 18.0, 2.0));
-		vec3 boss_col = mix(COLOR.rgb, vec3(0.15, 0.92, 1.15), pulse * 0.45) * (0.7 + 0.8 * core) + vec3(0.3, 0.95, 1.0) * ring;
-		ALBEDO = boss_col;
+		float curl = phi + d * 1.5 - TIME * 0.22 + sin(TIME * 0.9 + d * 4.0) * 0.10;
+		float arms = pow(0.5 + 0.5 * cos(curl * 8.0), 0.85);
+		float edge = mix(0.50, 0.97, arms);
+		float a = smoothstep(edge + 0.035, edge - 0.035, d);
+		float mantle = smoothstep(0.60, 0.46, d);
+		float ribs = 0.5 + 0.5 * sin(curl * 24.0);
+		float spots = smoothstep(0.55, 0.85, sin(phi * 11.0 + d * 21.0) * sin(phi * 5.0 - d * 33.0) + 0.35);
+		float suckers = smoothstep(0.5, 0.9, sin(d * 46.0)) * smoothstep(0.55, 0.75, arms) * (1.0 - mantle);
+		vec3 flesh = mix(COLOR.rgb * 0.30, COLOR.rgb * 0.95, 0.35 * ribs + 0.45 * mantle);
+		flesh = mix(flesh, vec3(0.30, 0.10, 0.34), spots * 0.55 * mantle);
+		flesh += vec3(0.95, 0.62, 0.70) * suckers * 0.55;
+		float pulse = 0.5 + 0.5 * sin(TIME * 2.2);
+		float maw = smoothstep(0.23, 0.17, d);
+		float teeth = smoothstep(0.17, 0.21, d) * smoothstep(0.30, 0.25, d + 0.05 * cos(phi * 14.0));
+		flesh = mix(flesh, vec3(0.04, 0.01, 0.05), maw);
+		flesh += vec3(1.0, 0.62, 0.40) * teeth * (0.9 + 0.8 * pulse) + vec3(0.9, 0.18, 0.40) * smoothstep(0.12, 0.0, d) * (0.6 + pulse);
+		ALBEDO = flesh * 1.5;
 		ALPHA = a;
 	}
 

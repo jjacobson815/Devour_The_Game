@@ -169,6 +169,8 @@ public partial class Area1ArpgHud : CanvasLayer
         _cam = cam;
         _lastEventTick = uint.MaxValue;
         _victoryShown = false;
+        _routeCount = 0;
+        _routeAge = float.MaxValue;
         if (_victoryOverlay != null) _victoryOverlay.Visible = false;
         ClearPopups();
         LoadPolylines(polylines);
@@ -672,7 +674,7 @@ public partial class Area1ArpgHud : CanvasLayer
         c.DrawRect(bannerRect, new Color(0.025f, 0.038f, 0.072f, 0.88f), true);
         DrawBevel(c, bannerRect, new Color(0.32f, 0.78f, 0.94f, 0.85f), ColMetalBevelLo);
 
-        string objText = arena.Stage switch
+        string objText = arena.Abyss != null ? Area2Objective(arena) : arena.Stage switch
         {
             Area1Stage.BreachAnchors => AnchorObjectives[Math.Clamp(arena.BioAnchorsRemaining, 0, 3)],
             Area1Stage.HeartUnlocked => ObjectiveHeart,
@@ -681,7 +683,8 @@ public partial class Area1ArpgHud : CanvasLayer
         };
         int objFs = Math.Max(11, Mathf.RoundToInt(13f * sc));
         c.DrawStringOutline(font, new Vector2(bannerRect.Position.X, topY + bannerH - 7f * sc), objText, HorizontalAlignment.Center, (int)bannerW, objFs, 3, ColTextOutline);
-        c.DrawString(font, new Vector2(bannerRect.Position.X, topY + bannerH - 7f * sc), objText, HorizontalAlignment.Center, (int)bannerW, objFs, arena.Stage >= Area1Stage.RiftOpen ? ColTextCyan : ColTextGold);
+        c.DrawString(font, new Vector2(bannerRect.Position.X, topY + bannerH - 7f * sc), objText, HorizontalAlignment.Center, (int)bannerW, objFs, (arena.Abyss != null ? arena.AbyssStage == Area2Stage.Cleared : arena.Stage >= Area1Stage.RiftOpen) ? ColTextCyan : ColTextGold);
+        if (arena.Abyss != null) DrawDroneNotice(c, font, view, sc, arena.Abyss);
 
         if (TryFindTarget(arena, world, out string targetName, out float hpRatio, out byte armorPips))
         {
@@ -728,6 +731,7 @@ public partial class Area1ArpgHud : CanvasLayer
     private static bool TryFindTarget(Arena arena, GravityWorld world, out string targetName, out float ratio, out byte armorPips)
     {
         NumVec2 playerPos = world.AttractorCount > 0 ? world.Attractors[0].Position : NumVec2.Zero;
+        if (arena.Abyss != null) return TryFindAbyssTarget(arena, world, playerPos, out targetName, out ratio, out armorPips);
         int bestIdx = -1;
         float bestDistSq = 290f * 290f;
 
@@ -957,6 +961,13 @@ public partial class Area1ArpgHud : CanvasLayer
         c.DrawRect(new Rect2(outer.Position.X - 2f, outer.Position.Y - 2f, mapW + 4f, mapH + 4f), ColMetalShadow, true);
         c.DrawRect(outer, ColMapBackdrop, true);
 
+        if (arena.Abyss != null)
+        {
+            DrawAbyssMap(c, inner, sc, arena, world, world.AttractorCount > 0 ? world.Attractors[0].Position : NumVec2.Zero);
+            DrawBevel(c, outer, ColMetalBevelHi, ColMetalBevelLo);
+            return;
+        }
+
         // Abyssal Chasm cutouts
         DrawChasmBox(c, inner, new Vector2(-110f, -110f), new Vector2(130f, 52f));
         DrawChasmBox(c, inner, new Vector2(-90f, 110f), new Vector2(130f, 52f));
@@ -1071,8 +1082,8 @@ public partial class Area1ArpgHud : CanvasLayer
             if (!IsLiveTarget(world, hit.Index, hit.EntityId, hit.VisualType)) { hit.Active = false; continue; }
             ref readonly var b = ref world.Bodies[hit.Index];
             float elev = world.SampleElevation(b.Position) * IsometricStadiumRenderer.SimToWorldScale;
-            bool boss = b.VisualType == BioVisual.MitoticLeviathan;
-            float height = boss ? 2.6f : b.VisualType == BioVisual.BioticGenerator ? 1.25f : .8f;
+            bool boss = arena.Abyss != null ? hit.Index == AbyssalCampaign.BossBodyIndex : b.VisualType == BioVisual.MitoticLeviathan;
+            float height = boss ? 2.6f : arena.Abyss != null ? 1f : b.VisualType == BioVisual.BioticGenerator ? 1.25f : .8f;
             var wp = new Vector3(b.Position.X * IsometricStadiumRenderer.SimToWorldScale, elev + height, b.Position.Y * IsometricStadiumRenderer.SimToWorldScale);
             if (_cam.IsPositionBehind(wp)) continue;
             Vector2 sp = _cam.UnprojectPosition(wp);

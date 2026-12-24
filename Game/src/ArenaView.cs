@@ -178,7 +178,7 @@ public partial class ArenaView : Node3D
     private float _area1Time;
     private Node3D? _stadiumRoot;
 
-    public IReadOnlyList<Vector2[]>? MinimapPolylines => _view == AreaView.Abyss ? _abyss?.MinimapPolylines : _stadiumRenderer?.MinimapPolylines;
+    public IReadOnlyList<Vector2[]>? MinimapPolylines => _stadiumRenderer?.MinimapPolylines;
 
     private const string ArcBeamShaderCode = @"
 shader_type spatial;
@@ -842,6 +842,31 @@ void fragment() {
             : new Vector3(p.X, _smoothedFocusY, p.Y);
     }
 
+    private float FocusHorizon => _host.Singularities.Count > 0 ? _host.Singularities[0].Stats.HorizonRadius : 0f;
+
+    /// <summary>Lash strikes first, then the nearest prey being pulled, drawn with the player vortex's own pull lines.</summary>
+    private void SyncAbyssPullLines(GravityWorld world)
+    {
+        if (_area1PlayerVortex == null) return;
+        const int slots = BeautySingularity.TetherSlots;
+        const float scale = IsometricStadiumRenderer.SimToWorldScale;
+        int used = 0;
+        for (int i = 0; i < world.ShearLineCount && used < slots; i++)
+        {
+            var end = world.ShearLines[i].End;
+            _area1PlayerVortex.SetTetherTarget(used++, new Vector3(end.X * scale, world.SampleElevation(end) * scale + 1f, end.Y * scale), true, false, 2.2f);
+        }
+        for (int i = 0; i < world.BodyCount && used < slots; i++)
+        {
+            ref readonly var b = ref world.Bodies[i];
+            if (b.Alive == 0 || b.Class == BodyClass.Sub || b.Class == BodyClass.Debris || b.Strain <= 0.08f && b.OrbitState != 1) continue;
+            if (System.Numerics.Vector2.DistanceSquared(b.Position, FocusPos) > 260f * 260f) continue;
+            _area1PlayerVortex.SetTetherTarget(used, new Vector3(b.Position.X * scale, world.SampleElevation(b.Position) * scale + 0.65f, b.Position.Y * scale), true, (used & 1) == 1, 1.2f + MathF.Min(b.Strain, 1.5f) * 0.8f);
+            used++;
+        }
+        for (; used < slots; used++) _area1PlayerVortex.SetTetherTarget(used, Vector3.Zero, false, false);
+    }
+
     private void RefreshCampaign(float alpha, float dt)
     {
         _area1Time += dt;
@@ -909,7 +934,8 @@ void fragment() {
 
         _stadiumRenderer?.Sync(world, arena.Stage, vortexWorldPos, dt);
         if (!_leaving) _area1Pool?.SyncFromWorld(world, alpha, dt);
-        _abyss?.Sync(alpha, FocusPos, _host.Singularities.Count > 0 ? _host.Singularities[0].Stats.PullThreshold : 0f);
+        _abyss?.Sync(alpha, FocusPos, _host.Singularities.Count > 0 ? _host.Singularities[0].Stats.PullThreshold : 0f, FocusHorizon);
+        if (_abyss != null) SyncAbyssPullLines(world);
     }
 
     private void EnsureOrganismPools()
