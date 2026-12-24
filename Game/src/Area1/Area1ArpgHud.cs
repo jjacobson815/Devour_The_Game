@@ -172,6 +172,7 @@ public partial class Area1ArpgHud : CanvasLayer
         _routeAge = float.MaxValue;
         if (_victoryOverlay != null) _victoryOverlay.Visible = false;
         ClearPopups();
+        ResetPlayerFeedbackState();
         LoadPolylines(polylines);
         Visible = true;
         _surface?.QueueRedraw();
@@ -186,6 +187,7 @@ public partial class Area1ArpgHud : CanvasLayer
         _victoryShown = false;
         if (_victoryOverlay != null) _victoryOverlay.Visible = false;
         ClearPopups();
+        ResetPlayerFeedbackState();
         Visible = false;
     }
 
@@ -201,6 +203,7 @@ public partial class Area1ArpgHud : CanvasLayer
         _elapsed += dt;
 
         AgeCombatFeedback(dt);
+        AgePlayerFeedback(dt);
 
         bool cleared = _host.Outcome == MatchOutcome.VictoryAreaCleared;
         if (cleared && !_victoryShown)
@@ -390,13 +393,15 @@ public partial class Area1ArpgHud : CanvasLayer
         float scale = Mathf.Clamp(Mathf.Min(view.X / 1920f, view.Y / 1080f), 0.68f, 1.15f);
         Font font = ThemeDB.FallbackFont;
         var s = _host.Singularities[_playerId];
-        var arena = _host.SlotOf(_playerId).Item1;
+        (var arena, int attractorIdx) = _host.SlotOf(_playerId);
         var world = arena.World;
+        UpdatePlayerFeedbackState(arena, s);
 
         DrawMouseTargets(c, arena, world, scale);
         DrawWorldFeedback(c, arena, world, scale);
         DrawWorldPopups(c, font, world, scale);
         DrawBottomLeft(c, font, view, scale, s);
+        DrawPlayerFeedback(c, font, view, scale, arena, world, attractorIdx, s);
         DrawTopCenter(c, font, view, scale, arena, world);
         DrawTopLeftCores(c, font, scale, s);
         DrawDraftCards(c, font, view, scale, s);
@@ -737,6 +742,10 @@ public partial class Area1ArpgHud : CanvasLayer
                 {
                     c.DrawRect(new Rect2(startX + p * (pipW + pipGap), pipY, pipW, 5f * sc), ColTextGold, true);
                 }
+            }
+            else
+            {
+                DrawBossArmorBrokenHint(c, font, cx, barY + barH, sc, arena, world, targetName);
             }
         }
     }
