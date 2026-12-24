@@ -281,7 +281,7 @@ public static class Area2Tuning
     /// <summary>A level arrives at least this often even if the player eats nothing.</summary>
     public const float MaxDraftSeconds = 80f;
     /// <summary>Hitting rock faster than this costs mass. Above what builds normally steer to, so mostly a shove does it.</summary>
-    public const float WallSplatSpeed = 600f;
+    public const float WallSplatSpeed = 550f;
     /// <summary>A school returns out of sight whenever fewer reachable pieces of food than this are left near the player.</summary>
     public const int FoodTarget = 600;
     public const int SchoolPeriodTicks = 45;

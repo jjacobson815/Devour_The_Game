@@ -198,4 +198,30 @@ public class CampaignBalanceD57Tests
         w.Step();
         Assert.Equal(before-expected,campaign.BossIntegrity,5);
     }
+    [Theory]
+    [InlineData(false,300,false)]
+    [InlineData(false,420,false)]
+    [InlineData(false,421,true)]
+    [InlineData(true,550,false)]
+    [InlineData(true,551,true)]
+    public void Wall_Splat_Requires_Approved_Impact_Speed(bool abyss,float speed,bool splat)
+    {
+        using var w = new GravityWorld(abyss ? 2 : 1,93UL) { Mode=IntegratorMode.Sequential };
+        if (abyss)
+        {
+            var topo=TierSpawner.GenerateTopology(93UL,2);
+            w.BindAbyssalCampaign(AbyssalCampaign.Prepare(topo));
+        }
+        w.LoadSpawn(Array.Empty<SpawnEntity>());
+        w.WallCount=1;
+        w.Walls[0]=new TerrainWallSegment {Start=new Vector2(0,-100),End=new Vector2(0,100),Kind=WallKind.SolidBasalt,Thickness=8};
+        var at=PhysicsTests.Player(new Vector2(-12,0));
+        at.Velocity=new Vector2(speed,0);
+        w.AddAttractor(at);
+        double before=w.Attractors[0].Log10Mass;
+        w.Step();
+        Assert.Equal(splat,w.Attractors[0].WallSplatTicks>0);
+        Assert.Equal(splat,w.Attractors[0].Log10Mass<before);
+        Assert.True(w.Attractors[0].Velocity.X<0,"Walls must still block and rebound normally.");
+    }
 }

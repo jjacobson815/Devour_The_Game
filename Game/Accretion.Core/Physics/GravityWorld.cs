@@ -543,7 +543,7 @@ public sealed class GravityWorld : IDisposable
 
     // ---------------------------------------------------------------- Step
 
-    private float WallSplatSpeed => Campaign != null ? Area2Tuning.WallSplatSpeed : 180f;
+    private float WallSplatSpeed => Campaign != null ? Area2Tuning.WallSplatSpeed : 420f;
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void Step()
