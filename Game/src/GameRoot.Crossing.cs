@@ -25,7 +25,10 @@ public partial class GameRoot
         _hasMoveTarget = false;
         Engine.TimeScale = 1.0;
         SetActiveHudVisible(false);
-        _crossing.Begin("AREA 2", "ABYSSAL BIOSPHERE");
+        _crossing.Begin(
+            "AREA 2",
+            "ABYSSAL BIOSPHERE",
+            "The deep crushes you small. Feed to grow back.");
         _arena.SetLeavingPose(from, 1f);
     }
 

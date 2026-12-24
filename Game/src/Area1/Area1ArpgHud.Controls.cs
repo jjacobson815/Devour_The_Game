@@ -47,6 +47,7 @@ public partial class Area1ArpgHud
             _slotKeys[i] = Keys.Label(_bindings!.KeyOf(i));
             _slotTips[i] = Keys.ActionNames[(int)_bindings.ActionOf(i)] + "  \u2022  click to change";
         }
+        RefreshFeedbackKeys(_bindings!);
     }
 
     private int SkillShown(int slot) => _useControllerGlyphs || _bindings == null ? slot : _bindings.ActionOf(slot) switch

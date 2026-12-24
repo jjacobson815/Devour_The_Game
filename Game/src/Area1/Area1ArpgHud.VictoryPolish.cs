@@ -13,7 +13,6 @@ namespace Accretion.Game;
 /// </summary>
 public partial class Area1ArpgHud
 {
-    private static bool _anchorLabelsFixed;
     private bool _victoryStyled;
     private bool _victoryStatsApplied;
     private Button? _victoryPlayAgainBtn;
@@ -23,29 +22,11 @@ public partial class Area1ArpgHud
     public bool IsVictoryOverlayVisible => _victoryOverlay != null && _victoryOverlay.Visible;
 
     /// <summary>
-    /// Fixes the backwards Bio-Anchor remaining counter once per process so the banner climbs 0/3 -> 3/3 as anchors rupture.
-    /// </summary>
-    public static void EnsureAnchorObjectiveLabelsFixed()
-    {
-        if (_anchorLabelsFixed) return;
-        _anchorLabelsFixed = true;
-        if (AnchorObjectives.Length >= 4)
-        {
-            AnchorObjectives[3] = "RUPTURE BIO-ANCHORS: 0/3";
-            AnchorObjectives[2] = "RUPTURE BIO-ANCHORS: 1/3";
-            AnchorObjectives[1] = "RUPTURE BIO-ANCHORS: 2/3";
-            AnchorObjectives[0] = "RUPTURE BIO-ANCHORS: 3/3";
-        }
-    }
-
-    /// <summary>
     /// Called from <see cref="GameRoot"/> UI-flow update to style and populate the existing Victory overlay
     /// when it becomes visible, with full keyboard/gamepad focus and 1280x720 / 1920x1080 responsive sizing.
     /// </summary>
     public void SyncVictoryOverlayPolish()
     {
-        EnsureAnchorObjectiveLabelsFixed();
-
         if (_victoryOverlay == null || !_victoryOverlay.Visible)
         {
             _victoryStatsApplied = false;
