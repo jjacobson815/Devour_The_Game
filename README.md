@@ -48,6 +48,24 @@ C:\Godot\godot.exe --path .
 
 ## Controls
 
+### Campaign
+
+| Action | Keyboard / Mouse | Gamepad |
+|---|---|---|
+| Move | Left click the ground (hold to follow the cursor), or `W` `A` `S` `D` | Left stick |
+| Attack (Gravitational Lash) | Left click an enemy (hold to repeat), `Shift` + left click, or `E` | RT |
+| Rail Hurl | Right click | LT |
+| Blink | `Space` | RB |
+| Implosion Pulse | `Q` | LB |
+| Quasar Lance | `R` | Y |
+| Pick upgrade 1 / 2 / 3 | Click it, or `1` / `2` / `3` | D-Pad ◄ / ▲ / ► |
+| Menu with options and exit | `Esc` | Start |
+
+Click a slot of the skill bar to change its skill or its key. Options has the same settings, and a one-click layout for
+players who prefer WASD with left click always attacking. Choices are kept in `user://settings.cfg`.
+
+### Classic Arena
+
 | Action | Keyboard / Mouse | Gamepad |
 |---|---|---|
 | Move | Left click (point-and-click or hold to follow cursor) | Left stick |
@@ -74,6 +92,10 @@ C:\Godot\godot_console.exe --path Game -- --capture-docs
 
 # Capture the tutorial flow screenshots and exit
 C:\Godot\godot_console.exe --path Game -- --capture-tutorial
+
+# Check the campaign controls and the Escape menu with real mouse and key events; prints "CONTROLS OK"
+# (also works with --headless, but then takes no pictures)
+C:\Godot\godot_console.exe --path Game -- --capture-controls
 
 # Capture Area 1 Isometric Stadium screenshots (1080p desktop & 1280x800 Steam Deck)
 C:\Godot\godot_console.exe --path Game -- --capture-area1
