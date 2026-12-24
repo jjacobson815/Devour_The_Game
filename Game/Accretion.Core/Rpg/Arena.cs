@@ -73,6 +73,7 @@ public sealed class Arena
     private int _sovereignBodyIdx = -1;
     private float _sovereignInitialRes;
     private byte _sovereignPhaseFlags;
+    private ulong _stadiumBossDamageTick = ulong.MaxValue;
     private DetRng _rng;
 
     public Arena(int tier, ulong worldSeed, int bodyCount = TierSpawner.DefaultCount, IntegratorMode mode = IntegratorMode.Pooled, ArenaRuleset ruleset = ArenaRuleset.ClassicArena)
@@ -258,6 +259,12 @@ public sealed class Arena
                 {
                     ms.AtpSurgeTicks = 240;
                 }
+                // Pulling an isopod can detach it (Tethered -> Sub) before consumption.
+                // The consumed event carries its visual identity; no slot/class lookup is needed.
+                else if (TierIndex == 2 && ev.VisualType == AbyssalVisual.ArmoredIsopod)
+                {
+                    ms.ApplyCarapaceBuff(300);
+                }
                 else if (TierIndex == 3 && ev.VisualType == OrbitalVisual.MagneticPylon)
                 {
                     ms.ApplyFluxShieldBuff(300);
@@ -366,10 +373,19 @@ public sealed class Arena
         if (Stage == Area1Stage.BreachAnchors && liveAnchors == 0)
         {
             Stage = Area1Stage.HeartUnlocked;
-            int sealIdx = stadium.EastSealWallIndex;
-            if ((uint)sealIdx < (uint)World.WallCount)
-                World.Walls[sealIdx].Broken = 1;
-            World.Topology?.BreakWall(sealIdx);
+            int actor = -1;
+            // Credit whoever consumed the final anchor in this completed step;
+            // an environmental unlock still belongs to the live campaign player.
+            for (int e = World.EventCount - 1; e >= 0; e--)
+            {
+                ref readonly var ev = ref World.Events[e];
+                if (ev.Kind == PhysEventKind.Consumed && Array.IndexOf(anchorIds, ev.EntityId) >= 0)
+                { actor = ev.AttractorIndex; break; }
+            }
+            if (actor < 0)
+                for (int i = 0; i < Members.Count; i++)
+                    if (Members[i].Alive && !Members[i].IsRival) { actor = i; break; }
+            World.OpenStadiumSealAfterStep(stadium.EastSealWallIndex, actor);
             stadium.BossAwakened = true;
         }
 
@@ -388,7 +404,16 @@ public sealed class Arena
             if (leviathanIdx >= 0)
             {
                 float integrity = GetSovereignIntegrity();
-                if (integrity <= 0.5f || World.Bodies[leviathanIdx].Strain >= 0.5f)
+                ref readonly var leviathan = ref World.Bodies[leviathanIdx];
+                // This is the first observed change to the awakened boss, not time
+                // spent traversing the stadium. Keep the phase readable for > 1 second.
+                if (_stadiumBossDamageTick == ulong.MaxValue && integrity < 1f)
+                    _stadiumBossDamageTick = World.Tick;
+                if (_stadiumBossDamageTick != ulong.MaxValue &&
+                    World.Tick - _stadiumBossDamageTick >= CellularStadiumGenerator.BossMinimumCombatTicks &&
+                    leviathan.ArmorPlates <= CellularStadiumGenerator.BossCleaveMaxPlates &&
+                    (integrity <= CellularStadiumGenerator.BossCleaveIntegrity ||
+                     leviathan.Strain >= CellularStadiumGenerator.BossCleaveStrain))
                 {
                     World.TriggerMitoticCleavage(leviathanIdx);
                 }

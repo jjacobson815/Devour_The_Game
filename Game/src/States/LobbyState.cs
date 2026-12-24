@@ -33,6 +33,11 @@ public partial class LobbyState : State<GameRoot>
     public override void HandleInput(InputEvent @event)
     {
         if (Actor.Codex.Visible) return;
+        if (Actor.TitleLobbyOverlay.IsStartOverVisible)
+        {
+            Actor.TitleLobbyOverlay.TryCancelStartOver(@event);
+            return;
+        }
         if (@event.IsActionPressed("ui_cancel") ||
             (@event is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }))
         {

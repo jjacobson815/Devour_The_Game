@@ -137,7 +137,10 @@ public static class Defs
         ),
     };
 
-    /// <summary>Synergy: owning 3+ mutations of the same tag grants an extra tag bonus.</summary>
+    /// <summary>Defense has only two cards; every other tag needs three.</summary>
+    public static int SynergyCardCount(MutationTag tag) => tag == MutationTag.Defense ? 2 : 3;
+
+    /// <summary>Extra tag bonus once the tag's card threshold is reached.</summary>
     public static Mods SynergyFor(MutationTag tag) => tag switch
     {
         MutationTag.Gravity => new Mods { PullMult = 1.15f },

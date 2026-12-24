@@ -42,6 +42,14 @@ public static class CampaignCheckpointStore
         }
     }
 
+    /// <summary>Read the actual resumable area without changing either save copy.</summary>
+    public static int ReadSavedArea(string path)
+    {
+        if (!TryLoad(path, out var host, out _) || host == null) return 0;
+        try { return host.Singularities[0].TierIndex; }
+        finally { foreach (var arena in host.Arenas) arena?.World.Dispose(); }
+    }
+
     /// <summary>Victory retires both copies so a successful clear cannot resurrect a previous area.</summary>
     public static bool TryRetire(string path, out string? error)
     {

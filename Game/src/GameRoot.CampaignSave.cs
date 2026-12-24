@@ -77,16 +77,27 @@ public partial class GameRoot
 
     private void ContinueCampaign()
     {
-        // Do not replace a running game or trust a file that changed after the title was rendered.
-        if (_fsm.CurrentState is not TitleState || DetectCliCaptureOrSmokeArgs()) return;
-        if (!CampaignCheckpointStore.TryLoad(CampaignSavePath, out var restored, out var error) || restored == null)
+        // Do not replace a running game; a finished campaign summary is another
+        // explicit Continue entry point, with a fresh read of the advertised Area 2 save.
+        bool fromLoss = _fsm.CurrentState is MatchSummaryState
+            && _host.IsCampaign && _host.Outcome != MatchOutcome.Ongoing && !_host.HasWon(PlayerId);
+        if ((_fsm.CurrentState is not TitleState && !fromLoss) || DetectCliCaptureOrSmokeArgs()) return;
+        if (!CampaignCheckpointStore.TryLoad(CampaignSavePath, out var restored, out var error) || restored == null
+            || (fromLoss && restored.Singularities[PlayerId].TierIndex != 2))
         {
+            if (restored != null)
+                foreach (var arena in restored.Arenas) arena?.World.Dispose();
             if (error != null) Log.Warn("Save", $"Cannot continue campaign: {error}");
-            _titleLobby.SetCampaignContinue(0);
-            _titleLobby.ShowTitleView();
+            if (fromLoss) _titleLobby.HideUnavailableSummaryContinue();
+            else
+            {
+                _titleLobby.SetCampaignContinue(0);
+                _titleLobby.ShowTitleView();
+            }
             return;
         }
 
+        var previousHost = _host;
         _host = restored;
         var player = _host.Singularities[PlayerId];
         PlayerArchetype = player.Archetype;
@@ -95,6 +106,12 @@ public partial class GameRoot
         LobbyP2PMode = false;
         IsTutorialDemoMode = false;
         _tutorialFrozen = false;
+        _demoBrain = null;
+        _tutorialStep = 0;
+        _tutorialStepTicks = 0;
+        _tutorialPendingFreezeTicks = -1;
+        _tutorialForcedButtons = 0;
+        _tutorialFreezeRemainingSeconds = 0;
         _simFaulted = false;
         _lastSavedTier = player.TierIndex;
         _crossing.Cancel();
@@ -117,5 +134,6 @@ public partial class GameRoot
         _arena.Capture();
         SetPhysicsProcess(true);
         _fsm.TransitionTo<InRunState>();
+        foreach (var arena in previousHost.Arenas) arena?.World.Dispose();
     }
 }

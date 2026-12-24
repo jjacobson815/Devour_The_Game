@@ -30,6 +30,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         "Wide-field caster: widest gravity well and fastest skill cooldowns.",
     };
 
+    public Func<int>? ReadSavedCampaignArea { get; set; }
     public event Action? ContinueCampaignRequested;
     public event Action<bool>? OpenLobbyRequested;
     public event Action? StartTutorialDemoRequested;
@@ -55,12 +56,15 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     private bool _built;
     private Control _titleView = null!;
     private Control _lobbyView = null!;
+    private Control _startOverView = null!;
+    private Button _startOverCancel = null!;
     private Control _summaryView = null!;
 
     private Button _titleContinueBtn = null!;
     private Button _titleCampaignBtn = null!;
     private Button _lobbyLaunchBtn = null!;
     private Button _summaryPlayAgainBtn = null!;
+    private Button _summaryContinueBtn = null!;
 
     private readonly Button[] _archetypeButtons = new Button[3];
     private readonly PanelContainer[] _archetypePanels = new PanelContainer[3];
@@ -108,6 +112,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         BuildIfNeeded();
         Visible = true;
         _titleView.Visible = true;
+        _startOverView.Visible = false;
         _lobbyView.Visible = false;
         _summaryView.Visible = false;
         (_titleContinueBtn.Visible ? _titleContinueBtn : _titleCampaignBtn).GrabFocus();
@@ -126,6 +131,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         IsP2PMode = p2pMode;
         Visible = true;
         _titleView.Visible = false;
+        _startOverView.Visible = false;
         _lobbyView.Visible = true;
         _summaryView.Visible = false;
         RefreshLobbySelectionVisuals();
@@ -154,6 +160,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         BuildIfNeeded();
         Visible = true;
         _titleView.Visible = false;
+        _startOverView.Visible = false;
         _lobbyView.Visible = false;
         _summaryView.Visible = true;
 
@@ -223,6 +230,17 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
                 ? "Tip: Feed on Krill & Vent Pyrite until 45% mass, use Rail Hurl & Quasar Lance on the boss, and Blink out of pulls."
                 : "Tip: Strip gold armor with Lash or Rail Hurl before closing in, and collect glowing debris orbs after a Shed Hit.");
 
+        // If this run was restored from a checkpoint, the selected ruleset on
+        // the old title/lobby need not match it. Play Again follows the run just lost.
+        SelectedRuleset = host.Ruleset;
+        _summaryContinueBtn.Visible = host.IsCampaign && !playerWon
+            && host.Outcome != MatchOutcome.Ongoing && ReadSavedCampaignArea?.Invoke() == 2;
+        (_summaryContinueBtn.Visible ? _summaryContinueBtn : _summaryPlayAgainBtn).GrabFocus();
+    }
+
+    public void HideUnavailableSummaryContinue()
+    {
+        _summaryContinueBtn.Visible = false;
         _summaryPlayAgainBtn.GrabFocus();
     }
 
@@ -241,10 +259,12 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         AddChild(root);
 
         _titleView = BuildTitleView();
+        _startOverView = BuildStartOverView();
         _lobbyView = BuildLobbyView();
         _summaryView = BuildSummaryView();
 
         root.AddChild(_titleView);
+        root.AddChild(_startOverView);
         root.AddChild(_lobbyView);
         root.AddChild(_summaryView);
 
@@ -353,6 +373,94 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         footer.AddThemeColorOverride("font_color", new Color(0.62f, 0.78f, 0.90f));
         vbox.AddChild(footer);
 
+        return container;
+    }
+
+    private void RequestLaunch()
+    {
+        // Every route (title, Play Again, or switching ruleset in the lobby) passes
+        // this point. Only a real single-player campaign launch can replace a save.
+        if (!IsP2PMode && SelectedRuleset == ArenaRuleset.CampaignStadium
+            && ReadSavedCampaignArea?.Invoke() == 2)
+        {
+            _lobbyView.Visible = false;
+            _startOverView.Visible = true;
+            _startOverCancel.GrabFocus();
+            return;
+        }
+        LaunchSelectedRun();
+    }
+
+    private void LaunchSelectedRun()
+    {
+        _startOverView.Visible = false;
+        if (ulong.TryParse(_seedInput.Text, out ulong parsed))
+            SelectedSeed = parsed;
+        var ruleset = IsP2PMode ? ArenaRuleset.ClassicArena : SelectedRuleset;
+        int rivals = ruleset == ArenaRuleset.CampaignStadium ? 0 : SelectedRivalCount;
+        LaunchRunRequested?.Invoke(SelectedArchetype, rivals, SelectedSeed, SelectedRivalMovement, ruleset);
+    }
+
+    private void CancelStartOver()
+    {
+        _startOverView.Visible = false;
+        _lobbyView.Visible = true;
+        _lobbyLaunchBtn.GrabFocus();
+    }
+
+    public bool IsStartOverVisible => _built && Visible && _startOverView.Visible;
+
+    public bool TryCancelStartOver(InputEvent e)
+    {
+        if (!IsStartOverVisible) return false;
+        if (!e.IsActionPressed("ui_cancel") && e is not InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.B })
+            return false;
+        GetViewport().SetInputAsHandled();
+        CancelStartOver();
+        return true;
+    }
+
+    private Control BuildStartOverView()
+    {
+        var container = new ColorRect { Name = "CampaignStartOverView", Color = new Color(0.010f, 0.016f, 0.038f, 0.72f), Visible = false };
+        container.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        var center = new CenterContainer();
+        center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        container.AddChild(center);
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(620f, 260f) };
+        panel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(new Color(0.24f, 0.84f, 0.94f, 0.72f)));
+        center.AddChild(panel);
+        var margin = new MarginContainer();
+        margin.AddThemeConstantOverride("margin_left", 32);
+        margin.AddThemeConstantOverride("margin_right", 32);
+        margin.AddThemeConstantOverride("margin_top", 24);
+        margin.AddThemeConstantOverride("margin_bottom", 24);
+        panel.AddChild(margin);
+        var column = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        column.AddThemeConstantOverride("separation", 20);
+        margin.AddChild(column);
+        var title = MakeLabel("Start over?", 32);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        column.AddChild(title);
+        var warning = MakeLabel("This replaces your save at the start of Area 2 with a new one at Area 1.");
+        warning.HorizontalAlignment = HorizontalAlignment.Center;
+        warning.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        column.AddChild(warning);
+        var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        buttons.AddThemeConstantOverride("separation", 16);
+        column.AddChild(buttons);
+        _startOverCancel = MakeButton("Cancel", 200f, primary: true);
+        _startOverCancel.Pressed += CancelStartOver;
+        buttons.AddChild(_startOverCancel);
+        var start = MakeButton("Start over", 200f);
+        start.Pressed += LaunchSelectedRun;
+        buttons.AddChild(start);
+        // Only these two choices are visible/focusable. Keep explicit tab and d-pad
+        // neighbors so the safe default cannot navigate behind the question.
+        _startOverCancel.FocusNeighborLeft = _startOverCancel.FocusNeighborRight =
+            _startOverCancel.FocusNext = _startOverCancel.FocusPrevious = _startOverCancel.GetPathTo(start);
+        start.FocusNeighborLeft = start.FocusNeighborRight =
+            start.FocusNext = start.FocusPrevious = start.GetPathTo(_startOverCancel);
         return container;
     }
 
@@ -564,14 +672,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         actionRow.AddChild(spacer);
 
         _lobbyLaunchBtn = MakeButton("Launch Singularity", 300f, primary: true);
-        _lobbyLaunchBtn.Pressed += () =>
-        {
-            if (ulong.TryParse(_seedInput.Text, out ulong parsed))
-                SelectedSeed = parsed;
-            var ruleset = IsP2PMode ? ArenaRuleset.ClassicArena : SelectedRuleset;
-            int rivals = ruleset == ArenaRuleset.CampaignStadium ? 0 : SelectedRivalCount;
-            LaunchRunRequested?.Invoke(SelectedArchetype, rivals, SelectedSeed, SelectedRivalMovement, ruleset);
-        };
+        _lobbyLaunchBtn.Pressed += RequestLaunch;
         actionRow.AddChild(_lobbyLaunchBtn);
 
         return container;
@@ -638,6 +739,12 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         _summaryNextStepLabel.AddThemeColorOverride("font_color", new Color(0.76f, 0.88f, 0.96f));
         _summaryNextStepLabel.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
         vbox.AddChild(_summaryNextStepLabel);
+
+        _summaryContinueBtn = MakeButton("Continue from Area 2", 300f, primary: true);
+        _summaryContinueBtn.Visible = false;
+        _summaryContinueBtn.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
+        _summaryContinueBtn.Pressed += () => ContinueCampaignRequested?.Invoke();
+        vbox.AddChild(_summaryContinueBtn);
 
         var btnRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
         btnRow.AddThemeConstantOverride("separation", 24);

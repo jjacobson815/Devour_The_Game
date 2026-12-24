@@ -662,7 +662,9 @@ public partial class HudOverlay : CanvasLayer
                     var def = Defs.Mutations[s.DraftChoices[i]];
                     Color tagCol = TagColor(def.Tag);
                     _cardPanels[i].AddThemeStyleboxOverride("panel", BuildGlassStyle(new Color(0.03f, 0.055f, 0.11f, 0.90f), tagCol, 2, 2, 8, 14, 10));
-                    _cardLabels[i].Text = $"[{DraftKeys[i]}]\n{def.Name}\n{def.Tag.ToString().ToUpperInvariant()}\n{Describe(def.Mods)}";
+                    string tagLabel = def.Tag == MutationTag.Defense
+                        ? $"DEFENSE ({Defs.SynergyCardCount(def.Tag)}-CARD SYNERGY)" : def.Tag.ToString().ToUpperInvariant();
+                    _cardLabels[i].Text = $"[{DraftKeys[i]}]\n{def.Name}\n{tagLabel}\n{Describe(def.Mods)}";
                 }
             }
         }
