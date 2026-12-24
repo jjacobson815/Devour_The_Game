@@ -2,30 +2,23 @@ using System;
 using System.Numerics;
 using Accretion.Core.Physics;
 using Accretion.Core.Rpg;
-using Accretion.Core.Sim;
 using Accretion.Core.World;
 
-namespace Accretion.Game;
+namespace Accretion.Core.Sim;
 
 /// <summary>
-/// Zero-allocation presentation-side tracker that records what damaged or collapsed the local player
+/// Zero-allocation observer, never part of the simulation, that records what damaged or collapsed the local player
 /// by observing authoritative simulation events and zone ticks once per advancing <see cref="SimHost.Tick"/>.
-/// Never invents a cause when the simulation has not recorded one.
+/// Only a hit on the very tick of the collapse counts as its cause, and no cause is given when none was seen.
 /// </summary>
 public sealed class RunCauseOfDeathTracker
 {
-    private const ulong BossPulseWallSplatWindowTicks = 90;
-    private const ulong RecentCauseWindowTicks = 300; // 5 seconds at 60 Hz
-
     private SimHost? _boundHost;
     private long _lastTick = -1;
     private double _prevMass = double.NaN;
     private int _prevTier = -1;
-    private int _prevRespawns = -1;
-    private ulong _lastBossPulseTick = ulong.MaxValue;
-    private ulong _lastCauseTick;
-    private string? _lastDamageCause;
     private string? _fatalCause;
+    private bool _ended;
 
     /// <summary>
     /// The verified cause of the player's collapse, or <c>null</c> if the simulation did not provide one.
@@ -38,11 +31,8 @@ public sealed class RunCauseOfDeathTracker
         _lastTick = -1;
         _prevMass = double.NaN;
         _prevTier = -1;
-        _prevRespawns = -1;
-        _lastBossPulseTick = ulong.MaxValue;
-        _lastCauseTick = 0;
-        _lastDamageCause = null;
         _fatalCause = null;
+        _ended = false;
 
         if (host != null && playerId >= 0 && playerId < host.Singularities.Count)
         {
@@ -50,7 +40,6 @@ public sealed class RunCauseOfDeathTracker
             _lastTick = (long)host.Tick;
             _prevMass = s.Log10Mass;
             _prevTier = s.TierIndex;
-            _prevRespawns = s.RespawnsLeft;
         }
     }
 
@@ -74,74 +63,38 @@ public sealed class RunCauseOfDeathTracker
         var s = host.Singularities[playerId];
         var (arena, myIdx) = host.SlotOf(playerId);
         var world = arena.World;
-        ulong curTick = host.Tick;
 
-        bool sawShedHit = false;
+        string? cause = null;
         int evCount = world.EventCount;
         for (int i = 0; i < evCount; i++)
         {
             ref readonly var ev = ref world.Events[i];
-            if (ev.Kind == PhysEventKind.BossPulse)
-            {
-                _lastBossPulseTick = curTick;
-            }
-            else if (ev.Kind == PhysEventKind.ShedHit && ev.AttractorIndex == myIdx)
-            {
-                sawShedHit = true;
-                _lastDamageCause = DescribeShedHit(in ev, arena.TierIndex, curTick);
-                _lastCauseTick = curTick;
-            }
+            if (ev.Kind == PhysEventKind.ShedHit && ev.AttractorIndex == myIdx)
+                cause = DescribeShedHit(in ev, arena.TierIndex);
         }
 
         // Environmental zone mass stripping (CrushingPressure / SolarFlareSweep) calls ShedFrom without emitting ShedHit.
-        if (!sawShedHit && myIdx >= 0 && myIdx < world.AttractorCount && _prevTier == s.TierIndex && !double.IsNaN(_prevMass))
-        {
-            ref readonly var at = ref world.Attractors[myIdx];
-            if (at.Active != 0 && s.Log10Mass < _prevMass - 0.01)
-            {
-                string? zoneCause = DetectZoneStripCause(world, in at);
-                if (zoneCause != null)
-                {
-                    _lastDamageCause = zoneCause;
-                    _lastCauseTick = curTick;
-                }
-            }
-        }
+        // The attractor is already inactive after a fatal strip, and its mass is held at the collapse floor, so any loss counts then.
+        bool lost = !double.IsNaN(_prevMass) && s.Log10Mass < _prevMass - (s.Alive ? 0.01 : 0.0);
+        if (cause == null && lost && _prevTier == s.TierIndex && myIdx >= 0 && myIdx < world.AttractorCount)
+            cause = DetectZoneStripCause(world, in world.Attractors[myIdx]);
 
-        // Capture terminal defeat cause when the player dies or match ends in defeat.
-        if (_fatalCause == null && (!s.Alive || host.Outcome == MatchOutcome.DefeatCollapsed || (host.Outcome == MatchOutcome.VictoryByConsumption && host.WinnerId != playerId)))
+        bool rivalWon = host.Outcome == MatchOutcome.VictoryByConsumption && host.WinnerId != playerId;
+        if (!_ended && (!s.Alive || rivalWon || host.Outcome == MatchOutcome.DefeatCollapsed))
         {
-            if (host.Outcome == MatchOutcome.VictoryByConsumption && host.WinnerId != playerId)
-            {
-                _fatalCause = "Devoured by a larger rival singularity";
-            }
-            else if (_lastDamageCause != null && curTick >= _lastCauseTick && (curTick - _lastCauseTick) <= RecentCauseWindowTicks)
-            {
-                _fatalCause = _lastDamageCause;
-            }
-        }
-
-        // Clear stale non-fatal cause after a respawn so a previous life's hit is not blamed on a new life.
-        if (_prevRespawns >= 0 && s.RespawnsLeft < _prevRespawns && s.Alive)
-        {
-            _lastDamageCause = null;
+            _ended = true;
+            _fatalCause = cause ?? (rivalWon ? "Devoured by a larger rival singularity" : null);
         }
 
         _prevMass = s.Log10Mass;
         _prevTier = s.TierIndex;
-        _prevRespawns = s.RespawnsLeft;
     }
 
-    private string DescribeShedHit(in PhysEvent ev, int tier, ulong curTick)
+    private static string DescribeShedHit(in PhysEvent ev, int tier)
     {
         if (ev.BodyIndex < 0 && ev.VisualType == (byte)WallKind.SolidBasalt)
         {
-            bool recentPulse = _lastBossPulseTick != ulong.MaxValue && curTick >= _lastBossPulseTick && (curTick - _lastBossPulseTick) <= BossPulseWallSplatWindowTicks;
-            if (recentPulse)
-                return "Slammed into canyon rock by the Abyssal Behemoth's shockwave";
-            return ev.EntityId == 0u
-                ? "Slammed into a cliff wall at high speed"
-                : "Crushed against solid basalt rock (Wall-Splat)";
+            return "Slammed into solid rock at high speed";
         }
 
         return tier switch
