@@ -681,6 +681,7 @@ void fragment() {
             float modelStrain = Math.Clamp(MathF.Max(sparkFactor, b.Strain * 0.6f), 0f, 1f);
             float modelStretch = 1f + sparkFactor * 0.8f;
             Vector2 travel = new(b.Velocity.X, b.Velocity.Y);
+            if (_world.TierIndex == 2 && b.VisualType == AbyssalVisual.AbyssalBehemoth) travel = new Vector2(x, z); // loose limbs point away from the lair
 
             if (b.OrbitState == 1 && (uint)b.Anchor < (uint)_world.AttractorCount)
             {

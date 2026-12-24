@@ -5,6 +5,8 @@ AREAS = {1: 'Cellular Matrix', 2: 'Abyssal Biosphere', 3: 'Orbital Grid', 4: 'St
 IDS = {
     1: {'nutrient_vesicle': ('NutrientVesicle', 1), 'mitochondrion': ('Mitochondrion', 60), 'crawling_mite': ('CrawlingMite', 70),
         'flagellate_swimmer': ('FlagellateSwimmer', 71), 'lysosome': ('Lysosome', 110), 'viral_capsid': ('ViralCapsid', 120)},
+    2: {'schooling_krill': ('SchoolingKrill', 10), 'vent_pyrite': ('VentPyrite', 20), 'coral_membrane': ('CoralMembrane', 55), 'armored_isopod': ('ArmoredIsopod', 70),
+        'stinging_siphonophore': ('StingingSiphonophore', 130), 'abyssal_behemoth': ('AbyssalBehemoth', 203), 'behemoth_tentacle': ('AbyssalBehemoth limbs', 203), 'containment_drone': ('ContainmentDrone', 204)},
 }
 
 STYLE = 'Reference: area1_targets/flow_isometric_field_target.png. "Use the reference only for camera height, black hole look and rendering finish; completely new layout, no organic tissue. Art style: Dark Bioluminescent Painterly - deep abyss shadows, rich textured brushstrokes, glowing ethereal highlights, oil-painted depth. No text, no UI, no humans."'
@@ -20,4 +22,7 @@ TARGETS = [
 ]
 # (name, area, id, source, prompt or script, status)
 PICTURES = []
-NEXT_STEP = ''
+NEXT_STEP = ('Finish Phase 2 on `art/phase-2-abyssal-biosphere`. With no other Godot running, time the campaign with '
+             '`--capture-area 2 --campaign` and again with `--no-models`, at least three alternating runs each. If the new median is more than 2 ms slower, '
+             'simplify the walls and Behemoth first. Then run the four gates and the crossing capture again, and take the PR out of unfinished. '
+             'After that, start Phase 3 with `art/area3.py`.')

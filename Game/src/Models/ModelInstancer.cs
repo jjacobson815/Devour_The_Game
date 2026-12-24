@@ -95,6 +95,9 @@ public partial class ModelInstancer : Node3D
 
     public bool Has(byte visual) => _first[visual] >= 0;
 
+    /// <summary>The model's own size factor, for callers that already know the drawn length they want.</summary>
+    public float ScaleOf(byte visual) => _first[visual] >= 0 ? _batches[_first[visual]].Spec.Scale : 1f;
+
     public void Begin(Vector3 holePos, Color holeLight)
     {
         for (int i = 0; i < _batches.Length; i++)
@@ -105,8 +108,11 @@ public partial class ModelInstancer : Node3D
         }
     }
 
-    /// <summary>Adds one body. <paramref name="travel"/> need not be normalised; <paramref name="up"/> must be.</summary>
-    public void Add(byte visual, uint hash, Vector3 pos, Vector3 up, Vector2 travel, float size, float seed, float strain, float stretch, float brighten = 1f)
+    /// <summary>
+    /// Adds one body. <paramref name="travel"/> need not be normalised; <paramref name="up"/> must be.
+    /// <paramref name="cue"/>: 0 none, 1 edible, 2 too heavy, 3 dangerous.
+    /// </summary>
+    public void Add(byte visual, uint hash, Vector3 pos, Vector3 up, Vector2 travel, float size, float seed, float strain, float stretch, float brighten = 1f, int cue = 0)
     {
         int slot = _first[visual];
         if (slot < 0) return;
@@ -134,7 +140,7 @@ public partial class ModelInstancer : Node3D
         buf[o + 8] = side.Z * thin; buf[o + 9] = up.Z * thin; buf[o + 10] = fwd.Z * lenS; buf[o + 11] = pos.Z;
         float warm = (seed * 7.13f % 1f - 0.5f) * 0.16f;
         buf[o + 12] = 1f + warm; buf[o + 13] = 1f; buf[o + 14] = 1f - warm; buf[o + 15] = 1f;
-        buf[o + 16] = seed; buf[o + 17] = b.Spec.Speed; buf[o + 18] = strain; buf[o + 19] = brighten * (0.88f + 0.24f * (seed * 3.7f % 1f));
+        buf[o + 16] = seed; buf[o + 17] = b.Spec.Speed + 8f * cue; buf[o + 18] = strain; buf[o + 19] = brighten * (0.88f + 0.24f * (seed * 3.7f % 1f));
     }
 
     public void End()

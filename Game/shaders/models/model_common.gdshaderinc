@@ -1,7 +1,8 @@
 // Shared body for the per-area model shaders. The including file sets the palette macros first.
 // Vertex data comes from art/meshlib.py:
 //   COLOR.rgb sRGB albedo, COLOR.a glow | UV gloss, clearness | UV2 sway (0.5 = none), phase
-// INSTANCE_CUSTOM: seed, motion speed, strain (0..1), brightness
+// INSTANCE_CUSTOM: seed, motion speed + 8 * cue, strain (0..1), brightness
+// cue: 0 none, 1 edible now, 2 still too heavy, 3 dangerous. Drawn as a coloured edge.
 
 uniform float layer_alpha = 1.0;
 uniform vec3 primary_attractor_pos = vec3(0.0);
@@ -17,12 +18,15 @@ uniform vec4 solo = vec4(0.0);     // stands in for INSTANCE_CUSTOM on single me
 varying vec3 v_world;
 varying flat vec4 v_inst;
 varying vec2 v_sway;
+varying flat float v_cue;
 
 mat3 spin_y(float a) { float c = cos(a), s = sin(a); return mat3(vec3(c, 0.0, -s), vec3(0.0, 1.0, 0.0), vec3(s, 0.0, c)); }
 mat3 spin_x(float a) { float c = cos(a), s = sin(a); return mat3(vec3(1.0, 0.0, 0.0), vec3(0.0, c, s), vec3(0.0, -s, c)); }
 
 void vertex() {
 	v_inst = solo.w > 0.0 ? solo : INSTANCE_CUSTOM;
+	v_cue = floor(v_inst.y / 8.0);
+	v_inst.y -= v_cue * 8.0;
 	float seed = v_inst.x;
 	float t = TIME * v_inst.y + seed * 41.0;
 	float strain = v_inst.z;
@@ -106,6 +110,13 @@ void fragment() {
 
 	float pulse = 0.86 + 0.14 * sin(TIME * 2.3 + v_inst.x * 40.0 + v_sway.y * 6.28318);
 	c += base * glow * (1.5 + 1.4 * v_inst.z) * glow_energy * pulse * mix(0.55, 1.0, prominence);
+	if (v_cue > 0.5) {
+		vec3 cue = v_cue < 1.5 ? vec3(0.10, 0.62, 0.46) : (v_cue < 2.5 ? vec3(0.62, 0.40, 0.08) : vec3(1.0, 0.10, 0.14));
+		c += cue * smoothstep(0.30, 0.95, 1.0 - ndv) * (v_cue > 2.5 ? 0.85 : 0.40);
+	}
 	c = mix(c, vec3(2.2), flash);
 	ALBEDO = c;
+#ifdef AFTER_WARNINGS
+	ALPHA = 1.0; // solid, but drawn in the transparent pass so ground warnings cannot cover it
+#endif
 }

@@ -47,6 +47,14 @@ public static class ModelLibrary
         Add(1, BioVisual.FlagellateSwimmer, new(2.6f, ModelMotion.Swim, 1.0f, true, Enemy, 0f, "flagellate_swimmer_a", "flagellate_swimmer_b"));
         Add(1, BioVisual.Lysosome, new(1.7f, ModelMotion.Boil, 1.0f, false, Enemy, 0f, "lysosome"));
         Add(1, BioVisual.ViralCapsid, new(2.1f, ModelMotion.Crawl, 0.35f, false, Enemy, 0f, "viral_capsid"));
+
+        Add(2, AbyssalVisual.SchoolingKrill, new(3.4f, ModelMotion.Swim, 1.2f, true, Food, 0f, "schooling_krill_a", "schooling_krill_b", "schooling_krill_c"));
+        Add(2, AbyssalVisual.VentPyrite, new(1.5f, ModelMotion.Tumble, 0.8f, false, Food, 0f, "vent_pyrite"));
+        Add(2, AbyssalVisual.CoralMembrane, new(2.4f, ModelMotion.Still, 0.3f, false, Matter, -0.15f, "coral_membrane_a", "coral_membrane_b", "coral_membrane_c"));
+        Add(2, AbyssalVisual.ArmoredIsopod, new(2.4f, ModelMotion.Crawl, 1.0f, true, Enemy, 0f, "armored_isopod"));
+        Add(2, AbyssalVisual.StingingSiphonophore, new(3.2f, ModelMotion.Jelly, 1.0f, true, Enemy, 0f, "stinging_siphonophore"));
+        // The boss itself is a BossModelView; this is for the limbs that circle it under the same id.
+        Add(2, AbyssalVisual.AbyssalBehemoth, new(2.6f, ModelMotion.Swim, 0.6f, true, Matter, 0f, "behemoth_tentacle"));
     }
 
     private static int Key(int tier, int visual) => tier << 8 | visual;

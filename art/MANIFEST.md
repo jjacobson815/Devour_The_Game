@@ -1,8 +1,10 @@
 # Art manifest
 
-24 of 24 listed assets done. Written by `art/make_manifest.py`; edit `art/manifest_data.py`, not this file.
+47 of 47 listed assets done. Written by `art/make_manifest.py`; edit `art/manifest_data.py`, not this file.
 
 Models: `blender --background --factory-startup --python art/build_assets.py`. "Blender" rows are shapes written in code, with no generated content. "Flow" rows were made with Google's image model and belong in the Steam AI disclosure.
+
+**Next step:** Finish Phase 2 on `art/phase-2-abyssal-biosphere`. With no other Godot running, time the campaign with `--capture-area 2 --campaign` and again with `--no-models`, at least three alternating runs each. If the new median is more than 2 ms slower, simplify the walls and Behemoth first. Then run the four gates and the crossing capture again, and take the PR out of unfinished. After that, start Phase 3 with `art/area3.py`.
 
 | Name | Area | Id | Triangles | Source | Prompt or script | Status |
 |---|---|---|---|---|---|---|
@@ -26,6 +28,29 @@ Models: `blender --background --factory-startup --python art/build_assets.py`. "
 | prop_broken_cell_husk | 1 | scenery | 2184 | Blender | `art/area1.py` broken_cell_husk() | in game |
 | prop_stalked_anemone | 1 | scenery | 1140 | Blender | `art/area1.py` stalked_anemone() | in game |
 | prop_floating_debris | 1 | scenery | 560 | Blender | `art/area1.py` floating_debris() | in game |
+| schooling_krill_a | 2 | `SchoolingKrill` 10 | 156 | Blender | `art/area2.py` schooling_krill_a() | in game |
+| schooling_krill_b | 2 | `SchoolingKrill` 10 | 156 | Blender | `art/area2.py` schooling_krill_b() | in game |
+| schooling_krill_c | 2 | `SchoolingKrill` 10 | 130 | Blender | `art/area2.py` schooling_krill_c() | in game |
+| vent_pyrite | 2 | `VentPyrite` 20 | 820 | Blender | `art/area2.py` vent_pyrite() | in game |
+| coral_membrane_a | 2 | `CoralMembrane` 55 | 644 | Blender | `art/area2.py` coral_membrane_a() | in game |
+| coral_membrane_b | 2 | `CoralMembrane` 55 | 782 | Blender | `art/area2.py` coral_membrane_b() | in game |
+| coral_membrane_c | 2 | `CoralMembrane` 55 | 720 | Blender | `art/area2.py` coral_membrane_c() | in game |
+| armored_isopod | 2 | `ArmoredIsopod` 70 | 1192 | Blender | `art/area2.py` armored_isopod() | in game |
+| stinging_siphonophore | 2 | `StingingSiphonophore` 130 | 2548 | Blender | `art/area2.py` stinging_siphonophore() | in game |
+| abyssal_behemoth | 2 | `AbyssalBehemoth` 203 | 22568 | Blender | `art/area2.py` abyssal_behemoth() | in game |
+| containment_drone | 2 | `ContainmentDrone` 204 | 11904 | Blender | `art/area2.py` containment_drone() | in game |
+| behemoth_tentacle | 2 | `AbyssalBehemoth limbs` 203 | 800 | Blender | `art/area2.py` behemoth_tentacle() | in game |
+| vent_smoker | 2 | scenery | 2694 | Blender | `art/area2.py` vent_smoker() | in game |
+| prop_whale_bone_arch | 2 | scenery | 1640 | Blender | `art/area2.py` prop_whale_bone_arch() | in game |
+| prop_crinoid_garden | 2 | scenery | 1650 | Blender | `art/area2.py` prop_crinoid_garden() | in game |
+| prop_brine_fall | 2 | scenery | 680 | Blender | `art/area2.py` prop_brine_fall() | in game |
+| prop_barnacle_cluster | 2 | scenery | 1234 | Blender | `art/area2.py` prop_barnacle_cluster() | in game |
+| prop_basalt_columns | 2 | scenery | 1264 | Blender | `art/area2.py` prop_basalt_columns() | in game |
+| prop_ammonite_steps | 2 | scenery | 1272 | Blender | `art/area2.py` prop_ammonite_steps() | in game |
+| prop_sunken_probe | 2 | scenery | 2124 | Blender | `art/area2.py` prop_sunken_probe() | in game |
+| wall_a | 2 | scenery | 1424 | Blender | `art/area2.py` wall_a() | in game |
+| wall_b | 2 | scenery | 1424 | Blender | `art/area2.py` wall_b() | in game |
+| wall_weak | 2 | scenery | 1424 | Blender | `art/area2.py` wall_weak() | in game |
 | area2_targets/target.png | 2 | style target | - | Flow (Nano Banana 3) | "Top-down 2.5D action RPG view of a black hole tearing through a midnight ocean trench, basalt cliffs, glowing coral vaults, black-smoker vents with orange throats, ribbons of tiny krill bending toward it, an armoured isopod clinging to rock, a vast tentacled shape below." + shared style text below | chosen: Painterly had the most original layout of the six, and its dark water keeps cyan life and orange vents separate beside Area 1. |
 | area3_targets/target.png | 3 | style target | - | Flow (Nano Banana 3) | "Top-down 2.5D action RPG view of a black hole above a planet's night side, titanium armour decks, glowing city grids, solar arrays snapping loose, magnetic pylons firing blue beams, small orange interceptors, a giant golden defence ring closing in." + shared style text below | chosen: Painterly shows the gold ring, blue beams and city lights as three clear colour groups without the flat ink lines that would clash with Area 1. |
 | area4_targets/target.png | 4 | style target | - | Flow (Nano Banana 3) | "Top-down 2.5D action RPG view of a black hole inside a star system, cracked iron planet crust with magma veins, looping plasma arches, cratered moons being pulled apart, streams of solar plasma, twin neutron stars joined by a burning bridge." + shared style text below | chosen: Painterly keeps the crust near black, so magma and the cold blue twin stars carry the picture. |

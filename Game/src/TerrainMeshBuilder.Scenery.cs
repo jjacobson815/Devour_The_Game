@@ -21,6 +21,19 @@ public static partial class TerrainMeshBuilder
 
     private static PropSpec[] PropsFor(int tier) => tier switch
     {
+        2 => new PropSpec[]
+        {
+            new("prop_sunken_probe", Place.Void, 1, 58f),
+            new("prop_whale_bone_arch", Place.Void, 9, 74f, Prominence: 0.45f),
+            new("prop_brine_fall", Place.Void, 9, 36f, ModelMotion.Sway),
+            new("prop_ammonite_steps", Place.Void, 18, 26f, Prominence: 0.36f),
+            new("prop_basalt_columns", Place.Edge, 46, 28f, Prominence: 0.7f),
+            new("prop_crinoid_garden", Place.Edge, 60, 17f, ModelMotion.Sway),
+            new("prop_barnacle_cluster", Place.Edge, 56, 13f, Prominence: 0.42f),
+            new("prop_crinoid_garden", Place.Void, 54, 21f, ModelMotion.Sway),
+            new("prop_barnacle_cluster", Place.Void, 30, 16f, Prominence: 0.42f),
+            new("prop_basalt_columns", Place.Void, 22, 30f, Prominence: 0.7f),
+        },
         _ => Array.Empty<PropSpec>(),
     };
 
@@ -32,6 +45,7 @@ public static partial class TerrainMeshBuilder
 
     private static void BuildModelScenery(Node3D root, GravityWorld world, BiomeTopology topo, int tier, PropSpot[] edges, List<PropSpot> sanctum)
     {
+        if (tier == 2) BuildVents(root, world);
         var specs = PropsFor(tier);
         var voids = VoidSpots(topo, tier, 900);
         int edgeAt = 0, voidAt = 0, sanctumAt = 0;
@@ -68,34 +82,83 @@ public static partial class TerrainMeshBuilder
         }
     }
 
-    /// <summary>One draw call for every copy of a scenery model.</summary>
-    internal static MultiMeshInstance3D? SpawnModels(Node3D root, int tier, string name, Mesh mesh, List<Transform3D> at, ModelMotion motion, float prominence, Color? tint = null)
+    /// <summary>A smoking chimney on every hydrothermal vent the simulation has.</summary>
+    private static void BuildVents(Node3D root, GravityWorld world)
     {
-        if (at.Count == 0) return null;
-        var mm = new MultiMesh
+        if (world.AbyssalMap is not { VentCount: > 0 } map || ModelLibrary.LoadMesh(2, "vent_smoker") is not { } mesh) return;
+        const float size = 52f;
+        const int puffs = 14;
+        var at = new List<Transform3D>(map.VentCount);
+        var smoke = new MultiMesh
         {
             TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
-            UseColors = true,
             UseCustomData = true,
-            Mesh = mesh,
-            InstanceCount = at.Count,
+            Mesh = new QuadMesh { Size = Vector2.One },
+            InstanceCount = map.VentCount * puffs,
         };
+        for (int v = 0; v < map.VentCount; v++)
+        {
+            NVec2 p = map.Vents[v].Position;
+            var pos = new Vector3(p.X, MathF.Max(0f, world.SampleElevation(p)) - 1f, p.Y);
+            at.Add(new Transform3D(new Basis(Vector3.Up, v * 2.4f).Scaled(Vector3.One * size), pos));
+            for (int i = 0; i < puffs; i++)
+            {
+                int k = v * puffs + i;
+                smoke.SetInstanceTransform(k, new Transform3D(Basis.Identity, pos + Vector3.Up * size * 0.80f));
+                smoke.SetInstanceCustomData(k, new Color((i + 0.37f * v) / puffs % 1f, 78f, 34f, 1f));
+            }
+        }
+        SpawnModels(root, 2, "Vents", mesh, at, ModelMotion.Still, 0.85f);
+        root.AddChild(new MultiMeshInstance3D
+        {
+            Name = "VentSmoke",
+            Multimesh = smoke,
+            MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/models/vent_smoke.gdshader"), RenderPriority = 1 },
+            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            CustomAabb = new Aabb(new Vector3(-2400f, -250f, -2400f), new Vector3(4800f, 700f, 4800f)),
+        });
+    }
+
+    /// <summary>
+    /// Draws copies of a scenery model, one MultiMesh per square of the map that holds any, so whatever is off screen
+    /// costs nothing. <paramref name="chunk"/> is the side of a square in the parent's units; 0 keeps a single batch.
+    /// </summary>
+    internal static void SpawnModels(Node3D root, int tier, string name, Mesh mesh, List<Transform3D> at, ModelMotion motion, float prominence, float chunk = 420f)
+    {
+        if (at.Count == 0) return;
+        var material = ModelLibrary.CreateMaterial(tier, motion, prominence);
+        var squares = new Dictionary<(int, int), List<int>>();
         for (int i = 0; i < at.Count; i++)
         {
-            float seed = i * 0.61803f % 1f;
-            mm.SetInstanceTransform(i, at[i]);
-            mm.SetInstanceColor(i, tint ?? Colors.White);
-            mm.SetInstanceCustomData(i, new Color(seed, 0.8f, 0f, 0.85f + 0.3f * seed));
+            var key = chunk > 0f ? ((int)MathF.Floor(at[i].Origin.X / chunk), (int)MathF.Floor(at[i].Origin.Z / chunk)) : (0, 0);
+            if (!squares.TryGetValue(key, out var list)) squares[key] = list = new List<int>();
+            list.Add(i);
         }
-        var node = new MultiMeshInstance3D
+        foreach (var list in squares.Values)
         {
-            Name = name,
-            Multimesh = mm,
-            MaterialOverride = ModelLibrary.CreateMaterial(tier, motion, prominence),
-            CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
-        };
-        root.AddChild(node);
-        return node;
+            var mm = new MultiMesh
+            {
+                TransformFormat = MultiMesh.TransformFormatEnum.Transform3D,
+                UseColors = true,
+                UseCustomData = true,
+                Mesh = mesh,
+                InstanceCount = list.Count,
+            };
+            for (int k = 0; k < list.Count; k++)
+            {
+                float seed = list[k] * 0.61803f % 1f;
+                mm.SetInstanceTransform(k, at[list[k]]);
+                mm.SetInstanceColor(k, Colors.White);
+                mm.SetInstanceCustomData(k, new Color(seed, 0.8f, 0f, 0.85f + 0.3f * seed));
+            }
+            root.AddChild(new MultiMeshInstance3D
+            {
+                Name = name,
+                Multimesh = mm,
+                MaterialOverride = material,
+                CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
+            });
+        }
     }
 
     private static List<PropSpot> VoidSpots(BiomeTopology topo, int tier, int tries)
@@ -177,7 +240,7 @@ public static partial class TerrainMeshBuilder
                 Aabb box3 = mesh.GetAabb();
                 float side = (h & 2u) == 0 ? 1f : -1f; // turned end for end, so repeats do not show
                 float step = len / n;
-                var basis = new Basis(dir * side * step * 1.06f / box3.Size.X, Vector3.Up * high * (0.95f + 0.15f * ((h >> 3 & 7u) / 7f)) / box3.Size.Y, across * -side * thick * 1.45f / box3.Size.Z);
+                var basis = new Basis(dir * side * step * 1.06f / box3.Size.X, Vector3.Up * high * (0.95f + 0.15f * ((h >> 3 & 7u) / 7f)) / box3.Size.Y, across * side * thick * 1.45f / box3.Size.Z);
                 var xf = new Transform3D(basis, b0 + dir * (step * (k + 0.5f)));
                 if (wall.Kind == WallKind.DestructibleCrust) weak.Add(xf);
                 else if (mesh == a) solidA.Add(xf);

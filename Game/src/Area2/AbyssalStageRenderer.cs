@@ -67,6 +67,10 @@ public sealed class AbyssalStageRenderer
     private int _barrierRevision = -1;
     private readonly AbyssalWarnings _warnings = new();
     private MeshInstance3D? _crack;
+    private Node3D? _terrain;
+    private ModelInstancer? _models;
+    private BossModelView? _boss;
+    private static readonly Color HoleLight = new(0.62f, 0.86f, 1.0f);
     private ShaderMaterial? _crackMat;
 
     public void Build(Node3D parent, GravityWorld world)
@@ -106,6 +110,7 @@ public sealed class AbyssalStageRenderer
             terrain.AddChild(new MeshInstance3D { Name = "BasinFloor", Mesh = BuildBasinMesh(topo.Elevation), MaterialOverride = _groundMat });
             _barrierRevision = topo.BarrierRevision;
             _root.AddChild(terrain);
+            _terrain = terrain;
         }
 
         int capacity = Math.Max(1, world.Bodies.Length);
@@ -130,6 +135,15 @@ public sealed class AbyssalStageRenderer
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off,
             CustomAabb = new Aabb(new Vector3(-2400f, -250f, -2400f), new Vector3(4800f, 500f, 4800f)),
         });
+        _models = new ModelInstancer { Name = "AbyssalModels" };
+        _root.AddChild(_models);
+        _models.Bind(world, 2, 190f * SimToWorldScale);
+        if (BossModelView.Has(2, AbyssalVisual.AbyssalBehemoth) && BossModelView.Has(2, AbyssalVisual.ContainmentDrone))
+        {
+            BossModelView.Preload(2);
+            _boss = new BossModelView { Name = "AbyssalBossModel", AfterWarnings = true, Reach = 260f * SimToWorldScale, Visible = false };
+            _root.AddChild(_boss);
+        }
         _warnings.Build(_root);
         if (world.AbyssalMap is { } map)
         {
@@ -157,6 +171,9 @@ public sealed class AbyssalStageRenderer
         _barriers = null;
         _crack = null;
         _crackMat = null;
+        _terrain = null;
+        _models = null;
+        _boss = null;
         _barrierRevision = -1;
         _uploaded = 0;
     }
@@ -183,8 +200,52 @@ public sealed class AbyssalStageRenderer
         SyncBarriers(_world);
         _warnings.Sync(_world, focus, playerHorizon);
         SyncCrack(_world);
+        _models?.Begin(vortex + Vector3.Up * 0.8f, HoleLight);
         UploadMatter(_world, alpha, focus, pullThreshold);
+        _models?.End();
+        SyncBoss(_world, alpha, vortex + Vector3.Up * 0.8f);
     }
+
+    /// <summary>
+    /// Draws the Behemoth, then the machine that bursts out of it. Pose only: the timing comes from the campaign's own
+    /// state, so the body draws in while the pulse charges, swells as it fires, and spins up while the drone pulls.
+    /// </summary>
+    private void SyncBoss(GravityWorld world, float alpha, Vector3 hole)
+    {
+        if (_boss == null) return;
+        ref readonly var b = ref world.Bodies[AbyssalCampaign.BossBodyIndex];
+        bool shown = world.Campaign is { } c && b.Alive != 0 && b.EntityId == c.BossEntityId;
+        _boss.Visible = shown;
+        if (!shown) return;
+        var campaign = world.Campaign!;
+        bool machine = campaign.DroneAgeTicks >= AbyssalLandmarks.DroneRevealTicks;
+        byte mode = 0;
+        if (campaign.DroneAgeTicks < 0)
+        {
+            int phase = (int)(world.Tick % Area2Tuning.PulsePeriodTicks);
+            if (Area2Tuning.PulsePeriodTicks - phase <= AbyssalWarnings.PulseWarningTicks) mode = 1;
+            else if (phase < 26 && world.Tick >= Area2Tuning.PulsePeriodTicks) mode = 2;
+        }
+        _boss.Spin = machine && GravityWorld.DronePullActive(campaign) ? 3.5f : 1f;
+        float mass = machine ? b.Mass : _behemothMass;
+        NumVec2 p = b.Position;
+        if (_prevId[AbyssalCampaign.BossBodyIndex] == b.EntityId && NumVec2.DistanceSquared(_prev[AbyssalCampaign.BossBodyIndex], p) < 10000f)
+            p = NumVec2.Lerp(_prev[AbyssalCampaign.BossBodyIndex], p, alpha);
+        float dt = MathF.Min((float)_boss.GetProcessDeltaTime(), 0.05f);
+        _boss.Refresh(2, machine ? AbyssalVisual.ContainmentDrone : AbyssalVisual.AbyssalBehemoth,
+            new Vector3(p.X, MathF.Max(0f, world.SampleElevation(p)) + 3f, p.Y), new Vector2(b.Velocity.X, b.Velocity.Y),
+            MathF.Max(machine ? 92f : 0f, 11.2f * GravityWorld.HazardRadius(MathF.Max(0.01f, mass))),
+            machine || campaign.DroneAgeTicks < 0 ? 1f - campaign.BossIntegrity : 1f, mode, campaign.BossIntegrity, hole, dt);
+    }
+
+    /// <summary>Models against the sprites they replace: a shoal needs more room than one krill did.</summary>
+    private static float ModelLength(byte visual) => visual switch
+    {
+        AbyssalVisual.SchoolingKrill => 1.35f,
+        AbyssalVisual.CoralMembrane => 1.6f,
+        AbyssalVisual.AbyssalBehemoth => 1.5f,
+        _ => 1.1f,
+    };
 
     private void SyncBarriers(GravityWorld world)
     {
@@ -193,6 +254,7 @@ public sealed class AbyssalStageRenderer
         if (_barrierRevision == topo.BarrierRevision) return;
         _barrierRevision = topo.BarrierRevision;
         if (_barriers != null && GodotObject.IsInstanceValid(_barriers)) _barriers.Mesh = TerrainMeshBuilder.BuildBarrierMesh(world);
+        if (_terrain != null) TerrainMeshBuilder.RebuildWallModules(_terrain, world, 2);
     }
 
     private void UploadMatter(GravityWorld world, float alpha, NumVec2 focus, float pullThreshold)
@@ -214,6 +276,7 @@ public sealed class AbyssalStageRenderer
                 mass = _behemothMass;
             }
             else if (i == AbyssalCampaign.BossBodyIndex) _behemothMass = mass;
+            if (_boss != null && i == AbyssalCampaign.BossBodyIndex) continue;
             NumVec2 p = b.Position;
             if (_prevId[i] == b.EntityId && NumVec2.DistanceSquared(_prev[i], p) < 10000f) p = NumVec2.Lerp(_prev[i], p, alpha);
             if (MathF.Abs(p.X - focus.X) > ViewRadius || MathF.Abs(p.Y - focus.Y) > ViewRadius) continue;
@@ -230,6 +293,16 @@ public sealed class AbyssalStageRenderer
             float seed = ((hash >> 16) & 0xFFFFu) * (1f / 65536f);
             float speedSq = b.Velocity.LengthSquared();
             NumVec2 dir = speedSq > 9f ? b.Velocity / MathF.Sqrt(speedSq) : new NumVec2(MathF.Cos(seed * MathF.Tau), MathF.Sin(seed * MathF.Tau));
+            if (_models != null && _models.Has(visual))
+            {
+                float above = MathF.Max(0f, world.SampleElevation(p)) + (visual == AbyssalVisual.CoralMembrane ? 0f : 4f + size * 0.25f);
+                int cue = b.Class is BodyClass.Hazard or BodyClass.Apex ? 3 : b.MassResistance <= pullThreshold ? 1 : 2;
+                // The Behemoth's loose limbs point away from it.
+                Vector2 travel = visual == AbyssalVisual.AbyssalBehemoth && world.Campaign is { } lair
+                    ? new Vector2(p.X - lair.LairCenter.X, p.Y - lair.LairCenter.Y) : new Vector2(b.Velocity.X, b.Velocity.Y);
+                _models.Add(visual, hash, new Vector3(p.X, above, p.Y), Vector3.Up, travel, size * look.Length / _models.ScaleOf(visual) * ModelLength(visual), seed, Math.Clamp(b.Strain * 0.5f, 0f, 1f), 1f, 1f, cue);
+                continue;
+            }
             // The siphonophore and krill sprites face left.
             if (visual is AbyssalVisual.SchoolingKrill or AbyssalVisual.StingingSiphonophore) dir = -dir;
             float sx = size * look.Length, sz = size * look.Width;

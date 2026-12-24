@@ -27,7 +27,12 @@ public partial class BossModelView : Node3D
     private readonly record struct BossSpec(string File, float Scale, float Lift, bool Heads);
 
     private const float BurstSeconds = 1.8f;
-    private static readonly Dictionary<int, BossSpec> Specs = new();
+    private static readonly Dictionary<int, BossSpec> Specs = new()
+    {
+        [2 << 8 | AbyssalVisual.AbyssalBehemoth] = new("abyssal_behemoth", 1.0f, 0.10f, false),
+        [2 << 8 | AbyssalVisual.ContainmentDrone] = new("containment_drone", 0.95f, 0.16f, true),
+    };
+    private static readonly Dictionary<string, PackedScene> Scenes = new();
 
     private static readonly StringName ParamHole = new("primary_attractor_pos");
     private static readonly StringName ParamSolo = new("solo");
@@ -39,6 +44,27 @@ public partial class BossModelView : Node3D
     private BossSpec _spec;
     private int _key = -1;
     private float _time, _burst, _open = 1f, _heading, _pulse;
+
+    /// <summary>How far the player's glow reaches, in drawn units.</summary>
+    public float Reach = 260f;
+    /// <summary>Draws the boss over ground warnings that ignore depth. Used by the campaign's Area 2.</summary>
+    public bool AfterWarnings;
+    /// <summary>Extra turning speed, for a boss that is winding something up.</summary>
+    public float Spin = 1f;
+
+    /// <summary>Loads both phases up front, so the change never waits on the disk.</summary>
+    public static void Preload(int tier)
+    {
+        foreach (var (key, spec) in Specs)
+            if (key >> 8 == tier && ResourceLoader.Exists(ModelLibrary.PathOf(tier, spec.File))) SceneOf(tier, spec.File);
+    }
+
+    private static PackedScene SceneOf(int tier, string file)
+    {
+        string path = ModelLibrary.PathOf(tier, file);
+        if (!Scenes.TryGetValue(path, out var scene)) Scenes[path] = scene = GD.Load<PackedScene>(path);
+        return scene;
+    }
 
     /// <summary>Boss names by visual id. Used by the HUD whether or not models are on.</summary>
     public static string NameOf(byte visual) => visual switch
@@ -63,7 +89,7 @@ public partial class BossModelView : Node3D
         if (key != _key) Load(tier, visual, key);
         if (_body == null) return;
 
-        _time += dt * (1f + strain * 0.6f);
+        _time += dt * (1f + strain * 0.6f) * Spin;
         _burst = MathF.Max(0f, _burst - dt / BurstSeconds);
         _open = Mathf.Lerp(_open, Mathf.Clamp(integrity - strain * 0.5f, 0f, 1f), 1f - MathF.Exp(-2.5f * dt));
         // Micro-implosion draws the body in, macro-burst swells it: same warning the old spiral gave.
@@ -79,7 +105,7 @@ public partial class BossModelView : Node3D
         _body.Position = new Vector3(0f, _spec.Lift * s, 0f);
         _body.Basis = new Basis(Vector3.Up, _heading).Scaled(Vector3.One * s);
 
-        float flash = MathF.Max(_burst * _burst * 0.9f, subScaleMode == 1 ? 0.10f + 0.08f * MathF.Sin(_time * 9f) : 0f);
+        float flash = MathF.Max(_burst * _burst * 0.9f, subScaleMode == 1 ? 0.030f + 0.025f * MathF.Sin(_time * 9f) : 0f);
         var solo = new Vector4(0.37f, 1f, Mathf.Clamp(strain, 0f, 1f), 1f);
         for (int i = 0; i < _parts.Length; i++)
         {
@@ -174,14 +200,23 @@ public partial class BossModelView : Node3D
         _key = key;
         if (!Has(tier, visual)) return;
         _spec = Specs[key];
-        _body = GD.Load<PackedScene>(ModelLibrary.PathOf(tier, _spec.File)).Instantiate<Node3D>();
+        _body = SceneOf(tier, _spec.File).Instantiate<Node3D>();
         AddChild(_body);
         var list = new List<Part>();
-        Collect(_body, tier, list);
+        Collect(_body, tier, Reach, list);
+        if (AfterWarnings)
+        {
+            foreach (var part in list)
+            {
+                var mat = (ShaderMaterial)part.Node.MaterialOverride;
+                mat.Shader = GD.Load<Shader>("res://shaders/models/area2_boss.gdshader");
+                mat.RenderPriority = -2;
+            }
+        }
         _parts = list.ToArray();
     }
 
-    private static void Collect(Node n, int tier, List<Part> into)
+    private static void Collect(Node n, int tier, float reach, List<Part> into)
     {
         if (n is MeshInstance3D m)
         {
@@ -194,15 +229,15 @@ public partial class BossModelView : Node3D
             };
             int index = cut > 0 && int.TryParse(name[(cut + 1)..], out int v) ? v : 0;
             var motion = kind == Kind.Tentacle ? ModelMotion.Swim : ModelMotion.Boil;
-            var mat = ModelLibrary.CreateMaterial(tier, motion, 1.25f, 1.15f);
-            mat.SetShaderParameter("attractor_reach", 260f);
+            var mat = ModelLibrary.CreateMaterial(tier, motion, 1.0f, 0.75f);
+            mat.SetShaderParameter("attractor_reach", reach);
             if (kind == Kind.Tentacle) mat.SetShaderParameter("motion_gain", 1f);
             m.MaterialOverride = mat;
             m.CastShadow = GeometryInstance3D.ShadowCastingSetting.Off;
             m.ExtraCullMargin = 400f;
             into.Add(new Part { Node = m, Rest = m.Transform, Kind = kind, Index = index });
         }
-        for (int i = 0; i < n.GetChildCount(); i++) Collect(n.GetChild(i), tier, into);
+        for (int i = 0; i < n.GetChildCount(); i++) Collect(n.GetChild(i), tier, reach, into);
     }
 
     private void DropHusk()

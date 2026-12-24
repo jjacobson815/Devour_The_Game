@@ -53,11 +53,12 @@ public partial class GameRoot
             RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);
             await WaitFramesAsync(6);
 
+            bool campaign = area == 2 && Array.IndexOf(args, "--campaign") >= 0; // the campaign draws Area 2 with its own renderer
             string[] shots = { "wide", "crowd", "landmark", "boss" };
             for (int i = 0; i < shots.Length; i++)
             {
                 _fsm.SetPhysicsProcess(false);
-                if (area == 1) StageArea1Shot(i); else StageCosmicShot(area, i);
+                if (area == 1) StageArea1Shot(i); else if (campaign) StageCampaignAbyssShot(i); else StageCosmicShot(area, i);
                 SetActiveHudVisible(i == 3); // the boss picture also proves the boss name bar
                 await WaitFramesAsync(2);
                 _fsm.SetPhysicsProcess(true);
@@ -94,6 +95,25 @@ public partial class GameRoot
             _ => new NVec2(358f, 16f),
         };
         _host.Place(PlayerId, 1, at);
+        _area1Zoom = shot == 0 ? Area1MaxCamDist / Area1BaseCamDist : 1f;
+        _camDistance = Area1BaseCamDist * _area1Zoom;
+        _arena.Capture();
+    }
+
+    private void StageCampaignAbyssShot(int shot)
+    {
+        StartCampaignInArea2();
+        var player = _host.Singularities[PlayerId];
+        var arena = _host.GetArena(2);
+        SetArea2Progress(player, shot == 3 ? 0.6f : 0.25f);
+        NVec2 at = shot switch
+        {
+            0 => arena.Abyss!.ArrivalPoint,
+            1 => FindFeedingCrowd(arena.World),
+            2 => arena.World.AbyssalMap is { VentCount: > 0 } map ? map.Vents[0].Position + new NVec2(-70f, 70f) : NVec2.Zero,
+            _ => arena.Abyss!.LairCenter + new NVec2(85f, 70f),
+        };
+        _host.Place(PlayerId, 2, at);
         _area1Zoom = shot == 0 ? Area1MaxCamDist / Area1BaseCamDist : 1f;
         _camDistance = Area1BaseCamDist * _area1Zoom;
         _arena.Capture();
@@ -181,6 +201,36 @@ public partial class GameRoot
         return best;
     }
 
+    /// <summary>
+    /// Triangles in every visible mesh, copies included, for everything the camera can see. Godot's own counter leaves out the
+    /// copies when a MultiMesh uses an imported model, so it cannot compare old with new.
+    /// </summary>
+    private static (long Mesh, long Multi) CountTriangles(Node node)
+    {
+        long mesh = 0, multi = 0;
+        if (node is MultiMeshInstance3D { Multimesh: { Mesh: { } shape } mm } copies && copies.IsVisibleInTree() && InView(copies))
+            multi = (long)(mm.VisibleInstanceCount < 0 ? mm.InstanceCount : mm.VisibleInstanceCount) * (shape.GetFaces().Length / 3);
+        else if (node is MeshInstance3D { Mesh: { } single } one && one.IsVisibleInTree() && InView(one))
+            mesh = single.GetFaces().Length / 3;
+        for (int i = 0; i < node.GetChildCount(); i++)
+        {
+            var (a, b) = CountTriangles(node.GetChild(i));
+            mesh += a;
+            multi += b;
+        }
+        return (mesh, multi);
+    }
+
+    private static bool InView(VisualInstance3D v)
+    {
+        var cam = v.GetViewport().GetCamera3D();
+        if (cam == null) return true;
+        var box = v.GlobalTransform * v.GetAabb();
+        foreach (var plane in cam.GetFrustum())
+            if (plane.DistanceTo(box.GetSupport(-plane.Normal)) > 0f) return false;
+        return true;
+    }
+
     private async Task ReportRenderCostAsync(string label)
     {
         const int frames = 60;
@@ -194,7 +244,8 @@ public partial class GameRoot
             cpu += RenderingServer.ViewportGetMeasuredRenderTimeCpu(vp);
         }
         double wall = (Time.GetTicksUsec() - t0) / 1000.0 / frames;
-        GD.Print($"PERF {label} tris={Performance.GetMonitor(Performance.Monitor.RenderTotalPrimitivesInFrame):0} " +
+        var (mesh, multi) = CountTriangles(GetTree().Root);
+        GD.Print($"PERF {label} tris={mesh + multi} " +
                  $"draws={Performance.GetMonitor(Performance.Monitor.RenderTotalDrawCallsInFrame):0} " +
                  $"gpu={gpu / frames:0.00}ms cpu={cpu / frames:0.00}ms frame={wall:0.00}ms");
     }

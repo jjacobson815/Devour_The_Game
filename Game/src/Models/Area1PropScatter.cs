@@ -65,7 +65,7 @@ public static class Area1PropScatter
                 float y = kind.OverChasm ? -0.6f : MathF.Max(h, 0f) * ToWorld - 0.05f;
                 at.Add(new Transform3D(new Basis(Vector3.Up, yaw).Scaled(Vector3.One * size), new Vector3(p.X * ToWorld, y, p.Y * ToWorld)));
             }
-            TerrainMeshBuilder.SpawnModels(root, 1, kind.Model, mesh, at, kind.Motion, kind.OverChasm ? 0.30f : 0.46f);
+            TerrainMeshBuilder.SpawnModels(root, 1, kind.Model, mesh, at, kind.Motion, kind.OverChasm ? 0.30f : 0.46f, chunk: 24f);
         }
         return root;
     }
