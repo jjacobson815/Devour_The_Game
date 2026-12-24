@@ -65,6 +65,8 @@ public sealed class IsometricStadiumRenderer
 
     public void Build(Node3D parent, CellularStadiumMap map)
     {
+        long buildStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        _auditDumpMs = 0;
         Dispose();
         _map = map;
         _root = new Node3D { Name = "Area1IsometricStadium" };
@@ -106,6 +108,8 @@ public sealed class IsometricStadiumRenderer
         BuildEastRiftPortal(map);
         BuildLocalLights(map);
         BuildMinimapPolylines(map);
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--area1-terrain-audit") >= 0 || Array.IndexOf(OS.GetCmdlineUserArgs(), "--area1-terrain-timing") >= 0)
+            GD.Print($"[D07 TerrainAudit] rendererMs={System.Diagnostics.Stopwatch.GetElapsedTime(buildStart).TotalMilliseconds - _auditDumpMs:F1} (excluding mesh dump)");
     }
 
     public void AttachForegroundToCamera(Camera3D? cam)
@@ -262,15 +266,125 @@ public sealed class IsometricStadiumRenderer
                 arr[i] = new Vector3(p2.X * SimToWorldScale, archY, p2.Y * SimToWorldScale);
             }
             _bridgeSamples[b] = arr;
+            Rect2 bounds = new(new Vector2(arr[0].X, arr[0].Z), Vector2.Zero);
+            for (int i = 1; i < arr.Length; i++) bounds = bounds.Expand(new Vector2(arr[i].X, arr[i].Z));
+            _bridgeBounds[b] = bounds.Grow(_bridgeHalfWidths[b] * 1.08f);
         }
+    }
+
+    private const int TerrainNx = 217, TerrainNz = 123;
+    private const float TerrainMinX = -64f, TerrainMaxX = 64f, TerrainMinZ = -36f, TerrainMaxZ = 36f;
+    private readonly Rect2[] _bridgeBounds = new Rect2[5];
+
+    private static bool IsPit(ElevationGrid elev, int x, int z)
+    {
+        var flags = elev.FlagsField[z * ElevationGrid.Dim + x];
+        return (flags & CellWalkFlags.ChasmVoid) != 0 && (flags & CellWalkFlags.Bridge) == 0;
+    }
+
+    private static float[] BuildPitDistanceField(ElevationGrid elev)
+    {
+        const int dim = ElevationGrid.Dim;
+        const float extent = ElevationGrid.Extent * SimToWorldScale;
+        const float cell = ElevationGrid.CellSize * SimToWorldScale;
+        var edges = new List<(Vector2 A, Vector2 B)>();
+        for (int z = 1; z < dim - 1; z++)
+            for (int x = 1; x < dim - 1; x++)
+            {
+                if (!IsPit(elev, x, z)) continue;
+                float px = -extent + x * cell, pz = -extent + z * cell;
+                if (!IsPit(elev, x - 1, z)) edges.Add((new(px, pz), new(px, pz + cell)));
+                if (!IsPit(elev, x + 1, z)) edges.Add((new(px + cell, pz), new(px + cell, pz + cell)));
+                if (!IsPit(elev, x, z - 1)) edges.Add((new(px, pz), new(px + cell, pz)));
+                if (!IsPit(elev, x, z + 1)) edges.Add((new(px, pz + cell), new(px + cell, pz + cell)));
+            }
+        // Endpoints where orthogonal grid boundaries meet. Taper the ripple
+        // near these corners to preserve tight traversability alignment.
+        var endpointDirections = new Dictionary<Vector2, byte>();
+        foreach (var edge in edges)
+        {
+            byte axis = edge.A.X == edge.B.X ? (byte)1 : (byte)2;
+            endpointDirections.TryGetValue(edge.A, out byte a);
+            endpointDirections.TryGetValue(edge.B, out byte b);
+            endpointDirections[edge.A] = (byte)(a | axis);
+            endpointDirections[edge.B] = (byte)(b | axis);
+        }
+        var corners = new List<Vector2>();
+        foreach (var endpoint in endpointDirections)
+            if (endpoint.Value == 3) corners.Add(endpoint.Key);
+        var rawField = new float[TerrainNx * TerrainNz];
+        var cornerWeights = new float[rawField.Length];
+        float stepX = (TerrainMaxX - TerrainMinX) / (TerrainNx - 1);
+        float stepZ = (TerrainMaxZ - TerrainMinZ) / (TerrainNz - 1);
+        for (int z = 0; z < TerrainNz; z++)
+        {
+            float pz = TerrainMinZ + z * stepZ;
+            for (int x = 0; x < TerrainNx; x++)
+            {
+                float px = TerrainMinX + x * stepX;
+                float d2 = 64f;
+                foreach (var edge in edges)
+                {
+                    float ex = px - Math.Clamp(px, edge.A.X, edge.B.X);
+                    float ez = pz - Math.Clamp(pz, edge.A.Y, edge.B.Y);
+                    d2 = MathF.Min(d2, ex * ex + ez * ez);
+                }
+                int cx = elev.CellCoord(px / SimToWorldScale);
+                int cz = elev.CellCoord(pz / SimToWorldScale);
+                float distance = MathF.Sqrt(d2) * (IsPit(elev, cx, cz) ? -1f : 1f);
+                // Blend only near changes in edge direction. The signed field is
+                // exactly linear along straight runs, so it keeps their footprint.
+                float cornerD2 = 4f;
+                if (d2 < 4f)
+                    foreach (Vector2 corner in corners)
+                        cornerD2 = MathF.Min(cornerD2, (new Vector2(px, pz) - corner).LengthSquared());
+                int i = z * TerrainNx + x;
+                rawField[i] = distance;
+                cornerWeights[i] = 1f - Mathf.SmoothStep(.85f, 1.85f, MathF.Sqrt(cornerD2));
+            }
+        }
+        // Small binomial kernel rounds orthogonal grid steps before the subtle
+        // organic ripple. No kernel crosses far from a corner; bound the SDF
+        // displacement there so the visible traversal edge stays near the grid.
+        var field = new float[rawField.Length];
+        ReadOnlySpan<int> weights = stackalloc int[] { 1, 4, 6, 4, 1 };
+        for (int z = 0; z < TerrainNz; z++)
+            for (int x = 0; x < TerrainNx; x++)
+            {
+                int i = z * TerrainNx + x;
+                float distance = rawField[i], blend = cornerWeights[i];
+                float smoothed = distance;
+                if (blend > 0f)
+                {
+                    float total = 0f;
+                    for (int dz = -2; dz <= 2; dz++)
+                        for (int dx = -2; dx <= 2; dx++)
+                            total += weights[dz + 2] * weights[dx + 2] *
+                                rawField[Math.Clamp(z + dz, 0, TerrainNz - 1) * TerrainNx + Math.Clamp(x + dx, 0, TerrainNx - 1)];
+                    smoothed += Math.Clamp(total / 256f - distance, -.65f, .65f) * blend;
+                }
+                float px = TerrainMinX + x * stepX, pz = TerrainMinZ + z * stepZ;
+                float ripple = .19f * MathF.Sin(px * 2.4f + pz * 1.9f) + .065f * MathF.Sin(pz * 3.4f - px * 2.7f);
+                float stepRipple = .10f * MathF.Sin(px * 1.8f + pz * 1.35f) + .04f * MathF.Sin(pz * 2.3f - px * 1.9f);
+                field[i] = smoothed + Mathf.Lerp(ripple, stepRipple * .35f, Mathf.SmoothStep(0f, .75f, blend));
+            }
+        return field;
+    }
+
+    private static float SamplePitDistance(float[] field, Vector3 p)
+    {
+        int x = Mathf.RoundToInt((p.X - TerrainMinX) * (TerrainNx - 1) / (TerrainMaxX - TerrainMinX));
+        int z = Mathf.RoundToInt((p.Z - TerrainMinZ) * (TerrainNz - 1) / (TerrainMaxZ - TerrainMinZ));
+        return field[Math.Clamp(z, 0, TerrainNz - 1) * TerrainNx + Math.Clamp(x, 0, TerrainNx - 1)];
     }
 
     private void BuildChunkedTerrain(CellularStadiumMap map)
     {
+        long auditStart = System.Diagnostics.Stopwatch.GetTimestamp();
         const int cols = 4;
         const int rows = 2;
-        const float minX = -64f, maxX = 64f;
-        const float minZ = -36f, maxZ = 36f;
+        const float minX = TerrainMinX, maxX = TerrainMaxX;
+        const float minZ = TerrainMinZ, maxZ = TerrainMaxZ;
         const float minY = -6.0f, maxY = 4.0f;
 
         float colW = (maxX - minX) / cols;
@@ -279,16 +393,17 @@ public sealed class IsometricStadiumRenderer
         var elev = map.Topology.Elevation;
         var walls = map.Topology.Walls;
         int wallCount = map.Topology.WallCount;
+        var pitField = BuildPitDistanceField(elev);
 
         // Build one unified SurfaceNets mesh across the full stadium so Taubin smoothing,
         // curvature ridge weights, and shared-edge normals are 100% continuous across 4x2 chunks.
         ArrayMesh fullMesh = OrganicCavernBuilder.BuildSurfaceNetsMesh(
             new Vector3(minX, minY, minZ),
             new Vector3(maxX, maxY, maxZ),
-            nx: 120, ny: 12, nz: 66,
-            p => EvalStadiumSdf(p, map, elev, walls, wallCount),
+            nx: TerrainNx, ny: 12, nz: TerrainNz,
+            p => EvalStadiumSdf(p, map, elev, walls, wallCount, SamplePitDistance(pitField, p)),
             (p, n, curv) => EvalStadiumVertexColor(p, n, curv, map, elev),
-            smoothIterations: 2);
+            smoothIterations: 1);
 
         if (fullMesh.GetSurfaceCount() == 0) return;
 
@@ -298,6 +413,8 @@ public sealed class IsometricStadiumRenderer
         var colors = (Color[])arrays[(int)Mesh.ArrayType.Color];
         var uvs = (Vector2[])arrays[(int)Mesh.ArrayType.TexUV];
         var indices = (int[])arrays[(int)Mesh.ArrayType.Index];
+        if (Array.IndexOf(OS.GetCmdlineUserArgs(), "--area1-terrain-audit") >= 0)
+            DumpTerrainAudit(elev, verts, indices, System.Diagnostics.Stopwatch.GetElapsedTime(auditStart).TotalMilliseconds);
 
         var chunkTris = new List<int>[cols * rows];
         for (int i = 0; i < chunkTris.Length; i++)
@@ -379,12 +496,37 @@ public sealed class IsometricStadiumRenderer
         }
     }
 
+    // Explicit diagnostics only: actual generated triangle mesh plus the exact
+    // simulation flag grid. No per-frame work or simulation modifications.
+    private double _auditDumpMs;
+    private void DumpTerrainAudit(ElevationGrid elev, Vector3[] vertices, int[] indices, double meshMs)
+    {
+        long dumpStart = System.Diagnostics.Stopwatch.GetTimestamp();
+        string root = System.IO.Path.GetFullPath(System.IO.Path.Combine(ProjectSettings.GlobalizePath("res://"), "..", ".agents", "artifacts", "area1_captures"));
+        System.IO.Directory.CreateDirectory(root);
+        using var writer = new System.IO.BinaryWriter(System.IO.File.Create(System.IO.Path.Combine(root, "area1_terrain_audit.bin")));
+        writer.Write(ElevationGrid.Dim);
+        writer.Write(ElevationGrid.Extent * SimToWorldScale);
+        writer.Write(ElevationGrid.CellSize * SimToWorldScale);
+        writer.Write(meshMs);
+        writer.Write(vertices.Length);
+        writer.Write(indices.Length);
+        for (int i = 0; i < elev.FlagsField.Length; i++)
+            writer.Write((byte)(((elev.FlagsField[i] & CellWalkFlags.ChasmVoid) != 0 && (elev.FlagsField[i] & CellWalkFlags.Bridge) == 0) ? 1 : 0));
+        foreach (Vector3 v in vertices) { writer.Write(v.X); writer.Write(v.Y); writer.Write(v.Z); }
+        foreach (int i in indices) writer.Write(i);
+        writer.Flush();
+        _auditDumpMs = System.Diagnostics.Stopwatch.GetElapsedTime(dumpStart).TotalMilliseconds;
+        GD.Print($"[D07 TerrainAudit] meshMs={meshMs:F1} vertices={vertices.Length} indices={indices.Length}");
+    }
+
     private float EvalStadiumSdf(
         Vector3 p,
         CellularStadiumMap map,
         ElevationGrid elev,
         TerrainWallSegment[] walls,
-        int wallCount)
+        int wallCount,
+        float pitDistance)
     {
         float sx = p.X / SimToWorldScale;
         float sz = p.Z / SimToWorldScale;
@@ -399,7 +541,9 @@ public sealed class IsometricStadiumRenderer
 
         ElevationBand band = elev.GetBand(simPos, out CellWalkFlags flags);
         float deckY = elev.SampleHeight(simPos) * SimToWorldScale;
-        bool inChasm = (flags & CellWalkFlags.ChasmVoid) != 0 && (flags & CellWalkFlags.Bridge) == 0;
+        // The abyss base is continuous beneath the terrain; masking it with the
+        // complementary pit distance creates an internal zero seam.
+        float abyssFloor = p.Y + 4.8f;
 
         float undulate = 0.14f * MathF.Sin(p.X * 0.35f) * MathF.Cos(p.Z * 0.42f);
         float sdf;
@@ -412,16 +556,15 @@ public sealed class IsometricStadiumRenderer
             float slab = MathF.Max(p.Y - (wallTop - 1.4f + ridgeSlope), -5.2f - p.Y);
             sdf = slab;
         }
-        else if (inChasm)
-        {
-            // Deep Abyssal Chasm cutout dropping down to reveal Y=-18m volumetrics
-            sdf = p.Y + 4.8f;
-        }
         else
         {
             float top = deckY + undulate;
             float bot = deckY - 2.6f - MathF.Abs(undulate);
-            sdf = MathF.Max(p.Y - top, bot - p.Y);
+            // Banks are solid down to the abyss floor. Only real bridge cells
+            // retain their underside, allowing water to show beneath the span.
+            bool bridge = (flags & CellWalkFlags.Bridge) != 0;
+            float deck = bridge ? MathF.Max(p.Y - top, bot - p.Y) : p.Y - top;
+            sdf = MathF.Min(MathF.Max(deck, -pitDistance), abyssFloor);
         }
 
         // Smooth-union the 5 trabecular bridge arches over the chasms
@@ -429,6 +572,9 @@ public sealed class IsometricStadiumRenderer
         {
             var samples = _bridgeSamples[b];
             if (samples == null) continue;
+            // Conservative lower bound: beyond the padded bounds this
+            // smooth union cannot alter the sampled field.
+            if (!_bridgeBounds[b].Grow(MathF.Max(0f, sdf) + .65f).HasPoint(new Vector2(p.X, p.Z))) continue;
             float dLine = OrganicCavernBuilder.DistToPolyline(new Vector3(p.X, p.Y + 0.65f, p.Z), samples, out float bt);
             float r = _bridgeHalfWidths[b] * (0.92f + 0.16f * MathF.Cos((bt - 0.5f) * MathF.PI));
             float bridgeSdf = MathF.Max(dLine - r, MathF.Abs(p.Y - 0.15f) - 1.15f);
@@ -457,6 +603,8 @@ public sealed class IsometricStadiumRenderer
             sdf += (MathF.Abs(g) - 0.55f) * 0.18f;
         }
 
+        // Clip decorative unions at the actual blocked pit footprint.
+        if (outDist <= 0f) sdf = MathF.Min(MathF.Max(sdf, -pitDistance), abyssFloor);
         return sdf;
     }
 
