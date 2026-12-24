@@ -199,6 +199,14 @@ public static partial class TerrainMeshBuilder
         return NVec2.Distance(p, a + ab * t);
     }
 
+    /// <summary>Lists the materials that must know where the player is, so walls and props thin out in front of it.</summary>
+    internal static void FindScenery(Node node, List<ShaderMaterial> found)
+    {
+        if (node is MultiMeshInstance3D { MaterialOverride: ShaderMaterial mat } && mat.Shader.ResourcePath.EndsWith("_scenery.gdshader") && !found.Contains(mat))
+            found.Add(mat);
+        for (int i = 0; i < node.GetChildCount(); i++) FindScenery(node.GetChild(i), found);
+    }
+
     /// <summary>
     /// Lines every standing wall with repeating modules. Called when the terrain is built and again whenever a wall breaks.
     /// Returns false when this area has no wall module, so the plain slab stays visible.

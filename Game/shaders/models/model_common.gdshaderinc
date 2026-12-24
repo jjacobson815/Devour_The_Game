@@ -18,6 +18,7 @@ uniform vec4 solo = vec4(0.0);     // stands in for INSTANCE_CUSTOM on single me
 
 #ifdef SEE_THROUGH
 uniform vec4 player_pos = vec4(0.0); // drawn position; w = 1 turns the dissolve on
+uniform float see_unit = 1.0; // drawn units per metre: 1 in the campaign, larger where the area is drawn at simulation size
 #endif
 
 varying vec3 v_world;
@@ -83,8 +84,8 @@ void fragment() {
 #ifdef SEE_THROUGH
 	// Same dissolve as the plain walls in abyssal_seabed: whatever stands between the camera and the player thins out.
 	vec3 pv = (VIEW_MATRIX * vec4(player_pos.xyz, 1.0)).xyz;
-	float in_front = smoothstep(0.1, 0.8, VERTEX.z - pv.z) * smoothstep(0.15, 0.5, v_world.y - player_pos.y);
-	float hide = player_pos.w * in_front * smoothstep(3.6, 1.7, length(VERTEX.xy / VERTEX.z * pv.z - pv.xy)) * 0.86;
+	float in_front = smoothstep(0.1, 0.8, (VERTEX.z - pv.z) / see_unit) * smoothstep(0.15, 0.5, (v_world.y - player_pos.y) / see_unit);
+	float hide = player_pos.w * in_front * smoothstep(3.6, 1.7, length(VERTEX.xy / VERTEX.z * pv.z - pv.xy) / see_unit) * 0.86;
 	if (hide > fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))))) discard;
 #endif
 	vec3 n = normalize(NORMAL);

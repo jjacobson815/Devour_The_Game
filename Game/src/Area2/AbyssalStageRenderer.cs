@@ -114,7 +114,7 @@ public sealed class AbyssalStageRenderer
             _barrierRevision = topo.BarrierRevision;
             _root.AddChild(terrain);
             _terrain = terrain;
-            FindScenery(terrain);
+            TerrainMeshBuilder.FindScenery(terrain, _scenery);
         }
 
         int capacity = Math.Max(1, world.Bodies.Length);
@@ -221,7 +221,7 @@ public sealed class AbyssalStageRenderer
     {
         if (_boss == null) return;
         ref readonly var b = ref world.Bodies[AbyssalCampaign.BossBodyIndex];
-        bool shown = world.Campaign is { } c && b.Alive != 0 && b.EntityId == c.BossEntityId;
+        bool shown = AbyssalCampaign.BossSlot(world) >= 0;
         _boss.Visible = shown;
         if (!shown) return;
         var campaign = world.Campaign!;
@@ -264,22 +264,16 @@ public sealed class AbyssalStageRenderer
         if (_terrain == null) return;
         TerrainMeshBuilder.RebuildWallModules(_terrain, world, 2);
         _scenery.Clear();
-        FindScenery(_terrain);
+        TerrainMeshBuilder.FindScenery(_terrain, _scenery);
     }
 
-    /// <summary>Lists the materials that must know where the player is, so walls and props thin out in front of it.</summary>
-    private void FindScenery(Node node)
-    {
-        if (node is MultiMeshInstance3D { MaterialOverride: ShaderMaterial mat } && mat.Shader.ResourcePath.EndsWith("_scenery.gdshader") && !_scenery.Contains(mat))
-            _scenery.Add(mat);
-        for (int i = 0; i < node.GetChildCount(); i++) FindScenery(node.GetChild(i));
-    }
 
     private void UploadMatter(GravityWorld world, float alpha, NumVec2 focus, float pullThreshold)
     {
         var buf = _buffer;
         int count = 0;
         int n = Math.Min(world.BodyCount, _prev.Length);
+        int bossSlot = AbyssalCampaign.BossSlot(world);
         for (int i = 0; i < n; i++)
         {
             ref readonly var b = ref world.Bodies[i];
@@ -293,8 +287,8 @@ public sealed class AbyssalStageRenderer
                 visual = AbyssalVisual.AbyssalBehemoth;
                 mass = _behemothMass;
             }
-            else if (i == AbyssalCampaign.BossBodyIndex) _behemothMass = mass;
-            if (_boss != null && i == AbyssalCampaign.BossBodyIndex) continue;
+            else if (i == bossSlot) _behemothMass = mass;
+            if (_boss != null && i == bossSlot) continue;
             NumVec2 p = b.Position;
             if (_prevId[i] == b.EntityId && NumVec2.DistanceSquared(_prev[i], p) < 10000f) p = NumVec2.Lerp(_prev[i], p, alpha);
             if (MathF.Abs(p.X - focus.X) > ViewRadius || MathF.Abs(p.Y - focus.Y) > ViewRadius) continue;

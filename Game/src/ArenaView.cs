@@ -42,6 +42,8 @@ public partial class ArenaView : Node3D
 
     private static readonly StringName ParamAqueousFactor = new("aqueous_factor");
     private static readonly StringName ParamTierIndex = new("tier_index");
+    private static readonly StringName ParamPlayerPos = new("player_pos");
+    private static readonly StringName ParamSeeUnit = new("see_unit");
     private static readonly StringName ParamFocus = new("focus");
     private static readonly StringName ParamDebrisTint = new("debris_tint");
     private static readonly StringName ParamFocalDistance = new("focal_distance");
@@ -82,6 +84,8 @@ public partial class ArenaView : Node3D
         public MeshInstance3D? TerrainBarriers;
         public OrbitalLandmarks? OrbitalLandmarks;
         public int BarrierRevision = -1;
+        /// <summary>Walls and props that thin out in front of the player.</summary>
+        public readonly List<ShaderMaterial> Scenery = new();
     }
 
     [Export] public PackedScene? SingularityScene;
@@ -585,6 +589,7 @@ void fragment() {
             l.TerrainBarriers = l.TerrainRoot.GetNodeOrNull<MeshInstance3D>("TerrainBarriers");
             l.BarrierRevision = world.Topology.BarrierRevision;
             l.Root.AddChild(l.TerrainRoot);
+            FindLayerScenery(l);
         }
         if (tier == 3)
         {
@@ -714,7 +719,11 @@ void fragment() {
                     {
                         layer.TerrainBarriers.Mesh = TerrainMeshBuilder.BuildBarrierMesh(world);
                     }
-                    if (layer.TerrainRoot != null) TerrainMeshBuilder.RebuildWallModules(layer.TerrainRoot, world, tier);
+                    if (layer.TerrainRoot != null)
+                    {
+                        TerrainMeshBuilder.RebuildWallModules(layer.TerrainRoot, world, tier);
+                        FindLayerScenery(layer);
+                    }
                 }
             }
             float sc = ScaleRebaser.BackgroundScale(focusTier, tier);
@@ -723,6 +732,11 @@ void fragment() {
             float layerAlpha = k == 0 ? 1.0f : 0.04f;
             layer.Plane.Visible = (k == 0);
             if (layer.TerrainRoot != null) layer.TerrainRoot.Visible = (k == 0);
+            if (k == 0 && layer.Scenery.Count > 0)
+            {
+                var player = new Vector4(FocusPos.X, MathF.Max(0f, world.SampleElevation(FocusPos)), FocusPos.Y, 1f);
+                for (int i = 0; i < layer.Scenery.Count; i++) layer.Scenery[i].SetShaderParameter(ParamPlayerPos, player);
+            }
             if (layer.OrbitalLandmarks != null)
             {
                 layer.OrbitalLandmarks.Visible = (k == 0);
@@ -1555,6 +1569,14 @@ void fragment() {
             MaxAge = 0.42f,
             Tint = tint,
         };
+    }
+
+    /// <summary>This view draws in simulation units, so the see-through distances grow to match.</summary>
+    private static void FindLayerScenery(Layer layer)
+    {
+        layer.Scenery.Clear();
+        TerrainMeshBuilder.FindScenery(layer.TerrainRoot!, layer.Scenery);
+        foreach (var mat in layer.Scenery) mat.SetShaderParameter(ParamSeeUnit, 1f / IsometricStadiumRenderer.SimToWorldScale);
     }
 
     private void UpdateBossAndTacticalVfx(int focusTier, float alpha, float dt)

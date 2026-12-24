@@ -33,6 +33,7 @@ public partial class BossModelView : Node3D
         [2 << 8 | AbyssalVisual.ContainmentDrone] = new("containment_drone", 0.95f, 0.16f, true),
     };
     private static readonly Dictionary<string, PackedScene> Scenes = new();
+    private static readonly Dictionary<int, bool> OnDisk = new();
 
     private static readonly StringName ParamHole = new("primary_attractor_pos");
     private static readonly StringName ParamSolo = new("solo");
@@ -80,8 +81,16 @@ public partial class BossModelView : Node3D
         _ => "Sovereign",
     };
 
-    public static bool Has(int tier, byte visual) =>
-        ModelLibrary.Enabled && Specs.TryGetValue(tier << 8 | visual, out var s) && ResourceLoader.Exists(ModelLibrary.PathOf(tier, s.File));
+    /// <summary>Asked every frame, so the answer is looked up on disk once and remembered.</summary>
+    public static bool Has(int tier, byte visual)
+    {
+        if (!ModelLibrary.Enabled) return false;
+        int key = tier << 8 | visual;
+        if (OnDisk.TryGetValue(key, out bool found)) return found;
+        found = Specs.TryGetValue(key, out var s) && ResourceLoader.Exists(ModelLibrary.PathOf(tier, s.File));
+        OnDisk[key] = found;
+        return found;
+    }
 
     public void Refresh(int tier, byte visual, Vector3 pos, Vector2 travel, float diameter, float strain, byte subScaleMode, float integrity, Vector3 hole, float dt)
     {
