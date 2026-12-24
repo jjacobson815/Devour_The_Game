@@ -25,6 +25,12 @@ public partial class GameRoot
         _hasMoveTarget = false;
         Engine.TimeScale = 1.0;
         SetActiveHudVisible(false);
+        _guideOverlay?.StopGuide();
+        if (_host.Singularities.Count > PlayerId)
+        {
+            var player = _host.Singularities[PlayerId];
+            _audio?.SetSimState(player.TierIndex, player.Progress, 0, false, false, muted: true);
+        }
         _crossing.Begin(
             "AREA 2",
             "ABYSSAL BIOSPHERE",
@@ -55,7 +61,7 @@ public partial class GameRoot
         }
 
         var focus = _arena.GetFocus(PlayerId, 1f, out int tier);
-        _arena.Refresh(tier, 1f, dt);
+        _arena.Refresh(tier, 1f, 0f);
         _cam.GlobalPosition = focus + _cam.GlobalBasis.Z * _camDistance;
 
         if (playing) return;

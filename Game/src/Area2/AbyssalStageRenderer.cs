@@ -195,7 +195,7 @@ public sealed class AbyssalStageRenderer
         }
     }
 
-    public void Sync(float alpha, NumVec2 focus, float pullThreshold, float playerHorizon)
+    public void Sync(float alpha, NumVec2 focus, float pullThreshold, float playerHorizon, float dt)
     {
         if (_world == null || _matter == null) return;
         _depthMat?.SetShaderParameter(ParamFocus, new Vector2(focus.X, focus.Y));
@@ -210,14 +210,14 @@ public sealed class AbyssalStageRenderer
         _models?.Begin(vortex + Vector3.Up * 0.8f, HoleLight);
         UploadMatter(_world, alpha, focus, pullThreshold);
         _models?.End();
-        SyncBoss(_world, alpha, vortex + Vector3.Up * 0.8f);
+        SyncBoss(_world, alpha, vortex + Vector3.Up * 0.8f, dt);
     }
 
     /// <summary>
     /// Draws the Behemoth, then the machine that bursts out of it. Pose only: the timing comes from the campaign's own
     /// state, so the body draws in while the pulse charges, swells as it fires, and spins up while the drone pulls.
     /// </summary>
-    private void SyncBoss(GravityWorld world, float alpha, Vector3 hole)
+    private void SyncBoss(GravityWorld world, float alpha, Vector3 hole, float dt)
     {
         if (_boss == null) return;
         ref readonly var b = ref world.Bodies[AbyssalCampaign.BossBodyIndex];
@@ -238,7 +238,6 @@ public sealed class AbyssalStageRenderer
         NumVec2 p = b.Position;
         if (_prevId[AbyssalCampaign.BossBodyIndex] == b.EntityId && NumVec2.DistanceSquared(_prev[AbyssalCampaign.BossBodyIndex], p) < 10000f)
             p = NumVec2.Lerp(_prev[AbyssalCampaign.BossBodyIndex], p, alpha);
-        float dt = MathF.Min((float)_boss.GetProcessDeltaTime(), 0.05f);
         _boss.Refresh(2, machine ? AbyssalVisual.ContainmentDrone : AbyssalVisual.AbyssalBehemoth,
             new Vector3(p.X, MathF.Max(0f, world.SampleElevation(p)) + 3f, p.Y), new Vector2(b.Velocity.X, b.Velocity.Y),
             BossDiameter(mass, machine),

@@ -25,6 +25,7 @@ public partial class GameRoot
 
     // Zero-allocation edge-detection state for NEON-5 Part C gameplay audio cues.
     private long _audioPrevTick = -1;
+    private long _guidePrevTick = -1;
     private int _audioPrevLevel;
     private bool _audioPrevDraftOpen;
     private int _audioPrevMutationCount;
@@ -81,9 +82,12 @@ public partial class GameRoot
     {
         if (_host == null) return;
         SyncGuideBindingForCurrentHost();
-        if (_guideOverlay != null && _guideOverlay.IsGuideActive)
+        long tick = (long)_host.Tick;
+        if (tick != _guidePrevTick)
         {
-            _guideOverlay.TickProgress(_host, PlayerId, 1f / 60f);
+            _guidePrevTick = tick;
+            if (!IsCrossing && _guideOverlay != null && _guideOverlay.IsGuideActive)
+                _guideOverlay.TickProgress(_host, PlayerId, 1f / 60f);
         }
         TickAudioCuesPhysics();
     }
@@ -267,6 +271,7 @@ public partial class GameRoot
         if (_host == null || _guideOverlay == null) return;
         if (ReferenceEquals(_uiFlowBoundHost, _host)) return;
         _uiFlowBoundHost = _host;
+        _guidePrevTick = (long)_host.Tick;
         ResetAudioTrackersForCurrentHost();
         _deathTracker.Reset(_host, PlayerId);
 

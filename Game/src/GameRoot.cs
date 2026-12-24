@@ -1219,12 +1219,19 @@ public partial class GameRoot : Node3D
         if (_simFaulted) return;
         float alpha = (frozen || IsTutorialFrozen) ? 1.0f : Mathf.Clamp((float)Engine.GetPhysicsInterpolationFraction(), 0f, 1f);
         float dt = Mathf.Clamp((float)delta, 0f, 0.05f);
+        _arena.PresentationFrozen = frozen || _crossing.Playing;
         if (_crossing.Playing)
         {
             UpdateCrossing(dt);
             return;
         }
         var focus = _arena.GetFocus(PlayerId, alpha, out int tier);
+        if (frozen)
+        {
+            // Capture the final authoritative pose without advancing the world animation or camera.
+            _arena.Refresh(tier, 1f, 0f);
+            return;
+        }
         _arena.Refresh(tier, alpha, dt);
 
         var s = _host.Singularities[PlayerId];
