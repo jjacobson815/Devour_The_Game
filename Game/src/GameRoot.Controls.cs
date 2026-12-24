@@ -43,7 +43,7 @@ public partial class GameRoot
         _options.Closed += () =>
         {
             _audio?.PlayUiCancel();
-            if (_runPaused && _host != null) _pauseOverlay?.ShowPause(_host, PlayerId, IsCampaignRun);
+            if (_runPaused && _host != null) _pauseOverlay?.ShowPause(_host, PlayerId, IsCampaignRun, _savedCampaignArea);
         };
 
         _skillPicker = new SkillPickerOverlay(Settings.Controls) { Name = "SkillPickerOverlay" };

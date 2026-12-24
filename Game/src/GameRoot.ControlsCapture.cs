@@ -132,7 +132,17 @@ public partial class GameRoot
         Check(Settings.Controls.ActionOf(0) == SlotAction.MoveAttack && Settings.Controls.KeyOf(2) == -(int)MouseButton.Middle, "the mouse layout is back");
         await KeyAsync(Key.Escape);
         Check(_runPaused && _pauseOverlay!.Visible, "Escape goes from options to the menu");
+        await PressAsync("Restart Run");
+        Check(_pauseOverlay!.Question.Contains("not saved"), "without a save the menu promises nothing");
+        await KeyAsync(Key.Escape);
+        await KeyAsync(Key.Escape);
+        _savedCampaignArea = 2; // Captures never write a save, so this stands in for one.
+        await KeyAsync(Key.Escape);
+        await PressAsync("Restart Run");
+        Check(_pauseOverlay.Question.Contains("replaces your save at the start of Area 2"), "restarting warns that it replaces the save");
+        await KeyAsync(Key.Escape);
         await PressAsync("Exit Game");
+        Check(_pauseOverlay.Question.Contains("back to the start of Area 2"), "leaving says where Continue goes");
         await PictureAsync(outDir, "controls_06_exit_question");
         await KeyAsync(Key.Escape);
         Check(_runPaused && _pauseOverlay!.Visible, "Escape drops the question");

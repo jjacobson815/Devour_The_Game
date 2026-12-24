@@ -12,11 +12,14 @@ namespace Accretion.Game;
 public partial class GameRoot
 {
     private bool _campaignCheckpointActive;
+    /// <summary>The area this run was last saved at, or 0. A failed write keeps the previous save, so this keeps its area too.</summary>
+    private int _savedCampaignArea;
     private static string CampaignSavePath => Path.Combine(ProjectSettings.GlobalizePath("user://saves"), CampaignCheckpointStore.FileName);
 
     // Called only after an actual launch/restart (not the title's attract-mode host or CLI capture).
     private void BeginCampaignCheckpoint()
     {
+        _savedCampaignArea = 0;
         _campaignCheckpointActive = IsCampaignRun && !LobbyP2PMode && !DetectCliCaptureOrSmokeArgs() &&
             _fsm?.CurrentState is LobbyState or InRunState;
         if (_campaignCheckpointActive) SaveCampaignCheckpoint();
@@ -25,7 +28,9 @@ public partial class GameRoot
     private void SaveCampaignCheckpoint()
     {
         if (!_campaignCheckpointActive) return;
-        if (!CampaignCheckpointStore.TryWrite(CampaignSavePath, _host, out var error))
+        if (CampaignCheckpointStore.TryWrite(CampaignSavePath, _host, out var error))
+            _savedCampaignArea = _host.Singularities[PlayerId].TierIndex;
+        else
             Log.Warn("Save", $"Could not write campaign checkpoint: {error}");
     }
 
@@ -33,6 +38,7 @@ public partial class GameRoot
     {
         if (!_campaignCheckpointActive) return;
         _campaignCheckpointActive = false;
+        _savedCampaignArea = 0;
         if (!CampaignCheckpointStore.TryRetire(CampaignSavePath, out var error))
             Log.Warn("Save", $"Could not retire campaign checkpoint: {error}");
     }
@@ -83,6 +89,7 @@ public partial class GameRoot
         _shakeTrauma = 0f;
         Engine.TimeScale = 1.0;
         _campaignCheckpointActive = true;
+        _savedCampaignArea = player.TierIndex;
         _attractBrain = new RivalBrain(player, DetRng.Mix(WorldSeed, 31337UL));
         ApplyRulesetCameraAndBind();
         _arena.Capture();

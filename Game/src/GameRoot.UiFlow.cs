@@ -236,7 +236,7 @@ public partial class GameRoot
         _draftPressed = 0;
         _hasMoveTarget = false;
         ReleaseMouseControls();
-        _pauseOverlay.ShowPause(_host, PlayerId, IsCampaignRun);
+        _pauseOverlay.ShowPause(_host, PlayerId, IsCampaignRun, _savedCampaignArea);
         _audio?.PlayPauseToggle(paused: true);
         _audio?.SetSimState(
             _host.Singularities.Count > PlayerId ? _host.Singularities[PlayerId].TierIndex : 1,
