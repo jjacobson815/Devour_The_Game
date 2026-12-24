@@ -511,20 +511,37 @@ public sealed class CoreRulesTests
     }
 
     [Fact]
-    public void ContainmentDrone_Has90TickIntroBeforePullBeamActivates()
+    public void ContainmentDrone_PullsOnlyAfterItsIntroAndWarning()
     {
-        var host = new SimHost(SeedA, bodiesPerTier: 200, ArenaRuleset.CampaignStadium);
+        var host = new SimHost(SeedA, ruleset: ArenaRuleset.CampaignStadium);
         var p = host.AddSingularity(Archetype.KerrVortex, false, startTier: 2);
         var arena = host.GetArena(2);
         var abyss = arena.Abyss!;
-
-        // Advance boss to drone phase by breaking health
-        p.Log10Mass = ScaleTiers.FloorLog10Mass(2) + 0.50 * ScaleTiers.DecadesPerTier;
+        p.Log10Mass = ScaleTiers.FloorLog10Mass(2) + 0.60 * ScaleTiers.DecadesPerTier;
         arena.World.Attractors[0].Log10Mass = p.Log10Mass;
         host.Step();
         Assert.Equal(Area2Stage.BreakBehemoth, arena.AbyssStage);
-        Assert.Equal(Area2Tuning.DroneIntroTicks, 90);
-        Assert.Equal(Area2Tuning.DronePullPeriodTicks, 240);
+
+        abyss.BossIntegrity = 0f; // the Behemoth breaks and the drone comes out
+        host.Step();
+        Assert.Equal(Area2Stage.DestroyDrone, arena.AbyssStage);
+
+        int firstPull = Area2Tuning.DroneIntroTicks + Area2Tuning.DronePullPeriodTicks - Area2Tuning.DronePullTicks;
+        while (abyss.DroneAgeTicks < Area2Tuning.DroneIntroTicks + Area2Tuning.DronePullPeriodTicks - 1)
+        {
+            // Hold the player still inside the beam's reach, so one tick shows what the drone does to it.
+            var drone = arena.World.Bodies[AbyssalCampaign.BossBodyIndex].Position;
+            ref var at = ref arena.World.Attractors[0];
+            at.Position = drone + new Vector2(150f, 0f);
+            at.Velocity = Vector2.Zero;
+            at.InvulnTicks = 30;
+            host.Step();
+
+            float towardDrone = -arena.World.Attractors[0].Velocity.X;
+            bool shouldPull = abyss.DroneAgeTicks >= firstPull;
+            Assert.Equal(shouldPull, GravityWorld.DronePullActive(abyss));
+            Assert.True(shouldPull ? towardDrone > 3f : towardDrone < 1f, $"Drone age {abyss.DroneAgeTicks}: moved {towardDrone} toward the drone.");
+        }
     }
 
     // =========================================================================
@@ -896,7 +913,7 @@ public sealed class CoreRulesTests
     }
 
     [Fact]
-    public void TwoPlayers_FixedSeedDeterminism_IdenticalInputsProduceBitIdenticalState()
+    public void TwoPlayers_SameSeedAndInputs_GiveTheSamePositionsAndMasses()
     {
         static (Vector2 p0, Vector2 p1, double m0, double m1) Run()
         {
