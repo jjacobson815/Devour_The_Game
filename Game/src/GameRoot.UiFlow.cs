@@ -61,7 +61,6 @@ public partial class GameRoot
         _runPaused = false;
         _returnToPauseAfterCodex = false;
         _pauseOverlay?.HidePause();
-        Area1ArpgHud.EnsureAnchorObjectiveLabelsFixed();
         SyncGuideBindingForCurrentHost();
     }
 
