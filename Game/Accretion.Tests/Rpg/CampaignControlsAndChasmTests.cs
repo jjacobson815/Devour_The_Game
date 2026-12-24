@@ -7,6 +7,7 @@ using Xunit;
 
 namespace Accretion.Tests.Rpg;
 
+[Collection(AllocationTestCollection.Name)]
 public class CampaignControlsAndChasmTests
 {
     private static BiomeTopology BuildChasmTestTopology(float chasmHalfWidthX)
@@ -226,13 +227,17 @@ public class CampaignControlsAndChasmTests
         arena.Inputs[pIdx].Buttons = 0;
         for (int w = 1; w < 5; w++) arena.Step();
 
-        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
-        for (int t = 0; t < 60; t++)
+        long allocBefore, allocAfter;
+        using (AllocationMeasurementRegion.Enter())
         {
-            arena.Inputs[pIdx].Buttons = (t == 30) ? InputCmd.BtnLash : (ushort)0;
-            arena.Step();
+            allocBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int t = 0; t < 60; t++)
+            {
+                arena.Inputs[pIdx].Buttons = (t == 30) ? InputCmd.BtnLash : (ushort)0;
+                arena.Step();
+            }
+            allocAfter = GC.GetAllocatedBytesForCurrentThread();
         }
-        long allocAfter = GC.GetAllocatedBytesForCurrentThread();
         Assert.Equal(0L, allocAfter - allocBefore);
     }
 

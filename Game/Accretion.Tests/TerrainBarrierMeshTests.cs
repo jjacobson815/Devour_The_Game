@@ -6,6 +6,7 @@ using Xunit;
 
 namespace Accretion.Tests;
 
+[Collection(AllocationTestCollection.Name)]
 public class TerrainBarrierMeshTests
 {
     [Theory]
@@ -155,9 +156,13 @@ public class TerrainBarrierMeshTests
 
         // Warmup step before measuring per-tick heap allocations.
         world.Step();
-        long beforeBytes = GC.GetAllocatedBytesForCurrentThread();
-        world.Step();
-        long afterBytes = GC.GetAllocatedBytesForCurrentThread();
+        long beforeBytes, afterBytes;
+        using (AllocationMeasurementRegion.Enter())
+        {
+            beforeBytes = GC.GetAllocatedBytesForCurrentThread();
+            world.Step();
+            afterBytes = GC.GetAllocatedBytesForCurrentThread();
+        }
         Assert.Equal(0L, afterBytes - beforeBytes);
 
         // Cavitation dash across Walls[0] shatters it in GravityWorld.
@@ -166,9 +171,14 @@ public class TerrainBarrierMeshTests
         Assert.Equal(0, world.Walls[1].Broken);
 
         // Zero-allocation sync updates BiomeTopology and BarrierRevision once.
-        long syncBefore = GC.GetAllocatedBytesForCurrentThread();
-        int transitioned = topo.SyncBrokenWalls(world.Walls.AsSpan(0, world.WallCount));
-        long syncAfter = GC.GetAllocatedBytesForCurrentThread();
+        long syncBefore, syncAfter;
+        int transitioned;
+        using (AllocationMeasurementRegion.Enter())
+        {
+            syncBefore = GC.GetAllocatedBytesForCurrentThread();
+            transitioned = topo.SyncBrokenWalls(world.Walls.AsSpan(0, world.WallCount));
+            syncAfter = GC.GetAllocatedBytesForCurrentThread();
+        }
         Assert.Equal(0L, syncAfter - syncBefore);
         Assert.Equal(1, transitioned);
         Assert.Equal(1, topo.BarrierRevision);

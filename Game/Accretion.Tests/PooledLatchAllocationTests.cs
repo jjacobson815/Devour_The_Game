@@ -6,6 +6,7 @@ using Xunit;
 
 namespace Accretion.Tests;
 
+[Collection(AllocationTestCollection.Name)]
 public sealed class PooledLatchAllocationTests
 {
     [Fact]
@@ -29,9 +30,14 @@ public sealed class PooledLatchAllocationTests
         // so a positive timeout exercises the first blocking/locking path
         // deterministically, independent of ThreadPool scheduling.
         _ = GC.GetAllocatedBytesForCurrentThread();
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        bool signaled = latch.Wait(1);
-        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        long before, allocated;
+        bool signaled;
+        using (AllocationMeasurementRegion.Enter())
+        {
+            before = GC.GetAllocatedBytesForCurrentThread();
+            signaled = latch.Wait(1);
+            allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        }
 
         Assert.False(signaled);
         Assert.Equal(0, allocated);

@@ -8,6 +8,7 @@ using Xunit;
 
 namespace Accretion.Tests;
 
+[Collection(AllocationTestCollection.Name)]
 public sealed class Tier3OrbitalGridTests
 {
     [Fact]
@@ -242,9 +243,13 @@ public sealed class Tier3OrbitalGridTests
             });
 
             for (int i = 0; i < 15; i++) w.Step();
-            long a0 = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 120; i++) w.Step();
-            long a1 = GC.GetAllocatedBytesForCurrentThread();
+            long a0, a1;
+            using (AllocationMeasurementRegion.Enter())
+            {
+                a0 = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 120; i++) w.Step();
+                a1 = GC.GetAllocatedBytesForCurrentThread();
+            }
             Assert.Equal(0, a1 - a0);
         }
     }

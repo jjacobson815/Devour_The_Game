@@ -8,6 +8,7 @@ using Xunit;
 
 namespace Accretion.Tests;
 
+[Collection(AllocationTestCollection.Name)]
 public class ElevationPhysicsTests
 {
     private static BiomeTopology CreateCustomElevationTopology()
@@ -401,12 +402,16 @@ public class ElevationPhysicsTests
             world.Step();
         }
 
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int t = 0; t < 30; t++)
+        long before, after;
+        using (AllocationMeasurementRegion.Enter())
         {
-            world.Step();
+            before = GC.GetAllocatedBytesForCurrentThread();
+            for (int t = 0; t < 30; t++)
+            {
+                world.Step();
+            }
+            after = GC.GetAllocatedBytesForCurrentThread();
         }
-        long after = GC.GetAllocatedBytesForCurrentThread();
         Assert.Equal(0L, after - before);
     }
 
@@ -589,12 +594,16 @@ public class ElevationPhysicsTests
 
         // Zero-allocation check across 60 Decide() calls
         for (int w = 0; w < 10; w++) brain.Decide(arena, rIdx);
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int t = 0; t < 60; t++)
+        long before, after;
+        using (AllocationMeasurementRegion.Enter())
         {
-            brain.Decide(arena, rIdx);
+            before = GC.GetAllocatedBytesForCurrentThread();
+            for (int t = 0; t < 60; t++)
+            {
+                brain.Decide(arena, rIdx);
+            }
+            after = GC.GetAllocatedBytesForCurrentThread();
         }
-        long after = GC.GetAllocatedBytesForCurrentThread();
         Assert.Equal(0L, after - before);
     }
 
