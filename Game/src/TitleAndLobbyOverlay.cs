@@ -30,6 +30,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         "Wide-field caster: widest gravity well and fastest skill cooldowns.",
     };
 
+    public event Action? ContinueCampaignRequested;
     public event Action<bool>? OpenLobbyRequested;
     public event Action? StartTutorialDemoRequested;
     public event Action? OpenCodexRequested;
@@ -56,6 +57,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     private Control _lobbyView = null!;
     private Control _summaryView = null!;
 
+    private Button _titleContinueBtn = null!;
     private Button _titleCampaignBtn = null!;
     private Button _lobbyLaunchBtn = null!;
     private Button _summaryPlayAgainBtn = null!;
@@ -108,7 +110,14 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         _titleView.Visible = true;
         _lobbyView.Visible = false;
         _summaryView.Visible = false;
-        _titleCampaignBtn.GrabFocus();
+        (_titleContinueBtn.Visible ? _titleContinueBtn : _titleCampaignBtn).GrabFocus();
+    }
+
+    public void SetCampaignContinue(int area)
+    {
+        BuildIfNeeded();
+        _titleContinueBtn.Visible = area is 1 or 2;
+        _titleContinueBtn.Text = $"Continue — Area {area}";
     }
 
     public void ShowLobbyView(bool p2pMode = false)
@@ -285,6 +294,11 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         subtitle.HorizontalAlignment = HorizontalAlignment.Center;
         subtitle.AddThemeColorOverride("font_color", new Color(1.00f, 0.80f, 0.36f));
         vbox.AddChild(subtitle);
+
+        _titleContinueBtn = MakeButton("Continue", 500f, primary: true);
+        _titleContinueBtn.Visible = false;
+        _titleContinueBtn.Pressed += () => ContinueCampaignRequested?.Invoke();
+        vbox.AddChild(_titleContinueBtn);
 
         _titleCampaignBtn = MakeButton("Single-Player Campaign", 500f, primary: true);
         _titleCampaignBtn.Pressed += () =>

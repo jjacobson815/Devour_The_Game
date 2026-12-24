@@ -257,6 +257,7 @@ public partial class GameRoot : Node3D
 
     private void WireOverlayEvents()
     {
+        _titleLobby.ContinueCampaignRequested += ContinueCampaign;
         _titleLobby.OpenLobbyRequested += p2p =>
         {
             LobbyP2PMode = p2p;
@@ -374,6 +375,7 @@ public partial class GameRoot : Node3D
         ApplyRulesetCameraAndBind();
         _arena.Capture();
         SetPhysicsProcess(true);
+        BeginCampaignCheckpoint();
     }
 
     private void ApplyRulesetCameraAndBind()
@@ -1169,9 +1171,16 @@ public partial class GameRoot : Node3D
                 }
                 _audio.SetSimState(s.TierIndex, s.Progress, myArena.World.Attractors[myIdx].OrbitCount, s.SurgeTicks > 0, s.JetTicks > 0);
             }
-            if (IsCampaignRun && s.TierIndex > prevTier) BeginCrossing(prevPos, prevArena);
+            if (IsCampaignRun && s.TierIndex > prevTier)
+            {
+                // Ascend has completed; Area 2 has not stepped yet.
+                SaveCampaignCheckpoint();
+                BeginCrossing(prevPos, prevArena);
+            }
+            if (IsCampaignRun && _host.Outcome == MatchOutcome.VictoryAreaCleared && _host.WinnerId == PlayerId && s.Alive)
+                RetireCampaignCheckpoint();
 
-            // The save format has no ruleset field, so a campaign save would load back as a Classic run. Don't write one.
+            // Classic autosaves retain their existing slot and cloud behavior.
             if (!_smoke && !LobbyP2PMode && !IsTutorialDemoMode && !_host.IsCampaign && s.Alive && s.TierIndex > _lastSavedTier)
             {
                 _lastSavedTier = s.TierIndex;
@@ -1288,7 +1297,7 @@ public partial class GameRoot : Node3D
     /// <summary>Saves the active session with bounded retries; shows a player warning on the HUD if all retries fail.</summary>
     public bool TrySaveSession(int slot = 0, string? overridePath = null)
     {
-        if (_host == null || LobbyP2PMode) return false;
+        if (_host == null || LobbyP2PMode || _host.IsCampaign) return false;
         uint? tick = _host.Tick;
         int? tier = _host.Singularities.Count > PlayerId
             ? _host.Singularities[PlayerId].TierIndex
@@ -1376,7 +1385,8 @@ public partial class GameRoot : Node3D
     /// <summary>Loads and resumes a saved session, rebinding SimHost, ArenaView, and HudOverlay.</summary>
     public bool TryResumeSavedSession(int slot = 0, string? overridePath = null)
     {
-        if (!TryLoadSession(out var data, slot, overridePath) || data == null) return false;
+        if (!TryLoadSession(out var data, slot, overridePath) || data == null ||
+            data.Ruleset != (int)ArenaRuleset.ClassicArena) return false;
         _host = SessionSerializer.Restore(data);
         _simFaulted = false;
         _lastSavedTier = _host.Singularities.Count > PlayerId ? _host.Singularities[PlayerId].TierIndex : 1;

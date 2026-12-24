@@ -101,9 +101,16 @@ public static class SaveCodec
 
     public static SessionData DecodeSession(byte[] data, ILog? log)
     {
-        var node = Parse(data);
-        SaveMigrator.Migrate(node, SchemaVersions.Session, SaveMigrator.SessionSteps, log);
-        return node.Deserialize(SaveJsonContext.Default.SessionData) ?? throw new SaveCorruptException("empty session");
+        try
+        {
+            var node = Parse(data);
+            SaveMigrator.Migrate(node, SchemaVersions.Session, SaveMigrator.SessionSteps, log);
+            return node.Deserialize(SaveJsonContext.Default.SessionData) ?? throw new SaveCorruptException("empty session");
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or FormatException or OverflowException)
+        {
+            throw new SaveCorruptException("invalid session: " + e.Message);
+        }
     }
 
     /// <summary>Reads the save; if corrupted or missing, logs a warning and falls back to the .bak rotation.</summary>
@@ -367,9 +374,30 @@ public static class SaveStore
 /// <summary>Bridges SimHost live state to/from the seed + consumed-bitset session save.</summary>
 public static class SessionSerializer
 {
+    public const string Area1Start = "area1_start";
+    public const string Area2Arrival = "area2_arrival";
+
     public static SessionData Capture(SimHost host)
     {
-        var d = new SessionData { WorldSeed = host.WorldSeed, Tick = host.Tick };
+        var d = new SessionData { WorldSeed = host.WorldSeed, Tick = host.Tick, Ruleset = (int)host.Ruleset };
+        if (host.IsCampaign)
+        {
+            if (host.Transport != null || host.Outcome != MatchOutcome.Ongoing || host.Singularities.Count != 1)
+                throw new SaveCorruptException("campaign checkpoint requires a live single-player campaign");
+            var p = host.Singularities[0];
+            var (arena, idx) = host.SlotOf(p.Id);
+            if (arena.Tick != 0 || arena.World.Tick != 0)
+                throw new SaveCorruptException("campaign checkpoints cannot capture mid-area state");
+            d.Checkpoint = p.TierIndex switch
+            {
+                1 when host.Tick == 0 => Area1Start,
+                2 when host.Tick > 0 => Area2Arrival,
+                _ => throw new SaveCorruptException("not a campaign checkpoint"),
+            };
+            Vector2 entry = p.TierIndex == 1 ? arena.StadiumMap!.PlayerSpawn : arena.Abyss!.ArrivalPoint;
+            if (arena.World.Attractors[idx].Position != entry)
+                throw new SaveCorruptException("campaign checkpoint position is not the entry point");
+        }
         foreach (var s in host.Singularities)
         {
             var (arena, idx) = host.SlotOf(s.Id);
@@ -380,29 +408,122 @@ public static class SessionSerializer
                 PosX = p.X, PosY = p.Y, Log10Mass = s.Log10Mass, DarkEssence = s.DarkEssence, Level = s.Level,
                 Attrs = (int[])s.Attrs.Clone(), MutationMask = s.MutationMask, Cores = (int[])s.CoreSockets.Clone(), RespawnsLeft = s.RespawnsLeft,
                 PendingDrafts = s.PendingDrafts, Kills = s.Kills,
+                DraftChoices = host.IsCampaign && s.DraftOpen ? (int[])s.DraftChoices.Clone() : null,
+                ConsumedCount = host.IsCampaign ? s.ConsumedCount : null,
+                Cooldowns = host.IsCampaign ? (int[])s.Cooldowns.Clone() : null,
+                CoreWrite = host.IsCampaign ? s.CoreWrite : null,
+                PrevButtons = host.IsCampaign ? s.PrevButtons : null,
             });
         }
         for (int t = 0; t <= ScaleTiers.MaxTier; t++) d.ConsumedBitsets.Add(Convert.ToBase64String(host.Consumed[t].ToBytes()));
+        if (host.IsCampaign) ValidateCampaign(d);
         return d;
+    }
+
+    private static void ValidateCampaign(SessionData d)
+    {
+        int tier = d.Checkpoint switch { Area1Start => 1, Area2Arrival => 2, _ => 0 };
+        if (d.SchemaVersion != SchemaVersions.Session || d.Ruleset != (int)ArenaRuleset.CampaignStadium ||
+            tier == 0 || (tier == 1 ? d.Tick != 0 : d.Tick == 0) || d.Singularities is not { Count: 1 } ||
+            d.Singularities[0] is not { } s || s.Id != 0 || s.IsRival || !s.Alive || s.Tier != tier ||
+            s.Archetype < 0 || s.Archetype >= Defs.Archetypes.Length ||
+            !float.IsFinite(s.PosX) || !float.IsFinite(s.PosY) || !double.IsFinite(s.Log10Mass) ||
+            !double.IsFinite(s.DarkEssence) || s.DarkEssence < 0 || s.Level < 0 || s.Level > 1000 ||
+            s.Attrs is not { Length: 5 } || s.Attrs.Any(a => a < 0 || a > s.Level + 3) ||
+            (s.MutationMask >> Defs.Mutations.Length) != 0 ||
+            s.Cores is not { Length: Defs.CoreSockets } || s.Cores.Any(c => c < -1 || c >= Defs.Cores.Length) ||
+            s.Cores.Where(c => c >= 0).Distinct().Count() != s.Cores.Count(c => c >= 0) ||
+            s.RespawnsLeft is < 0 or > 1 || s.PendingDrafts < 0 || s.PendingDrafts > s.Level || s.Kills < 0 ||
+            s.ConsumedCount is null or < 0 || s.CoreWrite is null or < 0 or >= Defs.CoreSockets ||
+            s.PrevButtons is null || (s.PrevButtons.Value & ~0xFF) != 0 ||
+            s.Cooldowns is not { Length: Defs.SkillSlots } ||
+            s.Cooldowns.Where((c, slot) => c < 0 || c > 2 * Defs.BaseCooldownTicks[slot]).Any() ||
+            (s.PendingDrafts == 0 ? s.DraftChoices != null : s.DraftChoices is not { Length: 3 } ||
+                s.DraftChoices.Any(c => c < 0 || c >= Defs.Mutations.Length) || s.DraftChoices.Distinct().Count() != 3) ||
+            d.ConsumedBitsets is not { Count: ScaleTiers.MaxTier + 1 })
+            throw new SaveCorruptException("impossible campaign checkpoint state");
+
+        // Essence is cumulative; levels grant one attribute on a fixed rotation.
+        if (s.DarkEssence < Defs.EssenceForLevel(s.Level) ||
+            s.DarkEssence >= Defs.EssenceForLevel(s.Level + 1) ||
+            System.Numerics.BitOperations.PopCount(s.MutationMask) > s.Level - s.PendingDrafts ||
+            (s.CoreWrite != 0 && s.Cores.Any(c => c < 0)))
+            throw new SaveCorruptException("inconsistent campaign progression");
+        int[] initial = Defs.Archetypes[s.Archetype].StartAttrs;
+        for (int i = 0; i < initial.Length; i++)
+            if (s.Attrs[i] != initial[i] + (s.Level + (5 - i) % 5) / 5)
+                throw new SaveCorruptException("inconsistent campaign attributes");
+
+        double expectedMass = ScaleTiers.FloorLog10Mass(tier) + (tier == 1 ? 0.1 * ScaleTiers.DecadesPerTier : 0);
+        if (s.Log10Mass != expectedMass) throw new SaveCorruptException("campaign checkpoint mass is not the entry mass");
+        if (tier == 1 && (s.Level != 0 || s.DarkEssence != 0 || s.MutationMask != 0 ||
+            s.PendingDrafts != 0 || s.Kills != 0 || s.ConsumedCount != 0 || s.CoreWrite != 0 ||
+            s.PrevButtons != 0 || s.Cooldowns.Any(c => c != 0) || s.Cores.Any(c => c != -1) ||
+            s.RespawnsLeft != 1 || !s.Attrs.SequenceEqual(Defs.Archetypes[s.Archetype].StartAttrs)))
+            throw new SaveCorruptException("Area 1 checkpoint is not a new run");
+        for (int t = 0; t < d.ConsumedBitsets.Count; t++)
+        {
+            byte[] bytes;
+            try { bytes = Convert.FromBase64String(d.ConsumedBitsets[t]); }
+            catch (Exception e) when (e is FormatException or ArgumentNullException)
+            { throw new SaveCorruptException("invalid campaign consumed bitset"); }
+            if (bytes.Length != 512 || ((t == 0 || t >= tier) && bytes.Any(b => b != 0)))
+                throw new SaveCorruptException("invalid campaign consumed bitset");
+        }
     }
 
     public static SimHost Restore(SessionData d, int bodiesPerTier = Accretion.Core.World.TierSpawner.DefaultCount)
     {
-        var host = new SimHost(d.WorldSeed, bodiesPerTier) { Tick = d.Tick };
+        bool campaign = d.Ruleset == (int)ArenaRuleset.CampaignStadium;
+        if (campaign) ValidateCampaign(d);
+        else if (d.Ruleset != (int)ArenaRuleset.ClassicArena || d.Checkpoint != null)
+            throw new SaveCorruptException("invalid session ruleset/checkpoint");
+        var host = new SimHost(d.WorldSeed, bodiesPerTier, (ArenaRuleset)d.Ruleset) { Tick = d.Tick };
         for (int t = 0; t < d.ConsumedBitsets.Count && t < host.Consumed.Length; t++)
             host.Consumed[t] = ConsumedBitset.FromBytes(Convert.FromBase64String(d.ConsumedBitsets[t]));
+
         foreach (var ss in d.Singularities)
         {
-            var s = host.AddSingularity((Archetype)ss.Archetype, ss.IsRival, ss.Tier, new Vector2(ss.PosX, ss.PosY));
-            s.Alive = ss.Alive; s.TierIndex = ss.Tier; s.Log10Mass = ss.Log10Mass; s.DarkEssence = ss.DarkEssence; s.Level = ss.Level;
-            s.PendingDrafts = ss.PendingDrafts; s.Kills = ss.Kills;
-            Array.Copy(ss.Attrs, s.Attrs, 5); s.MutationMask = ss.MutationMask; Array.Copy(ss.Cores, s.CoreSockets, 3);
-            s.RespawnsLeft = ss.RespawnsLeft;
-            s.RecomputeMods();
-            s.EnsureDraftOpen();
-            var (arena, idx) = host.SlotOf(s.Id);
-            s.ToAttractor(ref arena.World.Attractors[idx]);
-            arena.World.Attractors[idx].Position = new Vector2(ss.PosX, ss.PosY);
+            void RestorePlayer(Singularity s)
+            {
+                s.Alive = ss.Alive; s.TierIndex = ss.Tier; s.Log10Mass = ss.Log10Mass; s.DarkEssence = ss.DarkEssence; s.Level = ss.Level;
+                s.PendingDrafts = ss.PendingDrafts; s.Kills = ss.Kills;
+                Array.Copy(ss.Attrs, s.Attrs, 5); s.MutationMask = ss.MutationMask; Array.Copy(ss.Cores, s.CoreSockets, 3);
+                s.RespawnsLeft = ss.RespawnsLeft;
+                if (campaign)
+                {
+                    s.ConsumedCount = ss.ConsumedCount!.Value;
+                    Array.Copy(ss.Cooldowns!, s.Cooldowns, Defs.SkillSlots);
+                    s.CoreWrite = ss.CoreWrite!.Value;
+                    s.PrevButtons = ss.PrevButtons!.Value;
+                    if (ss.DraftChoices != null)
+                    {
+                        Array.Copy(ss.DraftChoices, s.DraftChoices, 3);
+                        s.DraftOpen = true;
+                    }
+                }
+                s.RecomputeMods();
+                if (!campaign) s.EnsureDraftOpen();
+            }
+
+            var pos = new Vector2(ss.PosX, ss.PosY);
+            if (campaign)
+            {
+                var arena = host.GetArena(ss.Tier);
+                Vector2 canonical = ss.Tier == 1 ? arena.StadiumMap!.PlayerSpawn : arena.Abyss!.ArrivalPoint;
+                if (pos != canonical) throw new SaveCorruptException("campaign checkpoint position is not the entry point");
+                if (ss.Tier == 2)
+                {
+                    host.RestoreCampaignArrival((Archetype)ss.Archetype, RestorePlayer);
+                    continue;
+                }
+            }
+
+            var s = host.AddSingularity((Archetype)ss.Archetype, ss.IsRival, ss.Tier, pos);
+            RestorePlayer(s);
+            var (a, idx) = host.SlotOf(s.Id);
+            s.ToAttractor(ref a.World.Attractors[idx]);
+            a.World.Attractors[idx].Position = pos;
         }
         return host;
     }

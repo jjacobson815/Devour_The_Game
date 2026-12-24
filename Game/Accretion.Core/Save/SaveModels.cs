@@ -8,7 +8,7 @@ namespace Accretion.Core.Save;
 public static class SchemaVersions
 {
     public const int Profile = 1;
-    public const int Session = 2;
+    public const int Session = 3;
 }
 
 public sealed class ProfileData
@@ -42,11 +42,19 @@ public sealed class SingularitySave
     [JsonPropertyName("respawns_left")] public int RespawnsLeft { get; set; } = 1;
     [JsonPropertyName("pending_drafts")] public int PendingDrafts { get; set; }
     [JsonPropertyName("kills")] public int Kills { get; set; }
+    // Required for campaign checkpoints; absent in older and Classic sessions.
+    [JsonPropertyName("draft_choices")] public int[]? DraftChoices { get; set; }
+    [JsonPropertyName("consumed_count")] public int? ConsumedCount { get; set; }
+    [JsonPropertyName("cooldowns")] public int[]? Cooldowns { get; set; }
+    [JsonPropertyName("core_write")] public int? CoreWrite { get; set; }
+    [JsonPropertyName("prev_buttons")] public ushort? PrevButtons { get; set; }
 }
 
 public sealed class SessionData
 {
     [JsonPropertyName("schema_version")] public int SchemaVersion { get; set; } = SchemaVersions.Session;
+    [JsonPropertyName("ruleset")] public int Ruleset { get; set; }
+    [JsonPropertyName("checkpoint")] public string? Checkpoint { get; set; }
     [JsonPropertyName("world_seed")] public ulong WorldSeed { get; set; }
     [JsonPropertyName("tick")] public uint Tick { get; set; }
     [JsonPropertyName("singularities")] public List<SingularitySave> Singularities { get; set; } = new();
@@ -83,6 +91,12 @@ public static class SaveMigrator
             if (o["singularities"] is JsonArray arr)
                 foreach (var n in arr) if (n is JsonObject so && !so.ContainsKey("respawns_left")) so["respawns_left"] = 1;
             if (!o.ContainsKey("consumed_bitsets")) o["consumed_bitsets"] = new JsonArray();
+        },
+        // Historical session files were never campaign checkpoints.
+        [2] = o =>
+        {
+            o["ruleset"] = 0;
+            o["checkpoint"] = null;
         },
     };
 
