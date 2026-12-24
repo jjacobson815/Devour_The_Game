@@ -2,6 +2,7 @@ using System.IO;
 using System.Threading.Tasks;
 using Accretion.Core.Physics;
 using Accretion.Core.Rpg;
+using Accretion.Core.Save;
 using Accretion.Core.Sim;
 using Accretion.Game.States;
 using Godot;
@@ -132,6 +133,11 @@ public partial class GameRoot
         Check(Settings.Controls.ActionOf(0) == SlotAction.MoveAttack && Settings.Controls.KeyOf(2) == -(int)MouseButton.Middle, "the mouse layout is back");
         await KeyAsync(Key.Escape);
         Check(_runPaused && _pauseOverlay!.Visible, "Escape goes from options to the menu");
+        await PressAsync("Restart Run");
+        Check(_pauseOverlay!.Question.Contains("not saved"), "without a save the menu promises nothing");
+        await KeyAsync(Key.Escape);
+        await KeyAsync(Key.Escape);
+        await KeyAsync(Key.Escape);
         await PressAsync("Exit Game");
         await PictureAsync(outDir, "controls_06_exit_question");
         await KeyAsync(Key.Escape);
@@ -151,6 +157,9 @@ public partial class GameRoot
         PressKey(Key.Q, true);
         await WaitFramesAsync(3);
         Check(s.Cooldowns[1] > 0, "a held key casts its skill");
+        // Arriving in Area 2 writes a real save, to a file of its own.
+        _campaignSaveForChecks = Path.Combine(ProjectSettings.GlobalizePath("user://saves_check"), "campaign.sav");
+        _campaignCheckpointActive = true;
         _host.Place(PlayerId, 1, new NumVec2(446f, 18f));
         for (int i = 0; i < 60 && !IsCrossing; i++) await WaitFramesAsync(1);
         Check(IsCrossing, "the fall into Area 2 starts");
@@ -172,6 +181,8 @@ public partial class GameRoot
         PressKey(Key.Q, false);
         Check(casts == 1, $"a new press casts once ({casts})");
 
+        await CheckSaveQuestionsAsync();
+
         const string file = "user://settings_check.cfg";
         var saved = new PlayerSettings(file);
         saved.SetSound(0.35f, true);
@@ -181,6 +192,75 @@ public partial class GameRoot
         DirAccess.RemoveAbsolute(file);
         Check(loaded.Muted && Mathf.IsEqualApprox(loaded.Volume, 0.35f) && loaded.Controls.KeyOf(6) == (int)Key.G && loaded.Controls.ActionOf(6) == SlotAction.MoveAttack, "settings are still there after a restart");
         GD.Print("CONTROLS OK");
+    }
+
+    /// <summary>The menu's questions against real saves, good and failed. Starts with a save at Area 2.</summary>
+    private async Task CheckSaveQuestionsAsync()
+    {
+        string save = _campaignSaveForChecks!, folder = Path.GetDirectoryName(save)!;
+        async Task Says(string button, string expected, bool unsaved, string what)
+        {
+            await KeyAsync(Key.Escape);
+            await PressAsync(button);
+            string question = _pauseOverlay!.Question;
+            Check(question.Contains(expected) && question.Contains("not saved") == unsaved, what);
+            await KeyAsync(Key.Escape);
+            await KeyAsync(Key.Escape);
+        }
+        void Restart() => StartNewRun(PlayerArchetype, 0, WorldSeed, false, AllowRivalMovement, _host.Ruleset);
+        try
+        {
+            await Says("Exit Game", "back to the start of Area 2", unsaved: false, "leaving says where Continue goes");
+            await Says("Restart Run", "replaces your save at the start of Area 2", unsaved: false, "restarting warns that it replaces the save");
+
+            // The save breaks while the menu is open, on the way back from the options.
+            byte[] good = File.ReadAllBytes(save), broken = (byte[])good.Clone();
+            broken[^1] ^= 0xFF;
+            await KeyAsync(Key.Escape);
+            await PressAsync("Options");
+            File.WriteAllBytes(save, broken);
+            await KeyAsync(Key.Escape);
+            await PressAsync("Exit Game");
+            Check(!_pauseOverlay!.Question.Contains("Area") && _pauseOverlay.Question.Contains("not saved"), "a save that broke during the run is not promised");
+            Check(System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(save), broken), "the menu leaves the broken file alone");
+            await KeyAsync(Key.Escape);
+            await KeyAsync(Key.Escape);
+
+            // A second copy of the game saves its own run in the same area.
+            var other = SaveCodec.DecodeSession(good);
+            other.Tick += 60;
+            byte[] others = SaveCodec.Encode(other);
+            File.WriteAllBytes(save, others);
+            await Says("Exit Game", "still have an earlier save at the start of Area 2", unsaved: true, "another run's save in the same area is not taken for this run's");
+            Check(System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(save), others), "the menu leaves the other run's save alone");
+
+            // Only the backup is left, as after a crash in the middle of a write. Continue would load it.
+            File.Delete(save);
+            File.WriteAllBytes(save + ".bak", good);
+            await Says("Exit Game", "back to the start of Area 2", unsaved: false, "this run's save is recognized in the backup");
+            File.WriteAllBytes(save, good);
+
+            Directory.CreateDirectory(save + ".tmp"); // A folder in its place blocks the write and leaves the old save alone.
+            Restart();
+            await WaitFramesAsync(5);
+            await Says("Restart Run", "replaces your earlier save at the start of Area 2", unsaved: true, "a failed write still warns about the older save");
+            await Says("Exit Game", "still have an earlier save at the start of Area 2", unsaved: true, "leaving an unsaved run names the older save");
+            RetireCampaignCheckpoint();
+            Check(CheckCampaignSave() == (2, false), "a save that could not be removed after a win is still known");
+
+            Directory.Delete(save + ".tmp");
+            Restart();
+            await WaitFramesAsync(5);
+            await Says("Restart Run", "back to the start of Area 1", unsaved: false, "a good write replaces the older save");
+            RetireCampaignCheckpoint();
+            Check(CheckCampaignSave() == (0, false), "a win removes the save");
+        }
+        finally
+        {
+            _campaignSaveForChecks = null;
+            _campaignCheckpointActive = false;
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
     }
 
     private static void Check(bool ok, string what)

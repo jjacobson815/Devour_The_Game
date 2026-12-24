@@ -12,12 +12,17 @@ namespace Accretion.Game;
 public partial class GameRoot
 {
     private bool _campaignCheckpointActive;
-    private static string CampaignSavePath => Path.Combine(ProjectSettings.GlobalizePath("user://saves"), CampaignCheckpointStore.FileName);
+    /// <summary>The save that this run last wrote or was continued from, or null. The one on disk can be another run's.</summary>
+    private string? _thisRunsSave;
+    /// <summary>Lets the controls check use real files without touching the player's save.</summary>
+    private string? _campaignSaveForChecks;
+    private string CampaignSavePath => _campaignSaveForChecks ?? Path.Combine(ProjectSettings.GlobalizePath("user://saves"), CampaignCheckpointStore.FileName);
 
     // Called only after an actual launch/restart (not the title's attract-mode host or CLI capture).
     private void BeginCampaignCheckpoint()
     {
-        _campaignCheckpointActive = IsCampaignRun && !LobbyP2PMode && !DetectCliCaptureOrSmokeArgs() &&
+        _thisRunsSave = null;
+        _campaignCheckpointActive = IsCampaignRun && !LobbyP2PMode && MayUseCampaignSave &&
             _fsm?.CurrentState is LobbyState or InRunState;
         if (_campaignCheckpointActive) SaveCampaignCheckpoint();
     }
@@ -25,28 +30,34 @@ public partial class GameRoot
     private void SaveCampaignCheckpoint()
     {
         if (!_campaignCheckpointActive) return;
-        if (!CampaignCheckpointStore.TryWrite(CampaignSavePath, _host, out var error))
-            Log.Warn("Save", $"Could not write campaign checkpoint: {error}");
+        // A failed write leaves the save before it, so this run still owns that one.
+        if (CampaignCheckpointStore.TryWrite(CampaignSavePath, _host, out var error, out string? id)) _thisRunsSave = id;
+        else Log.Warn("Save", $"Could not write campaign checkpoint: {error}");
     }
 
     private void RetireCampaignCheckpoint()
     {
         if (!_campaignCheckpointActive) return;
         _campaignCheckpointActive = false;
+        _thisRunsSave = null;
         if (!CampaignCheckpointStore.TryRetire(CampaignSavePath, out var error))
             Log.Warn("Save", $"Could not retire campaign checkpoint: {error}");
     }
 
-    public void RefreshCampaignContinue()
+    private bool MayUseCampaignSave => _campaignSaveForChecks != null || !DetectCliCaptureOrSmokeArgs();
+
+    /// <summary>
+    /// What Continue would load right now: its area, or 0, and whether it is this run's own save. Reads the disk, because the
+    /// save can break or be replaced during a run, but never changes it. Restores the whole save, so not for every frame.
+    /// </summary>
+    private (int Area, bool ThisRun) CheckCampaignSave()
     {
-        int area = 0;
-        if (!DetectCliCaptureOrSmokeArgs() && CampaignCheckpointStore.TryLoad(CampaignSavePath, out var candidate, out _) && candidate != null)
-        {
-            area = candidate.Singularities[PlayerId].TierIndex;
-            foreach (var arena in candidate.Arenas) arena?.World.Dispose();
-        }
-        _titleLobby.SetCampaignContinue(area);
+        if (!MayUseCampaignSave) return (0, false);
+        int area = CampaignCheckpointStore.ReadSavedArea(CampaignSavePath, out string? id);
+        return (area, id != null && id == _thisRunsSave);
     }
+
+    public void RefreshCampaignContinue() => _titleLobby.SetCampaignContinue(CheckCampaignSave().Area);
 
     private void ContinueCampaign()
     {
@@ -55,7 +66,7 @@ public partial class GameRoot
         bool fromLoss = _fsm.CurrentState is MatchSummaryState
             && _host.IsCampaign && _host.Outcome != MatchOutcome.Ongoing && !_host.HasWon(PlayerId);
         if ((_fsm.CurrentState is not TitleState && !fromLoss) || DetectCliCaptureOrSmokeArgs()) return;
-        if (!CampaignCheckpointStore.TryLoad(CampaignSavePath, out var restored, out var error) || restored == null
+        if (!CampaignCheckpointStore.TryLoad(CampaignSavePath, out var restored, out var error, out string? id) || restored == null
             || (fromLoss && restored.Singularities[PlayerId].TierIndex != 2))
         {
             if (restored != null)
@@ -100,6 +111,7 @@ public partial class GameRoot
         _shakeTrauma = 0f;
         Engine.TimeScale = 1.0;
         _campaignCheckpointActive = true;
+        _thisRunsSave = id;
         _attractBrain = new RivalBrain(player, DetRng.Mix(WorldSeed, 31337UL));
         ApplyRulesetCameraAndBind();
         _arena.Capture();

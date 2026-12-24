@@ -196,6 +196,7 @@ public partial class GameRoot
                 OnEnterInRunUiFlow();
             }
         };
+        _pauseOverlay.ReadSave = CheckCampaignSave;
         _pauseOverlay.OpenCodexRequested += () =>
         {
             _audio?.PlayUiClick();
