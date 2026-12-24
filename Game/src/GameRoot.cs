@@ -124,7 +124,7 @@ public partial class GameRoot : Node3D
             "Channels a sweeping relativistic plasma beam for 3 seconds that melts high-resistance Hazards and Apex bosses while boosting your Pull Threshold by 6x and Mass Gain by 1.5x."),
         new(120, -1, 0, 2, true,
             "TUTORIAL [6 / 7]  \u2014  MUTATION DRAFTS & TAG SYNERGIES",
-            "Leveling up opens a live 3-card Mutation Draft [Keys 1 / 2 / 3]. Each mutation carries a tag (Gravity, Spin, Mobility, Economy, Defense)\u2014stacking 3 mutations of the same tag unlocks a multiplicative Tag Synergy bonus. Press [F7] in single-player to toggle 0.25x Draft Slow-Mo."),
+            "Leveling up opens a live 3-card Mutation Draft [Keys 1 / 2 / 3]. Each mutation carries a tag (Gravity, Spin, Mobility, Economy, Defense)\u2014collect 2 Defense cards or 3 cards of any other single tag to unlock its Tag Synergy bonus. Press [F7] in single-player to toggle 0.25x Draft Slow-Mo."),
         new(180, -1, 0, 0, false,
             "TUTORIAL [7 / 7]  \u2014  RIVALS, EXOTIC CORES & TIER ASCENSION",
             "Edge Threat Arrows and the Minimap mark larger rivals in RED (flee) and smaller rivals in GREEN (devour). Consuming Hazards and Tier Apexes sockets up to 3 Exotic Cores. Reaching 100% tier mass ascends your singularity through Tiers 1\u20135 toward The Great Attractor! The AI will now continue playing\u2014watch or press [ESC] anytime to exit.")

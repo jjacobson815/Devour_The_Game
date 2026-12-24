@@ -259,6 +259,12 @@ public sealed class Arena
                 {
                     ms.AtpSurgeTicks = 240;
                 }
+                // Pulling an isopod can detach it (Tethered -> Sub) before consumption.
+                // The consumed event carries its visual identity; no slot/class lookup is needed.
+                else if (TierIndex == 2 && ev.VisualType == AbyssalVisual.ArmoredIsopod)
+                {
+                    ms.ApplyCarapaceBuff(300);
+                }
                 else if (TierIndex == 3 && ev.VisualType == OrbitalVisual.MagneticPylon)
                 {
                     ms.ApplyFluxShieldBuff(300);
