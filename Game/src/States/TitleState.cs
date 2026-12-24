@@ -13,6 +13,7 @@ public partial class TitleState : State<GameRoot>
     {
         Actor.SetActiveHudVisible(false);
         Actor.Codex.HideCodex();
+        Actor.RefreshCampaignContinue();
         Actor.TitleLobbyOverlay.ShowTitleView();
     }
 
