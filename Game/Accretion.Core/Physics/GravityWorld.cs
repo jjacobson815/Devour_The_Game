@@ -47,6 +47,9 @@ public sealed class GravityWorld : IDisposable
     public readonly byte[] OrbitalTrailCounts = new byte[MaxAttractors];
     public readonly byte[] OrbitalTrailHeads = new byte[MaxAttractors];
     public readonly SpatialHashGrid Grid;
+    // A real post-plate lash on the Area 2 boss contributes only to its current tick.
+    private ulong _campaignLashTick = ulong.MaxValue;
+    private int _campaignLashHits;
     public ulong Tick;
     public IntegratorMode Mode = IntegratorMode.Pooled;
     public readonly TerrainWallSegment[] Walls = new TerrainWallSegment[64];
@@ -211,6 +214,19 @@ public sealed class GravityWorld : IDisposable
             }
         }
         Emit(PhysEventKind.WallShattered, attractorIdx, wallIdx, (uint)wallIdx, BodyClass.Tethered, (byte)wall.Kind, wall.BreakThreshold);
+    }
+
+    /// <summary>Open the scripted Area 1 seal after the completed physics step.
+    /// Keep all events already emitted by that step, including the final anchor's consumption.</summary>
+    internal void OpenStadiumSealAfterStep(int wallIdx, int attractorIdx)
+    {
+        if (StadiumMap == null || (uint)wallIdx >= (uint)WallCount) return;
+        ref var wall = ref Walls[wallIdx];
+        if (wall.Broken != 0) return;
+        wall.Broken = 1;
+        Topology?.BreakWall(wallIdx);
+        AppendEvent(PhysEventKind.WallShattered, attractorIdx, wallIdx, (uint)wallIdx,
+            BodyClass.Tethered, (byte)wall.Kind, wall.BreakThreshold, (wall.Start + wall.End) * 0.5f, 0f);
     }
 
     /// <summary>Aegis Rail Conduit Core dash lance: shatters Tier 3 barriers, strains Apex targets, and magnetizes debris.</summary>
@@ -439,6 +455,8 @@ public sealed class GravityWorld : IDisposable
         BodyCount = Math.Min(spawn.Length, Math.Max(1, Bodies.Length - 16));
         _freeCount = 0;
         _cleaveTick = 0;
+        _campaignLashTick = ulong.MaxValue;
+        _campaignLashHits = 0;
         for (int i = 0; i < BodyCount; i++)
         {
             var s = spawn[i];
@@ -448,7 +466,7 @@ public sealed class GravityWorld : IDisposable
                 Anchor = s.AnchorIndex, EntityId = s.EntityId, VisualType = s.VisualType, Alive = 1,
                 Class = (BodyClass)(byte)s.Class,
                 OrbitState = 0,
-                ArmorPlates = (byte)(s.Class == MatterClass.Apex ? 6 : (s.Class == MatterClass.Hazard || s.VisualType == BioVisual.BioticGenerator ? 2 : 0)),
+                ArmorPlates = s.InitialArmorPlates ?? (byte)(s.Class == MatterClass.Apex ? 6 : (s.Class == MatterClass.Hazard || s.VisualType == BioVisual.BioticGenerator ? 2 : 0)),
             };
         }
     }
@@ -538,7 +556,7 @@ public sealed class GravityWorld : IDisposable
 
     // ---------------------------------------------------------------- Step
 
-    private float WallSplatSpeed => Campaign != null ? Area2Tuning.WallSplatSpeed : 180f;
+    private float WallSplatSpeed => Campaign != null ? Area2Tuning.WallSplatSpeed : 420f;
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void Step()
@@ -1603,7 +1621,9 @@ public sealed class GravityWorld : IDisposable
                     float dist = MathF.Sqrt(dSq);
                     float proxBoost = 1f + 0.5f * Math.Clamp(1f - dist / MathF.Max(1f, at.InfluenceRadius), 0f, 1f);
                     b.Strain = Math.Clamp(b.Strain + (at.PullThreshold / MathF.Max(1e-4f, b.MassResistance)) * 0.45f * proxBoost * elevAtten * Dt, 0f, 1.5f);
-                    if (b.Strain >= 0.5f)
+                    // Campaign cleavage is decided once, after the completed tick in
+                    // Arena, so its armor and minimum readable fight duration cannot be bypassed.
+                    if (StadiumMap == null && b.Strain >= 0.5f)
                     {
                         CleaveMitoticLeviathan(bi, ref b);
                         break;
@@ -1831,7 +1851,10 @@ public sealed class GravityWorld : IDisposable
                 {
                     if (b.MassResistance <= at.PullThreshold)
                     {
+                        // The Area 1 campaign teaches armor stripping before devouring.
+                        // Classic authority and Area 2's cracked-drone consumption stay unchanged.
                         if (dSq <= hSq
+                            && (StadiumMap == null || b.ArmorPlates == 0)
                             && b.VisualType != BioVisual.MitoticLeviathan
                             && (TierIndex != 2 || b.VisualType != AbyssalVisual.AbyssalBehemoth)
                             && (TierIndex != 3 || b.VisualType != OrbitalVisual.PlanetaryAegisGrid))
@@ -1907,6 +1930,7 @@ public sealed class GravityWorld : IDisposable
         if (vulnerable)
         {
             float damage = Math.Max(0, campaign.LastPlates - boss.ArmorPlates) * Area2Tuning.PlateDamage;
+            if (_campaignLashTick == Tick) damage += _campaignLashHits * Area2Tuning.LashHitDamage;
             damage += MathF.Max(0f, boss.Strain) * Area2Tuning.LanceDamagePerStrain;
             for (int e = 0; e < EventCount; e++)
                 if (Events[e].Kind == PhysEventKind.BallisticHit && Events[e].BodyIndex == AbyssalCampaign.BossBodyIndex) damage += Area2Tuning.RailHitDamage;
@@ -2712,6 +2736,14 @@ public sealed class GravityWorld : IDisposable
                 target.MassResistance = MathF.Max(0.35f, target.MassResistance * 0.72f);
                 Emit(PhysEventKind.ArmorStripped, attractorIdx, bestIdx, target.EntityId, target.Class, target.VisualType, target.Mass, target.Position);
             }
+            else if (Campaign is { } campaign && bestIdx == AbyssalCampaign.BossBodyIndex &&
+                     target.EntityId == campaign.BossEntityId)
+            {
+                // Record a genuine post-plate hit; the campaign damage pass still
+                // enforces the feed and drone-introduction vulnerability gates.
+                if (_campaignLashTick != Tick) { _campaignLashTick = Tick; _campaignLashHits = 0; }
+                _campaignLashHits++;
+            }
 
             segEnd = target.Position;
         }
@@ -3028,6 +3060,11 @@ public sealed class GravityWorld : IDisposable
             EventCount = 0;
             _eventsTick = Tick;
         }
+        AppendEvent(k, a, bi, id, c, visualType, mass, pos, value);
+    }
+
+    private void AppendEvent(PhysEventKind k, int a, int bi, uint id, BodyClass c, byte visualType, float mass, Vector2 pos, float value)
+    {
         if (EventCount >= MaxEvents) return;
         Events[EventCount++] = new PhysEvent
         {

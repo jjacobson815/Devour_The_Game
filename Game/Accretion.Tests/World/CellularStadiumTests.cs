@@ -169,7 +169,7 @@ public class CellularStadiumTests
     }
 
     [Fact]
-    public void Boss_Cleaves_At_Half_Integrity_And_Rift_Entry_Wins_Run()
+    public void Boss_Cleaves_After_Armor_And_Integrity_Gates_And_Rift_Entry_Wins_Run()
     {
         var host = new SimHost(42UL, ruleset: ArenaRuleset.CampaignStadium);
         var player = host.AddSingularity(Archetype.SchwarzschildMaw, false);
@@ -194,7 +194,7 @@ public class CellularStadiumTests
         host.Step();
         Assert.Equal(Area1Stage.HeartUnlocked, arena.Stage);
 
-        // Reduce MitoticLeviathan below 50% integrity -> spawns 2 MitoticDaughter bodies
+        // Low integrity alone must not cleave an armored campaign Leviathan.
         int bossIdx = -1;
         for (int i = 0; i < arena.World.BodyCount; i++)
         {
@@ -206,6 +206,14 @@ public class CellularStadiumTests
         }
         Assert.True(bossIdx >= 0, "Expected live MitoticLeviathan in Heart Sanctum.");
         arena.World.Bodies[bossIdx].MassResistance *= 0.40f;
+        host.Step();
+        Assert.Equal(BioVisual.MitoticLeviathan, arena.World.Bodies[bossIdx].VisualType);
+        arena.World.Bodies[bossIdx].ArmorPlates = 2;
+        for (int i = 0; i < 60; i++)
+        {
+            host.Step();
+            Assert.Equal(BioVisual.MitoticLeviathan, arena.World.Bodies[bossIdx].VisualType);
+        }
         host.Step();
 
         int daughterCount = 0;

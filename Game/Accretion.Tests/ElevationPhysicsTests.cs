@@ -181,7 +181,8 @@ public class ElevationPhysicsTests
             cur = next;
         }
 
-        // 5. High-speed attractor impact against upward cliff triggers Wall-Splat shed/stun
+        // 5. Ordinary steering still rebounds; a genuine high-speed shove against
+        // an upward cliff triggers Wall-Splat shed/stun at the new threshold.
         var world = new GravityWorld(1, 42UL, 128, 1) { Mode = IntegratorMode.Sequential };
         world.LoadTopology(topo);
         int aIdx = world.AddAttractor(new Attractor
@@ -197,6 +198,13 @@ public class ElevationPhysicsTests
             Log10Mass = -11.0,
         });
         double initialMass = world.Attractors[aIdx].Log10Mass;
+        for (int t = 0; t < 5; t++) world.Step();
+        Assert.Equal(0, world.Attractors[aIdx].WallSplatTicks);
+        Assert.Equal(initialMass, world.Attractors[aIdx].Log10Mass);
+        Assert.True(world.Attractors[aIdx].Velocity.X < 0f);
+
+        world.Attractors[aIdx].Position = new Vector2(172f, -60f);
+        world.Attractors[aIdx].Velocity = new Vector2(500f, 0f);
         for (int t = 0; t < 5 && world.Attractors[aIdx].WallSplatTicks == 0; t++)
         {
             world.Step();

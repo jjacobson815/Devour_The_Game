@@ -100,17 +100,22 @@ public class CampaignCheckpointTests
     }
 
     [Theory]
-    [InlineData(20261106UL, Archetype.SchwarzschildMaw)]
-    [InlineData(7919UL, Archetype.KerrVortex)]
-    [InlineData(15838UL, Archetype.QuasarEngine)]
-    public void NaturalArrival_PreservesState_And_600Ticks(ulong seed, Archetype archetype)
+    // Keep the original natural arrivals and pin their actual ring cursor after D57.
+    // New natural seeds retain non-zero replacement-cursor coverage for every archetype.
+    [InlineData(20261106UL, Archetype.SchwarzschildMaw, 0)]
+    [InlineData(7919UL, Archetype.KerrVortex, 2)]
+    [InlineData(15838UL, Archetype.QuasarEngine, 0)]
+    [InlineData(23757UL, Archetype.SchwarzschildMaw, 1)]
+    [InlineData(39595UL, Archetype.QuasarEngine, 1)]
+    [InlineData(63352UL, Archetype.QuasarEngine, 2)]
+    public void NaturalArrival_PreservesState_And_600Ticks(ulong seed, Archetype archetype, int expectedCoreWrite)
     {
         var (host, pilot) = Arrive(seed, archetype);
         var player = host.Singularities[0];
         Assert.Equal(SessionSerializer.Area2Arrival, SessionSerializer.Capture(host).Checkpoint);
         Assert.Contains(player.Cooldowns, c => c > 0);
         Assert.True(player.ConsumedCount > 0);
-        Assert.True(player.CoreWrite > 0);
+        Assert.Equal(expectedCoreWrite, player.CoreWrite);
         var debug = RoundTrip(host, SaveMode.DebugJson);
         var release = RoundTrip(host, SaveMode.ReleaseEnvelope);
         Assert.Equal(Arena.ArrivalProtectionTicks, release.Singularities[0].IsolationTicks);
