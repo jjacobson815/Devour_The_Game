@@ -437,19 +437,34 @@ public sealed class SimHost
         s.StabilizationTicks = 0;
         double newFloor = ScaleTiers.FloorLog10Mass(newTier);
         if (s.Log10Mass < newFloor) s.Log10Mass = newFloor;
-        var na = GetArena(newTier);
-        if (na.Abyss != null)
+        AttachArrival(s, GetArena(newTier), pos);
+    }
+
+    // Shared by live Ascend and restoring an Area 2 checkpoint, before the first tick.
+    private void AttachArrival(Singularity s, Arena arena, Vector2 pos)
+    {
+        if (arena.Abyss != null)
         {
             // Every campaign arrival starts the new area small, however much was eaten in the last one.
-            pos = na.Abyss.ArrivalPoint;
-            s.Log10Mass = newFloor;
+            pos = arena.Abyss.ArrivalPoint;
+            s.Log10Mass = ScaleTiers.FloorLog10Mass(arena.TierIndex);
         }
-        int newIdx = na.Join(s, pos);
-        _slots[id] = (na, newIdx);
-        s.TierIndex = newTier;
+        int idx = arena.Join(s, pos);
+        _slots[s.Id] = (arena, idx);
+        s.TierIndex = arena.TierIndex;
         s.IsolationTicks = Arena.ArrivalProtectionTicks;
-        na.World.Attractors[newIdx].InvulnTicks = Arena.ArrivalProtectionTicks;
-        if (na.Abyss != null) na.ProtectArrival(newIdx, s, na.Abyss);
+        arena.World.Attractors[idx].InvulnTicks = Arena.ArrivalProtectionTicks;
+        if (arena.Abyss != null) arena.ProtectArrival(idx, s, arena.Abyss);
+    }
+
+    internal Singularity RestoreCampaignArrival(Archetype archetype, Action<Singularity> restore)
+    {
+        if (!IsCampaign || Singularities.Count != 0) throw new InvalidOperationException("Arrival restore requires an empty campaign host.");
+        var s = new Singularity(0, archetype, false, WorldSeed) { TierIndex = 2 };
+        restore(s);
+        Singularities.Add(s);
+        AttachArrival(s, GetArena(2), Vector2.Zero);
+        return s;
     }
 
     /// <summary>Re-attaches a restored singularity into the arena matching its tier.</summary>
