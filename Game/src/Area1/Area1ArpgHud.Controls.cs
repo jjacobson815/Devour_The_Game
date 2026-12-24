@@ -134,19 +134,19 @@ public partial class Area1ArpgHud
         return true;
     }
 
-    /// <summary>Half the width of a creature as drawn, in meters. The models are much larger than what the simulation collides with.</summary>
+    /// <summary>Roughly half the size of a creature as drawn, in meters. The models are much larger than what the simulation collides with.</summary>
     private static float DrawnRadius(in AttractableBody b, bool area2)
     {
-        float simulated = GravityWorld.HazardRadius(b.Mass) * SimToWorld;
-        // As in AbyssalStageRenderer, which draws by diameter.
-        if (area2) return b.Class == BodyClass.Apex ? 3.5f * simulated : MathF.Max(1.2f * simulated, 0.5f);
+        // Models are longer than wide, so the circle is a little smaller than half their length.
+        const float ofLength = 0.4f;
+        if (area2) return MathF.Max(ofLength * AbyssalStageRenderer.DrawnLength(in b) * SimToWorld, 0.5f);
         // As built in Area1CreaturePool.
         return b.VisualType switch
         {
             BioVisual.MitoticLeviathan => 3.4f,
             BioVisual.MitoticDaughter => 1.7f,
             BioVisual.BioticGenerator => 1.6f,
-            _ => 0.75f,
+            _ => MathF.Max(ofLength * Area1CreaturePool.DrawnLength(b.VisualType), 0.75f),
         };
     }
 

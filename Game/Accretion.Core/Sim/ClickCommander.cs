@@ -33,7 +33,7 @@ public sealed class ClickCommander
     private enum Order : byte { None, Walk, Attack, Strike }
 
     private readonly RouteFinder _routes = new();
-    private Arena? _arena;
+    private GravityWorld? _world;
     private Order _order;
     private Vector2 _goal;
     private uint _targetId;
@@ -63,6 +63,7 @@ public sealed class ClickCommander
     /// <summary>The move/attack button went down on the ground, or on the enemy at <paramref name="enemy"/> if that is not -1.</summary>
     public void Press(GravityWorld world, Vector2 point, int enemy)
     {
+        EnterWorld(world);
         _struck = false;
         _stuckTicks = 0;
         if (enemy >= 0) SetTarget(world, enemy);
@@ -70,18 +71,28 @@ public sealed class ClickCommander
     }
 
     /// <summary>The button went down while the player wants to stand still: lash towards the cursor.</summary>
-    public void PressStandStill()
+    public void PressStandStill(GravityWorld world)
     {
+        EnterWorld(world);
         _order = Order.Strike;
         _struck = false;
     }
 
     public void Cancel() => _order = Order.None;
 
-    /// <summary>Stops walking and chasing, but lets a held button keep attacking.</summary>
-    public void StopWalking()
+    /// <summary>Forgets the walk or chase of an earlier click. A button that is still down keeps its order.</summary>
+    public void StopWalking(bool held)
     {
-        if (_order == Order.Walk) _order = Order.None;
+        if (!held && _order != Order.Strike) _order = Order.None;
+    }
+
+    /// <summary>Orders for another world are dropped, but one already given for this world stays.</summary>
+    private void EnterWorld(GravityWorld world)
+    {
+        if (ReferenceEquals(world, _world)) return;
+        _world = world;
+        _order = Order.None;
+        _routes.Reset();
     }
 
     /// <param name="held">The button is still down.</param>
@@ -90,17 +101,12 @@ public sealed class ClickCommander
     /// <param name="steering">Keys or a stick are moving the player, so the mouse must not.</param>
     public ClickOrder Step(Arena arena, int index, Singularity s, bool held, Vector2 cursor, int hovered, bool steering)
     {
-        if (!ReferenceEquals(arena, _arena))
-        {
-            if (_arena != null) _order = Order.None;
-            _arena = arena;
-            _routes.Reset();
-        }
+        var world = arena.World;
+        EnterWorld(world);
         _routes.Tick();
         var result = new ClickOrder();
         if (_order == Order.None) return result;
 
-        var world = arena.World;
         ref readonly var me = ref world.Attractors[index];
 
         if (_order == Order.Strike)

@@ -51,6 +51,7 @@ public partial class GameRoot
         _skillPicker.ButtonHovered += () => _audio?.PlayUiHover();
         _skillPicker.Picked += () => _audio?.PlayUiConfirm();
         _skillPicker.VisibilityChanged += () => _area1Hud.ShowSlotTips = !IsPickingSkill;
+        _codex.VisibilityChanged += () => { if (_codex.Visible) ReleaseMouseControls(); };
     }
 
     private void OpenOptions()
@@ -67,9 +68,11 @@ public partial class GameRoot
         else if (_pauseOverlay == null || !_pauseOverlay.GoBack()) ResumeFromPause();
     }
 
-    /// <summary>Forgets every held key and any walk in progress.</summary>
+    /// <summary>Forgets every held key, any press not yet acted on and any walk in progress.</summary>
     private void ReleaseMouseControls()
     {
+        _skillLatch = 0;
+        _draftPressed = 0;
         _slotsHeld = 0;
         _clicks.Cancel();
         _area1Hud.ShowWalkGoal = false;
@@ -108,7 +111,7 @@ public partial class GameRoot
             {
                 _skillLatch |= ButtonOf(action);
                 // A blink goes where the cursor is, and then stays there instead of walking back to an old click.
-                if (action == SlotAction.Blink) _clicks.StopWalking();
+                if (action == SlotAction.Blink) _clicks.StopWalking(held: IsMoveHeld());
             }
             return true;
         }
@@ -121,23 +124,28 @@ public partial class GameRoot
         if (!TryGetCursor(out NumVec2 cursor)) return;
         int enemy = attacks ? _area1Hud.EnemyAt(arena, GetViewport().GetMousePosition(), cursor) : -1;
         // With Shift, or while the keys already steer, the click is purely an attack.
-        if (attacks && (Input.IsKeyPressed(Key.Shift) || enemy < 0 && MoveKeys() != Vector2.Zero)) _clicks.PressStandStill();
+        if (attacks && (Input.IsKeyPressed(Key.Shift) || enemy < 0 && MoveKeys() != Vector2.Zero)) _clicks.PressStandStill(arena.World);
         else _clicks.Press(arena.World, cursor, enemy);
+    }
+
+    /// <summary>Drops keys that went up, then tells whether a move button is still down.</summary>
+    private bool IsMoveHeld()
+    {
+        bool moving = false;
+        for (int i = 0; i < ControlBindings.SlotCount; i++)
+        {
+            if ((_slotsHeld & (1 << i)) == 0) continue;
+            if (!Keys.IsDown(Settings.Controls.KeyOf(i))) _slotsHeld &= ~(1 << i);
+            else moving |= Settings.Controls.ActionOf(i) is SlotAction.MoveAttack or SlotAction.Move;
+        }
+        return moving;
     }
 
     /// <summary>One simulation tick of walking and attacking with the mouse.</summary>
     private ClickOrder StepMouseControls(bool steering)
     {
         var (arena, index) = _host.SlotOf(PlayerId);
-        bool walking = false, attacks = false;
-        for (int i = 0; i < ControlBindings.SlotCount; i++)
-        {
-            var action = Settings.Controls.ActionOf(i);
-            attacks |= action == SlotAction.MoveAttack;
-            if ((_slotsHeld & (1 << i)) == 0) continue;
-            if (!Keys.IsDown(Settings.Controls.KeyOf(i))) _slotsHeld &= ~(1 << i);
-            else walking |= action is SlotAction.MoveAttack or SlotAction.Move;
-        }
+        bool walking = IsMoveHeld(), attacks = Settings.Controls.SlotOf(SlotAction.MoveAttack) >= 0;
 
         NumVec2 cursor = default;
         bool pointing = !_area1Hud.IsControllerMode && TryGetCursor(out cursor);

@@ -48,7 +48,8 @@ public partial class AbyssalLandmarks : Node3D
         };
 
         // 2. Build 3D Hydrothermal Chimneys
-        for (int v = 0; v < map.VentCount; v++)
+        bool modelled = ModelLibrary.LoadMesh(2, "vent_smoker") != null; // then the shared scenery builder draws them
+        for (int v = 0; v < map.VentCount && !modelled; v++)
         {
             var vent = map.Vents[v];
             var chimneyRoot = new Node3D { Position = new Vector3(vent.Position.X, 0f, vent.Position.Y) };
@@ -197,6 +198,7 @@ public partial class AbyssalLandmarks : Node3D
     public override void _Process(double delta)
     {
         if (_world == null || _bossNode == null || _bossCore == null || _world.BodyCount == 0) return;
+        if (BossModelView.Has(2, AbyssalVisual.ContainmentDrone)) return; // BossModelView draws both phases
         if (_world.Campaign is { } campaign)
         {
             SyncCampaignDrone(_world, campaign, (float)delta);

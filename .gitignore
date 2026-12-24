@@ -43,3 +43,6 @@ logs/
 # Generated Accretion_HQ staging & Repomix bundles
 .agents/artifacts/accretion_hq_staging/
 .agents/artifacts/repomix-accretion-core-and-game.md
+
+# Python bytecode
+__pycache__/
