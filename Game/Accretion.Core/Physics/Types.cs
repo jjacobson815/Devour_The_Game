@@ -476,6 +476,8 @@ public enum PhysEventKind : byte
     GravityShift = 7,
     LensingDeflect = 8,
     PhaseShiftRebase = 9,
+    BossPulse = 10,
+    BossShellBroken = 11,
 }
 
 public enum WallKind : byte { SolidBasalt = 0, DestructibleCrust = 1, SemiPermeableGate = 2, ReflectiveCrystal = 3 }

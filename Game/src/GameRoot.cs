@@ -1148,7 +1148,8 @@ public partial class GameRoot : Node3D
                 }
                 _audio.SetSimState(s.TierIndex, s.Progress, myArena.World.Attractors[myIdx].OrbitCount, s.SurgeTicks > 0, s.JetTicks > 0);
             }
-            if (!_smoke && !LobbyP2PMode && !IsTutorialDemoMode && s.Alive && s.TierIndex > _lastSavedTier)
+            // The save format has no ruleset field, so a campaign save would load back as a Classic run. Don't write one.
+            if (!_smoke && !LobbyP2PMode && !IsTutorialDemoMode && !_host.IsCampaign && s.Alive && s.TierIndex > _lastSavedTier)
             {
                 _lastSavedTier = s.TierIndex;
                 TrySaveSession();

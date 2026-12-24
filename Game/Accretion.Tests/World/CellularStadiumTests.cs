@@ -226,12 +226,12 @@ public class CellularStadiumTests
         Assert.Equal(Area1Stage.RiftOpen, arena.Stage);
         Assert.Equal(MatchOutcome.Ongoing, host.Outcome);
 
-        // Move player within 45f of East Rift (480, 0) -> Cleared + VictoryAreaCleared
+        // Move player within 45f of East Rift (480, 0) -> Area 1 Cleared, and the run continues in Area 2
         arena.World.Attractors[pIdx].Position = new Vector2(460f, 0f);
         host.Step();
         Assert.Equal(Area1Stage.Cleared, arena.Stage);
-        Assert.Equal(MatchOutcome.VictoryAreaCleared, host.Outcome);
-        Assert.Equal(player.Id, host.WinnerId);
+        Assert.Equal(MatchOutcome.Ongoing, host.Outcome);
+        Assert.Equal(2, player.TierIndex);
     }
 
     [Fact]
