@@ -136,13 +136,8 @@ public partial class GameRoot
         Check(_pauseOverlay!.Question.Contains("not saved"), "without a save the menu promises nothing");
         await KeyAsync(Key.Escape);
         await KeyAsync(Key.Escape);
-        _savedCampaignArea = 2; // Captures never write a save, so this stands in for one.
-        await KeyAsync(Key.Escape);
-        await PressAsync("Restart Run");
-        Check(_pauseOverlay.Question.Contains("replaces your save at the start of Area 2"), "restarting warns that it replaces the save");
         await KeyAsync(Key.Escape);
         await PressAsync("Exit Game");
-        Check(_pauseOverlay.Question.Contains("back to the start of Area 2"), "leaving says where Continue goes");
         await PictureAsync(outDir, "controls_06_exit_question");
         await KeyAsync(Key.Escape);
         Check(_runPaused && _pauseOverlay!.Visible, "Escape drops the question");
@@ -161,6 +156,9 @@ public partial class GameRoot
         PressKey(Key.Q, true);
         await WaitFramesAsync(3);
         Check(s.Cooldowns[1] > 0, "a held key casts its skill");
+        // Arriving in Area 2 writes a real save, to a file of its own.
+        _campaignSaveForChecks = Path.Combine(ProjectSettings.GlobalizePath("user://saves_check"), "campaign.sav");
+        _campaignCheckpointActive = true;
         _host.Place(PlayerId, 1, new NumVec2(446f, 18f));
         for (int i = 0; i < 60 && !IsCrossing; i++) await WaitFramesAsync(1);
         Check(IsCrossing, "the fall into Area 2 starts");
@@ -182,6 +180,8 @@ public partial class GameRoot
         PressKey(Key.Q, false);
         Check(casts == 1, $"a new press casts once ({casts})");
 
+        await CheckSaveQuestionsAsync();
+
         const string file = "user://settings_check.cfg";
         var saved = new PlayerSettings(file);
         saved.SetSound(0.35f, true);
@@ -191,6 +191,48 @@ public partial class GameRoot
         DirAccess.RemoveAbsolute(file);
         Check(loaded.Muted && Mathf.IsEqualApprox(loaded.Volume, 0.35f) && loaded.Controls.KeyOf(6) == (int)Key.G && loaded.Controls.ActionOf(6) == SlotAction.MoveAttack, "settings are still there after a restart");
         GD.Print("CONTROLS OK");
+    }
+
+    /// <summary>The menu's questions against real saves, good and failed. Starts with a save at Area 2.</summary>
+    private async Task CheckSaveQuestionsAsync()
+    {
+        string save = _campaignSaveForChecks!, folder = Path.GetDirectoryName(save)!;
+        async Task Says(string button, string expected, bool unsaved, string what)
+        {
+            await KeyAsync(Key.Escape);
+            await PressAsync(button);
+            string question = _pauseOverlay!.Question;
+            Check(question.Contains(expected) && question.Contains("not saved") == unsaved, what);
+            await KeyAsync(Key.Escape);
+            await KeyAsync(Key.Escape);
+        }
+        void Restart() => StartNewRun(PlayerArchetype, 0, WorldSeed, false, AllowRivalMovement, _host.Ruleset);
+        try
+        {
+            await Says("Exit Game", "back to the start of Area 2", unsaved: false, "leaving says where Continue goes");
+            await Says("Restart Run", "replaces your save at the start of Area 2", unsaved: false, "restarting warns that it replaces the save");
+
+            Directory.CreateDirectory(save + ".tmp"); // A folder in its place blocks the write and leaves the old save alone.
+            Restart();
+            await WaitFramesAsync(5);
+            await Says("Restart Run", "replaces your earlier save at the start of Area 2", unsaved: true, "a failed write still warns about the older save");
+            await Says("Exit Game", "still have an earlier save at the start of Area 2", unsaved: true, "leaving an unsaved run names the older save");
+            RetireCampaignCheckpoint();
+            Check(_savedCampaignArea == 2 && ReadSavedCampaignArea() == 2 && !_thisRunIsSaved, "a save that could not be removed after a win is still known");
+
+            Directory.Delete(save + ".tmp");
+            Restart();
+            await WaitFramesAsync(5);
+            await Says("Restart Run", "back to the start of Area 1", unsaved: false, "a good write replaces the older save");
+            RetireCampaignCheckpoint();
+            Check(_savedCampaignArea == 0 && ReadSavedCampaignArea() == 0, "a win removes the save");
+        }
+        finally
+        {
+            _campaignSaveForChecks = null;
+            _campaignCheckpointActive = false;
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
     }
 
     private static void Check(bool ok, string what)

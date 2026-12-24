@@ -23,6 +23,7 @@ public partial class PauseOverlay : CanvasLayer
     private bool _built;
     private bool _campaign = true;
     private int _savedArea;
+    private bool _runIsSaved;
     private Label _title = null!;
     private Label _runInfo = null!;
     private VBoxContainer _menu = null!;
@@ -41,12 +42,14 @@ public partial class PauseOverlay : CanvasLayer
         Visible = false;
     }
 
-    /// <param name="savedArea">The area whose start this run was last saved at, or 0 if it has no save.</param>
-    public void ShowPause(SimHost host, int playerId, bool isCampaign, int savedArea)
+    /// <param name="savedArea">The area whose start is saved on disk, or 0 if nothing is.</param>
+    /// <param name="runIsSaved">False when that save is left from an earlier run.</param>
+    public void ShowPause(SimHost host, int playerId, bool isCampaign, int savedArea, bool runIsSaved)
     {
         BuildIfNeeded();
         _campaign = isCampaign;
         _savedArea = savedArea;
+        _runIsSaved = runIsSaved;
         if (host.Singularities.Count > playerId)
         {
             var s = host.Singularities[playerId];
@@ -76,19 +79,25 @@ public partial class PauseOverlay : CanvasLayer
     }
 
     /// <summary>What the player loses or keeps. Only promises what was really saved.</summary>
-    private static string SaveNote(int savedArea, bool restarts) => (savedArea, restarts) switch
+    private static string SaveNote(int savedArea, bool runIsSaved, bool restarts)
     {
-        (0, _) => "Progress in this run is not saved.",
-        (1, true) => "You go back to the start of Area 1.",
-        (_, true) => $"This replaces your save at the start of Area {savedArea} with a new one at Area 1.",
-        _ => $"Continue on the title screen will take you back to the start of Area {savedArea}.",
-    };
+        const string notSaved = "Progress in this run is not saved.";
+        if (savedArea == 0) return notSaved;
+        string note = (savedArea, restarts) switch
+        {
+            (1, true) => "You go back to the start of Area 1.",
+            (_, true) => $"This replaces your {(runIsSaved ? "" : "earlier ")}save at the start of Area {savedArea} with a new one at Area 1.",
+            _ when runIsSaved => $"Continue on the title screen will take you back to the start of Area {savedArea}.",
+            _ => $"You still have an earlier save at the start of Area {savedArea}.",
+        };
+        return runIsSaved ? note : notSaved + "\n" + note;
+    }
 
     private void Ask(Button from, string question, string yes, Action confirmed, bool restarts = false)
     {
         _askedFrom = from;
         _confirmed = confirmed;
-        _confirmText.Text = _campaign ? question + "\n" + SaveNote(_savedArea, restarts) : question;
+        _confirmText.Text = _campaign ? question + "\n" + SaveNote(_savedArea, _runIsSaved, restarts) : question;
         _confirmYes.Text = yes;
         _title.Text = "ARE YOU SURE?";
         _menu.Visible = false;
