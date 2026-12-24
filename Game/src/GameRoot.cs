@@ -215,7 +215,7 @@ public partial class GameRoot : Node3D
             _fsm.TransitionTo<InRunState>();
             _ = RunArea1CaptureSuiteAsync(_captureArea1Deck);
         }
-        else if (TryRunArea2CommandLine(userArgs))
+        else if (TryRunPlaythroughCommandLine(userArgs) || TryRunArea2CommandLine(userArgs))
         {
         }
         else if (previewTier > 0)
@@ -1395,7 +1395,7 @@ public partial class GameRoot : Node3D
 
         if (IsCampaignRun)
         {
-            return BuildCampaignInput();
+            return _pilot != null ? PilotInput() : BuildCampaignInput();
         }
 
         var s = _host.Singularities[PlayerId];

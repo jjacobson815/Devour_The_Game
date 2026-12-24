@@ -295,6 +295,8 @@ public sealed class Arena
             s.ParalysisImmunityTicks = at.ParalysisImmunityTicks;
             s.Log10Mass = Math.Min(at.Log10Mass, ScaleTiers.FloorLog10Mass(ScaleTiers.MaxTier) + ScaleTiers.DecadesPerTier);
             s.AddEssence(at.DarkEssence * EssenceGainScale);
+            // The deep feeds a black hole slowly by itself, so upgrades keep coming in a boss fight where there is little to eat.
+            if (Abyss != null) s.AddEssence((Defs.EssenceForLevel(s.Level + 1) - Defs.EssenceForLevel(s.Level)) / (Area2Tuning.MaxDraftSeconds * 60.0));
             at.DarkEssence = 0;
             if (Brains[i] is { } rb && s.DraftOpen) rb.DraftPick(s);
             if (Abyss != null) HoldAtAreaCap(s, ref at);

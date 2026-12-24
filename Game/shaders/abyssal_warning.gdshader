@@ -32,7 +32,7 @@ void fragment() {
 	} else if (kind == 2) {
 		// Crushing pressure: a ring closes on the centre and bites when it gets there.
 		col = vec3(1.0, 0.22, 0.26);
-		al = band(d, 1.0 - v_c.z, 0.035) * (0.25 + 0.65 * v_c.z) + band(d, 0.97, 0.02) * 0.6 + 0.05 + 0.10 * v_c.z * v_c.z;
+		al = band(d, 1.0 - v_c.z, 0.035) * (0.25 + 0.65 * v_c.z) + band(d, 0.97, 0.02) * 0.6 + 0.03 + 0.05 * v_c.z * v_c.z;
 	} else if (kind == 3) {
 		// Siphonophore: broken red ring at stinging distance.
 		col = vec3(1.0, 0.20, 0.34);

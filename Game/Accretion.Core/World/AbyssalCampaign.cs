@@ -78,7 +78,8 @@ public sealed class AbyssalCampaign
             if (_routeSteps[ny * Dim + nx] != best - 1) continue;
             // A cell can be nearer yet sit across a cliff edge, so the step itself has to be walkable.
             Vector2 next = ElevationGrid.CellCenter(nx, ny);
-            if (grid.CanTraverseStep(ElevationGrid.CellCenter(x, y), next, RouteClearance, out _, out _)) return next;
+            Vector2 here = ElevationGrid.CellCenter(x, y);
+            if (grid.CanTraverseStep(here, next, RouteClearance, out _, out _) || grid.IsDropToLowerGround(here, next)) return next;
         }
         return pos;
     }
@@ -170,7 +171,8 @@ public sealed class AbyssalCampaign
                 int next = ny * Dim + nx;
                 if (steps[next] >= 0 || !open[next]) continue;
                 // The player walks the other way, from the neighbour towards the lair.
-                if (!grid.CanTraverseStep(ElevationGrid.CellCenter(nx, ny), to, RouteClearance, out _, out _)) continue;
+                Vector2 from = ElevationGrid.CellCenter(nx, ny);
+                if (!grid.CanTraverseStep(from, to, RouteClearance, out _, out _) && !grid.IsDropToLowerGround(from, to)) continue;
                 steps[next] = steps[cur] + 1;
                 queue.Enqueue(next);
             }
@@ -262,11 +264,25 @@ public static class Area2Tuning
     /// <summary>Progress through the area's mass band at which the player can hurt the Behemoth.</summary>
     public const float ThreatProgress = 0.45f;
 
+    // Growth. 1 is the speed Classic uses.
+    public const float GrowthScale = 0.09f;
+    public const float EssenceScale = 0.15f;
+    /// <summary>A level arrives at least this often even if the player eats nothing.</summary>
+    public const float MaxDraftSeconds = 80f;
+    /// <summary>Hitting rock faster than this costs mass. Above what builds normally steer to, so mostly a shove does it.</summary>
+    public const float WallSplatSpeed = 600f;
+    /// <summary>A school returns out of sight whenever fewer reachable pieces of food than this are left near the player.</summary>
+    public const int FoodTarget = 600;
+    public const int SchoolPeriodTicks = 45;
+    public const int SchoolSize = 24;
+    public const float SchoolMinDistance = 430f;
+    public const float SchoolMaxDistance = 900f;
+
     // Damage to the boss, as fractions of one full integrity bar.
-    public const float PlateDamage = 0.05f;
-    public const float RailHitDamage = 0.02f;
-    public const float LanceDamagePerStrain = 0.14f;
-    public const float PullDamagePerSecond = 0.045f;
+    public const float PlateDamage = 0.03f;
+    public const float RailHitDamage = 0.006f;
+    public const float LanceDamagePerStrain = 0.012f;
+    public const float PullDamagePerSecond = 0.006f;
     public const float PullReferenceThreshold = 16f;
 
     public const int PulsePeriodTicks = 180;
