@@ -149,7 +149,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         }
     }
 
-    public void ShowMatchSummaryView(SimHost host, int playerId)
+    public void ShowMatchSummaryView(SimHost host, int playerId, string? causeOfDeath = null)
     {
         BuildIfNeeded();
         Visible = true;
@@ -196,13 +196,17 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         for (int i = 0; i < 5; i++)
             if ((s.SynergyFlags & (1 << i)) != 0) synergies++;
 
+        string defaultLossLine = host.IsCampaign
+            ? (s.TierIndex <= 1
+                ? "Your mass fell below critical stability in the Cellular Matrix."
+                : "Your mass fell below critical stability in the Abyssal Biosphere.")
+            : "Your singularity collapsed below the critical mass horizon.";
+
         _summarySubtitleLabel.Text = playerWon
             ? "Your event horizon endured and dominated the biosphere."
-            : (host.IsCampaign
-                ? (s.TierIndex <= 1
-                    ? "Your mass fell below critical stability in the Cellular Matrix."
-                    : "Your mass fell below critical stability in the Abyssal Biosphere.")
-                : "Your singularity collapsed below the critical mass horizon.");
+            : (!string.IsNullOrEmpty(causeOfDeath)
+                ? $"Cause of Collapse: {causeOfDeath}"
+                : defaultLossLine);
 
         var sb = new StringBuilder(256);
         if (host.WinnerId >= 0 && host.WinnerId != playerId && host.WinnerId < host.Singularities.Count)

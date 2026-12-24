@@ -13,7 +13,7 @@ public partial class MatchSummaryState : State<GameRoot>
     {
         Actor.SetActiveHudVisible(false);
         Actor.Codex.HideCodex();
-        Actor.TitleLobbyOverlay.ShowMatchSummaryView(Actor.Host, GameRoot.PlayerId);
+        Actor.TitleLobbyOverlay.ShowMatchSummaryView(Actor.Host, GameRoot.PlayerId, Actor.LastCauseOfDeath);
     }
 
     public override void Update(double delta)

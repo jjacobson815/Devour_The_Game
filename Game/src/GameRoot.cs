@@ -1132,6 +1132,7 @@ public partial class GameRoot : Node3D
             _host.SubmitInput(BuildInput());
             _draftPressed = 0;
             _host.Step();
+            _deathTracker.Tick(_host, PlayerId); // Before the outcome below opens the summary, which shows the cause.
             if (IsTutorialDemoMode)
             {
                 AdvanceTutorialDirector();
