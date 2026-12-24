@@ -258,6 +258,8 @@ public partial class GameRoot : Node3D
     private void WireOverlayEvents()
     {
         _titleLobby.ContinueCampaignRequested += ContinueCampaign;
+        _titleLobby.ReadSavedCampaignArea = () => DetectCliCaptureOrSmokeArgs()
+            ? 0 : CampaignCheckpointStore.ReadSavedArea(CampaignSavePath);
         _titleLobby.OpenLobbyRequested += p2p =>
         {
             LobbyP2PMode = p2p;
@@ -304,7 +306,7 @@ public partial class GameRoot : Node3D
     /// Initializes a fresh deterministic <see cref="SimHost"/> with the specified archetype, rival count, seed, and ruleset,
     /// rebinding <see cref="ArenaView"/>, <see cref="HudOverlay"/>, and <see cref="Area1ArpgHud"/>.
     /// </summary>
-    public void StartNewRun(Archetype archetype, int rivalCount, ulong seed, bool p2pMode = false, bool rivalMovement = true, ArenaRuleset ruleset = ArenaRuleset.CampaignStadium)
+    public void StartNewRun(Archetype archetype, int rivalCount, ulong seed, bool p2pMode = false, bool rivalMovement = true, ArenaRuleset ruleset = ArenaRuleset.CampaignStadium, bool writeCheckpoint = true)
     {
         PlayerArchetype = archetype;
         RivalCount = (ruleset == ArenaRuleset.CampaignStadium && !p2pMode) ? 0 : Mathf.Clamp(rivalCount, 1, 3);
@@ -375,7 +377,8 @@ public partial class GameRoot : Node3D
         ApplyRulesetCameraAndBind();
         _arena.Capture();
         SetPhysicsProcess(true);
-        BeginCampaignCheckpoint();
+        if (writeCheckpoint) BeginCampaignCheckpoint();
+        else _campaignCheckpointActive = false;
     }
 
     private void ApplyRulesetCameraAndBind()
@@ -1099,7 +1102,9 @@ public partial class GameRoot : Node3D
         var p0 = _host.Singularities[PlayerId];
         if (!p0.Alive || _host.Outcome != MatchOutcome.Ongoing)
         {
-            StartNewRun(PlayerArchetype, RivalCount, WorldSeed, LobbyP2PMode, AllowRivalMovement);
+            // A finished attract-mode host may be restarted behind the lobby.
+            // This is not the player's confirmed launch and must not overwrite a checkpoint.
+            StartNewRun(PlayerArchetype, RivalCount, WorldSeed, LobbyP2PMode, AllowRivalMovement, writeCheckpoint: false);
             return;
         }
         _arena.Capture();
