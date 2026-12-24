@@ -40,6 +40,17 @@ public sealed class AbyssalCampaign
     // ---- Boss encounter state, stepped by GravityWorld ----
     public const int BossBodyIndex = 0;
     public uint BossEntityId { get; }
+
+    /// <summary>
+    /// The boss's body index while it lives, otherwise -1. Its slot is reused for ordinary matter once it is gone,
+    /// so the index alone never identifies it.
+    /// </summary>
+    public static int BossSlot(GravityWorld world)
+    {
+        if (world.Campaign is not { } campaign || world.BodyCount <= BossBodyIndex) return -1;
+        ref readonly var b = ref world.Bodies[BossBodyIndex];
+        return b.Alive != 0 && b.EntityId == campaign.BossEntityId ? BossBodyIndex : -1;
+    }
     /// <summary>False while the player is still too small: the Behemoth shrugs off everything.</summary>
     public bool BossExposed;
     /// <summary>1 = untouched, 0 = broken. Refills once when the Containment Drone emerges.</summary>
