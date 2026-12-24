@@ -11,7 +11,7 @@ namespace Accretion.Game;
 
 /// <summary>
 /// Sci-fi chamfered ARPG HUD matching the Accretion visual specification with zero per-frame heap allocations:
-/// 1) Top-Center Chamfered Boss Frame ("Abyssal Bio-Sovereign")
+/// 1) Top-Center Chamfered Boss Frame (boss name and integrity)
 /// 2) Top-Right Chamfered Pill Badges ("STEAM/CO-OP" &amp; "P2: C-OP/RIVAL")
 /// 3) Bottom-Left ("Core_Alpha") &amp; Bottom-Right ("P2: Orbit_Nexus") Dual Radial Gauges + Angled Status Bars + Charge Pips
 /// 4) Bottom-Center Trapezoidal "Core Mutations" Dock (5 slots + "Graviton Burst" &amp; "Nucleus Shear") + "SCALE: ACCRETING" Progress Bar
@@ -548,6 +548,7 @@ public partial class HudOverlay : CanvasLayer
             if (arena.World.Bodies[bi].Alive != 0 && arena.World.Bodies[bi].Class == BodyClass.Apex)
             {
                 bossVisible = true;
+                _bossBar.SetBoss(arena.World.Bodies[bi].VisualType);
                 bossIntegrity = arena.GetSovereignIntegrity();
                 break;
             }
@@ -779,8 +780,18 @@ public partial class HudOverlay : CanvasLayer
     private partial class SovereignBossBar : Control
     {
         private float _integrity = 0.48f;
+        private byte _visual;
+        private string _name = "";
         private readonly Vector2[] _poly = new Vector2[6];
         private readonly Vector2[] _fillPoly = new Vector2[6];
+
+        public void SetBoss(byte visualType)
+        {
+            if (visualType == _visual) return;
+            _visual = visualType;
+            _name = BossModelView.NameOf(visualType);
+            QueueRedraw();
+        }
 
         public void SetIntegrity(float integrity)
         {
@@ -792,8 +803,8 @@ public partial class HudOverlay : CanvasLayer
         {
             var font = ThemeDB.FallbackFont;
             float w = Size.X;
-            DrawStringOutline(font, new Vector2(0f, 22f), "Abyssal Bio-Sovereign", HorizontalAlignment.Center, (int)w, 22, 4, new Color(0f, 0f, 0f, 0.92f));
-            DrawString(font, new Vector2(0f, 22f), "Abyssal Bio-Sovereign", HorizontalAlignment.Center, (int)w, 22, new Color(0.94f, 0.97f, 1.0f));
+            DrawStringOutline(font, new Vector2(0f, 22f), _name, HorizontalAlignment.Center, (int)w, 22, 4, new Color(0f, 0f, 0f, 0.92f));
+            DrawString(font, new Vector2(0f, 22f), _name, HorizontalAlignment.Center, (int)w, 22, new Color(0.94f, 0.97f, 1.0f));
 
             float bx = 30f, by = 32f, bw = w - 60f, bh = 16f, ch = 8f;
             _poly[0] = new Vector2(bx + ch, by);

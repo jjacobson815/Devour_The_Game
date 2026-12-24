@@ -40,6 +40,9 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     public event Action? PlayAgainLobbyRequested;
     public event Action? ReturnToTitleRequested;
 
+    private AudioManager? _audio;
+    private AudioManager? ResolveAudio() => _audio ??= GetParent()?.GetNodeOrNull<AudioManager>("AudioManager");
+
     public Archetype SelectedArchetype { get; private set; } = Archetype.KerrVortex;
     public ArenaRuleset SelectedRuleset { get; private set; } = ArenaRuleset.CampaignStadium;
     public int SelectedRivalCount { get; private set; } = 3;
@@ -155,8 +158,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         _summaryView.Visible = true;
 
         var s = host.Singularities[playerId];
-        bool playerWon = (host.Outcome == MatchOutcome.VictoryByConsumption || host.Outcome == MatchOutcome.VictoryGreatAttractor || host.Outcome == MatchOutcome.VictoryAreaCleared)
-                         && host.WinnerId == playerId;
+        bool playerWon = host.HasWon(playerId);
 
         string outcomeHeader = host.Outcome switch
         {
@@ -176,7 +178,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         };
 
         _summaryOutcomeLabel.Text = outcomeHeader;
-        _summaryOutcomeLabel.AddThemeColorOverride("font_color", (playerWon && s.Alive)
+        _summaryOutcomeLabel.AddThemeColorOverride("font_color", playerWon
             ? new Color(0.36f, 0.96f, 0.72f)
             : new Color(1.00f, 0.42f, 0.38f));
 
@@ -194,7 +196,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         for (int i = 0; i < 5; i++)
             if ((s.SynergyFlags & (1 << i)) != 0) synergies++;
 
-        _summarySubtitleLabel.Text = (playerWon && s.Alive)
+        _summarySubtitleLabel.Text = playerWon
             ? "Your event horizon endured and dominated the biosphere."
             : (host.IsCampaign
                 ? (s.TierIndex <= 1
@@ -213,11 +215,13 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         sb.Append($"Matter Devoured: {s.ConsumedCount}   |   Mutations: {s.MutationCount} (Synergies: {synergies})   |   Exotic Cores: {coreCount}/3");
         _summaryStatsLabel.Text = sb.ToString();
 
-        _summaryNextStepLabel.Text = (playerWon && s.Alive)
+        _summaryNextStepLabel.Text = playerWon
             ? "Next Step: Select Play Again (Lobby) to try another Archetype or World Seed."
-            : (host.IsCampaign && s.TierIndex >= 2
-                ? "Tip: Feed on Krill & Vent Pyrite until 45% mass, use RMB Rail Hurl & R Quasar Lance on the boss, and Blink (Space) out of pulls."
-                : "Tip: Strip gold armor with LMB Lash or RMB Rail Hurl before closing in, and collect glowing debris orbs after a Shed Hit.");
+            : !host.IsCampaign
+                ? "Tip: Rail Hurl knocks gold armor off before you close in. After a Shed Hit, collect the glowing debris to win mass back."
+            : (s.TierIndex >= 2
+                ? "Tip: Feed on Krill & Vent Pyrite until 45% mass, use Rail Hurl & Quasar Lance on the boss, and Blink out of pulls."
+                : "Tip: Strip gold armor with Lash or Rail Hurl before closing in, and collect glowing debris orbs after a Shed Hit.");
 
         _summaryPlayAgainBtn.GrabFocus();
     }
@@ -694,7 +698,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
                 : "Classic 5-Tier Rival Arena: Outgrow AI singularities from Cellular scale to The Great Attractor.");
 
         _lobbyControlsStrip.Text = campaign
-            ? "Controls: WASD / Left Stick Move  \u2022  LMB / RT Lash  \u2022  RMB / LT Rail Hurl  \u2022  Space / RB Blink  \u2022  Q / LB Implosion  \u2022  R / Y Quasar  \u2022  ESC / Start Pause"
+            ? "Left Click: move and attack  \u2022  WASD / Left Stick: move  \u2022  E / RT Lash  \u2022  RMB / LT Rail Hurl  \u2022  Space / RB Blink  \u2022  Q / LB Implosion  \u2022  R / Y Quasar  \u2022  ESC: menu, change keys"
             : "Controls: Click LMB Move  \u2022  Q Blink  \u2022  W Implosion  \u2022  E Rail Hurl  \u2022  R Quasar  \u2022  1/2/3 Draft  \u2022  ESC / Start Pause";
     }
 
@@ -719,7 +723,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         return l;
     }
 
-    private static Button MakeButton(string text, float minWidth = 220f, bool primary = false)
+    private Button MakeButton(string text, float minWidth = 220f, bool primary = false)
     {
         var b = new Button
         {
@@ -739,6 +743,16 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         b.AddThemeStyleboxOverride("pressed", BuildGlassButtonStyle(new Color(0.16f, 0.42f, 0.48f, 1.0f), brdFocus));
         b.AddThemeStyleboxOverride("focus", BuildGlassButtonStyle(bgHov, brdFocus));
         b.AddThemeColorOverride("font_color", new Color(0.95f, 0.98f, 1.00f));
+        b.MouseEntered += () => { if (Visible) ResolveAudio()?.PlayUiHover(); };
+        b.FocusEntered += () => { if (Visible) ResolveAudio()?.PlayUiHover(); };
+        b.Pressed += () =>
+        {
+            var audio = ResolveAudio();
+            if (audio == null) return;
+            if (primary) audio.PlayUiConfirm();
+            else if (text == "Back" || text == "Quit" || text == "Return to Title") audio.PlayUiCancel();
+            else audio.PlayUiClick();
+        };
         return b;
     }
 

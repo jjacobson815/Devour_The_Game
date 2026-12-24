@@ -61,6 +61,7 @@ public partial class GameRoot
         _draftPressed = 0;
         _skillLatch = 0;
         _waitForRelease = true;
+        ReleaseMouseControls();
         SetActiveHudVisible(true);
     }
 
@@ -80,7 +81,7 @@ public partial class GameRoot
         return true;
     }
 
-    /// <summary>Shake and sound for Area 2's boss: its pulse, the break, and the machine climbing out.</summary>
+    /// <summary>Shake for Area 2's boss: its pulse, the break, and the machine climbing out.</summary>
     private void ProcessAbyssEvents(Arena arena, int attractorIndex)
     {
         if (arena.Abyss is not { } abyss) return;
@@ -92,7 +93,6 @@ public partial class GameRoot
             {
                 _bossBreakHold = BossBreakHoldTicks;
                 _shakeTrauma = Mathf.Max(_shakeTrauma, 0.45f);
-                _audio?.PlayShedHit();
             }
             else if (ev.Kind == PhysEventKind.BossPulse)
             {
@@ -118,13 +118,14 @@ public partial class GameRoot
         }
     }
 
-    /// <summary>A skill key held through the crossing must be released first, so skipping with Space never wastes a blink.</summary>
+    /// <summary>
+    /// A gamepad button held through the crossing must be released first, so it never wastes a skill. Keys and mouse buttons
+    /// only count from a press during play, so <see cref="ReleaseMouseControls"/> already covers them.
+    /// </summary>
     private bool StillHoldingFromCrossing()
     {
         if (!_waitForRelease) return false;
-        _waitForRelease = Input.IsMouseButtonPressed(MouseButton.Left) || Input.IsMouseButtonPressed(MouseButton.Right) ||
-            Input.IsKeyPressed(Key.Space) || Input.IsKeyPressed(Key.Q) || Input.IsKeyPressed(Key.R) ||
-            Input.IsJoyButtonPressed(0, JoyButton.RightShoulder) || Input.IsJoyButtonPressed(0, JoyButton.LeftShoulder) || Input.IsJoyButtonPressed(0, JoyButton.Y);
+        _waitForRelease = Input.IsJoyButtonPressed(0, JoyButton.RightShoulder) || Input.IsJoyButtonPressed(0, JoyButton.LeftShoulder) || Input.IsJoyButtonPressed(0, JoyButton.Y);
         return _waitForRelease;
     }
 }

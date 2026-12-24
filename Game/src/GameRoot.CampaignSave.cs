@@ -75,8 +75,7 @@ public partial class GameRoot
         // existing release gate; do not change the input handlers or saved PrevButtons.
         _hasMoveTarget = false;
         _moveTargetTier = -1;
-        _draftPressed = 0;
-        _skillLatch = 0;
+        ReleaseMouseControls();
         _autoDraftDelayTicks = 0;
         _waitForRelease = true;
         _bossBreakHold = 0;

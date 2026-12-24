@@ -155,6 +155,7 @@ public partial class GameRoot : Node3D
         _captureArea1 = System.Array.IndexOf(userArgs, "--capture-area1") >= 0;
         _captureArea1Feedback = System.Array.IndexOf(userArgs, "--capture-area1-feedback") >= 0;
         _captureArea1Deck = System.Array.IndexOf(userArgs, "--capture-area1-deck") >= 0;
+        _captureAreaIndex = System.Math.Clamp(ParseIntArg(userArgs, "--capture-area"), 0, ScaleTiers.MaxTier);
         int previewTier = 0;
         for (int i = 0; i < userArgs.Length; i++)
         {
@@ -175,6 +176,7 @@ public partial class GameRoot : Node3D
         AddChild(_crossing);
         _audio = new AudioManager { Name = "AudioManager" };
         AddChild(_audio);
+        InitSettings();
 
         _titleLobby = TitleLobbyNode ?? GetNodeOrNull<TitleAndLobbyOverlay>("TitleAndLobby") ?? CreateTitleLobbyOverlay();
         _codex = CodexNode ?? GetNodeOrNull<CodexOverlay>("Codex") ?? CreateCodexOverlay();
@@ -182,7 +184,7 @@ public partial class GameRoot : Node3D
         _titleLobby.ConfigureDefaults(PlayerArchetype, RivalCount, WorldSeed, AllowRivalMovement);
         _codex.HideCodex();
 
-        bool legacyCli = _smoke || captureDocs || captureTutorial || previewTier > 0;
+        bool legacyCli = _smoke || captureDocs || captureTutorial || previewTier > 0 || _captureAreaIndex > 1;
         ArenaRuleset bootRuleset = legacyCli ? ArenaRuleset.ClassicArena : ArenaRuleset.CampaignStadium;
         StartNewRun(PlayerArchetype, bootRuleset == ArenaRuleset.CampaignStadium ? 0 : RivalCount, WorldSeed, false, AllowRivalMovement, bootRuleset);
         BuildErrorDialog();
@@ -215,7 +217,12 @@ public partial class GameRoot : Node3D
             _fsm.TransitionTo<InRunState>();
             _ = RunArea1CaptureSuiteAsync(_captureArea1Deck);
         }
-        else if (TryRunPlaythroughCommandLine(userArgs) || TryRunArea2CommandLine(userArgs))
+        else if (_captureAreaIndex > 0)
+        {
+            _fsm.TransitionTo<InRunState>();
+            _ = RunAreaCaptureSuiteAsync(_captureAreaIndex);
+        }
+        else if (TryRunControlsCommandLine() || TryRunPlaythroughCommandLine(userArgs) || TryRunArea2CommandLine(userArgs))
         {
         }
         else if (previewTier > 0)
@@ -325,6 +332,7 @@ public partial class GameRoot : Node3D
         _crossing.Cancel();
         _waitForRelease = false;
         _bossBreakHold = 0;
+        ReleaseMouseControls();
 
         _host = new SimHost(WorldSeed, TierSpawner.DefaultCount, ruleset) { Mode = IntegratorMode.Pooled, AllowRivalMovement = AllowRivalMovement, TutorialLeashMode = false };
         _host.AddSingularity(PlayerArchetype, false);
@@ -999,15 +1007,12 @@ public partial class GameRoot : Node3D
                     float step = mbA1.ButtonIndex == MouseButton.WheelUp ? 0.92f : 1f / 0.92f;
                     _area1Zoom = Mathf.Clamp(_area1Zoom * step, Area1MinCamDist / Area1BaseCamDist, Area1MaxCamDist / Area1BaseCamDist);
                 }
-                else if (mbA1.ButtonIndex == MouseButton.Left) _skillLatch |= InputCmd.BtnLash;
-                else if (mbA1.ButtonIndex == MouseButton.Right) _skillLatch |= InputCmd.BtnOffensive;
+                else if (!TryClickHud(mbA1)) TryPressSlot(e);
             }
             else if (e is InputEventKey { Pressed: true, Echo: false } kA1)
             {
-                if (kA1.Keycode == Key.Space) _skillLatch |= InputCmd.BtnMobility;
-                else if (kA1.Keycode == Key.Q) _skillLatch |= InputCmd.BtnPrimary;
-                else if (kA1.Keycode == Key.R) _skillLatch |= InputCmd.BtnUltimate;
-                else if (kA1.Keycode == Key.Tab || kA1.Keycode == Key.C) _codex.ShowCodex();
+                if (TryPressSlot(e)) return;
+                if (kA1.Keycode == Key.Tab || kA1.Keycode == Key.C) _codex.ShowCodex();
                 else if (kA1.Keycode == Key.F7) DraftSlowMoInSinglePlayer = !DraftSlowMoInSinglePlayer;
                 else if (kA1.Keycode == Key.F8) _hud.AutoDraftEnabled = !_hud.AutoDraftEnabled;
             }
@@ -1528,12 +1533,9 @@ public partial class GameRoot : Node3D
         float camYawRad = Mathf.DegToRad(_cam.RotationDegrees.Y);
 
         Vector2 joyMove = Input.GetVector("move_left", "move_right", "move_up", "move_down");
-        float kx = (Input.IsKeyPressed(Key.D) ? 1f : 0f) - (Input.IsKeyPressed(Key.A) ? 1f : 0f);
-        float ky = (Input.IsKeyPressed(Key.S) ? 1f : 0f) - (Input.IsKeyPressed(Key.W) ? 1f : 0f);
-        Vector2 keyMove = new(kx, ky);
-        if (keyMove.LengthSquared() > 1f) keyMove = keyMove.Normalized();
-        Vector2 rawMove = joyMove.LengthSquared() > 0.04f ? joyMove : keyMove;
-        Vector2 mv = rawMove.Rotated(-camYawRad);
+        Vector2 rawMove = joyMove.LengthSquared() > 0.04f ? joyMove : MoveKeys();
+        var click = StepMouseControls(steering: rawMove != Vector2.Zero);
+        Vector2 mv = rawMove != Vector2.Zero ? rawMove.Rotated(-camYawRad) : new Vector2(click.Move.X, click.Move.Y);
         cmd.Move = new System.Numerics.Vector2(mv.X, mv.Y);
 
         Vector2 stick = Input.GetVector("aim_left", "aim_right", "aim_up", "aim_down");
@@ -1552,21 +1554,22 @@ public partial class GameRoot : Node3D
         {
             aim = mv;
         }
+        if (click.Lash) aim = new Vector2(click.Aim.X, click.Aim.Y);
         if (aim.LengthSquared() < 1e-4f) aim = Vector2.Right;
         cmd.Aim = new System.Numerics.Vector2(aim.X, aim.Y);
 
-        ushort b = (ushort)(_draftPressed | _skillLatch);
+        ushort b = (ushort)(_draftPressed | _skillLatch | HeldSkills());
         _skillLatch = 0;
         if (StillHoldingFromCrossing()) return cmd;
-        if (Input.IsMouseButtonPressed(MouseButton.Left) || Input.GetJoyAxis(0, JoyAxis.TriggerRight) > 0.5f)
+        if (click.Lash || Input.GetJoyAxis(0, JoyAxis.TriggerRight) > 0.5f)
             b |= InputCmd.BtnLash;
-        if (Input.IsMouseButtonPressed(MouseButton.Right) || Input.GetJoyAxis(0, JoyAxis.TriggerLeft) > 0.5f)
+        if (Input.GetJoyAxis(0, JoyAxis.TriggerLeft) > 0.5f)
             b |= InputCmd.BtnOffensive;
-        if (Input.IsKeyPressed(Key.Space) || Input.IsJoyButtonPressed(0, JoyButton.RightShoulder))
+        if (Input.IsJoyButtonPressed(0, JoyButton.RightShoulder))
             b |= InputCmd.BtnMobility;
-        if (Input.IsKeyPressed(Key.Q) || Input.IsJoyButtonPressed(0, JoyButton.LeftShoulder))
+        if (Input.IsJoyButtonPressed(0, JoyButton.LeftShoulder))
             b |= InputCmd.BtnPrimary;
-        if (Input.IsKeyPressed(Key.R) || Input.IsJoyButtonPressed(0, JoyButton.Y))
+        if (Input.IsJoyButtonPressed(0, JoyButton.Y))
             b |= InputCmd.BtnUltimate;
 
         cmd.Buttons = b;

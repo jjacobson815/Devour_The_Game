@@ -63,6 +63,24 @@ public class Area2CampaignTests
     }
 
     [Fact]
+    public void Boss_Slot_Is_Not_Claimed_By_Whatever_Reuses_It()
+    {
+        var (_, _, arena, _) = InArea2();
+        ref var slot = ref arena.World.Bodies[Boss];
+        Assert.Equal(Boss, AbyssalCampaign.BossSlot(arena.World));
+
+        slot.Alive = 0;
+        Assert.Equal(-1, AbyssalCampaign.BossSlot(arena.World));
+
+        // The freed slot goes back to ordinary matter, which must be drawn like any other body.
+        slot.Alive = 1;
+        slot.EntityId = arena.Abyss!.BossEntityId + 1;
+        slot.VisualType = AbyssalVisual.SchoolingKrill;
+        slot.Class = BodyClass.Debris;
+        Assert.Equal(-1, AbyssalCampaign.BossSlot(arena.World));
+    }
+
+    [Fact]
     public void Crossing_Keeps_The_Whole_Build()
     {
         var (host, player) = NewRun();

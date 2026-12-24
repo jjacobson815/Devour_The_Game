@@ -31,13 +31,25 @@ public partial class FirstMinuteGuideOverlay : CanvasLayer
         "5 / 5  \u2022  BREACH THE 3 BIO-ANCHORS",
     };
 
-    private static readonly string[] StepBodiesKbm =
+    private readonly ControlBindings _controls;
+
+    public FirstMinuteGuideOverlay(ControlBindings controls)
     {
-        "Steer with WASD and pull nearby shards into your event horizon to grow.",
-        "Aim with the mouse and press LMB to yank enemies and shatter gold armor plates.",
-        "Press SPACE to blink across chasms, or RMB to launch orbiting matter as slugs.",
-        "Press Q to implode orbiting matter for burst mass. Pick upgrades live with 1 / 2 / 3.",
-        "Follow the gold diamonds on the top-right map. Rupture all 3 Bio-Anchors to open the East Seal.",
+        _controls = controls;
+        controls.Changed += () => { if (_active) RefreshVisualText(); };
+    }
+
+    private string BodyForKeys(int step) => step switch
+    {
+        0 => _controls.SlotOf(SlotAction.MoveAttack) is >= 0 and var walk
+            ? $"{Keys.LongLabel(_controls.KeyOf(walk))} the ground to move there, or steer with {_controls.MoveKeysLabel()}. Pull nearby shards into your event horizon to grow."
+            : $"Steer with {_controls.MoveKeysLabel()} and pull nearby shards into your event horizon to grow.",
+        1 => _controls.SlotOf(SlotAction.MoveAttack) is >= 0 and var attack
+            ? $"{Keys.LongLabel(_controls.KeyOf(attack))} an enemy to walk up to it, yank it and shatter gold armor plates. Hold to keep attacking."
+            : $"Aim with the mouse and press {_controls.LabelOf(SlotAction.Lash)} to yank enemies and shatter gold armor plates.",
+        2 => $"Press {_controls.LabelOf(SlotAction.Blink)} to blink across chasms, or {_controls.LabelOf(SlotAction.RailHurl)} to launch orbiting matter as slugs.",
+        3 => $"Press {_controls.LabelOf(SlotAction.Implosion)} to implode orbiting matter for burst mass. Pick upgrades live: click one or press 1 / 2 / 3.",
+        _ => StepBodiesPad[4],
     };
 
     private static readonly string[] StepBodiesPad =
@@ -69,6 +81,9 @@ public partial class FirstMinuteGuideOverlay : CanvasLayer
     private Label _statusLabel = null!;
     private Button _skipBtn = null!;
     private StyleBoxFlat _cardStyle = null!;
+
+    public event Action? StepCompleted;
+    public event Action? GuideSkipped;
 
     public bool IsGuideActive => _active && Visible;
     public static bool SkippedThisSession => _skippedThisSession;
@@ -118,8 +133,10 @@ public partial class FirstMinuteGuideOverlay : CanvasLayer
 
     public void SkipGuide()
     {
+        bool wasActive = _active;
         _skippedThisSession = true;
         StopGuide();
+        if (wasActive) GuideSkipped?.Invoke();
     }
 
     public void SetControllerMode(bool controller)
@@ -185,6 +202,7 @@ public partial class FirstMinuteGuideOverlay : CanvasLayer
         _step++;
         _stepElapsed = 0f;
         _stepDone = false;
+        StepCompleted?.Invoke();
         if (_step >= TotalSteps)
         {
             StopGuide();
@@ -210,8 +228,8 @@ public partial class FirstMinuteGuideOverlay : CanvasLayer
     {
         int clamped = Math.Clamp(_step, 0, TotalSteps - 1);
         _titleLabel.Text = StepTitles[clamped];
-        _bodyLabel.Text = _usingController ? StepBodiesPad[clamped] : StepBodiesKbm[clamped];
-        _statusLabel.Text = _usingController ? "BACK: Skip Guide  \u2022  START: Pause" : "F1: Skip Guide  \u2022  ESC: Pause";
+        _bodyLabel.Text = _usingController ? StepBodiesPad[clamped] : BodyForKeys(clamped);
+        _statusLabel.Text = _usingController ? "BACK: Skip Guide  \u2022  START: Pause" : "F1: Skip Guide  \u2022  ESC: Menu";
         _skipBtn.Text = "Skip";
     }
 
