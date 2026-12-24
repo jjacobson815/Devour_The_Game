@@ -38,7 +38,8 @@ public class RunCauseOfDeathTests
     {
         world.Walls[0] = new TerrainWallSegment { Start = new Vector2(60f, -300f), End = new Vector2(60f, 300f), Thickness = 20f, Kind = WallKind.SolidBasalt };
         world.WallCount = 1;
-        world.Attractors[0].Position = Vector2.Zero;
+        // Close enough that drag can't slow the player down below a crash before the rock is reached.
+        world.Attractors[0].Position = new Vector2(45f - world.Attractors[0].HorizonRadius, 0f);
         world.Attractors[0].Velocity = new Vector2(900f, 0f);
         world.Attractors[0].InvulnTicks = 0;
     }
