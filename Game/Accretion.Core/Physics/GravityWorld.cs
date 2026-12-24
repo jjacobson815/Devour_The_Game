@@ -47,6 +47,9 @@ public sealed class GravityWorld : IDisposable
     public readonly byte[] OrbitalTrailCounts = new byte[MaxAttractors];
     public readonly byte[] OrbitalTrailHeads = new byte[MaxAttractors];
     public readonly SpatialHashGrid Grid;
+    // A real post-plate lash on the Area 2 boss contributes only to its current tick.
+    private ulong _campaignLashTick = ulong.MaxValue;
+    private int _campaignLashHits;
     public ulong Tick;
     public IntegratorMode Mode = IntegratorMode.Pooled;
     public readonly TerrainWallSegment[] Walls = new TerrainWallSegment[64];
@@ -439,6 +442,8 @@ public sealed class GravityWorld : IDisposable
         BodyCount = Math.Min(spawn.Length, Math.Max(1, Bodies.Length - 16));
         _freeCount = 0;
         _cleaveTick = 0;
+        _campaignLashTick = ulong.MaxValue;
+        _campaignLashHits = 0;
         for (int i = 0; i < BodyCount; i++)
         {
             var s = spawn[i];
@@ -1912,6 +1917,7 @@ public sealed class GravityWorld : IDisposable
         if (vulnerable)
         {
             float damage = Math.Max(0, campaign.LastPlates - boss.ArmorPlates) * Area2Tuning.PlateDamage;
+            if (_campaignLashTick == Tick) damage += _campaignLashHits * Area2Tuning.LashHitDamage;
             damage += MathF.Max(0f, boss.Strain) * Area2Tuning.LanceDamagePerStrain;
             for (int e = 0; e < EventCount; e++)
                 if (Events[e].Kind == PhysEventKind.BallisticHit && Events[e].BodyIndex == AbyssalCampaign.BossBodyIndex) damage += Area2Tuning.RailHitDamage;
@@ -2716,6 +2722,14 @@ public sealed class GravityWorld : IDisposable
                 target.ArmorPlates--;
                 target.MassResistance = MathF.Max(0.35f, target.MassResistance * 0.72f);
                 Emit(PhysEventKind.ArmorStripped, attractorIdx, bestIdx, target.EntityId, target.Class, target.VisualType, target.Mass, target.Position);
+            }
+            else if (Campaign is { } campaign && bestIdx == AbyssalCampaign.BossBodyIndex &&
+                     target.EntityId == campaign.BossEntityId)
+            {
+                // Record a genuine post-plate hit; the campaign damage pass still
+                // enforces the feed and drone-introduction vulnerability gates.
+                if (_campaignLashTick != Tick) { _campaignLashTick = Tick; _campaignLashHits = 0; }
+                _campaignLashHits++;
             }
 
             segEnd = target.Position;

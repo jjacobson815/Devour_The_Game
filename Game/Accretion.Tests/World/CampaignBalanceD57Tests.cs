@@ -139,4 +139,63 @@ public class CampaignBalanceD57Tests
         Assert.True(host.Tick-firstHit > 60);
         Assert.Equal(BioVisual.MitoticDaughter,arena.World.Bodies[boss].VisualType);
     }
+    [Fact]
+    public void Area2_Combat_Damage_Uses_Approved_Pacing_Constants()
+    {
+        Assert.Equal(.04f, Area2Tuning.PlateDamage);
+        Assert.Equal(.008f, Area2Tuning.RailHitDamage);
+        Assert.Equal(.016f, Area2Tuning.LanceDamagePerStrain);
+        Assert.Equal(.008f, Area2Tuning.PullDamagePerSecond);
+        Assert.Equal(.0025f, Area2Tuning.LashHitDamage);
+    }
+
+    [Fact]
+    public void Area2_PostPlate_Lash_Damages_Boss_Once_Not_Every_Tick()
+    {
+        const ulong seed = 91UL;
+        var topo = TierSpawner.GenerateTopology(seed, 2);
+        var campaign = AbyssalCampaign.Prepare(topo);
+        using var w = new GravityWorld(2, seed) {Mode=IntegratorMode.Sequential};
+        w.BindAbyssalCampaign(campaign);
+        var spawn = topo.Entities[AbyssalCampaign.BossBodyIndex];
+        spawn.InitialArmorPlates = 0;
+        w.LoadSpawn(new[] {spawn});
+        var at = PhysicsTests.Player(new Vector2(-100f,0f));
+        at.InfluenceRadius=0f; at.PullStrength=0f; at.PullThreshold=0f;
+        w.AddAttractor(at);
+        campaign.BossExposed=true;
+        w.Step(); // settle initial plate bookkeeping
+        float before=campaign.BossIntegrity;
+        Vector2 aim=w.Bodies[0].Position-w.Attractors[0].Position;
+        Assert.Equal(0,w.StepGravitationalLash(0,aim));
+        w.Step();
+        Assert.Equal(before-.0025f,campaign.BossIntegrity,5);
+        float after=campaign.BossIntegrity;
+        w.Step();
+        Assert.Equal(after,campaign.BossIntegrity,5);
+    }
+    [Theory]
+    [InlineData(true, 1, .04f)]
+    [InlineData(false, 0, 0f)]
+    public void Area2_Lash_Does_Not_Double_Count_Plate_Or_Damage_Locked_Boss(bool exposed, byte armor, float expected)
+    {
+        const ulong seed = 92UL;
+        var topo = TierSpawner.GenerateTopology(seed,2);
+        var campaign = AbyssalCampaign.Prepare(topo);
+        using var w = new GravityWorld(2,seed) {Mode=IntegratorMode.Sequential};
+        w.BindAbyssalCampaign(campaign);
+        var spawn = topo.Entities[AbyssalCampaign.BossBodyIndex];
+        spawn.InitialArmorPlates=armor;
+        w.LoadSpawn(new[]{spawn});
+        var at=PhysicsTests.Player(new Vector2(-100f,0f));
+        at.InfluenceRadius=0f; at.PullStrength=0f; at.PullThreshold=0f;
+        w.AddAttractor(at);
+        campaign.BossExposed=exposed;
+        w.Step();
+        if (!exposed) w.Bodies[0].ArmorPlates=0;
+        float before=campaign.BossIntegrity;
+        Assert.Equal(0,w.StepGravitationalLash(0,w.Bodies[0].Position-w.Attractors[0].Position));
+        w.Step();
+        Assert.Equal(before-expected,campaign.BossIntegrity,5);
+    }
 }
