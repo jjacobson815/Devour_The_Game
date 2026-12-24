@@ -59,6 +59,7 @@ public sealed class WebSimSession
         _host = new SimHost(seed, TierSpawner.DefaultCount, resolvedRuleset)
         {
             Mode = IntegratorMode.Sequential,
+            FinalCampaignArea = 1, // the browser demo only draws Area 1's stadium
         };
 
         var player = _host.AddSingularity(playerArch, rival: false);

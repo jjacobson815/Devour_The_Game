@@ -10,6 +10,9 @@ public enum ArenaRuleset : byte { ClassicArena = 0, CampaignStadium = 1 }
 
 public enum Area1Stage : byte { BreachAnchors = 0, HeartUnlocked = 1, RiftOpen = 2, Cleared = 3 }
 
+/// <summary>Area 2 campaign goals, in order.</summary>
+public enum Area2Stage : byte { Feed = 0, BreakBehemoth = 1, DestroyDrone = 2, Cleared = 3 }
+
 public struct SkillCastEvent
 {
     public uint Tick;
@@ -31,6 +34,8 @@ public sealed class Arena
     public const int MaxMembers = GravityWorld.MaxAttractors;
     public const double CriticalMassMargin = 0.20; // fraction of a tier band below the floor => collapse
     public const double EssenceGainScale = 0.22; // paces Dark Essence level-ups across a 12-15 min run
+    /// <summary>Immunity after arriving or respawning in a new area (3 seconds).</summary>
+    public const int ArrivalProtectionTicks = 180;
     private static readonly int[] CampaignBaseCooldownTicks = { 180, 300, 360, 1200 };
 
     /// <summary>Minimum Log10Mass before a singularity in <paramref name="tier"/> collapses.</summary>
@@ -44,6 +49,14 @@ public sealed class Arena
     public CellularStadiumMap? StadiumMap => World.StadiumMap;
     public Area1Stage Stage { get; private set; }
     public int BioAnchorsRemaining { get; private set; }
+    /// <summary>True in every area of a campaign run: shared cooldowns, jet length and blink rules.</summary>
+    public bool IsCampaign => Ruleset == ArenaRuleset.CampaignStadium;
+    /// <summary>Area 2 layout and boss state; null outside the campaign's Area 2.</summary>
+    public AbyssalCampaign? Abyss => World.Campaign;
+    /// <summary>Area 2 goal. Only meaningful when <see cref="Abyss"/> is set; <see cref="Stage"/> is Area 1's.</summary>
+    public Area2Stage AbyssStage { get; private set; }
+    /// <summary>0..1 towards being big enough to hurt the Behemoth.</summary>
+    public float FeedProgress { get; private set; }
     public readonly List<Singularity> Members = new(MaxMembers);
     public readonly InputCmd[] Inputs = new InputCmd[MaxMembers];
     public readonly RivalBrain?[] Brains = new RivalBrain?[MaxMembers];
@@ -80,7 +93,9 @@ public sealed class Arena
         {
             if (tier == 2) World.BindAbyssalMap(AbyssalTrenchGenerator.Generate(worldSeed, ScaleTiers.WorldExtent));
             if (tier == 3) World.BindOrbitalMap(OrbitalGridGenerator.Generate(worldSeed, ScaleTiers.WorldExtent));
-            World.LoadTopology(TierSpawner.GenerateTopology(worldSeed, tier, bodyCount));
+            var topology = TierSpawner.GenerateTopology(worldSeed, tier, bodyCount);
+            if (tier == 2 && IsCampaign) World.BindAbyssalCampaign(AbyssalCampaign.Prepare(topology));
+            World.LoadTopology(topology);
         }
         InitSovereignTracker();
         _rng = new DetRng(DetRng.Mix(worldSeed ^ 0x51ED270BUL, (ulong)tier));
@@ -104,6 +119,7 @@ public sealed class Arena
 
     public float GetSovereignIntegrity()
     {
+        if (Abyss is { } abyss) return AbyssStage == Area2Stage.Cleared ? 0f : abyss.BossIntegrity;
         if (_sovereignBodyIdx < 0 || _sovereignBodyIdx >= World.BodyCount || World.Bodies[_sovereignBodyIdx].Alive == 0 || World.Bodies[_sovereignBodyIdx].Class != BodyClass.Apex)
         {
             InitSovereignTracker();
@@ -214,9 +230,10 @@ public sealed class Arena
         }
 
         World.Step();
-        if (Ruleset == ArenaRuleset.CampaignStadium)
+        if (IsCampaign)
         {
-            StepCampaignStadiumStage();
+            if (Abyss != null) StepAbyssalCampaignStage(Abyss);
+            else StepCampaignStadiumStage();
         }
         else
         {
@@ -278,13 +295,16 @@ public sealed class Arena
             s.ParalysisImmunityTicks = at.ParalysisImmunityTicks;
             s.Log10Mass = Math.Min(at.Log10Mass, ScaleTiers.FloorLog10Mass(ScaleTiers.MaxTier) + ScaleTiers.DecadesPerTier);
             s.AddEssence(at.DarkEssence * EssenceGainScale);
+            // The deep feeds a black hole slowly by itself, so upgrades keep coming in a boss fight where there is little to eat.
+            if (Abyss != null) s.AddEssence((Defs.EssenceForLevel(s.Level + 1) - Defs.EssenceForLevel(s.Level)) / (Area2Tuning.MaxDraftSeconds * 60.0));
             at.DarkEssence = 0;
             if (Brains[i] is { } rb && s.DraftOpen) rb.DraftPick(s);
+            if (Abyss != null) HoldAtAreaCap(s, ref at);
             if (s.Log10Mass < ScaleTiers.FloorLog10Mass(TierIndex) - CriticalMassMargin * ScaleTiers.DecadesPerTier) Collapse(i, s);
         }
 
         ResolveDuels();
-        if (Ruleset != ArenaRuleset.CampaignStadium)
+        if (!IsCampaign)
         {
             for (int i = 0; i < Members.Count; i++)
             {
@@ -396,6 +416,43 @@ public sealed class Arena
         }
     }
 
+    private void StepAbyssalCampaignStage(AbyssalCampaign abyss)
+    {
+        if (AbyssStage == Area2Stage.Feed)
+        {
+            float best = 0f;
+            for (int i = 0; i < Members.Count; i++)
+            {
+                var m = Members[i];
+                if (!m.Alive || m.IsRival) continue;
+                best = MathF.Max(best, ScaleRebaser.ProgressInTier(TierIndex, World.Attractors[i].Log10Mass) / Area2Tuning.ThreatProgress);
+            }
+            FeedProgress = Math.Clamp(best, 0f, 1f);
+            if (best >= 1f)
+            {
+                // Latched: losing mass in the fight never sends the player back to feeding.
+                AbyssStage = Area2Stage.BreakBehemoth;
+                abyss.BossExposed = true;
+            }
+        }
+        if (AbyssStage == Area2Stage.BreakBehemoth && abyss.DroneAgeTicks >= 0) AbyssStage = Area2Stage.DestroyDrone;
+        if (AbyssStage == Area2Stage.DestroyDrone)
+        {
+            // Checked by identity: a consumed body's slot can be reused within the same tick.
+            ref readonly var drone = ref World.Bodies[AbyssalCampaign.BossBodyIndex];
+            if (drone.Alive == 0 || drone.EntityId != abyss.BossEntityId) AbyssStage = Area2Stage.Cleared;
+        }
+    }
+
+    /// <summary>Growing past the top of Area 2 never skips the boss: mass stops just below the next area's floor.</summary>
+    private void HoldAtAreaCap(Singularity s, ref Attractor at)
+    {
+        double cap = ScaleTiers.FloorLog10Mass(TierIndex + 1) - 1e-5;
+        if (s.Log10Mass <= cap) return;
+        s.Log10Mass = cap;
+        at.Log10Mass = cap;
+    }
+
     private void ApplyMovement(int i, Singularity s, in InputCmd cmd)
     {
         ref var at = ref World.Attractors[i];
@@ -475,7 +532,7 @@ public sealed class Arena
             case SkillId.WarpBlink:
                 if (s.IsRival && !AllowRivalMovement) break;
                 Vector2 oldPos = at.Position;
-                Vector2 newPos = Ruleset == ArenaRuleset.CampaignStadium
+                Vector2 newPos = IsCampaign
                     ? World.ResolveBlinkEndpoint(oldPos, oldPos + dir * 180f, at.HorizonRadius)
                     : Vector2.Clamp(oldPos + dir * (240f * s.Stats.Agility + 100f), new Vector2(-ScaleTiers.WorldExtent), new Vector2(ScaleTiers.WorldExtent));
                 World.TranslateOrbitRingAndShearWake(i, oldPos, newPos);
@@ -521,12 +578,12 @@ public sealed class Arena
                 }
                 break;
             case SkillId.QuasarJetBeam:
-                int baseJetTicks = Ruleset == ArenaRuleset.CampaignStadium ? 90 : 180;
+                int baseJetTicks = IsCampaign ? 90 : 180;
                 s.JetTicks = (int)(baseJetTicks * s.Stats.JetDurationMult);
                 s.LanceDir = cmd.Aim.LengthSquared() < 1e-4f ? ResolveLanceTargetDir(i, cmd) : dir;
                 break;
         }
-        s.Cooldowns[slot] = Ruleset == ArenaRuleset.CampaignStadium
+        s.Cooldowns[slot] = IsCampaign
             ? (int)(CampaignBaseCooldownTicks[slot] * s.Stats.CooldownMult)
             : s.CooldownFor(slot);
         if (SkillEventCount < SkillEvents.Length)
@@ -621,9 +678,10 @@ public sealed class Arena
         bool respawned = s.Collapse(ref _rng);
         if (respawned)
         {
-            World.Attractors[i].Position = (Ruleset == ArenaRuleset.CampaignStadium && World.StadiumMap != null)
-                ? World.StadiumMap.PlayerSpawn
+            World.Attractors[i].Position = World.StadiumMap != null ? World.StadiumMap.PlayerSpawn
+                : Abyss != null ? Abyss.ArrivalPoint
                 : new Vector2(_rng.Range(-600f, 600f), _rng.Range(-600f, 600f));
+            if (Abyss != null) ProtectArrival(i, s, Abyss);
             World.Attractors[i].Velocity = Vector2.Zero;
             World.Attractors[i].Log10Mass = s.Log10Mass;
             World.Attractors[i].PhaseParryTicks = 0;
@@ -641,6 +699,29 @@ public sealed class Arena
         {
             World.Attractors[i].Log10Mass = s.Log10Mass;
             World.Attractors[i].Active = 0;
+        }
+    }
+
+    /// <summary>Clears drifting hazards off the Area 2 arrival point and shields whoever just landed there.</summary>
+    internal void ProtectArrival(int i, Singularity s, AbyssalCampaign abyss)
+    {
+        s.IsolationTicks = ArrivalProtectionTicks;
+        World.Attractors[i].IsolationTicks = ArrivalProtectionTicks;
+        World.Attractors[i].InvulnTicks = ArrivalProtectionTicks;
+        const float clear = AbyssalCampaign.ArrivalHazardClearance;
+        for (int b = 0; b < World.BodyCount; b++)
+        {
+            ref var hz = ref World.Bodies[b];
+            if (hz.Alive == 0 || hz.Class != BodyClass.Hazard) continue;
+            Vector2 away = hz.Position - abyss.ArrivalPoint;
+            float d = away.Length();
+            if (d >= clear) continue;
+            Vector2 dir = d > 1e-3f ? away / d : Vector2.UnitX;
+            // Near the edge of the sea, pushing outwards would only clamp back onto the player.
+            Vector2 target = abyss.ArrivalPoint + dir * clear;
+            if (World.ClampToBounds(target) != target) target = abyss.ArrivalPoint - dir * clear;
+            hz.Position = target;
+            hz.Velocity = Vector2.Zero;
         }
     }
 

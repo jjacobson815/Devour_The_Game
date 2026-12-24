@@ -8,6 +8,7 @@ uniform vec3 shelf_teal : source_color = vec3(0.035, 0.16, 0.30);
 uniform float grid_scale = 55.0;
 uniform float layer_alpha : hint_range(0.0, 1.0) = 1.0;
 uniform float glow = 1.0;
+uniform float contour_strength = 0.28;
 uniform vec2 focus = vec2(0.0);
 
 vec2 hash2(vec2 p) {
@@ -38,7 +39,7 @@ void fragment() {
 	float ridge = 0.0;
 	float bathymetry = trench_contour(parallax_p, ridge);
 	vec3 base = mix(deep_abyss, shelf_teal, bathymetry);
-	base += vec3(0.08, 0.42, 0.68) * (ridge * 0.28);
+	base += vec3(0.08, 0.42, 0.68) * (ridge * contour_strength);
 
 	// Dual-scale refracting oceanic caustics
 	float c_broad = abyssal_caustics(parallax_p * 0.011);

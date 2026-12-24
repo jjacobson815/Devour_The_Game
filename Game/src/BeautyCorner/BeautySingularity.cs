@@ -5,7 +5,8 @@ namespace Accretion.Game;
 
 public partial class BeautySingularity : Node3D
 {
-    private const int MaxTethers = 8;
+    public const int TetherSlots = 8;
+    private const int MaxTethers = TetherSlots;
     private const int TetherSegments = 24;
     private const int MoteCount = 180;
 

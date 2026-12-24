@@ -56,6 +56,8 @@ public sealed class GravityWorld : IDisposable
     public AbyssalTrenchMap? AbyssalMap { get; private set; }
     public OrbitalGridMap? OrbitalMap { get; private set; }
     public CellularStadiumMap? StadiumMap { get; private set; }
+    /// <summary>Area 2 campaign state; null in Classic matches and in every other area.</summary>
+    public AbyssalCampaign? Campaign { get; private set; }
     public BiomeTopology? Topology { get; private set; }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -64,6 +66,7 @@ public sealed class GravityWorld : IDisposable
     public void BindAbyssalMap(AbyssalTrenchMap map) => AbyssalMap = map;
     public void BindOrbitalMap(OrbitalGridMap map) => OrbitalMap = map;
     public void BindStadiumMap(CellularStadiumMap map) => StadiumMap = map;
+    public void BindAbyssalCampaign(AbyssalCampaign campaign) => Campaign = campaign;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Vector2 ClampToBounds(Vector2 pos)
@@ -535,6 +538,8 @@ public sealed class GravityWorld : IDisposable
 
     // ---------------------------------------------------------------- Step
 
+    private float WallSplatSpeed => Campaign != null ? Area2Tuning.WallSplatSpeed : 180f;
+
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void Step()
     {
@@ -560,13 +565,14 @@ public sealed class GravityWorld : IDisposable
             at.Position = ClampToBounds(at.Position);
             if (at.InvulnTicks > 0) at.InvulnTicks--;
 
-            if (Topology != null && !Topology.Elevation.CanTraverseStep(prevPos, at.Position, at.HorizonRadius, out var cliffNormal, out var clampedPos))
+            if (Topology != null && !Topology.Elevation.CanTraverseStep(prevPos, at.Position, at.HorizonRadius, out var cliffNormal, out var clampedPos)
+                && !(Campaign != null && Topology.Elevation.IsDropToLowerGround(prevPos, at.Position)))
             {
                 var currentBand = Topology.Elevation.GetBand(prevPos, out _);
                 var targetBand = Topology.Elevation.GetBand(at.Position, out _);
                 float vDotN = Vector2.Dot(at.Velocity, cliffNormal);
                 float normalSpeed = vDotN < 0f ? -vDotN : 0f;
-                if (targetBand > currentBand && normalSpeed > 180f && at.InvulnTicks == 0)
+                if (targetBand > currentBand && normalSpeed > WallSplatSpeed && at.InvulnTicks == 0)
                 {
                     double loss = ShedDecades * 1.5 * (1.0 - at.ShedResist);
                     ShedFrom(a, loss, DebrisPerShed);
@@ -578,7 +584,9 @@ public sealed class GravityWorld : IDisposable
                 {
                     at.Velocity -= 1.5f * vDotN * cliffNormal;
                 }
+                Vector2 blockedTo = at.Position;
                 at.Position = clampedPos;
+                if (Campaign != null) SlidePastCorner(ref at, prevPos, blockedTo);
             }
 
             // EnvironmentalZones on attractors
@@ -676,7 +684,7 @@ public sealed class GravityWorld : IDisposable
                             continue;
                         }
                     }
-                    else if (wall.Kind == WallKind.SolidBasalt && normalSpeed > 180f && at.InvulnTicks == 0)
+                    else if (wall.Kind == WallKind.SolidBasalt && normalSpeed > WallSplatSpeed && at.InvulnTicks == 0)
                     {
                         // Wall-Splat: +50% bonus shed mass loss + 30-tick drag/stun
                         double loss = ShedDecades * 1.5 * (1.0 - at.ShedResist);
@@ -1320,6 +1328,7 @@ public sealed class GravityWorld : IDisposable
     private void UpdateHazardSiphonStrain(ref AttractableBody b, int na, bool applyPullVelocity)
     {
         if (b.VisualType == BioVisual.MitoticLeviathan
+            || (Campaign != null && b.Class == BodyClass.Apex)
             || (TierIndex == 2 && b.VisualType == AbyssalVisual.AbyssalBehemoth)
             || (TierIndex == 3 && b.VisualType == OrbitalVisual.PlanetaryAegisGrid))
             return;
@@ -1617,7 +1626,12 @@ public sealed class GravityWorld : IDisposable
         }
 
         // Abyssal Behemoth & Containment Drone handling
-        if (TierIndex == 2)
+        if (Campaign != null)
+        {
+            ReturnSchools();
+            StepCampaignBoss(Campaign);
+        }
+        else if (TierIndex == 2)
         {
             for (int bi = 0; bi < BodyCount; bi++)
             {
@@ -1741,7 +1755,7 @@ public sealed class GravityWorld : IDisposable
                     }
                 }
             }
-            if (maxProgress >= 0.75f && TierIndex <= 4 && Tick % 30 == 0)
+            if (maxProgress >= 0.75f && TierIndex <= 4 && Tick % 30 == 0 && Campaign == null)
             {
                 for (int bi = 0; bi < BodyCount; bi++)
                 {
@@ -1876,6 +1890,232 @@ public sealed class GravityWorld : IDisposable
             }
         }
     }
+
+    /// <summary>
+    /// Area 2 campaign boss. Only the Behemoth's body (body 0) is the boss; its tentacles share the visual id but never
+    /// turn into drones. All damage goes through one integrity bar so no single skill can skip a phase.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void StepCampaignBoss(AbyssalCampaign campaign)
+    {
+        ref var boss = ref Bodies[AbyssalCampaign.BossBodyIndex];
+        if (boss.Alive == 0 || boss.EntityId != campaign.BossEntityId || boss.Class != BodyClass.Apex) return;
+        bool isDrone = campaign.DroneAgeTicks >= 0;
+        if (isDrone) campaign.DroneAgeTicks++;
+
+        bool vulnerable = campaign.BossExposed && (!isDrone || campaign.DroneAgeTicks > Area2Tuning.DroneIntroTicks);
+        if (vulnerable)
+        {
+            float damage = Math.Max(0, campaign.LastPlates - boss.ArmorPlates) * Area2Tuning.PlateDamage;
+            damage += MathF.Max(0f, boss.Strain) * Area2Tuning.LanceDamagePerStrain;
+            for (int e = 0; e < EventCount; e++)
+                if (Events[e].Kind == PhysEventKind.BallisticHit && Events[e].BodyIndex == AbyssalCampaign.BossBodyIndex) damage += Area2Tuning.RailHitDamage;
+            for (int a = 0; a < AttractorCount; a++)
+            {
+                ref readonly var at = ref Attractors[a];
+                if (at.Active == 0) continue;
+                float dist = Vector2.Distance(boss.Position, at.Position);
+                if (dist > at.InfluenceRadius) continue;
+                float closeness = 0.5f + 0.5f * (1f - dist / at.InfluenceRadius);
+                float strength = MathF.Min(2f, at.PullThreshold / Area2Tuning.PullReferenceThreshold);
+                damage += Area2Tuning.PullDamagePerSecond * strength * closeness * Dt;
+            }
+            campaign.BossIntegrity = MathF.Max(0f, campaign.BossIntegrity - damage);
+        }
+        else
+        {
+            boss.ArmorPlates = campaign.LastPlates;
+        }
+        boss.Strain = 0f;
+        campaign.LastPlates = boss.ArmorPlates;
+
+        if (!isDrone)
+        {
+            boss.MassResistance = Area2Tuning.SealedResistance;
+            HoldBehemothInLair(campaign, ref boss);
+            if ((Tick + 1) % Area2Tuning.PulsePeriodTicks == 0) EmitCampaignPulse(in boss);
+            if (campaign.BossIntegrity <= 0f) BreakBehemoth(campaign, ref boss);
+            return;
+        }
+
+        bool broken = campaign.BossIntegrity <= 0f;
+        boss.MassResistance = broken ? Area2Tuning.BrokenResistance : Area2Tuning.SealedResistance;
+        StepContainmentDrone(campaign, ref boss, broken);
+    }
+
+    /// <summary>
+    /// Brings schools back somewhere the player cannot see, so the sea never runs empty and a slow or unlucky player can
+    /// always keep growing.
+    /// </summary>
+    private void ReturnSchools()
+    {
+        if (Tick % Area2Tuning.SchoolPeriodTicks != 0 || Topology == null) return;
+        int eater = 0;
+        while (eater < AttractorCount && Attractors[eater].Active == 0) eater++;
+        if (eater >= AttractorCount) return;
+        Vector2 near = Attractors[eater].Position;
+        const float range = Area2Tuning.SchoolMaxDistance;
+        int food = 0;
+        for (int i = 0; i < BodyCount; i++)
+            if (Bodies[i].Alive != 0 && Bodies[i].Class == BodyClass.Sub && Vector2.DistanceSquared(Bodies[i].Position, near) < range * range
+                && Campaign!.RouteStepsFrom(Bodies[i].Position, Topology.Elevation) >= 0) food++;
+        if (food >= Area2Tuning.FoodTarget) return;
+
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            var center = new Vector2(_rng.Range(-1080f, 1080f), _rng.Range(-1080f, 1080f));
+            Topology.Elevation.GetBand(center, out var flags);
+            if ((flags & CellWalkFlags.Walkable) == 0 || (flags & CellWalkFlags.ChasmVoid) != 0 || Campaign!.RouteStepsFrom(center, Topology.Elevation) < 0) continue;
+            bool seen = false, wanted = false;
+            for (int a = 0; a < AttractorCount; a++)
+            {
+                if (Attractors[a].Active == 0) continue;
+                float d = Vector2.Distance(center, Attractors[a].Position);
+                seen |= d < Area2Tuning.SchoolMinDistance;
+                wanted |= d < Area2Tuning.SchoolMaxDistance;
+            }
+            if (seen || !wanted) continue;
+
+            float heading = _rng.Range(0f, MathF.Tau);
+            var drift = new Vector2(DetMath.Cos(heading), DetMath.Sin(heading)) * 14f;
+            for (int k = 0; k < Area2Tuning.SchoolSize; k++)
+            {
+                int slot = _freeCount > 0 ? _free[--_freeCount] : (BodyCount < Bodies.Length ? BodyCount++ : -1);
+                if (slot < 0) return;
+                bool rich = k % 8 == 0;
+                Bodies[slot] = new AttractableBody
+                {
+                    Position = ClampToBounds(center + new Vector2(_rng.Range(-70f, 70f), _rng.Range(-70f, 70f))),
+                    Velocity = drift,
+                    MassResistance = rich ? _rng.Range(0.4f, 0.8f) : _rng.Range(0.1f, 0.4f),
+                    Mass = rich ? _rng.Range(1.2f, 2.0f) : _rng.Range(0.1f, 0.3f),
+                    Anchor = -1,
+                    EntityId = TierSpawner.MakeId(TierIndex, 0x00FFFFFF & (int)(0x900000 + (int)(Tick % 0x1000) * 64 + k)),
+                    VisualType = rich ? AbyssalVisual.VentPyrite : AbyssalVisual.SchoolingKrill,
+                    Alive = 1,
+                    Class = BodyClass.Sub,
+                };
+            }
+            return;
+        }
+    }
+
+    private void HoldBehemothInLair(AbyssalCampaign campaign, ref AttractableBody boss)
+    {
+        const float maxSway = 40f;
+        Vector2 offset = boss.Position - campaign.LairCenter;
+        float len = offset.Length();
+        if (len > maxSway) boss.Position = campaign.LairCenter + offset * (maxSway / len);
+        boss.Velocity = boss.Velocity * 0.92f - offset * (3f * Dt);
+    }
+
+    private void EmitCampaignPulse(in AttractableBody boss)
+    {
+        for (int i = 0; i < BodyCount; i++)
+        {
+            ref var b = ref Bodies[i];
+            if (i == AbyssalCampaign.BossBodyIndex || b.Alive == 0 || b.Class == BodyClass.Tethered) continue;
+            Vector2 away = b.Position - boss.Position;
+            float dist = away.Length();
+            if (dist > Area2Tuning.PulseRadius || dist < 1e-2f) continue;
+            b.Velocity += (away / dist) * ((1f - dist / Area2Tuning.PulseRadius) * 85f);
+        }
+        for (int a = 0; a < AttractorCount; a++)
+        {
+            ref var at = ref Attractors[a];
+            if (at.Active == 0 || at.IsolationTicks > 0 || at.PhaseParryTicks > 0) continue;
+            Vector2 away = at.Position - boss.Position;
+            float dist = away.Length();
+            if (dist > Area2Tuning.PulseRadius || dist < 1e-2f) continue;
+            at.Velocity += (away / dist) * ((1f - dist / Area2Tuning.PulseRadius) * Area2Tuning.PulseShove);
+        }
+        Emit(PhysEventKind.BossPulse, -1, AbyssalCampaign.BossBodyIndex, boss.EntityId, boss.Class, boss.VisualType, boss.Mass, boss.Position, Area2Tuning.PulseRadius);
+    }
+
+    private void BreakBehemoth(AbyssalCampaign campaign, ref AttractableBody boss)
+    {
+        for (int i = 0; i < BodyCount; i++)
+        {
+            ref var limb = ref Bodies[i];
+            if (i == AbyssalCampaign.BossBodyIndex || limb.Alive == 0 || limb.VisualType != AbyssalVisual.AbyssalBehemoth) continue;
+            if (limb.Class == BodyClass.Tethered)
+            {
+                Vector2 away = limb.Position - boss.Position;
+                float len = away.Length();
+                limb.Velocity = (len > 1e-3f ? away / len : Vector2.UnitX) * 90f;
+                limb.Anchor = -1;
+                limb.OrbitState = 0;
+            }
+            limb.Class = BodyClass.Sub;
+            limb.Strain = 0f;
+            limb.Mass = Area2Tuning.TentacleFoodMass;
+            limb.MassResistance = Area2Tuning.TentacleFoodResistance;
+        }
+
+        boss.VisualType = AbyssalVisual.ContainmentDrone;
+        boss.Mass = Area2Tuning.DroneMass;
+        boss.ArmorPlates = Area2Tuning.DronePlates;
+        boss.Velocity = Vector2.Zero;
+        campaign.LastPlates = boss.ArmorPlates;
+        campaign.BossIntegrity = 1f;
+        campaign.DroneAgeTicks = 0;
+        for (int a = 0; a < AttractorCount; a++)
+            if (Attractors[a].Active != 0) Attractors[a].InvulnTicks = Math.Max(Attractors[a].InvulnTicks, Area2Tuning.DroneIntroTicks);
+        Emit(PhysEventKind.BossShellBroken, -1, AbyssalCampaign.BossBodyIndex, boss.EntityId, boss.Class, boss.VisualType, boss.Mass, boss.Position);
+    }
+
+    private void StepContainmentDrone(AbyssalCampaign campaign, ref AttractableBody drone, bool broken)
+    {
+        if (campaign.DroneAgeTicks <= Area2Tuning.DroneIntroTicks)
+        {
+            drone.Velocity = Vector2.Zero;
+            return;
+        }
+
+        int target = -1;
+        float targetDist = float.MaxValue;
+        for (int a = 0; a < AttractorCount; a++)
+        {
+            if (Attractors[a].Active == 0) continue;
+            float d = Vector2.Distance(Attractors[a].Position, drone.Position);
+            if (d < targetDist) { targetDist = d; target = a; }
+        }
+
+        Vector2 home = campaign.LairCenter - drone.Position;
+        float homeDist = home.Length();
+        Vector2 desired = homeDist > 1f ? home / homeDist * MathF.Min(Area2Tuning.DroneSpeed, homeDist) : Vector2.Zero;
+        if (target >= 0 && targetDist > 1e-2f)
+        {
+            Vector2 toTarget = (Attractors[target].Position - drone.Position) / targetDist;
+            if (broken && targetDist <= Area2Tuning.DronePullRadius) desired = toTarget * 160f; // a cracked drone falls in
+            else if (Vector2.Distance(Attractors[target].Position, campaign.LairCenter) <= Area2Tuning.DroneLeash + 120f && homeDist < Area2Tuning.DroneLeash)
+                desired = toTarget * Area2Tuning.DroneSpeed;
+        }
+        drone.Velocity = Vector2.Lerp(drone.Velocity, desired, 0.06f);
+        // Rock must never hold the drone where the player cannot follow, or the run could not be finished. A cracked drone,
+        // or one dragged out of its lair, therefore also flies straight over walls and ledges.
+        if (broken || homeDist > Area2Tuning.DroneLeash) drone.Position += desired * Dt;
+
+        if (broken || !DronePullActive(campaign)) return;
+        for (int a = 0; a < AttractorCount; a++)
+        {
+            ref var at = ref Attractors[a];
+            if (at.Active == 0 || at.DashTicks > 0 || at.IsolationTicks > 0 || at.PhaseParryTicks > 0) continue;
+            Vector2 toDrone = drone.Position - at.Position;
+            float dist = toDrone.Length();
+            if (dist > Area2Tuning.DronePullRadius || dist < 1e-2f) continue;
+            float falloff = 1f - dist / Area2Tuning.DronePullRadius;
+            at.Velocity += (toDrone / dist) * ((0.35f + 0.65f * falloff) * Area2Tuning.DronePullAccel * Dt);
+        }
+    }
+
+    /// <summary>The drone drags its prey in for the last half of every cycle; the first half is the warning.</summary>
+    public static bool DronePullActive(AbyssalCampaign campaign) =>
+        campaign.DroneAgeTicks > Area2Tuning.DroneIntroTicks && DronePullPhase(campaign) >= Area2Tuning.DronePullPeriodTicks - Area2Tuning.DronePullTicks;
+
+    /// <summary>Ticks into the drone's current pull cycle.</summary>
+    public static int DronePullPhase(AbyssalCampaign campaign) =>
+        Math.Max(0, campaign.DroneAgeTicks - Area2Tuning.DroneIntroTicks) % Area2Tuning.DronePullPeriodTicks;
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void StepTier3PlanetaryAegisGrid()
@@ -2130,10 +2370,13 @@ public sealed class GravityWorld : IDisposable
         float taper = MathF.Max(0.5f, 1f - 0.05f * (r - 1f));
         float tierTaper = 1f / (1f + 0.22f * (TierIndex - 1));
         float effectiveRelMass = (b.Class == BodyClass.Sub || b.Class == BodyClass.Debris) ? b.Mass : MathF.Min(b.Mass, 18f);
-        at.Log10Mass += effectiveRelMass * MassGainPerRel * at.GainMultiplier * taper * tierTaper * progressTaper * comboMult;
+        // Mass the player lost and picks up again is not slowed down.
+        float campaignGrowth = Campaign != null && b.Class != BodyClass.Debris ? Area2Tuning.GrowthScale : 1f;
+        at.Log10Mass += effectiveRelMass * MassGainPerRel * at.GainMultiplier * taper * tierTaper * progressTaper * comboMult * campaignGrowth;
         float essenceMult = b.VisualType == BioVisual.Lysosome ? 2.5f : 1.0f;
         bool hasEcoKeystone = (at.SynergyFlags & (1 << 3)) != 0;
         if (hasEcoKeystone) essenceMult *= 1.15f;
+        if (Campaign != null) essenceMult *= Area2Tuning.EssenceScale;
         at.DarkEssence += b.Mass * EssencePerRel * essenceMult;
         if (hasEcoKeystone && (b.Class == BodyClass.Hazard || b.Class == BodyClass.Apex || b.Class == BodyClass.Tethered))
         {
@@ -2261,6 +2504,7 @@ public sealed class GravityWorld : IDisposable
     public Vector2 ResolveBlinkEndpoint(Vector2 start, Vector2 desiredEnd, float radius)
     {
         Vector2 end = ClampToBounds(desiredEnd);
+        if (Campaign != null) end = StopBlinkAtWalls(start, end, radius);
         if (Topology == null) return end;
 
         var grid = Topology.Elevation;
@@ -2301,6 +2545,58 @@ public sealed class GravityWorld : IDisposable
             lastSafe = p;
         }
         return lastSafe;
+    }
+
+    /// <summary>
+    /// A rounded cliff corner can cancel a diagonal step completely and pin the player in open water. When that happens,
+    /// keep whichever axis of the step is still walkable.
+    /// </summary>
+    private void SlidePastCorner(ref Attractor at, Vector2 from, Vector2 to)
+    {
+        Vector2 step = to - from;
+        if (Vector2.DistanceSquared(at.Position, from) > 0.1f * step.LengthSquared()) return;
+        Vector2 alongX = new(to.X, from.Y), alongY = new(from.X, to.Y);
+        bool xFirst = MathF.Abs(step.X) >= MathF.Abs(step.Y);
+        for (int k = 0; k < 2; k++)
+        {
+            bool useX = (k == 0) == xFirst;
+            Vector2 target = useX ? alongX : alongY;
+            if (Vector2.DistanceSquared(target, from) < 1e-6f || !Topology!.Elevation.CanTraverseStep(from, target, at.HorizonRadius, out _, out _)) continue;
+            at.Position = target;
+            at.Velocity = useX ? new Vector2(step.X / Dt, 0f) : new Vector2(0f, step.Y / Dt);
+            return;
+        }
+    }
+
+    /// <summary>Furthest point from <paramref name="start"/> towards <paramref name="end"/> before the body would touch an unbroken wall.</summary>
+    private Vector2 StopBlinkAtWalls(Vector2 start, Vector2 end, float radius)
+    {
+        Vector2 delta = end - start;
+        float dist = delta.Length();
+        if (dist < 1e-4f) return start;
+        Vector2 dir = delta / dist;
+        const float step = 4f;
+        float safe = 0f;
+        for (float along = step; ; along += step)
+        {
+            float at = MathF.Min(along, dist);
+            Vector2 from = start + dir * safe, to = start + dir * at;
+            for (int w = 0; w < WallCount; w++)
+            {
+                ref readonly var wall = ref Walls[w];
+                if (wall.Broken != 0) continue;
+                Vector2 seg = wall.End - wall.Start;
+                float segLenSq = seg.LengthSquared();
+                if (segLenSq < 1e-4f) continue;
+                float reach = MathF.Max(8f, radius + MathF.Max(4f, wall.Thickness * 0.5f));
+                float toSq = PointToSegmentDistSq(to, wall.Start, seg, segLenSq);
+                // A player already leaning on a wall may still blink away from it.
+                bool closing = toSq < PointToSegmentDistSq(from, wall.Start, seg, segLenSq);
+                if ((toSq <= reach * reach && closing) || SegmentsIntersect(from, to, wall.Start, wall.End)) return from;
+            }
+            safe = at;
+            if (at >= dist) return end;
+        }
     }
 
     private static bool ExceedsMaxChasmSpan(ElevationGrid grid, Vector2 start, Vector2 end, float maxChasmWidth)

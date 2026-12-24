@@ -337,6 +337,18 @@ public sealed class ElevationGrid
         return false;
     }
 
+    /// <summary>
+    /// True when a step goes over a ledge onto lower walkable ground. Ordinary movement stops at ledges; the campaign's
+    /// Area 2 lets the player drop, because a blink can put them on a terrace that has no reachable ramp.
+    /// </summary>
+    public bool IsDropToLowerGround(Vector2 from, Vector2 to)
+    {
+        int toIdx = CellIndex(to);
+        var toFlags = FlagsField[toIdx];
+        return BandField[toIdx] >= ElevationBand.LowerBasin && BandField[toIdx] < BandField[CellIndex(from)]
+            && (toFlags & CellWalkFlags.Walkable) != 0 && (toFlags & CellWalkFlags.ChasmVoid) == 0;
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void ComputeBlockOutput(Vector2 from, Vector2 to, int fromIdx, int badIdx, out Vector2 normal, out Vector2 clampedPos)
     {
@@ -476,6 +488,8 @@ public enum PhysEventKind : byte
     GravityShift = 7,
     LensingDeflect = 8,
     PhaseShiftRebase = 9,
+    BossPulse = 10,
+    BossShellBroken = 11,
 }
 
 public enum WallKind : byte { SolidBasalt = 0, DestructibleCrust = 1, SemiPermeableGate = 2, ReflectiveCrystal = 3 }
