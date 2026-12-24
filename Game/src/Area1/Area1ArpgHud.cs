@@ -47,6 +47,7 @@ public partial class Area1ArpgHud : CanvasLayer
     private const string ObjectiveHeart = "BREACH SANCTUM: DEVOUR MITOTIC GUARDIAN";
     private const string ObjectiveRift = "CELLULAR RIFT OPEN \u2014 ENTER EAST RIFT";
     private const string ObjectiveCleared = "AREA 1 CLEARED \u2014 CELLULAR RIFT BREACHED";
+    private const string VictoryArea2 = "AREA 2 CLEARED \u2014 ABYSSAL BIOSPHERE";
     private static readonly string[] MutationTitles = BuildMutationTitles();
     private static readonly string[] MutationTags = BuildMutationTags();
     private static readonly string[][] MutationEffects = BuildMutationEffects();
@@ -148,7 +149,7 @@ public partial class Area1ArpgHud : CanvasLayer
 
     private HudSurface? _surface;
     private Control? _victoryOverlay;
-    private Label? _victoryStatsLabel;
+    private Label? _victoryStatsLabel, _victoryTitleLabel;
 
     public bool IsControllerMode => _useControllerGlyphs;
 
@@ -168,6 +169,8 @@ public partial class Area1ArpgHud : CanvasLayer
         _cam = cam;
         _lastEventTick = uint.MaxValue;
         _victoryShown = false;
+        _routeCount = 0;
+        _routeAge = float.MaxValue;
         if (_victoryOverlay != null) _victoryOverlay.Visible = false;
         ClearPopups();
         LoadPolylines(polylines);
@@ -194,7 +197,7 @@ public partial class Area1ArpgHud : CanvasLayer
 
     public override void _Process(double delta)
     {
-        if (!Visible || _host == null || _host.Ruleset != ArenaRuleset.CampaignStadium) return;
+        if (!Visible || _host == null || !_host.IsCampaign) return;
         float dt = MathF.Min((float)delta, 0.05f);
         _elapsed += dt;
 
@@ -388,7 +391,7 @@ public partial class Area1ArpgHud : CanvasLayer
         float scale = Mathf.Clamp(Mathf.Min(view.X / 1920f, view.Y / 1080f), 0.68f, 1.15f);
         Font font = ThemeDB.FallbackFont;
         var s = _host.Singularities[_playerId];
-        var arena = _host.GetArena(ScaleTiers.MinTier);
+        var arena = _host.SlotOf(_playerId).Item1;
         var world = arena.World;
 
         DrawWorldFeedback(c, arena, world, scale);
@@ -671,7 +674,7 @@ public partial class Area1ArpgHud : CanvasLayer
         c.DrawRect(bannerRect, new Color(0.025f, 0.038f, 0.072f, 0.88f), true);
         DrawBevel(c, bannerRect, new Color(0.32f, 0.78f, 0.94f, 0.85f), ColMetalBevelLo);
 
-        string objText = arena.Stage switch
+        string objText = arena.Abyss != null ? Area2Objective(arena) : arena.Stage switch
         {
             Area1Stage.BreachAnchors => AnchorObjectives[Math.Clamp(arena.BioAnchorsRemaining, 0, 3)],
             Area1Stage.HeartUnlocked => ObjectiveHeart,
@@ -680,7 +683,8 @@ public partial class Area1ArpgHud : CanvasLayer
         };
         int objFs = Math.Max(11, Mathf.RoundToInt(13f * sc));
         c.DrawStringOutline(font, new Vector2(bannerRect.Position.X, topY + bannerH - 7f * sc), objText, HorizontalAlignment.Center, (int)bannerW, objFs, 3, ColTextOutline);
-        c.DrawString(font, new Vector2(bannerRect.Position.X, topY + bannerH - 7f * sc), objText, HorizontalAlignment.Center, (int)bannerW, objFs, arena.Stage >= Area1Stage.RiftOpen ? ColTextCyan : ColTextGold);
+        c.DrawString(font, new Vector2(bannerRect.Position.X, topY + bannerH - 7f * sc), objText, HorizontalAlignment.Center, (int)bannerW, objFs, (arena.Abyss != null ? arena.AbyssStage == Area2Stage.Cleared : arena.Stage >= Area1Stage.RiftOpen) ? ColTextCyan : ColTextGold);
+        if (arena.Abyss != null) DrawDroneNotice(c, font, view, sc, arena.Abyss);
 
         if (TryFindTarget(arena, world, out string targetName, out float hpRatio, out byte armorPips))
         {
@@ -727,6 +731,7 @@ public partial class Area1ArpgHud : CanvasLayer
     private static bool TryFindTarget(Arena arena, GravityWorld world, out string targetName, out float ratio, out byte armorPips)
     {
         NumVec2 playerPos = world.AttractorCount > 0 ? world.Attractors[0].Position : NumVec2.Zero;
+        if (arena.Abyss != null) return TryFindAbyssTarget(arena, world, playerPos, out targetName, out ratio, out armorPips);
         int bestIdx = -1;
         float bestDistSq = 290f * 290f;
 
@@ -956,6 +961,13 @@ public partial class Area1ArpgHud : CanvasLayer
         c.DrawRect(new Rect2(outer.Position.X - 2f, outer.Position.Y - 2f, mapW + 4f, mapH + 4f), ColMetalShadow, true);
         c.DrawRect(outer, ColMapBackdrop, true);
 
+        if (arena.Abyss != null)
+        {
+            DrawAbyssMap(c, inner, sc, arena, world, world.AttractorCount > 0 ? world.Attractors[0].Position : NumVec2.Zero);
+            DrawBevel(c, outer, ColMetalBevelHi, ColMetalBevelLo);
+            return;
+        }
+
         // Abyssal Chasm cutouts
         DrawChasmBox(c, inner, new Vector2(-110f, -110f), new Vector2(130f, 52f));
         DrawChasmBox(c, inner, new Vector2(-90f, 110f), new Vector2(130f, 52f));
@@ -1070,8 +1082,8 @@ public partial class Area1ArpgHud : CanvasLayer
             if (!IsLiveTarget(world, hit.Index, hit.EntityId, hit.VisualType)) { hit.Active = false; continue; }
             ref readonly var b = ref world.Bodies[hit.Index];
             float elev = world.SampleElevation(b.Position) * IsometricStadiumRenderer.SimToWorldScale;
-            bool boss = b.VisualType == BioVisual.MitoticLeviathan;
-            float height = boss ? 2.6f : b.VisualType == BioVisual.BioticGenerator ? 1.25f : .8f;
+            bool boss = arena.Abyss != null ? hit.Index == AbyssalCampaign.BossBodyIndex : b.VisualType == BioVisual.MitoticLeviathan;
+            float height = boss ? 2.6f : arena.Abyss != null ? 1f : b.VisualType == BioVisual.BioticGenerator ? 1.25f : .8f;
             var wp = new Vector3(b.Position.X * IsometricStadiumRenderer.SimToWorldScale, elev + height, b.Position.Y * IsometricStadiumRenderer.SimToWorldScale);
             if (_cam.IsPositionBehind(wp)) continue;
             Vector2 sp = _cam.UnprojectPosition(wp);
@@ -1175,7 +1187,7 @@ public partial class Area1ArpgHud : CanvasLayer
         vbox.AddThemeConstantOverride("separation", 20);
         margin.AddChild(vbox);
 
-        var title = new Label
+        var title = _victoryTitleLabel = new Label
         {
             Text = ObjectiveCleared,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -1197,7 +1209,7 @@ public partial class Area1ArpgHud : CanvasLayer
         row.AddThemeConstantOverride("separation", 24);
         vbox.AddChild(row);
 
-        var replayBtn = new Button { Text = "Replay Area 1", CustomMinimumSize = new Vector2(220, 48) };
+        var replayBtn = new Button { Text = "Play Again", CustomMinimumSize = new Vector2(220, 48) };
         replayBtn.AddThemeFontSizeOverride("font_size", 20);
         replayBtn.Pressed += () => ReplayArea1Requested?.Invoke();
         row.AddChild(replayBtn);
@@ -1215,6 +1227,7 @@ public partial class Area1ArpgHud : CanvasLayer
     {
         if (_victoryOverlay == null || _victoryStatsLabel == null || _host == null || _host.Singularities.Count <= _playerId) return;
         var s = _host.Singularities[_playerId];
+        if (_victoryTitleLabel != null) _victoryTitleLabel.Text = _host.ClearedArea >= 2 ? VictoryArea2 : ObjectiveCleared;
         float sec = _host.Tick / 60f;
         _victoryStatsLabel.Text = $"Time: {sec:0.1}s   |   Level: {s.Level}   |   Matter Devoured: {s.ConsumedCount}\nExotic Cores Socketed: {CountCores(s)}/3   |   Mutations: {s.MutationCount}";
         _victoryOverlay.Visible = true;

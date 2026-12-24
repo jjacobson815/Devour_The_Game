@@ -10,6 +10,8 @@ render_mode unshaded, cull_disabled, shadows_disabled;
 // > 0.26: Stinging Siphonophore
 // <= 0.26: Abyssal Behemoth / Containment Drone
 uniform float layer_alpha : hint_range(0.0, 1.0) = 1.0;
+// These sprites are unshaded, so this keeps them out of the glow range and level with lit models.
+uniform float brightness = 0.42;
 varying vec4 v_custom;
 
 void vertex() {
@@ -22,6 +24,11 @@ void vertex() {
 	float vlen = length(vr);
 	vec2 rx = vlen > 1e-4 ? vr / vlen : vec2(1.0, 0.0);
 	vec2 rz = vec2(rx.y, -rx.x);
+	// Slide the sprite along the view ray towards the camera: same place and size on screen, but clear of the ground.
+	float k = 1.0 - min(0.6, max(sx, sz) * 0.55 / max(0.01, length(view_pos)));
+	view_pos *= k;
+	sx *= k;
+	sz *= k;
 	MODELVIEW_MATRIX = mat4(
 		vec4(rx.x * sx, rx.y * sx, 0.0, 0.0),
 		vec4(0.0, 0.0, 1.0, 0.0),
@@ -155,15 +162,25 @@ void fragment() {
 		ALBEDO = final_col;
 		ALPHA = alpha_total;
 	} else {
-		// Abyssal Behemoth / Containment Drone: pulsing bioluminescent cephalopod mantle + orbital shield arcs
+		// Abyssal Behemoth and its severed limbs: a ribbed mantle with eight curling arms round a lit maw.
 		float phi = atan(c.y, c.x);
-		float tentacles = 0.72 + 0.16 * cos(phi * 6.0 - TIME * 2.5 + d * 4.0);
-		float a = smoothstep(tentacles + 0.05, tentacles - 0.05, d);
-		float pulse = 0.5 + 0.5 * sin(TIME * 6.0);
-		float core = smoothstep(0.42, 0.08, d);
-		float ring = exp(-pow((d - 0.58) * 18.0, 2.0));
-		vec3 boss_col = mix(COLOR.rgb, vec3(0.15, 0.92, 1.15), pulse * 0.45) * (0.7 + 0.8 * core) + vec3(0.3, 0.95, 1.0) * ring;
-		ALBEDO = boss_col;
+		float curl = phi + d * 1.5 - TIME * 0.22 + sin(TIME * 0.9 + d * 4.0) * 0.10;
+		float arms = pow(0.5 + 0.5 * cos(curl * 8.0), 0.85);
+		float edge = mix(0.50, 0.97, arms);
+		float a = smoothstep(edge + 0.035, edge - 0.035, d);
+		float mantle = smoothstep(0.60, 0.46, d);
+		float ribs = 0.5 + 0.5 * sin(curl * 24.0);
+		float spots = smoothstep(0.55, 0.85, sin(phi * 11.0 + d * 21.0) * sin(phi * 5.0 - d * 33.0) + 0.35);
+		float suckers = smoothstep(0.5, 0.9, sin(d * 46.0)) * smoothstep(0.55, 0.75, arms) * (1.0 - mantle);
+		vec3 flesh = mix(COLOR.rgb * 0.30, COLOR.rgb * 0.95, 0.35 * ribs + 0.45 * mantle);
+		flesh = mix(flesh, vec3(0.30, 0.10, 0.34), spots * 0.55 * mantle);
+		flesh += vec3(0.95, 0.62, 0.70) * suckers * 0.55;
+		float pulse = 0.5 + 0.5 * sin(TIME * 2.2);
+		float maw = smoothstep(0.23, 0.17, d);
+		float teeth = smoothstep(0.17, 0.21, d) * smoothstep(0.30, 0.25, d + 0.05 * cos(phi * 14.0));
+		flesh = mix(flesh, vec3(0.04, 0.01, 0.05), maw);
+		flesh += vec3(1.0, 0.62, 0.40) * teeth * (0.9 + 0.8 * pulse) + vec3(0.9, 0.18, 0.40) * smoothstep(0.12, 0.0, d) * (0.6 + pulse);
+		ALBEDO = flesh * 1.5;
 		ALPHA = a;
 	}
 
@@ -177,5 +194,9 @@ void fragment() {
 	float rim = smoothstep(0.70, 0.92, d) * smoothstep(1.0, 0.86, d);
 	vec3 rim_col = threat < 0.25 ? vec3(0.2, 1.1, 0.8) : (threat < 0.75 ? vec3(1.05, 0.75, 0.2) : vec3(1.25, 0.2, 0.28));
 	ALBEDO += rim_col * rim * (threat > 0.75 ? 0.8 : 0.35);
+	// A soft key light from the upper left gives the flat sprites the volume of Area 1's lit models.
+	float dome = sqrt(max(0.0, 1.0 - min(d * d, 1.0)));
+	float key = clamp(dot(normalize(vec3(c.x, -c.y, dome + 0.25)), normalize(vec3(-0.45, 0.60, 0.66))), 0.0, 1.0);
+	ALBEDO *= brightness * (0.45 + 0.85 * key);
 	ALPHA *= layer_alpha;
 }

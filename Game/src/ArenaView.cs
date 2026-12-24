@@ -91,7 +91,6 @@ public partial class ArenaView : Node3D
     private SimHost _host = null!;
     private readonly Dictionary<int, Layer> _layers = new();
     private BossModelView? _bossModel;
-    private Node3D? _area1Props;
     private readonly Dictionary<int, SingularityVisual> _visuals = new();
     private readonly Dictionary<int, int> _visualTier = new();
     private readonly Stack<OrganismVisual> _amoebaPool = new(32);
@@ -163,17 +162,24 @@ public partial class ArenaView : Node3D
     private int _flareOverwriteCursor;
     private uint _lastVfxTick = uint.MaxValue;
 
-    // Area 1 Campaign Stadium presentation state
-    private bool _isCampaignStadium;
+    /// <summary>What is drawn right now. The campaign has one view per area; Classic uses one layered view for every tier.</summary>
+    private enum AreaView : byte { Classic, Stadium, Abyss }
+    private AreaView _view;
+    private AbyssalStageRenderer? _abyss;
+    // Set while the crossing plays: the simulation is already in Area 2, but Area 1 is still on screen.
+    private bool _leaving;
+    private System.Numerics.Vector2 _leavingPos;
+
+    // Shared by both campaign areas
     private IsometricStadiumRenderer? _stadiumRenderer;
     private Area1CreaturePool? _area1Pool;
     private BeautySingularity? _area1PlayerVortex;
     private MeshInstance3D? _area1CoreSphere;
     private MeshInstance3D? _area1QuasarBeam;
     private float _area1Time;
+    private Node3D? _stadiumRoot;
 
-    public bool IsCampaignStadium => _isCampaignStadium;
-    public IReadOnlyList<Vector2[]>? Area1MinimapPolylines => _stadiumRenderer?.MinimapPolylines;
+    public IReadOnlyList<Vector2[]>? MinimapPolylines => _stadiumRenderer?.MinimapPolylines;
 
     private const string ArcBeamShaderCode = @"
 shader_type spatial;
@@ -302,11 +308,12 @@ void fragment() {
         }
         _layers.Clear();
 
-        DisposeArea1Presentation();
-        _isCampaignStadium = _host.Ruleset == ArenaRuleset.CampaignStadium;
-        if (_isCampaignStadium)
+        _leaving = false;
+        DisposeCampaignPresentation();
+        _view = ViewForPlayer();
+        if (_view != AreaView.Classic)
         {
-            InitArea1Presentation();
+            InitCampaignPresentation();
             return;
         }
 
@@ -317,14 +324,57 @@ void fragment() {
         }
     }
 
-    private void DisposeArea1Presentation()
+    private AreaView ViewForPlayer()
     {
+        if (_host.Singularities.Count == 0) return AreaView.Classic;
+        var arena = _host.SlotOf(_host.Singularities[0].Id).Item1;
+        return arena.StadiumMap != null ? AreaView.Stadium : arena.Abyss != null ? AreaView.Abyss : AreaView.Classic;
+    }
+
+    /// <summary>Frees everything of the area just left, builds the one the player is in and forgets old positions.</summary>
+    public void SwitchToPlayerArea()
+    {
+        _leaving = false;
+        DisposeCampaignPresentation();
+        _view = ViewForPlayer();
+        System.Array.Fill(_prevSimTier, -1);
+        _hasSmoothedFocusY = false;
+        _hasLastCamPos = false;
+        if (_view != AreaView.Classic) InitCampaignPresentation();
+        Capture();
+    }
+
+    /// <summary>Crossing only: holds the player at <paramref name="simPos"/> while Area 1 shrinks away beneath them.</summary>
+    public void SetLeavingPose(System.Numerics.Vector2 simPos, float areaScale)
+    {
+        if (!_leaving && _stadiumRoot != null)
+        {
+            // Pull lines point at where the player was, and the paused simulation will not move them.
+            foreach (var line in _stadiumRoot.FindChildren("PullLashTether_*", "MeshInstance3D", true, false)) ((MeshInstance3D)line).Visible = false;
+        }
+        _leaving = true;
+        _leavingPos = simPos;
+        if (_stadiumRoot == null) return;
+        const float s = IsometricStadiumRenderer.SimToWorldScale;
+        Vector3 pivot = new(simPos.X * s, 0f, simPos.Y * s);
+        _stadiumRoot.Scale = Vector3.One * areaScale;
+        _stadiumRoot.Position = pivot * (1f - areaScale) + Vector3.Down * ((1f - areaScale) * 9f);
+    }
+
+    private void DisposeCampaignPresentation()
+    {
+        _abyss?.Dispose();
+        _abyss = null;
         _stadiumRenderer?.Dispose();
         _stadiumRenderer = null;
-        if (_area1Props != null && GodotObject.IsInstanceValid(_area1Props)) _area1Props.QueueFree();
-        _area1Props = null;
         _area1Pool?.Dispose();
         _area1Pool = null;
+        if (_stadiumRoot != null && GodotObject.IsInstanceValid(_stadiumRoot))
+        {
+            _stadiumRoot.GetParent()?.RemoveChild(_stadiumRoot);
+            _stadiumRoot.QueueFree();
+        }
+        _stadiumRoot = null;
         if (_area1PlayerVortex != null && GodotObject.IsInstanceValid(_area1PlayerVortex))
         {
             _area1PlayerVortex.GetParent()?.RemoveChild(_area1PlayerVortex);
@@ -341,7 +391,7 @@ void fragment() {
         _area1Time = 0f;
     }
 
-    private void InitArea1Presentation()
+    private void InitCampaignPresentation()
     {
         if (_submergedLensLayer != null && GodotObject.IsInstanceValid(_submergedLensLayer))
             _submergedLensLayer.Visible = false;
@@ -356,11 +406,12 @@ void fragment() {
         if (_chasmBubblesMmi != null && GodotObject.IsInstanceValid(_chasmBubblesMmi))
             _chasmBubblesMmi.Visible = false;
 
+        bool abyss = _view == AreaView.Abyss;
         if (_env != null)
         {
-            _env.BackgroundColor = new Color(0.010f, 0.024f, 0.056f, 1.0f);
-            _env.AmbientLightColor = new Color(0.22f, 0.30f, 0.48f, 1.0f);
-            _env.AmbientLightEnergy = 0.36f;
+            _env.BackgroundColor = abyss ? new Color(0.004f, 0.020f, 0.040f, 1.0f) : new Color(0.010f, 0.024f, 0.056f, 1.0f);
+            _env.AmbientLightColor = abyss ? new Color(0.20f, 0.42f, 0.56f, 1.0f) : new Color(0.22f, 0.30f, 0.48f, 1.0f);
+            _env.AmbientLightEnergy = abyss ? 0.62f : 0.36f;
             _env.GlowEnabled = true;
             _env.GlowIntensity = 0.45f;
             _env.GlowBloom = 0.08f;
@@ -370,21 +421,32 @@ void fragment() {
         {
             _sunKeyLight.Visible = true;
             _sunKeyLight.RotationDegrees = new Vector3(-48f, -32f, 0f);
-            _sunKeyLight.LightColor = new Color(0.86f, 0.95f, 1.00f);
-            _sunKeyLight.LightEnergy = 0.92f;
+            _sunKeyLight.LightColor = abyss ? new Color(0.62f, 0.90f, 1.00f) : new Color(0.86f, 0.95f, 1.00f);
+            _sunKeyLight.LightEnergy = abyss ? 1.10f : 0.92f;
         }
 
-        var arena = _host.GetArena(ScaleTiers.MinTier);
-        var map = arena.StadiumMap ?? CellularStadiumGenerator.Generate(_host.WorldSeed);
+        if (abyss)
+        {
+            _abyss = new AbyssalStageRenderer();
+            _abyss.Build(this, _host.GetArena(2).World);
+        }
+        else
+        {
+            var arena = _host.GetArena(ScaleTiers.MinTier);
+            var map = arena.StadiumMap ?? CellularStadiumGenerator.Generate(_host.WorldSeed);
 
-        _stadiumRenderer = new IsometricStadiumRenderer();
-        _stadiumRenderer.Build(this, map);
-        _stadiumRenderer.AttachForegroundToCamera(_cam);
+            _stadiumRoot = new Node3D { Name = "Area1Root" };
+            AddChild(_stadiumRoot);
+            _stadiumRenderer = new IsometricStadiumRenderer();
+            _stadiumRenderer.Build(_stadiumRoot, map);
+            _stadiumRenderer.AttachForegroundToCamera(_cam);
 
-        _area1Props = Area1PropScatter.Build(this, map, _host.WorldSeed);
+            // Under the stadium's root, so the crossing shrinks and frees them together with the rest of Area 1.
+            Area1PropScatter.Build(_stadiumRoot, map, _host.WorldSeed);
 
-        _area1Pool = new Area1CreaturePool();
-        _area1Pool.Init(this, maxMites: 36, maxSwimmers: 36, maxShards: 256);
+            _area1Pool = new Area1CreaturePool();
+            _area1Pool.Init(_stadiumRoot, maxMites: 36, maxSwimmers: 36, maxShards: 256);
+        }
 
         _area1PlayerVortex = new BeautySingularity { Name = "Area1PlayerVortex" };
         AddChild(_area1PlayerVortex);
@@ -397,6 +459,13 @@ void fragment() {
             ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
             AlbedoColor = Colors.Black,
         };
+        if (abyss)
+        {
+            // Area 2's creatures are transparent sprites, so the core joins that pass, after them and before the vortex.
+            coreMat.Transparency = BaseMaterial3D.TransparencyEnum.Alpha;
+            coreMat.DepthDrawMode = BaseMaterial3D.DepthDrawModeEnum.Always;
+            coreMat.RenderPriority = 0;
+        }
         _area1CoreSphere = new MeshInstance3D
         {
             Name = "EventHorizonBlackCore",
@@ -544,7 +613,7 @@ void fragment() {
     /// <summary>Call before each sim tick.</summary>
     public void Capture()
     {
-        if (_isCampaignStadium)
+        if (_view != AreaView.Classic)
         {
             foreach (var s in _host.Singularities)
             {
@@ -554,6 +623,7 @@ void fragment() {
                 _prevSimTier[s.Id] = a.TierIndex;
             }
             _area1Pool?.Capture(_host.GetArena(ScaleTiers.MinTier).World);
+            _abyss?.Capture();
             return;
         }
         foreach (var l in _layers.Values) l.Bridge.Capture();
@@ -579,10 +649,15 @@ void fragment() {
     {
         float clampedAlpha = Mathf.Clamp(alpha, 0f, 1f);
         float frameDt = dt >= 0f ? Mathf.Min(dt, 0.05f) : Mathf.Clamp((float)GetProcessDeltaTime(), 0f, 0.05f);
-        if (_isCampaignStadium)
+        if (_view != AreaView.Classic)
         {
-            RefreshArea1(clampedAlpha, frameDt);
-            return;
+            // Title-screen demos and debug tools change area without a crossing.
+            if (!_leaving && _view != ViewForPlayer()) SwitchToPlayerArea();
+            if (_view != AreaView.Classic)
+            {
+                RefreshCampaign(clampedAlpha, frameDt);
+                return;
+            }
         }
         if (focusTier != _focusTier)
         {
@@ -743,6 +818,11 @@ void fragment() {
         EnsureSingularitySlotCapacity(playerId);
         var (arena, idx) = _host.SlotOf(playerId);
         tier = arena.TierIndex;
+        if (_leaving)
+        {
+            const float s = IsometricStadiumRenderer.SimToWorldScale;
+            return new Vector3(_leavingPos.X * s, 0f, _leavingPos.Y * s);
+        }
         ref var at = ref arena.World.Attractors[idx];
         if (_prevSimTier[playerId] != tier)
         {
@@ -764,15 +844,40 @@ void fragment() {
             float t = 1f - MathF.Exp(-6.0f * dt);
             _smoothedFocusY = Mathf.Lerp(_smoothedFocusY, targetY, t);
         }
-        return _isCampaignStadium
+        return _view != AreaView.Classic
             ? new Vector3(p.X * IsometricStadiumRenderer.SimToWorldScale, _smoothedFocusY * IsometricStadiumRenderer.SimToWorldScale, p.Y * IsometricStadiumRenderer.SimToWorldScale)
             : new Vector3(p.X, _smoothedFocusY, p.Y);
     }
 
-    private void RefreshArea1(float alpha, float dt)
+    private float FocusHorizon => _host.Singularities.Count > 0 ? _host.Singularities[0].Stats.HorizonRadius : 0f;
+
+    /// <summary>Lash strikes first, then the nearest prey being pulled, drawn with the player vortex's own pull lines.</summary>
+    private void SyncAbyssPullLines(GravityWorld world)
+    {
+        if (_area1PlayerVortex == null) return;
+        const int slots = BeautySingularity.TetherSlots;
+        const float scale = IsometricStadiumRenderer.SimToWorldScale;
+        int used = 0;
+        for (int i = 0; i < world.ShearLineCount && used < slots; i++)
+        {
+            var end = world.ShearLines[i].End;
+            _area1PlayerVortex.SetTetherTarget(used++, new Vector3(end.X * scale, world.SampleElevation(end) * scale + 1f, end.Y * scale), true, false, 2.2f);
+        }
+        for (int i = 0; i < world.BodyCount && used < slots; i++)
+        {
+            ref readonly var b = ref world.Bodies[i];
+            if (b.Alive == 0 || b.Class == BodyClass.Sub || b.Class == BodyClass.Debris || b.Strain <= 0.08f && b.OrbitState != 1) continue;
+            if (System.Numerics.Vector2.DistanceSquared(b.Position, FocusPos) > 260f * 260f) continue;
+            _area1PlayerVortex.SetTetherTarget(used, new Vector3(b.Position.X * scale, world.SampleElevation(b.Position) * scale + 0.65f, b.Position.Y * scale), true, (used & 1) == 1, 1.2f + MathF.Min(b.Strain, 1.5f) * 0.8f);
+            used++;
+        }
+        for (; used < slots; used++) _area1PlayerVortex.SetTetherTarget(used, Vector3.Zero, false, false);
+    }
+
+    private void RefreshCampaign(float alpha, float dt)
     {
         _area1Time += dt;
-        var arena = _host.GetArena(ScaleTiers.MinTier);
+        var arena = _host.GetArena(_view == AreaView.Abyss ? 2 : ScaleTiers.MinTier);
         var world = arena.World;
         Vector3 vortexWorldPos = Vector3.Zero;
 
@@ -782,7 +887,12 @@ void fragment() {
             EnsureSingularitySlotCapacity(s0.Id);
             var (sa, sIdx) = _host.SlotOf(s0.Id);
             ref readonly var at = ref sa.World.Attractors[sIdx];
-            var p = System.Numerics.Vector2.Lerp(_prevPos[s0.Id], at.Position, alpha);
+            if (_prevSimTier[s0.Id] != sa.TierIndex)
+            {
+                _prevPos[s0.Id] = at.Position;
+                _prevSimTier[s0.Id] = sa.TierIndex;
+            }
+            var p = _leaving ? _leavingPos : System.Numerics.Vector2.Lerp(_prevPos[s0.Id], at.Position, alpha);
             FocusPos = p;
             float elevY = world.SampleElevation(p) * IsometricStadiumRenderer.SimToWorldScale;
             vortexWorldPos = new Vector3(p.X * IsometricStadiumRenderer.SimToWorldScale, elevY + 0.95f, p.Y * IsometricStadiumRenderer.SimToWorldScale);
@@ -817,7 +927,7 @@ void fragment() {
 
             if (_area1QuasarBeam != null)
             {
-                bool beamOn = s0.Alive && s0.JetTicks > 0;
+                bool beamOn = s0.Alive && s0.JetTicks > 0 && !_leaving;
                 _area1QuasarBeam.Visible = beamOn;
                 if (beamOn)
                 {
@@ -830,7 +940,9 @@ void fragment() {
         }
 
         _stadiumRenderer?.Sync(world, arena.Stage, vortexWorldPos, dt);
-        _area1Pool?.SyncFromWorld(world, alpha, dt);
+        if (!_leaving) _area1Pool?.SyncFromWorld(world, alpha, dt);
+        _abyss?.Sync(alpha, FocusPos, _host.Singularities.Count > 0 ? _host.Singularities[0].Stats.PullThreshold : 0f, FocusHorizon);
+        if (_abyss != null) SyncAbyssPullLines(world);
     }
 
     private void EnsureOrganismPools()
@@ -996,7 +1108,7 @@ void fragment() {
     public override void _Process(double delta)
     {
         if (_host == null) return;
-        if (_isCampaignStadium)
+        if (_view != AreaView.Classic)
         {
             if (_submergedLensLayer != null && GodotObject.IsInstanceValid(_submergedLensLayer))
                 _submergedLensLayer.Visible = false;
@@ -1033,7 +1145,7 @@ void fragment() {
 
     public override void _ExitTree()
     {
-        DisposeArea1Presentation();
+        DisposeCampaignPresentation();
         if (_debrisMmi != null && GodotObject.IsInstanceValid(_debrisMmi))
         {
             _debrisMmi.GetParent()?.RemoveChild(_debrisMmi);

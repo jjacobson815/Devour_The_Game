@@ -43,6 +43,13 @@ public sealed class SimHost
     public const int MaxPeers = 4; // 0 = host, 1..3 = remote client peers or AI rivals
     public readonly ulong WorldSeed;
     public readonly ArenaRuleset Ruleset;
+    /// <summary>True for a campaign run, whichever area it is in. Use <see cref="Arena.StadiumMap"/> to ask about Area 1's stadium.</summary>
+    public bool IsCampaign => Ruleset == ArenaRuleset.CampaignStadium;
+    public const int LastCampaignArea = 2;
+    /// <summary>Clearing this area wins the campaign run. Hosts that cannot show Area 2 set it to 1.</summary>
+    public int FinalCampaignArea = LastCampaignArea;
+    /// <summary>The area whose clear ended the run with <see cref="MatchOutcome.VictoryAreaCleared"/>; 0 until then.</summary>
+    public int ClearedArea { get; private set; }
     public uint Tick;
     public readonly Arena?[] Arenas = new Arena?[ScaleTiers.MaxTier + 1];
     public readonly List<Singularity> Singularities = new();
@@ -135,7 +142,7 @@ public sealed class SimHost
         if (!ScaleTiers.IsValid(tier)) throw new ArgumentOutOfRangeException(nameof(tier));
         var a = Arenas[tier];
         if (a != null) return a;
-        var tierRuleset = tier == 1 ? Ruleset : ArenaRuleset.ClassicArena;
+        var tierRuleset = tier <= LastCampaignArea ? Ruleset : ArenaRuleset.ClassicArena;
         a = new Arena(tier, WorldSeed, BodiesPerTier, Mode, tierRuleset) { AllowRivalMovement = _allowRivalMovement };
         // Replay previously consumed seed entities (save restore / late join).
         for (int i = 0; i < a.World.BodyCount; i++) if (Consumed[tier].Get(i)) a.World.Bodies[i].Alive = 0;
@@ -159,7 +166,11 @@ public sealed class SimHost
         {
             pos = startPos.Value;
         }
-        else if (arena.Ruleset == ArenaRuleset.CampaignStadium && arena.StadiumMap != null)
+        else if (arena.Abyss != null)
+        {
+            pos = arena.Abyss.ArrivalPoint;
+        }
+        else if (arena.StadiumMap != null)
         {
             pos = id == 0
                 ? arena.StadiumMap.PlayerSpawn
@@ -269,10 +280,17 @@ public sealed class SimHost
             }
         }
 
+        if (IsCampaign && FinalCampaignArea > 1 && Arenas[1] is { Stage: Area1Stage.Cleared })
+        {
+            for (int id = 0; id < Singularities.Count; id++)
+                if (Singularities[id].TierIndex == 1 && !Singularities[id].IsRival) Singularities[id].AscendPending = true;
+        }
+
         for (int id = 0; id < Singularities.Count; id++)
             if (Singularities[id].AscendPending && Singularities[id].Alive) Ascend(id);
 
-        if (Tick >= 54_000 && !ClimaxActive)
+        // The 15-minute climax belongs to the match race. In a campaign it would revive a dead boss mid-run.
+        if (Tick >= 54_000 && !ClimaxActive && !IsCampaign)
         {
             ClimaxActive = true;
             bool anyInTier5 = false;
@@ -297,8 +315,10 @@ public sealed class SimHost
 
         if (Outcome == MatchOutcome.Ongoing)
         {
-            if (Arenas[1] is { Ruleset: ArenaRuleset.CampaignStadium, Stage: Area1Stage.Cleared })
+            int cleared = CampaignAreaJustCleared();
+            if (cleared > 0)
             {
+                ClearedArea = cleared;
                 WinnerId = Singularities.Count > 0 ? Singularities[0].Id : 0;
                 Outcome = MatchOutcome.VictoryAreaCleared;
             }
@@ -339,6 +359,14 @@ public sealed class SimHost
             _deltaCount = 0;
             _skillCount = 0;
         }
+    }
+
+    /// <summary>The final campaign area when its last goal is done, otherwise 0.</summary>
+    private int CampaignAreaJustCleared()
+    {
+        if (!IsCampaign) return 0;
+        if (FinalCampaignArea == 1) return Arenas[1] is { Stage: Area1Stage.Cleared } ? 1 : 0;
+        return Arenas[2] is { AbyssStage: Area2Stage.Cleared } ? 2 : 0;
     }
 
     private void CollectEvents(Arena a)
@@ -401,11 +429,18 @@ public sealed class SimHost
         double newFloor = ScaleTiers.FloorLog10Mass(newTier);
         if (s.Log10Mass < newFloor) s.Log10Mass = newFloor;
         var na = GetArena(newTier);
+        if (na.Abyss != null)
+        {
+            // Every campaign arrival starts the new area small, however much was eaten in the last one.
+            pos = na.Abyss.ArrivalPoint;
+            s.Log10Mass = newFloor;
+        }
         int newIdx = na.Join(s, pos);
         _slots[id] = (na, newIdx);
         s.TierIndex = newTier;
-        s.IsolationTicks = 180;
-        na.World.Attractors[newIdx].InvulnTicks = 180;
+        s.IsolationTicks = Arena.ArrivalProtectionTicks;
+        na.World.Attractors[newIdx].InvulnTicks = Arena.ArrivalProtectionTicks;
+        if (na.Abyss != null) na.ProtectArrival(newIdx, s, na.Abyss);
     }
 
     /// <summary>Re-attaches a restored singularity into the arena matching its tier.</summary>
