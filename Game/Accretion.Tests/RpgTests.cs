@@ -683,4 +683,26 @@ public class RpgTests
         s.ToAttractor(ref at);
         Assert.Equal(s.SynergyFlags, at.SynergyFlags);
     }
+
+    [Theory]
+    [InlineData(MatchOutcome.VictoryGreatAttractor, 0, true, true)]
+    [InlineData(MatchOutcome.VictoryByConsumption, 0, true, true)]
+    [InlineData(MatchOutcome.VictoryAreaCleared, 0, true, true)]
+    [InlineData(MatchOutcome.VictoryGreatAttractor, 1, true, false)] // a rival won and the player is still alive
+    [InlineData(MatchOutcome.VictoryGreatAttractor, 0, false, false)]
+    [InlineData(MatchOutcome.DefeatCollapsed, -1, false, false)]
+    [InlineData(MatchOutcome.DefeatCollapsed, 0, true, false)]
+    [InlineData(MatchOutcome.Ongoing, -1, true, false)]
+    public void HasWon_NeedsAVictoryByThisLivingPlayer(MatchOutcome outcome, int winner, bool alive, bool won)
+    {
+        var host = new SimHost(42);
+        var player = host.AddSingularity(Archetype.SchwarzschildMaw, false);
+        host.AddSingularity(Archetype.SchwarzschildMaw, true);
+        player.Alive = alive;
+        host.Outcome = outcome;
+        host.WinnerId = winner;
+
+        Assert.Equal(won, host.HasWon(player.Id));
+        Assert.False(host.HasWon(7));
+    }
 }

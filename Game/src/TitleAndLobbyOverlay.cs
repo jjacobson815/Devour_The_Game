@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using Godot;
 using Accretion.Core.Rpg;
 using Accretion.Core.Scale;
@@ -7,18 +8,26 @@ using Accretion.Core.Sim;
 namespace Accretion.Game;
 
 /// <summary>
-/// Responsive Title, Pre-Run / Multiplayer Lobby, and Match Summary overlay.
-/// Built in code with zero per-frame allocations and >= 22 px base font sizing for 1280x800 Steam Deck legibility.
+/// Responsive Title, Pre-Run / Multiplayer Lobby, and Match Summary overlay matching the living-tissue
+/// and black-hole look. Supports keyboard, mouse, and gamepad focus navigation at 1280x720 and 1920x1080,
+/// with zero per-frame allocations.
 /// </summary>
 public partial class TitleAndLobbyOverlay : CanvasLayer
 {
-    public const int FontSize = 22;
-    public const int TitleFontSize = 26;
-    public const int HeroFontSize = 48;
+    public const int FontSize = 20;
+    public const int TitleFontSize = 24;
+    public const int HeroFontSize = 50;
 
     private static readonly string[] AttrNames =
     {
         "Pull", "Radius", "Density", "Spin", "Thrust"
+    };
+
+    private static readonly string[] ArchBlurbs =
+    {
+        "Armored tank: widest event horizon and strongest shed defense.",
+        "High-velocity hunter: fast drift thrust and intense orbital spin.",
+        "Wide-field caster: widest gravity well and fastest skill cooldowns.",
     };
 
     public event Action<bool>? OpenLobbyRequested;
@@ -44,22 +53,38 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     private Control _lobbyView = null!;
     private Control _summaryView = null!;
 
+    private Button _titleCampaignBtn = null!;
+    private Button _lobbyLaunchBtn = null!;
+    private Button _summaryPlayAgainBtn = null!;
+
     private readonly Button[] _archetypeButtons = new Button[3];
     private readonly PanelContainer[] _archetypePanels = new PanelContainer[3];
     private readonly Button[] _rivalButtons = new Button[3];
+    private Control _classicConfigRow = null!;
     private Button _rivalMoveToggleBtn = null!;
     private LineEdit _seedInput = null!;
     private Button _modeToggleBtn = null!;
     private Button _rulesetToggleBtn = null!;
     private Label _modeStatusLabel = null!;
+    private Label _lobbyControlsStrip = null!;
 
     private Label _summaryOutcomeLabel = null!;
+    private Label _summarySubtitleLabel = null!;
     private Label _summaryStatsLabel = null!;
+    private Label _summaryNextStepLabel = null!;
 
     public override void _Ready()
     {
         Layer = 10;
+        EnsureGamepadCanPressButtons();
         BuildIfNeeded();
+    }
+
+    /// <summary>Godot's default "ui_accept" has keys only, so A moved focus on every menu but never pressed a button.</summary>
+    private static void EnsureGamepadCanPressButtons()
+    {
+        var a = new InputEventJoypadButton { Device = -1, ButtonIndex = JoyButton.A };
+        if (!InputMap.ActionHasEvent("ui_accept", a)) InputMap.ActionAddEvent("ui_accept", a);
     }
 
     public void ConfigureDefaults(Archetype archetype, int rivalCount, ulong seed, bool rivalMovement = true)
@@ -80,6 +105,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         _titleView.Visible = true;
         _lobbyView.Visible = false;
         _summaryView.Visible = false;
+        _titleCampaignBtn.GrabFocus();
     }
 
     public void ShowLobbyView(bool p2pMode = false)
@@ -91,6 +117,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         _lobbyView.Visible = true;
         _summaryView.Visible = false;
         RefreshLobbySelectionVisuals();
+        _lobbyLaunchBtn.GrabFocus();
     }
 
     /// <summary>Updates the P2P Lobby ID and Valve SDR relay status displayed in the lobby mode status label.</summary>
@@ -104,7 +131,9 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
                 ? (lobbyId > 0
                     ? $"P2P Lobby ID: {lobbyId} | SDR Relay: {relayStatus} (Authoritative Host Active)"
                     : "P2P Lockstep Preview: Local authoritative host active (UDP lockstep transport ready for peer binding).")
-                : "Single-Player Local Host: Deterministic 60 Hz simulation with AI singularity rivals.";
+                : (SelectedRuleset == ArenaRuleset.CampaignStadium
+                    ? "Campaign: Breach 3 Bio-Anchors, devour the Mitotic Guardian, cross the rift, and destroy what waits in the Abyssal Biosphere."
+                    : "Classic 5-Tier Rival Arena: Outgrow AI singularities from Cellular scale to The Great Attractor.");
         }
     }
 
@@ -117,52 +146,72 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         _summaryView.Visible = true;
 
         var s = host.Singularities[playerId];
-        bool playerWon = (host.Outcome == MatchOutcome.VictoryByConsumption || host.Outcome == MatchOutcome.VictoryGreatAttractor || host.Outcome == MatchOutcome.VictoryAreaCleared)
-                         && host.WinnerId == playerId;
+        bool playerWon = host.HasWon(playerId);
 
         string outcomeHeader = host.Outcome switch
         {
             MatchOutcome.VictoryAreaCleared => host.ClearedArea >= 2
-                ? "ABYSSAL BIOSPHERE CLEARED  //  CONTAINMENT DRONE DESTROYED"
-                : "AREA 1 CLEARED  //  CELLULAR RIFT BREACHED",
+                ? "CAMPAIGN VICTORY \u2014 ABYSSAL BIOSPHERE CLEARED"
+                : "AREA 1 CLEARED \u2014 CELLULAR RIFT BREACHED",
             MatchOutcome.VictoryGreatAttractor => playerWon
-                ? "COSMIC CONVERGENCE  //  YOU CONSUMED THE GREAT ATTRACTOR"
-                : $"DEFEAT  //  AI RIVAL P{host.WinnerId} CONSUMED THE GREAT ATTRACTOR",
+                ? "COSMIC CONVERGENCE \u2014 GREAT ATTRACTOR DEVOURED"
+                : $"DEFEAT \u2014 AI RIVAL P{host.WinnerId} CLAIMED THE GREAT ATTRACTOR",
             MatchOutcome.VictoryByConsumption => playerWon
-                ? "HORIZON SUPREMACY  //  ALL RIVALS CONSUMED"
-                : $"SINGULARITY CONSUMED  //  WINNER: P{host.WinnerId}",
-            MatchOutcome.DefeatCollapsed => "GRAVITATIONAL COLLAPSE  //  HORIZON SHATTERED",
+                ? "HORIZON SUPREMACY \u2014 ALL RIVALS DEVOURED"
+                : $"SINGULARITY DEVOURED \u2014 WINNER: P{host.WinnerId}",
+            MatchOutcome.DefeatCollapsed => "SINGULARITY COLLAPSED",
             _ => s.Alive
-                ? $"RUN CONCLUDED  //  OUTCOME: {host.Outcome}"
-                : $"SINGULARITY CONSUMED  //  WINNER: P{host.WinnerId}",
+                ? "RUN CONCLUDED"
+                : "SINGULARITY COLLAPSED",
         };
 
         _summaryOutcomeLabel.Text = outcomeHeader;
-        _summaryOutcomeLabel.Modulate = (playerWon && s.Alive)
-            ? new Color(0.55f, 0.95f, 0.65f)
-            : new Color(1.0f, 0.55f, 0.45f);
+        _summaryOutcomeLabel.AddThemeColorOverride("font_color", playerWon
+            ? new Color(0.36f, 0.96f, 0.72f)
+            : new Color(1.00f, 0.42f, 0.38f));
 
         int clampedTier = Mathf.Clamp(s.TierIndex, 1, ScaleTiers.MaxTier);
+        float sec = host.Tick / 60f;
+        int mins = (int)(sec / 60f);
+        float remSec = sec - mins * 60f;
+        string areaLabel = host.IsCampaign
+            ? (s.TierIndex <= 1 ? "Area 1: Cellular Matrix" : "Area 2: Abyssal Biosphere")
+            : $"Tier {s.TierIndex}: {ScaleTiers.Names[clampedTier]}";
+        int coreCount = 0;
+        for (int i = 0; i < Defs.CoreSockets; i++)
+            if (s.CoreSockets[i] >= 0) coreCount++;
+        int synergies = 0;
+        for (int i = 0; i < 5; i++)
+            if ((s.SynergyFlags & (1 << i)) != 0) synergies++;
+
+        _summarySubtitleLabel.Text = playerWon
+            ? "Your event horizon endured and dominated the biosphere."
+            : (host.IsCampaign
+                ? (s.TierIndex <= 1
+                    ? "Your mass fell below critical stability in the Cellular Matrix."
+                    : "Your mass fell below critical stability in the Abyssal Biosphere.")
+                : "Your singularity collapsed below the critical mass horizon.");
+
+        var sb = new StringBuilder(256);
         if (host.WinnerId >= 0 && host.WinnerId != playerId && host.WinnerId < host.Singularities.Count)
         {
             var w = host.Singularities[host.WinnerId];
-            _summaryStatsLabel.Text =
-                $"Winner: AI Rival P{w.Id} ({Defs.Archetypes[(int)w.Archetype].Name}) — Tier {w.TierIndex}, Mass 10^{w.Log10Mass:0.00}\n" +
-                $"Your Singularity (P0):\n" +
-                $"Archetype: {Defs.Archetypes[(int)s.Archetype].Name}\n" +
-                $"Final Scale Tier: Tier {s.TierIndex} ({ScaleTiers.Names[clampedTier]})\n" +
-                $"Final Mass: 10^{s.Log10Mass:0.00}   |   Level: {s.Level}\n" +
-                $"Matter & Rivals Consumed: {s.ConsumedCount}   |   Ticks Survived: {host.Tick}";
+            sb.Append($"Winner: AI Rival P{w.Id} ({Defs.Archetypes[(int)w.Archetype].Name}) \u2014 Tier {w.TierIndex}\n");
         }
-        else
-        {
-            _summaryStatsLabel.Text =
-                $"Outcome: {host.Outcome}   |   Winner: P{host.WinnerId}\n" +
-                $"Archetype: {Defs.Archetypes[(int)s.Archetype].Name}\n" +
-                $"Final Scale Tier: Tier {s.TierIndex} ({ScaleTiers.Names[clampedTier]})\n" +
-                $"Final Mass: 10^{s.Log10Mass:0.00}   |   Level: {s.Level}\n" +
-                $"Matter & Rivals Consumed: {s.ConsumedCount}   |   Ticks Survived: {host.Tick}";
-        }
+        sb.Append($"Reached: {areaLabel}   |   Run Time: {mins:00}:{remSec:00.0}\n");
+        sb.Append($"Archetype: {Defs.Archetypes[(int)s.Archetype].Name}   |   Level: {s.Level}\n");
+        sb.Append($"Matter Devoured: {s.ConsumedCount}   |   Mutations: {s.MutationCount} (Synergies: {synergies})   |   Exotic Cores: {coreCount}/3");
+        _summaryStatsLabel.Text = sb.ToString();
+
+        _summaryNextStepLabel.Text = playerWon
+            ? "Next Step: Select Play Again (Lobby) to try another Archetype or World Seed."
+            : !host.IsCampaign
+                ? "Tip: Rail Hurl knocks gold armor off before you close in. After a Shed Hit, collect the glowing debris to win mass back."
+            : (s.TierIndex >= 2
+                ? "Tip: Feed on Krill & Vent Pyrite until 45% mass, use Rail Hurl & Quasar Lance on the boss, and Blink out of pulls."
+                : "Tip: Strip gold armor with Lash or Rail Hurl before closing in, and collect glowing debris orbs after a Shed Hit.");
+
+        _summaryPlayAgainBtn.GrabFocus();
     }
 
     public void HideAll()
@@ -195,7 +244,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         var container = new ColorRect
         {
             Name = "TitleView",
-            Color = new Color(0.02f, 0.03f, 0.06f, 0.25f),
+            Color = new Color(0.010f, 0.016f, 0.038f, 0.42f),
         };
         container.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 
@@ -203,42 +252,47 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         container.AddChild(center);
 
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(680, 520) };
-        panel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(new Color(0.28f, 0.72f, 1.0f, 0.55f)));
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(620f, 520f) };
+        panel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(new Color(0.24f, 0.84f, 0.94f, 0.72f)));
         center.AddChild(panel);
 
         var margin = new MarginContainer();
-        margin.AddThemeConstantOverride("margin_left", 48);
-        margin.AddThemeConstantOverride("margin_right", 48);
-        margin.AddThemeConstantOverride("margin_top", 40);
-        margin.AddThemeConstantOverride("margin_bottom", 40);
+        margin.AddThemeConstantOverride("margin_left", 40);
+        margin.AddThemeConstantOverride("margin_right", 40);
+        margin.AddThemeConstantOverride("margin_top", 28);
+        margin.AddThemeConstantOverride("margin_bottom", 28);
         panel.AddChild(margin);
 
         var vbox = new VBoxContainer();
-        vbox.AddThemeConstantOverride("separation", 20);
+        vbox.AddThemeConstantOverride("separation", 14);
         margin.AddChild(vbox);
 
-        var title = MakeLabel("ACCRETION", HeroFontSize);
-        title.HorizontalAlignment = HorizontalAlignment.Center;
-        title.AddThemeColorOverride("font_color", new Color(0.7f, 0.9f, 1.0f));
-        vbox.AddChild(title);
+        // Event-horizon crest + Title
+        var emblemRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        emblemRow.AddThemeConstantOverride("separation", 16);
+        vbox.AddChild(emblemRow);
 
-        var subtitle = MakeLabel("DETERMINISTIC SINGULARITY ARPG  //  TIERS 1\u20135", FontSize);
+        emblemRow.AddChild(new EventHorizonCrest { CustomMinimumSize = new Vector2(56f, 56f) });
+
+        var title = MakeLabel("ACCRETION", HeroFontSize);
+        title.AddThemeColorOverride("font_color", new Color(0.88f, 0.97f, 1.00f));
+        emblemRow.AddChild(title);
+
+        var subtitle = MakeLabel("DEVOUR FROM CELLULAR TISSUE TO THE ABYSSAL DEEP", 16);
         subtitle.HorizontalAlignment = HorizontalAlignment.Center;
-        subtitle.AddThemeColorOverride("font_color", new Color(0.75f, 0.78f, 0.88f));
+        subtitle.AddThemeColorOverride("font_color", new Color(1.00f, 0.80f, 0.36f));
         vbox.AddChild(subtitle);
 
-        var singleBtn = MakeButton("Single-Player Campaign", 520);
-        singleBtn.Modulate = new Color(0.65f, 1.0f, 0.82f);
-        singleBtn.Pressed += () =>
+        _titleCampaignBtn = MakeButton("Single-Player Campaign", 500f, primary: true);
+        _titleCampaignBtn.Pressed += () =>
         {
             IsP2PMode = false;
             SelectedRuleset = ArenaRuleset.CampaignStadium;
             OpenLobbyRequested?.Invoke(false);
         };
-        vbox.AddChild(singleBtn);
+        vbox.AddChild(_titleCampaignBtn);
 
-        var classicBtn = MakeButton("Classic 5-Tier Rival Arena", 520);
+        var classicBtn = MakeButton("Classic 5-Tier Rival Arena", 500f);
         classicBtn.Pressed += () =>
         {
             IsP2PMode = false;
@@ -247,8 +301,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         };
         vbox.AddChild(classicBtn);
 
-        var demoBtn = MakeButton("Tutorial / Demo", 520);
-        demoBtn.Modulate = new Color(0.65f, 0.95f, 1.0f);
+        var demoBtn = MakeButton("Tutorial / Demo", 500f);
         demoBtn.Pressed += () =>
         {
             IsP2PMode = false;
@@ -257,7 +310,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         };
         vbox.AddChild(demoBtn);
 
-        var mpBtn = MakeButton("Multiplayer Lobby (P2P Preview)", 520);
+        var mpBtn = MakeButton("Multiplayer Lobby (P2P Preview)", 500f);
         mpBtn.Pressed += () =>
         {
             IsP2PMode = true;
@@ -266,13 +319,22 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         };
         vbox.AddChild(mpBtn);
 
-        var codexBtn = MakeButton("Cosmic Codex", 520);
-        codexBtn.Pressed += () => OpenCodexRequested?.Invoke();
-        vbox.AddChild(codexBtn);
+        var bottomRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        bottomRow.AddThemeConstantOverride("separation", 16);
+        vbox.AddChild(bottomRow);
 
-        var quitBtn = MakeButton("Quit", 520);
+        var codexBtn = MakeButton("Cosmic Codex", 242f);
+        codexBtn.Pressed += () => OpenCodexRequested?.Invoke();
+        bottomRow.AddChild(codexBtn);
+
+        var quitBtn = MakeButton("Quit", 242f);
         quitBtn.Pressed += () => QuitRequested?.Invoke();
-        vbox.AddChild(quitBtn);
+        bottomRow.AddChild(quitBtn);
+
+        var footer = MakeLabel("Keyboard, Mouse & Gamepad Ready  \u2022  Enter / A to Select", 14);
+        footer.HorizontalAlignment = HorizontalAlignment.Center;
+        footer.AddThemeColorOverride("font_color", new Color(0.62f, 0.78f, 0.90f));
+        vbox.AddChild(footer);
 
         return container;
     }
@@ -282,48 +344,42 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         var container = new ColorRect
         {
             Name = "LobbyView",
-            Color = new Color(0.02f, 0.03f, 0.06f, 0.35f),
+            Color = new Color(0.010f, 0.016f, 0.038f, 0.56f),
             Visible = false,
         };
         container.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 
         var outerMargin = new MarginContainer();
         outerMargin.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        outerMargin.AddThemeConstantOverride("margin_left", 80);
-        outerMargin.AddThemeConstantOverride("margin_right", 80);
-        outerMargin.AddThemeConstantOverride("margin_top", 48);
-        outerMargin.AddThemeConstantOverride("margin_bottom", 48);
+        outerMargin.AddThemeConstantOverride("margin_left", 40);
+        outerMargin.AddThemeConstantOverride("margin_right", 40);
+        outerMargin.AddThemeConstantOverride("margin_top", 24);
+        outerMargin.AddThemeConstantOverride("margin_bottom", 24);
         container.AddChild(outerMargin);
 
-        var mainPanel = new PanelContainer();
-        mainPanel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(new Color(0.28f, 0.72f, 1.0f, 0.45f)));
+        var mainPanel = new PanelContainer { SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        mainPanel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(new Color(0.24f, 0.84f, 0.94f, 0.65f)));
         outerMargin.AddChild(mainPanel);
 
         var innerMargin = new MarginContainer();
-        innerMargin.AddThemeConstantOverride("margin_left", 32);
-        innerMargin.AddThemeConstantOverride("margin_right", 32);
-        innerMargin.AddThemeConstantOverride("margin_top", 28);
-        innerMargin.AddThemeConstantOverride("margin_bottom", 28);
+        innerMargin.AddThemeConstantOverride("margin_left", 28);
+        innerMargin.AddThemeConstantOverride("margin_right", 28);
+        innerMargin.AddThemeConstantOverride("margin_top", 20);
+        innerMargin.AddThemeConstantOverride("margin_bottom", 20);
         mainPanel.AddChild(innerMargin);
 
         var vbox = new VBoxContainer();
-        vbox.AddThemeConstantOverride("separation", 20);
+        vbox.AddThemeConstantOverride("separation", 14);
         innerMargin.AddChild(vbox);
 
         // Header
-        var headerRow = new HBoxContainer();
-        vbox.AddChild(headerRow);
+        var headerTitle = MakeLabel("SINGULARITY SEEDING  \u2022  CHOOSE YOUR CORE", TitleFontSize);
+        headerTitle.AddThemeColorOverride("font_color", new Color(0.45f, 0.96f, 0.98f));
+        vbox.AddChild(headerTitle);
 
-        var headerTitle = MakeLabel("SINGULARITY SEEDING LOBBY  //  SELECT ARCHETYPE & WORLD PARAMETERS", TitleFontSize);
-        headerTitle.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
-        headerRow.AddChild(headerTitle);
-
-        // Archetype cards row (3 columns)
-        var cardsRow = new HBoxContainer
-        {
-            SizeFlagsVertical = Control.SizeFlags.ExpandFill,
-        };
-        cardsRow.AddThemeConstantOverride("separation", 20);
+        // Archetype cards row (3 responsive columns — fits 1280x720 and 1920x1080)
+        var cardsRow = new HBoxContainer { CustomMinimumSize = new Vector2(0f, 250f) };
+        cardsRow.AddThemeConstantOverride("separation", 16);
         vbox.AddChild(cardsRow);
 
         for (int i = 0; i < Defs.Archetypes.Length; i++)
@@ -336,36 +392,42 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
                 SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
                 SizeFlagsVertical = Control.SizeFlags.ExpandFill,
             };
+            cardPanel.AddThemeStyleboxOverride("panel", BuildArchetypeCardStyle(selected: false));
             _archetypePanels[i] = cardPanel;
             cardsRow.AddChild(cardPanel);
 
             var cardMargin = new MarginContainer();
-            cardMargin.AddThemeConstantOverride("margin_left", 20);
-            cardMargin.AddThemeConstantOverride("margin_right", 20);
-            cardMargin.AddThemeConstantOverride("margin_top", 18);
-            cardMargin.AddThemeConstantOverride("margin_bottom", 18);
+            cardMargin.AddThemeConstantOverride("margin_left", 16);
+            cardMargin.AddThemeConstantOverride("margin_right", 16);
+            cardMargin.AddThemeConstantOverride("margin_top", 14);
+            cardMargin.AddThemeConstantOverride("margin_bottom", 14);
             cardPanel.AddChild(cardMargin);
 
             var cardVBox = new VBoxContainer();
-            cardVBox.AddThemeConstantOverride("separation", 12);
+            cardVBox.AddThemeConstantOverride("separation", 8);
             cardMargin.AddChild(cardVBox);
 
-            var archTitle = MakeLabel(arch.Name, TitleFontSize);
-            archTitle.AddThemeColorOverride("font_color", new Color(0.7f, 0.9f, 1.0f));
+            var archTitle = MakeLabel(arch.Name, 22);
+            archTitle.AddThemeColorOverride("font_color", new Color(0.82f, 0.96f, 1.00f));
             cardVBox.AddChild(archTitle);
 
-            var attrsText = FormatStartAttrs(arch.StartAttrs);
-            var attrsLabel = MakeLabel($"Starting Attributes:\n{attrsText}", FontSize);
+            var blurb = MakeLabel(ArchBlurbs[i], 15);
+            blurb.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+            blurb.AddThemeColorOverride("font_color", new Color(0.76f, 0.85f, 0.94f));
+            cardVBox.AddChild(blurb);
+
+            var attrsLabel = MakeLabel($"Stats: {FormatStartAttrs(arch.StartAttrs)}", 16);
             attrsLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
             cardVBox.AddChild(attrsLabel);
 
-            var modsLabel = MakeLabel($"Innate Modifiers:\n{HudOverlay.Describe(arch.Mods)}", FontSize);
+            var modsLabel = MakeLabel($"Innate: {HudOverlay.Describe(arch.Mods)}", 16);
             modsLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-            modsLabel.AddThemeColorOverride("font_color", new Color(0.95f, 0.85f, 0.45f));
+            modsLabel.AddThemeColorOverride("font_color", new Color(1.00f, 0.82f, 0.36f));
             modsLabel.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
             cardVBox.AddChild(modsLabel);
 
-            var selectBtn = MakeButton($"Select {arch.Name}", 260);
+            var selectBtn = MakeButton($"Select {arch.Name}", 200f);
+            selectBtn.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
             selectBtn.Pressed += () =>
             {
                 SelectedArchetype = arch.Id;
@@ -375,77 +437,39 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
             cardVBox.AddChild(selectBtn);
         }
 
-        // Match configuration row (Rival count, Seed, Mode toggle)
-        var configRow = new HBoxContainer();
-        configRow.AddThemeConstantOverride("separation", 24);
-        vbox.AddChild(configRow);
+        // Row 1: Seed + Mode + Ruleset (always fits cleanly within 1200px at 1280x720)
+        var configRow1 = new HBoxContainer();
+        configRow1.AddThemeConstantOverride("separation", 14);
+        vbox.AddChild(configRow1);
 
-        // AI Rival Count (1-3)
-        var rivalBox = new HBoxContainer();
-        rivalBox.AddThemeConstantOverride("separation", 10);
-        rivalBox.AddChild(MakeLabel("AI Rivals:", FontSize));
-        for (int r = 1; r <= 3; r++)
-        {
-            int count = r;
-            var rBtn = MakeButton(count.ToString(), 72);
-            rBtn.Pressed += () =>
-            {
-                SelectedRivalCount = count;
-                RefreshLobbySelectionVisuals();
-            };
-            _rivalButtons[r - 1] = rBtn;
-            rivalBox.AddChild(rBtn);
-        }
-        configRow.AddChild(rivalBox);
-
-        // AI Rival Movement Toggle (Enabled / Restricted)
-        _rivalMoveToggleBtn = MakeButton("Rivals Move: ON", 260);
-        _rivalMoveToggleBtn.Pressed += () =>
-        {
-            SelectedRivalMovement = !SelectedRivalMovement;
-            RefreshLobbySelectionVisuals();
-        };
-        configRow.AddChild(_rivalMoveToggleBtn);
-
-        // World Seed input + Randomize
-        var seedBox = new HBoxContainer();
-        seedBox.AddThemeConstantOverride("separation", 10);
-        seedBox.AddChild(MakeLabel("World Seed:", FontSize));
+        configRow1.AddChild(MakeLabel("Seed:", 18));
 
         _seedInput = new LineEdit
         {
             Text = SelectedSeed.ToString(),
-            CustomMinimumSize = new Vector2(220, 52),
+            CustomMinimumSize = new Vector2(180f, 44f),
+            FocusMode = Control.FocusModeEnum.All,
         };
-        _seedInput.AddThemeFontSizeOverride("font_size", FontSize);
+        _seedInput.AddThemeFontSizeOverride("font_size", 18);
         _seedInput.TextChanged += text =>
         {
             if (ulong.TryParse(text, out ulong parsed))
                 SelectedSeed = parsed;
         };
-        seedBox.AddChild(_seedInput);
+        configRow1.AddChild(_seedInput);
 
-        var randBtn = MakeButton("Random", 140);
+        var randBtn = MakeButton("Random", 110f);
+        randBtn.CustomMinimumSize = new Vector2(110f, 44f);
         randBtn.Pressed += () =>
         {
             SelectedSeed = (ulong)GD.Randi() | ((ulong)GD.Randi() << 32);
             if (SelectedSeed == 0) SelectedSeed = 1UL;
             _seedInput.Text = SelectedSeed.ToString();
         };
-        seedBox.AddChild(randBtn);
-        configRow.AddChild(seedBox);
+        configRow1.AddChild(randBtn);
 
-        // Mode toggle (Single-Player Local Host vs Host/Join P2P Lobby)
-        _modeToggleBtn = MakeButton("Mode: Single-Player Local Host", 360);
-        _modeToggleBtn.Pressed += () =>
-        {
-            IsP2PMode = !IsP2PMode;
-            if (IsP2PMode) SelectedRuleset = ArenaRuleset.ClassicArena;
-            RefreshLobbySelectionVisuals();
-        };
-        configRow.AddChild(_modeToggleBtn);
-
-        _rulesetToggleBtn = MakeButton("Campaign", 260);
+        _rulesetToggleBtn = MakeButton("Ruleset: Campaign", 230f);
+        _rulesetToggleBtn.CustomMinimumSize = new Vector2(230f, 44f);
         _rulesetToggleBtn.Pressed += () =>
         {
             SelectedRuleset = SelectedRuleset == ArenaRuleset.CampaignStadium
@@ -453,31 +477,77 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
                 : ArenaRuleset.CampaignStadium;
             RefreshLobbySelectionVisuals();
         };
-        configRow.AddChild(_rulesetToggleBtn);
+        configRow1.AddChild(_rulesetToggleBtn);
 
-        _modeStatusLabel = MakeLabel("", FontSize);
-        _modeStatusLabel.AddThemeColorOverride("font_color", new Color(0.75f, 0.85f, 1.0f));
+        _modeToggleBtn = MakeButton("Mode: Single-Player", 250f);
+        _modeToggleBtn.CustomMinimumSize = new Vector2(250f, 44f);
+        _modeToggleBtn.Pressed += () =>
+        {
+            IsP2PMode = !IsP2PMode;
+            if (IsP2PMode) SelectedRuleset = ArenaRuleset.ClassicArena;
+            RefreshLobbySelectionVisuals();
+        };
+        configRow1.AddChild(_modeToggleBtn);
+
+        // Row 2: Classic-only AI Rival config (hidden in Single-Player Campaign!)
+        var classicRow = new HBoxContainer();
+        classicRow.AddThemeConstantOverride("separation", 14);
+        _classicConfigRow = classicRow;
+        vbox.AddChild(classicRow);
+
+        classicRow.AddChild(MakeLabel("AI Rivals:", 18));
+        for (int r = 1; r <= 3; r++)
+        {
+            int count = r;
+            var rBtn = MakeButton(count.ToString(), 56f);
+            rBtn.CustomMinimumSize = new Vector2(56f, 42f);
+            rBtn.Pressed += () =>
+            {
+                SelectedRivalCount = count;
+                RefreshLobbySelectionVisuals();
+            };
+            _rivalButtons[r - 1] = rBtn;
+            classicRow.AddChild(rBtn);
+        }
+
+        _rivalMoveToggleBtn = MakeButton("Rivals Move: ON", 240f);
+        _rivalMoveToggleBtn.CustomMinimumSize = new Vector2(240f, 42f);
+        _rivalMoveToggleBtn.Pressed += () =>
+        {
+            SelectedRivalMovement = !SelectedRivalMovement;
+            RefreshLobbySelectionVisuals();
+        };
+        classicRow.AddChild(_rivalMoveToggleBtn);
+
+        // Mission & quick controls strip
+        _modeStatusLabel = MakeLabel("", 16);
+        _modeStatusLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _modeStatusLabel.AddThemeColorOverride("font_color", new Color(0.76f, 0.90f, 1.00f));
         vbox.AddChild(_modeStatusLabel);
 
-        // Bottom action bar: Back & Launch Singularity
+        _lobbyControlsStrip = MakeLabel("", 14);
+        _lobbyControlsStrip.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _lobbyControlsStrip.AddThemeColorOverride("font_color", new Color(0.62f, 0.78f, 0.88f));
+        vbox.AddChild(_lobbyControlsStrip);
+
+        // Bottom action bar: Back, Codex & Launch Singularity
         var actionRow = new HBoxContainer();
-        actionRow.AddThemeConstantOverride("separation", 24);
+        actionRow.AddThemeConstantOverride("separation", 16);
         vbox.AddChild(actionRow);
 
-        var backBtn = MakeButton("Back", 240);
+        var backBtn = MakeButton("Back", 170f);
         backBtn.Pressed += () => BackToTitleRequested?.Invoke();
         actionRow.AddChild(backBtn);
+
+        var codexLobbyBtn = MakeButton("Cosmic Codex", 210f);
+        codexLobbyBtn.Pressed += () => OpenCodexRequested?.Invoke();
+        actionRow.AddChild(codexLobbyBtn);
 
         var spacer = new Control { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         actionRow.AddChild(spacer);
 
-        var codexLobbyBtn = MakeButton("Cosmic Codex", 260);
-        codexLobbyBtn.Pressed += () => OpenCodexRequested?.Invoke();
-        actionRow.AddChild(codexLobbyBtn);
-
-        var launchBtn = MakeButton("Launch Singularity", 360);
-        launchBtn.Modulate = new Color(0.6f, 1.0f, 0.75f);
-        launchBtn.Pressed += () =>
+        _lobbyLaunchBtn = MakeButton("Launch Singularity", 300f, primary: true);
+        _lobbyLaunchBtn.Pressed += () =>
         {
             if (ulong.TryParse(_seedInput.Text, out ulong parsed))
                 SelectedSeed = parsed;
@@ -485,7 +555,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
             int rivals = ruleset == ArenaRuleset.CampaignStadium ? 0 : SelectedRivalCount;
             LaunchRunRequested?.Invoke(SelectedArchetype, rivals, SelectedSeed, SelectedRivalMovement, ruleset);
         };
-        actionRow.AddChild(launchBtn);
+        actionRow.AddChild(_lobbyLaunchBtn);
 
         return container;
     }
@@ -495,7 +565,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         var container = new ColorRect
         {
             Name = "MatchSummaryView",
-            Color = new Color(0.02f, 0.03f, 0.06f, 0.86f),
+            Color = new Color(0.012f, 0.018f, 0.044f, 0.86f),
             Visible = false,
         };
         container.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -504,39 +574,63 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         container.AddChild(center);
 
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(880, 460) };
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(780f, 460f) };
+        panel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(new Color(0.92f, 0.36f, 0.44f, 0.80f)));
         center.AddChild(panel);
 
         var margin = new MarginContainer();
-        margin.AddThemeConstantOverride("margin_left", 40);
-        margin.AddThemeConstantOverride("margin_right", 40);
-        margin.AddThemeConstantOverride("margin_top", 36);
-        margin.AddThemeConstantOverride("margin_bottom", 36);
+        margin.AddThemeConstantOverride("margin_left", 36);
+        margin.AddThemeConstantOverride("margin_right", 36);
+        margin.AddThemeConstantOverride("margin_top", 28);
+        margin.AddThemeConstantOverride("margin_bottom", 28);
         panel.AddChild(margin);
 
         var vbox = new VBoxContainer();
-        vbox.AddThemeConstantOverride("separation", 24);
+        vbox.AddThemeConstantOverride("separation", 18);
         margin.AddChild(vbox);
 
-        _summaryOutcomeLabel = MakeLabel("MATCH COMPLETE", TitleFontSize);
+        _summaryOutcomeLabel = MakeLabel("RUN COMPLETE", 30);
         _summaryOutcomeLabel.HorizontalAlignment = HorizontalAlignment.Center;
         vbox.AddChild(_summaryOutcomeLabel);
 
-        _summaryStatsLabel = MakeLabel("", FontSize);
+        _summarySubtitleLabel = MakeLabel("", 18);
+        _summarySubtitleLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        _summarySubtitleLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _summarySubtitleLabel.AddThemeColorOverride("font_color", new Color(1.00f, 0.80f, 0.36f));
+        vbox.AddChild(_summarySubtitleLabel);
+
+        var statsCard = new PanelContainer();
+        statsCard.AddThemeStyleboxOverride("panel", BuildArchetypeCardStyle(selected: false));
+        vbox.AddChild(statsCard);
+
+        var statsPad = new MarginContainer();
+        statsPad.AddThemeConstantOverride("margin_left", 20);
+        statsPad.AddThemeConstantOverride("margin_right", 20);
+        statsPad.AddThemeConstantOverride("margin_top", 16);
+        statsPad.AddThemeConstantOverride("margin_bottom", 16);
+        statsCard.AddChild(statsPad);
+
+        _summaryStatsLabel = MakeLabel("", 19);
         _summaryStatsLabel.HorizontalAlignment = HorizontalAlignment.Center;
-        _summaryStatsLabel.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
-        vbox.AddChild(_summaryStatsLabel);
+        _summaryStatsLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        statsPad.AddChild(_summaryStatsLabel);
+
+        _summaryNextStepLabel = MakeLabel("", 16);
+        _summaryNextStepLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        _summaryNextStepLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _summaryNextStepLabel.AddThemeColorOverride("font_color", new Color(0.76f, 0.88f, 0.96f));
+        _summaryNextStepLabel.SizeFlagsVertical = Control.SizeFlags.ExpandFill;
+        vbox.AddChild(_summaryNextStepLabel);
 
         var btnRow = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
-        btnRow.AddThemeConstantOverride("separation", 28);
+        btnRow.AddThemeConstantOverride("separation", 24);
         vbox.AddChild(btnRow);
 
-        var playAgainBtn = MakeButton("Play Again (Lobby)", 340);
-        playAgainBtn.Modulate = new Color(0.6f, 1.0f, 0.75f);
-        playAgainBtn.Pressed += () => PlayAgainLobbyRequested?.Invoke();
-        btnRow.AddChild(playAgainBtn);
+        _summaryPlayAgainBtn = MakeButton("Play Again (Lobby)", 300f, primary: true);
+        _summaryPlayAgainBtn.Pressed += () => PlayAgainLobbyRequested?.Invoke();
+        btnRow.AddChild(_summaryPlayAgainBtn);
 
-        var returnTitleBtn = MakeButton("Return to Title", 340);
+        var returnTitleBtn = MakeButton("Return to Title", 260f);
         returnTitleBtn.Pressed += () => ReturnToTitleRequested?.Invoke();
         btnRow.AddChild(returnTitleBtn);
 
@@ -553,52 +647,51 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
             _archetypeButtons[i].Text = selected
                 ? $"\u25CF Selected: {Defs.Archetypes[i].Name}"
                 : $"Select {Defs.Archetypes[i].Name}";
-            _archetypeButtons[i].Modulate = selected ? new Color(0.55f, 0.95f, 1.0f) : Colors.White;
-            _archetypePanels[i].Modulate = selected ? new Color(1.0f, 1.0f, 1.0f) : new Color(0.82f, 0.82f, 0.88f);
+            _archetypePanels[i].AddThemeStyleboxOverride("panel", BuildArchetypeCardStyle(selected));
         }
 
         for (int i = 0; i < _rivalButtons.Length; i++)
         {
             bool selected = SelectedRivalCount == (i + 1);
-            _rivalButtons[i].Modulate = selected ? new Color(0.55f, 0.95f, 1.0f) : Colors.White;
+            _rivalButtons[i].Modulate = selected ? new Color(0.55f, 0.96f, 1.0f) : Colors.White;
         }
 
         if (_rivalMoveToggleBtn != null)
         {
-            _rivalMoveToggleBtn.Text = SelectedRivalMovement
-                ? "Rivals Move: ON"
-                : "Rivals Move: OFF (Stationary)";
-            _rivalMoveToggleBtn.Modulate = SelectedRivalMovement
-                ? new Color(0.6f, 1.0f, 0.75f)
-                : new Color(1.0f, 0.65f, 0.35f);
+            _rivalMoveToggleBtn.Text = SelectedRivalMovement ? "Rivals Move: ON" : "Rivals Move: OFF";
+            _rivalMoveToggleBtn.Modulate = SelectedRivalMovement ? new Color(0.6f, 1.0f, 0.75f) : new Color(1.0f, 0.65f, 0.35f);
         }
 
-        _modeToggleBtn.Text = IsP2PMode
-            ? "Mode: Host/Join P2P Lobby"
-            : "Mode: Single-Player Local Host";
+        bool campaign = !IsP2PMode && SelectedRuleset == ArenaRuleset.CampaignStadium;
+        _classicConfigRow.Visible = !campaign;
+        _modeToggleBtn.Text = IsP2PMode ? "Mode: P2P Preview" : "Mode: Single-Player";
+
         if (_rulesetToggleBtn != null)
         {
-            bool campaign = !IsP2PMode && SelectedRuleset == ArenaRuleset.CampaignStadium;
             _rulesetToggleBtn.Visible = !IsP2PMode;
             _rulesetToggleBtn.Text = campaign ? "Ruleset: Campaign" : "Ruleset: Classic Arena";
-            _rulesetToggleBtn.Modulate = campaign ? new Color(0.55f, 0.95f, 1.0f) : Colors.White;
         }
+
         _modeStatusLabel.Text = IsP2PMode
             ? (ActiveLobbyId > 0
                 ? $"P2P Lobby ID: {ActiveLobbyId} | SDR Relay: {RelayStatus} (Authoritative Host Active)"
                 : "P2P Lockstep Preview: Local authoritative host active (UDP lockstep transport ready for peer binding).")
-            : (SelectedRuleset == ArenaRuleset.CampaignStadium
-                ? "Campaign: breach the Bio-Anchors, devour the Mitotic Guardian, fall through the rift and destroy what waits in the Abyssal Biosphere."
-                : "Classic 5-Tier Rival Arena: Deterministic 60 Hz simulation with AI singularity rivals.");
+            : (campaign
+                ? "Campaign: Breach 3 Bio-Anchors, devour the Mitotic Guardian, fall through the rift, and destroy what waits in the Abyssal Biosphere."
+                : "Classic 5-Tier Rival Arena: Outgrow AI singularities from Cellular scale to The Great Attractor.");
+
+        _lobbyControlsStrip.Text = campaign
+            ? "Controls: WASD / Left Stick Move  \u2022  LMB / RT Lash  \u2022  RMB / LT Rail Hurl  \u2022  Space / RB Blink  \u2022  Q / LB Implosion  \u2022  R / Y Quasar  \u2022  ESC / Start Pause"
+            : "Controls: Click LMB Move  \u2022  Q Blink  \u2022  W Implosion  \u2022  E Rail Hurl  \u2022  R Quasar  \u2022  1/2/3 Draft  \u2022  ESC / Start Pause";
     }
 
     private static string FormatStartAttrs(int[] attrs)
     {
-        var sb = new System.Text.StringBuilder(64);
+        var sb = new StringBuilder(64);
         for (int i = 0; i < attrs.Length && i < AttrNames.Length; i++)
         {
             if (attrs[i] == 0) continue;
-            if (sb.Length > 0) sb.Append("  \u00B7  ");
+            if (sb.Length > 0) sb.Append(" \u00B7 ");
             sb.Append(AttrNames[i]).Append(" +").Append(attrs[i]);
         }
         return sb.Length > 0 ? sb.ToString() : "Balanced Baseline";
@@ -613,17 +706,26 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         return l;
     }
 
-    private static Button MakeButton(string text, float minWidth = 240f)
+    private static Button MakeButton(string text, float minWidth = 220f, bool primary = false)
     {
         var b = new Button
         {
             Text = text,
-            CustomMinimumSize = new Vector2(minWidth, 54),
+            CustomMinimumSize = new Vector2(minWidth, 48f),
+            FocusMode = Control.FocusModeEnum.All,
         };
         b.AddThemeFontSizeOverride("font_size", FontSize);
-        b.AddThemeStyleboxOverride("normal", BuildGlassButtonStyle(new Color(0.06f, 0.10f, 0.19f, 0.78f), new Color(0.28f, 0.62f, 0.95f, 0.55f)));
-        b.AddThemeStyleboxOverride("hover", BuildGlassButtonStyle(new Color(0.11f, 0.19f, 0.34f, 0.90f), new Color(0.45f, 0.88f, 1.0f, 0.90f)));
-        b.AddThemeStyleboxOverride("pressed", BuildGlassButtonStyle(new Color(0.15f, 0.28f, 0.48f, 0.95f), new Color(0.65f, 0.95f, 1.0f, 1.0f)));
+
+        Color bgNorm = primary ? new Color(0.08f, 0.24f, 0.28f, 0.94f) : new Color(0.05f, 0.08f, 0.16f, 0.86f);
+        Color brdNorm = primary ? new Color(0.32f, 0.94f, 0.78f, 0.92f) : new Color(0.28f, 0.62f, 0.92f, 0.58f);
+        Color bgHov = primary ? new Color(0.12f, 0.34f, 0.38f, 0.98f) : new Color(0.10f, 0.17f, 0.30f, 0.96f);
+        Color brdFocus = new Color(1.00f, 0.80f, 0.32f, 1.00f);
+
+        b.AddThemeStyleboxOverride("normal", BuildGlassButtonStyle(bgNorm, brdNorm));
+        b.AddThemeStyleboxOverride("hover", BuildGlassButtonStyle(bgHov, new Color(0.45f, 0.94f, 1.00f, 0.94f)));
+        b.AddThemeStyleboxOverride("pressed", BuildGlassButtonStyle(new Color(0.16f, 0.42f, 0.48f, 1.0f), brdFocus));
+        b.AddThemeStyleboxOverride("focus", BuildGlassButtonStyle(bgHov, brdFocus));
+        b.AddThemeColorOverride("font_color", new Color(0.95f, 0.98f, 1.00f));
         return b;
     }
 
@@ -631,14 +733,31 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     {
         var sb = new StyleBoxFlat
         {
-            BgColor = new Color(0.03f, 0.05f, 0.10f, 0.64f),
+            BgColor = new Color(0.022f, 0.034f, 0.072f, 0.90f),
             BorderColor = borderColor,
             CornerRadiusTopLeft = 14,
             CornerRadiusTopRight = 14,
             CornerRadiusBottomLeft = 14,
             CornerRadiusBottomRight = 14,
+            ShadowColor = new Color(0f, 0f, 0f, 0.62f),
+            ShadowSize = 16,
         };
         sb.SetBorderWidthAll(2);
+        return sb;
+    }
+
+    private static StyleBoxFlat BuildArchetypeCardStyle(bool selected)
+    {
+        var sb = new StyleBoxFlat
+        {
+            BgColor = selected ? new Color(0.036f, 0.068f, 0.120f, 0.92f) : new Color(0.016f, 0.026f, 0.056f, 0.84f),
+            BorderColor = selected ? new Color(1.00f, 0.80f, 0.34f, 0.95f) : new Color(0.50f, 0.28f, 0.84f, 0.50f),
+            CornerRadiusTopLeft = 10,
+            CornerRadiusTopRight = 10,
+            CornerRadiusBottomLeft = 10,
+            CornerRadiusBottomRight = 10,
+        };
+        sb.SetBorderWidthAll(selected ? 2 : 1);
         return sb;
     }
 
@@ -657,5 +776,20 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         };
         sb.SetBorderWidthAll(2);
         return sb;
+    }
+
+    /// <summary>Zero-allocation vector event-horizon crest for the opening screen.</summary>
+    private sealed partial class EventHorizonCrest : Control
+    {
+        public override void _Draw()
+        {
+            Vector2 c = Size * 0.5f;
+            float r = MathF.Min(Size.X, Size.Y) * 0.46f;
+            DrawCircle(c, r, new Color(0.08f, 0.28f, 0.42f, 0.28f));
+            DrawArc(c, r, 0.15f, Mathf.Pi * 1.40f, 28, new Color(0.24f, 0.88f, 0.96f, 0.92f), 2.8f, true);
+            DrawArc(c, r * 0.84f, Mathf.Pi * 0.75f, Mathf.Pi * 2.15f, 28, new Color(0.68f, 0.34f, 0.98f, 0.86f), 2.2f, true);
+            DrawCircle(c, r * 0.50f, Colors.Black);
+            DrawArc(c, r * 0.54f, 0f, Mathf.Tau, 28, new Color(1.00f, 0.84f, 0.40f, 0.98f), 2.0f, true);
+        }
     }
 }

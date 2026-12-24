@@ -361,6 +361,15 @@ public sealed class SimHost
         }
     }
 
+    /// <summary>
+    /// True when the match ended in a win for this player. A rival can win while the player is still alive,
+    /// so neither the outcome nor being alive is enough.
+    /// </summary>
+    public bool HasWon(int playerId) =>
+        Outcome is MatchOutcome.VictoryByConsumption or MatchOutcome.VictoryGreatAttractor or MatchOutcome.VictoryAreaCleared
+        && WinnerId == playerId
+        && (uint)playerId < (uint)Singularities.Count && Singularities[playerId].Alive;
+
     /// <summary>The final campaign area when its last goal is done, otherwise 0.</summary>
     private int CampaignAreaJustCleared()
     {
