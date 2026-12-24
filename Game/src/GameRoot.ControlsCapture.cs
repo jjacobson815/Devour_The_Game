@@ -1,5 +1,6 @@
 using System.IO;
 using System.Threading.Tasks;
+using Accretion.Core.Physics;
 using Accretion.Core.Rpg;
 using Accretion.Core.Sim;
 using Accretion.Game.States;
@@ -118,6 +119,36 @@ public partial class GameRoot
         await WaitFramesAsync(20);
         Check(_host.Tick > before, "the game goes on");
 
+        // A skill key held through the rift must not cast on arrival. Letting go and pressing again casts once.
+        BreakAllBioAnchorsAndOpenSanctum(PlayerArena);
+        for (int i = 0; i < world.BodyCount; i++)
+            if (world.Bodies[i].Class == BodyClass.Apex) world.Bodies[i].Alive = 0;
+        _host.Place(PlayerId, 1, new NumVec2(415f, 24f));
+        await WaitFramesAsync(20);
+        PressKey(Key.Q, true);
+        await WaitFramesAsync(3);
+        Check(s.Cooldowns[1] > 0, "a held key casts its skill");
+        _host.Place(PlayerId, 1, new NumVec2(446f, 18f));
+        for (int i = 0; i < 60 && !IsCrossing; i++) await WaitFramesAsync(1);
+        Check(IsCrossing, "the fall into Area 2 starts");
+        while (IsCrossing) await WaitFramesAsync(1);
+        s.Cooldowns[1] = 0;
+        await WaitFramesAsync(30);
+        Check(s.TierIndex == 2 && s.Cooldowns[1] == 0, "a key held through the fall does not cast on arrival");
+        PressKey(Key.Q, false);
+        await WaitFramesAsync(5);
+        Check(s.Cooldowns[1] == 0, "letting go does not cast either");
+        PressKey(Key.Q, true);
+        int casts = 0, last = 0;
+        for (int i = 0; i < 30; i++)
+        {
+            await WaitFramesAsync(1);
+            if (s.Cooldowns[1] > last) casts++;
+            last = s.Cooldowns[1];
+        }
+        PressKey(Key.Q, false);
+        Check(casts == 1, $"a new press casts once ({casts})");
+
         const string file = "user://settings_check.cfg";
         var saved = new PlayerSettings(file);
         saved.SetSound(0.35f, true);
@@ -152,11 +183,13 @@ public partial class GameRoot
         await MouseAsync(at, button, false);
     }
 
+    private static void PressKey(Key key, bool down) => Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = down });
+
     private async Task KeyAsync(Key key)
     {
-        Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = true });
+        PressKey(key, true);
         await WaitFramesAsync(2);
-        Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false });
+        PressKey(key, false);
         await WaitFramesAsync(2);
     }
 

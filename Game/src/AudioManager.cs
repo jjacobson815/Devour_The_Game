@@ -59,6 +59,7 @@ public partial class AudioManager : Node
         public VoiceKind Kind;
         public AudioPriority Priority;
         public float Phase;
+        public float OvertonePhase;
         public float Freq;
         public float TargetFreq;
         public float Amp;
@@ -486,6 +487,7 @@ public partial class AudioManager : Node
             Kind = kind,
             Priority = priority,
             Phase = 0f,
+            OvertonePhase = 0f,
             Freq = freq,
             TargetFreq = targetFreq,
             Amp = amp,
@@ -585,13 +587,17 @@ public partial class AudioManager : Node
                 }
 
                 float t = vc.Elapsed / vc.Duration;
+                // A few milliseconds of fade-in: starting at full strength would click.
                 float env = vc.Kind == VoiceKind.Shepard
                     ? MathF.Sin(t * MathF.PI)
-                    : (1f - t) * (1f - t);
+                    : (1f - t) * (1f - t) * MathF.Min(1f, vc.Elapsed * (1f / 0.003f));
 
                 float f = vc.Freq + (vc.TargetFreq - vc.Freq) * t;
                 vc.Phase += f * InvSampleRate;
                 if (vc.Phase >= 1f) vc.Phase -= 1f;
+                // The bell's overtone is no whole multiple, so it needs its own phase or it jumps at every wrap.
+                vc.OvertonePhase += f * 2.756f * InvSampleRate;
+                if (vc.OvertonePhase >= 1f) vc.OvertonePhase -= 1f;
 
                 float sample;
                 switch (vc.Kind)
@@ -608,7 +614,7 @@ public partial class AudioManager : Node
                         break;
                     case VoiceKind.Bell:
                         sample = MathF.Sin(vc.Phase * MathF.Tau) * 0.70f
-                            + MathF.Sin(vc.Phase * MathF.Tau * 2.756f) * 0.30f * (1f - t);
+                            + MathF.Sin(vc.OvertonePhase * MathF.Tau) * 0.30f * (1f - t);
                         break;
                     default:
                         sample = MathF.Sin(vc.Phase * MathF.Tau);

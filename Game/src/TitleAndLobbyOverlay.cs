@@ -149,8 +149,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         _summaryView.Visible = true;
 
         var s = host.Singularities[playerId];
-        bool playerWon = (host.Outcome == MatchOutcome.VictoryByConsumption || host.Outcome == MatchOutcome.VictoryGreatAttractor || host.Outcome == MatchOutcome.VictoryAreaCleared)
-                         && host.WinnerId == playerId;
+        bool playerWon = host.HasWon(playerId);
 
         string outcomeHeader = host.Outcome switch
         {
@@ -170,7 +169,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         };
 
         _summaryOutcomeLabel.Text = outcomeHeader;
-        _summaryOutcomeLabel.AddThemeColorOverride("font_color", (playerWon && s.Alive)
+        _summaryOutcomeLabel.AddThemeColorOverride("font_color", playerWon
             ? new Color(0.36f, 0.96f, 0.72f)
             : new Color(1.00f, 0.42f, 0.38f));
 
@@ -188,7 +187,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         for (int i = 0; i < 5; i++)
             if ((s.SynergyFlags & (1 << i)) != 0) synergies++;
 
-        _summarySubtitleLabel.Text = (playerWon && s.Alive)
+        _summarySubtitleLabel.Text = playerWon
             ? "Your event horizon endured and dominated the biosphere."
             : (host.IsCampaign
                 ? (s.TierIndex <= 1
@@ -207,9 +206,11 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         sb.Append($"Matter Devoured: {s.ConsumedCount}   |   Mutations: {s.MutationCount} (Synergies: {synergies})   |   Exotic Cores: {coreCount}/3");
         _summaryStatsLabel.Text = sb.ToString();
 
-        _summaryNextStepLabel.Text = (playerWon && s.Alive)
+        _summaryNextStepLabel.Text = playerWon
             ? "Next Step: Select Play Again (Lobby) to try another Archetype or World Seed."
-            : (host.IsCampaign && s.TierIndex >= 2
+            : !host.IsCampaign
+                ? "Tip: Rail Hurl knocks gold armor off before you close in. After a Shed Hit, collect the glowing debris to win mass back."
+            : (s.TierIndex >= 2
                 ? "Tip: Feed on Krill & Vent Pyrite until 45% mass, use Rail Hurl & Quasar Lance on the boss, and Blink out of pulls."
                 : "Tip: Strip gold armor with Lash or Rail Hurl before closing in, and collect glowing debris orbs after a Shed Hit.");
 
