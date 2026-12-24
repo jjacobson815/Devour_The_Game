@@ -70,6 +70,9 @@ public partial class FirstMinuteGuideOverlay : CanvasLayer
     private Button _skipBtn = null!;
     private StyleBoxFlat _cardStyle = null!;
 
+    public event Action? StepCompleted;
+    public event Action? GuideSkipped;
+
     public bool IsGuideActive => _active && Visible;
     public static bool SkippedThisSession => _skippedThisSession;
 
@@ -118,8 +121,10 @@ public partial class FirstMinuteGuideOverlay : CanvasLayer
 
     public void SkipGuide()
     {
+        bool wasActive = _active;
         _skippedThisSession = true;
         StopGuide();
+        if (wasActive) GuideSkipped?.Invoke();
     }
 
     public void SetControllerMode(bool controller)
@@ -185,6 +190,7 @@ public partial class FirstMinuteGuideOverlay : CanvasLayer
         _step++;
         _stepElapsed = 0f;
         _stepDone = false;
+        StepCompleted?.Invoke();
         if (_step >= TotalSteps)
         {
             StopGuide();

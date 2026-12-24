@@ -20,6 +20,7 @@ public partial class PauseOverlay : CanvasLayer
     public event Action? ReturnToTitleRequested;
     public event Action<float>? MasterVolumeChanged;
     public event Action<bool>? MasterMuteChanged;
+    public event Action? ButtonHovered;
 
     private bool _built;
     private bool _usingController;
@@ -302,7 +303,7 @@ public partial class PauseOverlay : CanvasLayer
         return l;
     }
 
-    private static Button MakeButton(string text, float minWidth, bool primary)
+    private Button MakeButton(string text, float minWidth, bool primary)
     {
         var b = new Button
         {
@@ -322,6 +323,8 @@ public partial class PauseOverlay : CanvasLayer
         b.AddThemeStyleboxOverride("pressed", BuildBtnStyle(new Color(0.16f, 0.42f, 0.48f, 1.0f), brdFocus));
         b.AddThemeStyleboxOverride("focus", BuildBtnStyle(bgHov, brdFocus));
         b.AddThemeColorOverride("font_color", new Color(0.95f, 0.98f, 1.00f));
+        b.MouseEntered += () => { if (Visible) ButtonHovered?.Invoke(); };
+        b.FocusEntered += () => { if (Visible) ButtonHovered?.Invoke(); };
         return b;
     }
 

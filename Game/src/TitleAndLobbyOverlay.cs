@@ -39,6 +39,9 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     public event Action? PlayAgainLobbyRequested;
     public event Action? ReturnToTitleRequested;
 
+    private AudioManager? _audio;
+    private AudioManager? ResolveAudio() => _audio ??= GetParent()?.GetNodeOrNull<AudioManager>("AudioManager");
+
     public Archetype SelectedArchetype { get; private set; } = Archetype.KerrVortex;
     public ArenaRuleset SelectedRuleset { get; private set; } = ArenaRuleset.CampaignStadium;
     public int SelectedRivalCount { get; private set; } = 3;
@@ -705,7 +708,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         return l;
     }
 
-    private static Button MakeButton(string text, float minWidth = 220f, bool primary = false)
+    private Button MakeButton(string text, float minWidth = 220f, bool primary = false)
     {
         var b = new Button
         {
@@ -725,6 +728,16 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         b.AddThemeStyleboxOverride("pressed", BuildGlassButtonStyle(new Color(0.16f, 0.42f, 0.48f, 1.0f), brdFocus));
         b.AddThemeStyleboxOverride("focus", BuildGlassButtonStyle(bgHov, brdFocus));
         b.AddThemeColorOverride("font_color", new Color(0.95f, 0.98f, 1.00f));
+        b.MouseEntered += () => { if (Visible) ResolveAudio()?.PlayUiHover(); };
+        b.FocusEntered += () => { if (Visible) ResolveAudio()?.PlayUiHover(); };
+        b.Pressed += () =>
+        {
+            var audio = ResolveAudio();
+            if (audio == null) return;
+            if (primary) audio.PlayUiConfirm();
+            else if (text == "Back" || text == "Quit" || text == "Return to Title") audio.PlayUiCancel();
+            else audio.PlayUiClick();
+        };
         return b;
     }
 
