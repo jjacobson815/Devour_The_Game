@@ -91,9 +91,10 @@ public partial class GameRoot
     {
         // Several simulation ticks per drawn frame while waiting; every tick still runs, so the result is the same.
         Engine.TimeScale = IsCrossing ? 1.0 : 6.0;
+        uint startTick = _host.Tick;
         for (int frame = 0; !done(); frame++)
         {
-            if (frame > 60 * 60 * 5)
+            if (_host.Tick - startTick > 60u * 60u * 30u || frame > 60 * 60 * 30 * 6)
             {
                 Engine.TimeScale = 1.0;
                 await ShotAsync(outDir, "play_stuck");

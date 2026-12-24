@@ -43,6 +43,8 @@ public struct SpawnEntity
     public Vector2 Position;
     public Vector2 Velocity;
     public float MassResistance;
+    /// <summary>Optional spawn-only armor override. Null uses the existing matter-class defaults.</summary>
+    public byte? InitialArmorPlates;
     /// <summary>Mass of the entity relative to the player's starting mass for this tier (linear, 1.0 = player at tier floor).</summary>
     public float RelativeMass;
     /// <summary>For Tethered: index of orbit anchor entity (or -1).</summary>

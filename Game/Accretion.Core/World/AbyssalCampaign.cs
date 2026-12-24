@@ -281,7 +281,7 @@ public static class Area2Tuning
     /// <summary>A level arrives at least this often even if the player eats nothing.</summary>
     public const float MaxDraftSeconds = 80f;
     /// <summary>Hitting rock faster than this costs mass. Above what builds normally steer to, so mostly a shove does it.</summary>
-    public const float WallSplatSpeed = 600f;
+    public const float WallSplatSpeed = 550f;
     /// <summary>A school returns out of sight whenever fewer reachable pieces of food than this are left near the player.</summary>
     public const int FoodTarget = 600;
     public const int SchoolPeriodTicks = 45;
@@ -290,10 +290,13 @@ public static class Area2Tuning
     public const float SchoolMaxDistance = 900f;
 
     // Damage to the boss, as fractions of one full integrity bar.
-    public const float PlateDamage = 0.03f;
-    public const float RailHitDamage = 0.006f;
-    public const float LanceDamagePerStrain = 0.012f;
-    public const float PullDamagePerSecond = 0.006f;
+    // CampaignPilot trials: the initial proposal broke phases in ~7–17s.
+    // These calibrated values keep typical phases near 25–40s.
+    public const float PlateDamage = 0.04f;
+    public const float RailHitDamage = 0.008f;
+    public const float LanceDamagePerStrain = 0.016f;
+    public const float PullDamagePerSecond = 0.008f;
+    public const float LashHitDamage = 0.0025f;
     public const float PullReferenceThreshold = 16f;
 
     public const int PulsePeriodTicks = 180;
