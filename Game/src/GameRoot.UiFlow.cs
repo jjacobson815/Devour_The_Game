@@ -435,7 +435,8 @@ public partial class GameRoot
 
             if (arena.AbyssStage != _audioPrevArea2Stage)
             {
-                if (arena.AbyssStage == Area2Stage.BreakBehemoth || arena.AbyssStage == Area2Stage.DestroyDrone)
+                // The machine that follows has its own sounds: the shell breaking, then its reveal.
+                if (arena.AbyssStage == Area2Stage.BreakBehemoth)
                     _audio.PlayBossWarning();
                 _audioPrevArea2Stage = arena.AbyssStage;
             }
@@ -455,10 +456,10 @@ public partial class GameRoot
         if (outcomeChanged && _host.Outcome != MatchOutcome.Ongoing)
         {
             _audioEndingCuePlayed = true;
-            if (_host.Outcome == MatchOutcome.DefeatCollapsed || !s.Alive)
-                _audio.PlayDefeatStinger();
-            else
+            if (_host.HasWon(PlayerId))
                 _audio.PlayVictoryFanfare();
+            else
+                _audio.PlayDefeatStinger();
         }
         else if (died)
         {

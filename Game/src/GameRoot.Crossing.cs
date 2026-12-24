@@ -80,7 +80,7 @@ public partial class GameRoot
         return true;
     }
 
-    /// <summary>Shake and sound for Area 2's boss: its pulse, the break, and the machine climbing out.</summary>
+    /// <summary>Shake for Area 2's boss: its pulse, the break, and the machine climbing out.</summary>
     private void ProcessAbyssEvents(Arena arena, int attractorIndex)
     {
         if (arena.Abyss is not { } abyss) return;
@@ -92,7 +92,6 @@ public partial class GameRoot
             {
                 _bossBreakHold = BossBreakHoldTicks;
                 _shakeTrauma = Mathf.Max(_shakeTrauma, 0.45f);
-                _audio?.PlayShedHit();
             }
             else if (ev.Kind == PhysEventKind.BossPulse)
             {
