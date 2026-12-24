@@ -15,6 +15,8 @@ public partial class GameRoot
 {
     private PauseOverlay? _pauseOverlay;
     private FirstMinuteGuideOverlay? _guideOverlay;
+    private Area2DangerTelegraphOverlay? _dangerTelegraphs;
+    private readonly RunCauseOfDeathTracker _deathTracker = new();
     private SimHost? _uiFlowBoundHost;
     private bool _runPaused;
     private bool _returnToPauseAfterCodex;
@@ -44,6 +46,7 @@ public partial class GameRoot
 
     public PauseOverlay? PauseScreen => _pauseOverlay;
     public FirstMinuteGuideOverlay? FirstMinuteGuide => _guideOverlay;
+    public string? LastCauseOfDeath => _deathTracker.LastCauseOfDeath;
 
     /// <summary>
     /// True whenever the 60 Hz gameplay loop should freeze for a modal UI surface:
@@ -71,6 +74,7 @@ public partial class GameRoot
         _pauseOverlay?.HidePause();
         _skillPicker?.Close();
         _guideOverlay?.StopGuide();
+        _dangerTelegraphs?.HideOverlay();
     }
 
     public void TickUiFlowPhysics()
@@ -89,6 +93,8 @@ public partial class GameRoot
         if (_host == null) return;
         SyncGuideBindingForCurrentHost();
         _area1Hud?.SyncVictoryOverlayPolish();
+        bool showDanger = !_runPaused && !IsCrossing && (_codex == null || !_codex.Visible);
+        _dangerTelegraphs?.Sync(_host, PlayerId, _cam, (float)delta, showDanger);
         SyncOutcomeAudio();
     }
 
@@ -224,6 +230,9 @@ public partial class GameRoot
         AddChild(_guideOverlay);
         _guideOverlay.StepCompleted += () => _audio?.PlayGuideStepComplete();
         _guideOverlay.GuideSkipped += () => _audio?.PlayUiCancel();
+
+        _dangerTelegraphs = new Area2DangerTelegraphOverlay { Name = "Area2DangerTelegraphOverlay" };
+        AddChild(_dangerTelegraphs);
     }
 
     private void OpenPauseScreen()
@@ -258,6 +267,7 @@ public partial class GameRoot
         if (ReferenceEquals(_uiFlowBoundHost, _host)) return;
         _uiFlowBoundHost = _host;
         ResetAudioTrackersForCurrentHost();
+        _deathTracker.Reset(_host, PlayerId);
 
         if (_smoke || _suppressGuideForCli || _pilot != null || IsTutorialDemoMode || !IsCampaignRun)
         {
