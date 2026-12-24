@@ -174,7 +174,7 @@ public partial class Area1ArpgHud
 
         string hint = _useControllerGlyphs ? BossArmorBrokenPad : _bossArmorBrokenKeys;
         int hintFs = Math.Max(14, Mathf.RoundToInt(15f * sc));
-        float hintW = 540f * sc;
+        float hintW = 1000f * sc; // Wide enough for long key names such as RIGHT CLICK.
         float hintY = barBottomY + 18f * sc;
         float pulse = 0.82f + 0.18f * MathF.Sin(_elapsed * 4.5f);
         var tint = new Color(ColTextCyan.R, ColTextCyan.G, ColTextCyan.B, pulse);
