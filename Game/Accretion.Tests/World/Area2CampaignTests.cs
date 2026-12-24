@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Collections.Generic;
 using System.Numerics;
 using Accretion.Core.Physics;
@@ -131,7 +132,7 @@ public class Area2CampaignTests
             while (abyss.RouteStepsFrom(cur, topo.Elevation) > 0)
             {
                 Vector2 next = abyss.NextRoutePoint(cur, topo.Elevation);
-                Assert.True(topo.Elevation.CanTraverseStep(cur, next, 40f, out _, out _), $"{at}: blocked at {cur}");
+                Assert.True(topo.Elevation.CanTraverseStep(cur, next, 40f, out _, out _) || topo.Elevation.IsDropToLowerGround(cur, next), $"{at}: blocked at {cur}");
                 Assert.True(AbyssalCampaign.WallDistance(topo, next, solidOnly: true) > 40f, $"{at}: wall at {next}");
                 cur = next;
                 Assert.True(++guard < 2000, at);
@@ -421,5 +422,70 @@ public class Area2CampaignTests
         Assert.Equal(ArenaRuleset.ClassicArena, arena.Ruleset);
         Assert.True(arena.World.Attractors[idx].Position.Length() < 200f, "Classic still arrives at a tenth of the old position.");
         Assert.Equal(0, host.ClearedArea);
+    }
+
+    [Theory]
+    [InlineData(617682UL)] // on this seed the cracked drone used to lodge at (-451, -525)
+    [InlineData(42UL)]
+    public void A_Cracked_Drone_Always_Comes_Back_From_Behind_Rock(ulong seed)
+    {
+        var (host, _, arena, idx) = InArea2(seed);
+        arena.Abyss!.BossIntegrity = 0f;
+        for (int t = 0; t < Area2Tuning.DroneIntroTicks + 30; t++) { ParkFarFromBoss(arena, idx); host.Step(); }
+        Assert.True(arena.Abyss.DroneAgeTicks > 0);
+        for (int spot = 0; spot < 4; spot++)
+        {
+            arena.Abyss.BossIntegrity = 0f;
+            arena.World.Bodies[Boss].Position = spot switch { 0 => new Vector2(-451f, -525f), 1 => new Vector2(560f, 480f), 2 => new Vector2(-600f, 300f), _ => new Vector2(320f, -620f) };
+            arena.World.Bodies[Boss].Velocity = Vector2.Zero;
+            for (int t = 0; t < 900; t++)
+            {
+                // Stand out of its reach, on the far side of the map.
+                arena.World.Attractors[idx].Position = -Vector2.Normalize(arena.World.Bodies[Boss].Position + new Vector2(0.1f, 0f)) * 1000f;
+                arena.World.Attractors[idx].Velocity = Vector2.Zero;
+                host.Step();
+            }
+            Assert.True(arena.World.Bodies[Boss].Position.Length() < 60f, $"spot {spot}: still at {arena.World.Bodies[Boss].Position}");
+        }
+    }
+
+    [Fact]
+    public void Schools_Return_Out_Of_Sight_When_The_Water_Is_Empty()
+    {
+        var (host, _, arena, idx) = InArea2();
+        for (int i = 0; i < arena.World.BodyCount; i++)
+            if (arena.World.Bodies[i].Class == BodyClass.Sub) arena.World.Bodies[i].Alive = 0;
+        ParkFarFromBoss(arena, idx);
+        var home = arena.Abyss!.ArrivalPoint;
+        int returned = 0;
+        for (int t = 0; t < Area2Tuning.SchoolPeriodTicks * 20 && returned == 0; t++)
+        {
+            host.Step();
+            for (int i = 0; i < arena.World.BodyCount; i++)
+            {
+                ref readonly var b = ref arena.World.Bodies[i];
+                if (b.Alive == 0 || b.Class != BodyClass.Sub) continue;
+                returned++;
+                Assert.True(Vector2.Distance(b.Position, home) > 300f, "A school appeared in view.");
+            }
+        }
+        Assert.True(returned > 0);
+    }
+
+    [Fact]
+    public void The_Player_Can_Drop_Off_A_Ledge_But_Not_Climb_One()
+    {
+        var (_, _, arena, _) = InArea2();
+        var grid = arena.World.Topology!.Elevation;
+        for (int y = 1; y < ElevationGrid.Dim - 1; y++)
+            for (int x = 1; x < ElevationGrid.Dim - 1; x++)
+            {
+                Vector2 low = ElevationGrid.CellCenter(x, y), high = ElevationGrid.CellCenter(x + 1, y);
+                if (!grid.IsDropToLowerGround(high, low) || grid.CanTraverseStep(high, low, 5f, out _, out _)) continue;
+                Assert.False(grid.IsDropToLowerGround(low, high));
+                Assert.False(grid.CanTraverseStep(low, high, 5f, out _, out _));
+                return;
+            }
+        Assert.Fail("No ledge found on this seed.");
     }
 }

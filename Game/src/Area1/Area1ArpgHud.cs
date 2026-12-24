@@ -1229,7 +1229,7 @@ public partial class Area1ArpgHud : CanvasLayer
         var s = _host.Singularities[_playerId];
         if (_victoryTitleLabel != null) _victoryTitleLabel.Text = _host.ClearedArea >= 2 ? VictoryArea2 : ObjectiveCleared;
         float sec = _host.Tick / 60f;
-        _victoryStatsLabel.Text = $"Time: {sec:0.1}s   |   Level: {s.Level}   |   Matter Devoured: {s.ConsumedCount}\nExotic Cores Socketed: {CountCores(s)}/3   |   Mutations: {s.MutationCount}";
+        _victoryStatsLabel.Text = $"Time: {sec:0.0}s   |   Level: {s.Level}   |   Matter Devoured: {s.ConsumedCount}\nExotic Cores Socketed: {CountCores(s)}/3   |   Mutations: {s.MutationCount}";
         _victoryOverlay.Visible = true;
     }
 

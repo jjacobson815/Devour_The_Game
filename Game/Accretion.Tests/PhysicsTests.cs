@@ -8,6 +8,7 @@ using Xunit;
 
 namespace Accretion.Tests;
 
+[Collection(AllocationTestCollection.Name)]
 public class PhysicsTests
 {
     public static Attractor Player(Vector2 pos) => new()
@@ -112,9 +113,13 @@ public class PhysicsTests
         {
             var w = Make(77, mode);
             for (int i = 0; i < 120; i++) w.Step();
-            long a0 = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 300; i++) w.Step();
-            long a1 = GC.GetAllocatedBytesForCurrentThread();
+            long a0, a1;
+            using (AllocationMeasurementRegion.Enter())
+            {
+                a0 = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 300; i++) w.Step();
+                a1 = GC.GetAllocatedBytesForCurrentThread();
+            }
             Assert.Equal(0, a1 - a0);
         }
     }
@@ -131,14 +136,18 @@ public class PhysicsTests
         for (int i = 0; i < 60; i++) host.Step();
 
         var times = new double[180];
-        long a0 = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < times.Length; i++)
+        long a0, a1;
+        using (AllocationMeasurementRegion.Enter())
         {
-            long t0 = Stopwatch.GetTimestamp();
-            host.Step();
-            times[i] = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+            a0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < times.Length; i++)
+            {
+                long t0 = Stopwatch.GetTimestamp();
+                host.Step();
+                times[i] = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
+            }
+            a1 = GC.GetAllocatedBytesForCurrentThread();
         }
-        long a1 = GC.GetAllocatedBytesForCurrentThread();
 
         Assert.Equal(0, a1 - a0);
         Array.Sort(times);
@@ -354,18 +363,23 @@ public class PhysicsTests
 
         w.Step(); // warm up
 
-        long allocBefore = GC.GetAllocatedBytesForCurrentThread();
-        bool cleaved = false;
-        for (int t = 0; t < 120; t++)
+        long allocBefore, allocAfter;
+        bool cleaved;
+        using (AllocationMeasurementRegion.Enter())
         {
-            w.Step();
-            if (w.Bodies[0].VisualType == BioVisual.MitoticDaughter)
+            allocBefore = GC.GetAllocatedBytesForCurrentThread();
+            cleaved = false;
+            for (int t = 0; t < 120; t++)
             {
-                cleaved = true;
-                break;
+                w.Step();
+                if (w.Bodies[0].VisualType == BioVisual.MitoticDaughter)
+                {
+                    cleaved = true;
+                    break;
+                }
             }
+            allocAfter = GC.GetAllocatedBytesForCurrentThread();
         }
-        long allocAfter = GC.GetAllocatedBytesForCurrentThread();
 
         Assert.True(cleaved, "Leviathan should cleave into twin daughters at >= 50% strain");
         Assert.Equal(0, allocAfter - allocBefore);
@@ -437,9 +451,13 @@ public class PhysicsTests
             // Warm up JIT
             for (int i = 0; i < 30; i++) arena.Step();
 
-            long alloc0 = GC.GetAllocatedBytesForCurrentThread();
-            for (int i = 0; i < 120; i++) arena.Step();
-            long alloc1 = GC.GetAllocatedBytesForCurrentThread();
+            long alloc0, alloc1;
+            using (AllocationMeasurementRegion.Enter())
+            {
+                alloc0 = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 120; i++) arena.Step();
+                alloc1 = GC.GetAllocatedBytesForCurrentThread();
+            }
             Assert.Equal(0, alloc1 - alloc0);
         }
     }

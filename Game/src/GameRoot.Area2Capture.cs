@@ -45,15 +45,18 @@ public partial class GameRoot
         _area1Hud.Bind(_host, PlayerId, _cam, _arena.MinimapPolylines);
     }
 
+    /// <summary>Level 5 with every core socket filled: the middle of what 200 simulated Area 1 clears brought through the rift.</summary>
     private static void GiveTypicalArea1Build(Singularity s)
     {
-        for (int level = s.Level; level < 6; level++)
+        for (int level = s.Level; level < 5; level++)
         {
             s.DarkEssence = System.Math.Max(s.DarkEssence, Defs.EssenceForLevel(s.Level + 1));
             s.AddEssence(0);
             if (s.DraftOpen) s.PickDraft(0);
         }
-        s.SocketCore(0);
+        s.SocketCore(3);
+        s.SocketCore(1);
+        s.SocketCore(5);
         s.RecomputeMods();
     }
 

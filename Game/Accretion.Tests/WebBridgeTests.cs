@@ -6,6 +6,7 @@ using Xunit;
 
 namespace Accretion.Tests;
 
+[Collection(AllocationTestCollection.Name)]
 public class WebBridgeTests
 {
     private static float ReadFloat(int[] words, int index) => BitConverter.Int32BitsToSingle(words[index]);
@@ -213,12 +214,16 @@ public class WebBridgeTests
             session.WriteFrameSnapshot();
         }
 
-        long beforePack = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 60; i++)
+        long beforePack, packAlloc;
+        using (AllocationMeasurementRegion.Enter())
         {
-            session.WriteFrameSnapshot();
+            beforePack = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 60; i++)
+            {
+                session.WriteFrameSnapshot();
+            }
+            packAlloc = GC.GetAllocatedBytesForCurrentThread() - beforePack;
         }
-        long packAlloc = GC.GetAllocatedBytesForCurrentThread() - beforePack;
         Assert.Equal(0L, packAlloc);
 
         // Also check steady-state Step(1) + WriteFrameSnapshot() under human control
@@ -227,14 +232,18 @@ public class WebBridgeTests
         session.Step(1);
         session.WriteFrameSnapshot();
 
-        long beforeLoop = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 30; i++)
+        long beforeLoop, loopAlloc;
+        using (AllocationMeasurementRegion.Enter())
         {
-            session.SetInput(0.5f, 0.25f, 1f, 0f, 0);
-            session.Step(1);
-            session.WriteFrameSnapshot();
+            beforeLoop = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 30; i++)
+            {
+                session.SetInput(0.5f, 0.25f, 1f, 0f, 0);
+                session.Step(1);
+                session.WriteFrameSnapshot();
+            }
+            loopAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeLoop;
         }
-        long loopAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeLoop;
         Assert.True(loopAlloc <= 512L, $"Expected zero/near-zero steady-state allocations across 30 ticks, got {loopAlloc} bytes.");
     }
 

@@ -10,6 +10,7 @@ using Xunit;
 
 namespace Accretion.Tests;
 
+[Collection(AllocationTestCollection.Name)]
 public class ConsumptionAuthorityTests
 {
     private const ulong Seed = 42;
@@ -133,9 +134,13 @@ public class ConsumptionAuthorityTests
         Assert.Equal(w1.StateHash(), w2.StateHash());
 
         for (int i = 0; i < 120; i++) { first.Step(); second.Step(); }
-        long before = GC.GetAllocatedBytesForCurrentThread();
-        for (int i = 0; i < 300; i++) first.Step();
-        long after = GC.GetAllocatedBytesForCurrentThread();
+        long before, after;
+        using (AllocationMeasurementRegion.Enter())
+        {
+            before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 300; i++) first.Step();
+            after = GC.GetAllocatedBytesForCurrentThread();
+        }
         for (int i = 0; i < 300; i++) second.Step();
 
         Assert.Equal(0L, after - before);
