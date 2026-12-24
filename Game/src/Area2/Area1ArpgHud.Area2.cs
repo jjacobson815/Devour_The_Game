@@ -13,6 +13,7 @@ public partial class Area1ArpgHud
 {
     private const string ObjectiveBehemoth = "BREAK THE ABYSSAL BEHEMOTH";
     private const string ObjectiveDrone = "DESTROY THE CONTAINMENT DRONE";
+    private const string ObjectiveDroneCracked = "DRONE CRACKED \u2014 DEVOUR THE CORE";
     private const string ObjectiveArea2Cleared = "AREA 2 CLEARED \u2014 ABYSSAL BIOSPHERE";
     private const string BehemothName = "ABYSSAL BEHEMOTH";
     private const string BehemothTooStrong = "ABYSSAL BEHEMOTH \u2014 KEEP FEEDING";
@@ -41,7 +42,7 @@ public partial class Area1ArpgHud
     {
         Area2Stage.Feed => FeedObjectives[Math.Clamp((int)(arena.FeedProgress * 100f), 0, 100)],
         Area2Stage.BreakBehemoth => ObjectiveBehemoth,
-        Area2Stage.DestroyDrone => ObjectiveDrone,
+        Area2Stage.DestroyDrone => (arena.Abyss != null && arena.Abyss.BossIntegrity <= 0f) ? ObjectiveDroneCracked : ObjectiveDrone,
         _ => ObjectiveArea2Cleared,
     };
 
