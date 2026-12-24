@@ -224,4 +224,44 @@ public class CampaignBalanceD57Tests
         Assert.Equal(splat,w.Attractors[0].Log10Mass<before);
         Assert.True(w.Attractors[0].Velocity.X<0,"Walls must still block and rebound normally.");
     }
+    [Fact]
+    public void Final_Anchor_Consumption_Preserves_Consume_Event_And_Emits_Seal_Shatter_Once()
+    {
+        var host = new SimHost(42UL, ruleset: ArenaRuleset.CampaignStadium) { Mode = IntegratorMode.Sequential };
+        var player = host.AddSingularity(Archetype.KerrVortex, false);
+        var (arena,pIdx)=host.SlotOf(player.Id);
+        var stadium=arena.StadiumMap!;
+        host.Step(); // warm normally before measuring the real unlock tick
+        int last=-1;
+        for (int i=0;i<arena.World.BodyCount;i++)
+        {
+            int anchor=Array.IndexOf(stadium.AnchorEntityIds,arena.World.Bodies[i].EntityId);
+            if (anchor==2) last=i;
+            else if(anchor>=0) arena.World.Bodies[i].Alive=0;
+        }
+        Assert.True(last>=0);
+        ref var b=ref arena.World.Bodies[last];
+        uint id=b.EntityId;
+        b.Position=arena.World.Attractors[pIdx].Position;
+        b.Velocity=Vector2.Zero; b.MassResistance=.1f; b.ArmorPlates=0; b.Anchor=-1;
+        int before=player.ConsumedCount;
+        long allocated;
+        using (AllocationMeasurementRegion.Enter())
+        {
+            long bytes=GC.GetAllocatedBytesForCurrentThread();
+            host.Step();
+            allocated=GC.GetAllocatedBytesForCurrentThread()-bytes;
+        }
+        Assert.Equal(0,allocated);
+        Assert.Equal(Area1Stage.HeartUnlocked,arena.Stage);
+        Assert.Contains(Enumerable.Range(0,arena.World.EventCount),i=>arena.World.Events[i].Kind==PhysEventKind.Consumed&&arena.World.Events[i].EntityId==id);
+        Assert.True(player.ConsumedCount>before);
+        var shatter=Assert.Single(Enumerable.Range(0,arena.World.EventCount).Select(i=>arena.World.Events[i]),e=>e.Kind==PhysEventKind.WallShattered&&e.BodyIndex==stadium.EastSealWallIndex);
+        Assert.Equal(pIdx,shatter.AttractorIndex);
+        Assert.Equal(new Vector2(CellularStadiumGenerator.EastSealX,0),shatter.Position);
+        Assert.Equal((byte)1,arena.World.Walls[stadium.EastSealWallIndex].Broken);
+        Assert.Equal((byte)1,arena.World.Topology!.Walls[stadium.EastSealWallIndex].Broken);
+        host.Step();
+        Assert.DoesNotContain(Enumerable.Range(0,arena.World.EventCount),i=>arena.World.Events[i].Kind==PhysEventKind.WallShattered&&arena.World.Events[i].BodyIndex==stadium.EastSealWallIndex);
+    }
 }

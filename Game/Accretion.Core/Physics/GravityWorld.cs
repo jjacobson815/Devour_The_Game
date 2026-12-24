@@ -216,6 +216,19 @@ public sealed class GravityWorld : IDisposable
         Emit(PhysEventKind.WallShattered, attractorIdx, wallIdx, (uint)wallIdx, BodyClass.Tethered, (byte)wall.Kind, wall.BreakThreshold);
     }
 
+    /// <summary>Open the scripted Area 1 seal after the completed physics step.
+    /// Keep all events already emitted by that step, including the final anchor's consumption.</summary>
+    internal void OpenStadiumSealAfterStep(int wallIdx, int attractorIdx)
+    {
+        if (StadiumMap == null || (uint)wallIdx >= (uint)WallCount) return;
+        ref var wall = ref Walls[wallIdx];
+        if (wall.Broken != 0) return;
+        wall.Broken = 1;
+        Topology?.BreakWall(wallIdx);
+        AppendEvent(PhysEventKind.WallShattered, attractorIdx, wallIdx, (uint)wallIdx,
+            BodyClass.Tethered, (byte)wall.Kind, wall.BreakThreshold, (wall.Start + wall.End) * 0.5f, 0f);
+    }
+
     /// <summary>Aegis Rail Conduit Core dash lance: shatters Tier 3 barriers, strains Apex targets, and magnetizes debris.</summary>
     public void TriggerAegisRailLance(Vector2 origin, Vector2 dir, float distance = 180f, float halfWidth = 55f, int attractorIdx = 0)
     {
@@ -3047,6 +3060,11 @@ public sealed class GravityWorld : IDisposable
             EventCount = 0;
             _eventsTick = Tick;
         }
+        AppendEvent(k, a, bi, id, c, visualType, mass, pos, value);
+    }
+
+    private void AppendEvent(PhysEventKind k, int a, int bi, uint id, BodyClass c, byte visualType, float mass, Vector2 pos, float value)
+    {
         if (EventCount >= MaxEvents) return;
         Events[EventCount++] = new PhysEvent
         {

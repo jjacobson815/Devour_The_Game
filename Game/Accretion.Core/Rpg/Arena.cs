@@ -367,10 +367,19 @@ public sealed class Arena
         if (Stage == Area1Stage.BreachAnchors && liveAnchors == 0)
         {
             Stage = Area1Stage.HeartUnlocked;
-            int sealIdx = stadium.EastSealWallIndex;
-            if ((uint)sealIdx < (uint)World.WallCount)
-                World.Walls[sealIdx].Broken = 1;
-            World.Topology?.BreakWall(sealIdx);
+            int actor = -1;
+            // Credit whoever consumed the final anchor in this completed step;
+            // an environmental unlock still belongs to the live campaign player.
+            for (int e = World.EventCount - 1; e >= 0; e--)
+            {
+                ref readonly var ev = ref World.Events[e];
+                if (ev.Kind == PhysEventKind.Consumed && Array.IndexOf(anchorIds, ev.EntityId) >= 0)
+                { actor = ev.AttractorIndex; break; }
+            }
+            if (actor < 0)
+                for (int i = 0; i < Members.Count; i++)
+                    if (Members[i].Alive && !Members[i].IsRival) { actor = i; break; }
+            World.OpenStadiumSealAfterStep(stadium.EastSealWallIndex, actor);
             stadium.BossAwakened = true;
         }
 
