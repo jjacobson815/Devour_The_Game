@@ -126,7 +126,7 @@ public static partial class TerrainMeshBuilder
     internal static void SpawnModels(Node3D root, int tier, string name, Mesh mesh, List<Transform3D> at, ModelMotion motion, float prominence, float chunk = 420f)
     {
         if (at.Count == 0) return;
-        var material = ModelLibrary.CreateMaterial(tier, motion, prominence);
+        var material = ModelLibrary.CreateMaterial(tier, motion, prominence, scenery: true);
         var squares = new Dictionary<(int, int), List<int>>();
         for (int i = 0; i < at.Count; i++)
         {

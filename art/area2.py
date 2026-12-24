@@ -103,8 +103,11 @@ def armored_isopod():
 
 def stinging_siphonophore():
     m = M()
-    bell = lathe([(0.205, 0.0), (0.23, 0.05), (0.215, 0.13), (0.16, 0.20), (0.08, 0.235), (0.012, 0.245)], 16, col='#5fc8ff', gloss=1.0, clear=0.55)
-    bell.glow = 0.45 * smooth(0.07, 0.0, bell.v[:, 1]); m.add(bell.move(0, 0.03, 0.34))
+    bell = lathe([(0.205, 0.0), (0.23, 0.05), (0.215, 0.13), (0.16, 0.20), (0.08, 0.235), (0.012, 0.245)], 32, col='#ff4a68', gloss=0.8, clear=0.10)
+    # Dark wedges like a compass jellyfish: the one striped thing in the water, so it warns without colour too.
+    stripe = (np.arange(len(bell.v)) % 32 % 4 < 2) * smooth(0.02, 0.07, np.linalg.norm(bell.v[:, [0, 2]], axis=1))
+    bell.shade('#26030f', 0.95 * stripe)
+    bell.glow = 0.40 * (1 - stripe); m.add(bell.move(0, 0.03, 0.34))
     m.add(ico((0.09, 0.075, 0.09), 1, col='#ff9ad8', glow=0.95).move(0, 0.13, 0.34))
     for i in range(16):  # frill around the rim
         a = TAU * i / 16; m.add(spike(0.018, 0.075, 3, col=PALE, glow=0.8).turn(aim((math.cos(a), -0.5, math.sin(a)))).move(0.21 * math.cos(a), 0.04, 0.34 + 0.21 * math.sin(a)))
@@ -125,7 +128,7 @@ def stinging_siphonophore():
 def abyssal_behemoth():
     """Seen from above it is a maw first: a ring of hooked teeth in a swollen body, eight arms uncoiling out of it."""
     parts = {}
-    b = ball((0.225, 0.15, 0.225), 40, 20, col=FLESH, gloss=0.65)
+    b = ball((0.225, 0.15, 0.225), 40, 16, col=FLESH, gloss=0.65)
     ang = np.arctan2(b.v[:, 2], b.v[:, 0]); rad = np.linalg.norm(b.v[:, [0, 2]], axis=1)
     b.v[:, [0, 2]] *= (1 + 0.10 * np.cos(ang * 8) * smooth(0.10, 0.22, rad))[:, None]  # eight shoulders
     top = b.v[:, 1] > 0; dip = smooth(0.125, 0.05, rad); b.v[:, 1] -= np.where(top, dip * 0.20, 0)  # gullet
@@ -146,12 +149,13 @@ def abyssal_behemoth():
         def at(q, off, y): return (q * math.cos(a + off), y, q * math.sin(a + off))
         p = curve(at(0.17, 0, 0.01), at(0.28, 0.10 * s, 0.05), at(0.38 * L, 0.02 * s, 0.0), at(0.47 * L, 0.20 * s, -0.01), at(0.50 * L, 0.42 * s, 0.03), at(0.43 * L, 0.50 * s, 0.05), at(0.40 * L, 0.40 * s, 0.05), n=30)
         w = np.linspace(1, 0, 30) ** 0.75 * 0.062 + 0.004
-        t = tube(p, w, 12, 0.8, col='#571a3c', gloss=0.7); up = t.v[:, 1] - np.repeat(p[:, 1], 12)[:len(t.v)]
+        t = tube(p, w, 10, 0.8, col='#571a3c', gloss=0.7); up = t.v[:, 1] - np.repeat(p[:, 1], 10)[:len(t.v)]
         t.shade('#2c1246', smooth(0.0, -0.03, up)); t.shade('#b84a78', 0.45 * smooth(0.02, 0.055, up)); t.speck(0.25, 26, i); t.glow = 0.55 * smooth(0.72, 1, t.phase); t.shade(CYAN, smooth(0.70, 1, t.phase)); t.sway = 0.5 * t.phase ** 1.5
         arm = M().add(t)
         for k in range(3, 28):  # sucker rows along one edge, small lights along the spine
             d = p[k + 1] - p[k - 1]; d /= np.linalg.norm(d); side = np.array([-d[2], 0, d[0]]) * s
-            u = lathe([(w[k] * 0.42, 0), (w[k] * 0.42, w[k] * 0.22), (w[k] * 0.22, w[k] * 0.24), (w[k] * 0.12, w[k] * 0.05)], 7, col='#b87a8c', gloss=0.6).turn(aim(side + [0, 0.55, 0])).move(p[k] + side * w[k] * 0.86 + [0, w[k] * 0.36, 0]); u.sway[:] = 0.5 * (k / 29) ** 1.5; u.phase[:] = k / 29; arm.add(u)
+            if k % 2:  # every other step, a little larger: the row still reads and costs a third as much
+                u = lathe([(w[k] * 0.52, 0), (w[k] * 0.50, w[k] * 0.26), (w[k] * 0.16, w[k] * 0.10)], 6, col='#b87a8c', gloss=0.6).turn(aim(side + [0, 0.55, 0])).move(p[k] + side * w[k] * 0.86 + [0, w[k] * 0.36, 0]); u.sway[:] = 0.5 * (k / 29) ** 1.5; u.phase[:] = k / 29; arm.add(u)
             if k % 3 == 0: e = ico(w[k] * 0.17 + 0.002, 0, col=CYAN, glow=1).move(p[k] + [0, w[k] * 0.82, 0]); e.sway[:] = 0.5 * (k / 29) ** 1.5; e.phase[:] = k / 29; arm.add(e)
         parts[f'tent_{i}'] = (arm, tuple(p[0]))
     return parts
@@ -327,8 +331,9 @@ def _wall(seed, crack=0.0, ends=0.0):
             m.add(c)
     for s in (-1, 1):
         p = curve((-0.5, 0.26, 0.16 * s), (-0.25, 0.40 + 0.05 * s, 0.13 * s), (0.02, 0.24, 0.18 * s), (0.27, 0.42, 0.12 * s), (0.5, 0.26, 0.16 * s), n=13); t = tube(p, 0.030 + 0.008 * np.sin(np.arange(13) * 2.3 + seed), 6, col=CORAL, gloss=0.5); t.shade(CORAL_LIT, 0.45 * (0.5 + 0.5 * noise(t.v, 12, seed))); m.add(t)
-        for i in range(4): x = -0.36 + 0.24 * i; m.add(tube(curve((x, 0.0, 0.19 * s), (x + 0.04, 0.16, 0.20 * s), (x + 0.02, 0.33, 0.14 * s), n=5), [0.034, 0.022, 0.018, 0.02, 0.028], 5, col='#56308a', gloss=0.4))
-    for i in range(12): m.add(ico(0.012 + 0.012 * r.random(), 0, col=EMBER if crack and i % 2 else CYAN, glow=0.95).move(-0.46 + 0.92 * r.random(), 0.10 + 0.28 * r.random(), 0.20 * (1 if i % 2 else -1)))
+        for i in range(4): x = -0.36 + 0.24 * i; m.add(tube(curve((x, 0.0, 0.19 * s), (x + 0.04, 0.16, 0.20 * s), (x + 0.02, 0.33, 0.14 * s), n=5), [0.034, 0.022, 0.018, 0.02, 0.028], 3, col='#56308a', gloss=0.4))
+    m.f = [q for q in m.f if any(m.v[i][1] > 1e-6 for i in q)]  # nobody sees the undersides
+    for i in range(8): m.add(ico(0.012 + 0.012 * r.random(), 0, col=EMBER if crack and i % 2 else CYAN, glow=0.95).move(-0.46 + 0.92 * r.random(), 0.10 + 0.28 * r.random(), 0.20 * (1 if i % 2 else -1)))
     return m
 
 

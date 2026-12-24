@@ -22,7 +22,5 @@ TARGETS = [
 ]
 # (name, area, id, source, prompt or script, status)
 PICTURES = []
-NEXT_STEP = ('Finish Phase 2 on `art/phase-2-abyssal-biosphere`. With no other Godot running, time the campaign with '
-             '`--capture-area 2 --campaign` and again with `--no-models`, at least three alternating runs each. If the new median is more than 2 ms slower, '
-             'simplify the walls and Behemoth first. Then run the four gates and the crossing capture again, and take the PR out of unfinished. '
-             'After that, start Phase 3 with `art/area3.py`.')
+NEXT_STEP = ('Area 2 is done and measured. Next is Phase 3, Area 3: `art/area3.py` on `art/phase-3-orbital-grid`. '
+             'Still open for later phases: floor, cliff and path textures (Phase 6).')

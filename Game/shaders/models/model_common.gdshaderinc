@@ -2,7 +2,8 @@
 // Vertex data comes from art/meshlib.py:
 //   COLOR.rgb sRGB albedo, COLOR.a glow | UV gloss, clearness | UV2 sway (0.5 = none), phase
 // INSTANCE_CUSTOM: seed, motion speed + 8 * cue, strain (0..1), brightness
-// cue: 0 none, 1 edible now, 2 still too heavy, 3 dangerous. Drawn as a coloured edge.
+// cue: 0 none, 1 edible now, 2 still too heavy, 3 dangerous. Edible keeps its full light with a teal edge, too heavy goes
+// dark inside an amber edge, dangerous gets a red edge. Brightness differs as well as colour, so it also reads in greyscale.
 
 uniform float layer_alpha = 1.0;
 uniform vec3 primary_attractor_pos = vec3(0.0);
@@ -14,6 +15,10 @@ uniform float prominence = 1.0;  // enemies above 1, scenery below: keeps the re
 uniform float glow_energy = 1.0;
 uniform float flash = 0.0;
 uniform vec4 solo = vec4(0.0);     // stands in for INSTANCE_CUSTOM on single meshes (bosses)
+
+#ifdef SEE_THROUGH
+uniform vec4 player_pos = vec4(0.0); // drawn position; w = 1 turns the dissolve on
+#endif
 
 varying vec3 v_world;
 varying flat vec4 v_inst;
@@ -75,6 +80,13 @@ void vertex() {
 }
 
 void fragment() {
+#ifdef SEE_THROUGH
+	// Same dissolve as the plain walls in abyssal_seabed: whatever stands between the camera and the player thins out.
+	vec3 pv = (VIEW_MATRIX * vec4(player_pos.xyz, 1.0)).xyz;
+	float in_front = smoothstep(0.1, 0.8, VERTEX.z - pv.z) * smoothstep(0.15, 0.5, v_world.y - player_pos.y);
+	float hide = player_pos.w * in_front * smoothstep(3.6, 1.7, length(VERTEX.xy / VERTEX.z * pv.z - pv.xy)) * 0.86;
+	if (hide > fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))))) discard;
+#endif
 	vec3 n = normalize(NORMAL);
 	vec3 v = normalize(VIEW);
 	vec3 wn = normalize((INV_VIEW_MATRIX * vec4(n, 0.0)).xyz);
@@ -112,7 +124,10 @@ void fragment() {
 	c += base * glow * (1.5 + 1.4 * v_inst.z) * glow_energy * pulse * mix(0.55, 1.0, prominence);
 	if (v_cue > 0.5) {
 		vec3 cue = v_cue < 1.5 ? vec3(0.10, 0.62, 0.46) : (v_cue < 2.5 ? vec3(0.62, 0.40, 0.08) : vec3(1.0, 0.10, 0.14));
-		c += cue * smoothstep(0.30, 0.95, 1.0 - ndv) * (v_cue > 2.5 ? 0.85 : 0.40);
+		bool heavy = v_cue > 1.5 && v_cue < 2.5;
+		if (heavy) c *= 0.07;
+		// The heavy edge is thin, so the dark body stays the larger part.
+		c += cue * (heavy ? smoothstep(0.62, 0.95, 1.0 - ndv) * 1.1 : smoothstep(0.30, 0.95, 1.0 - ndv) * (v_cue > 2.5 ? 0.85 : 0.40));
 	}
 	c = mix(c, vec3(2.2), flash);
 	ALBEDO = c;

@@ -90,9 +90,11 @@ public static class ModelLibrary
         return null;
     }
 
-    public static ShaderMaterial CreateMaterial(int tier, ModelMotion motion, float prominence, float glow = 1f)
+    /// <param name="scenery">Uses the area's see-through shader, if it has one, so scenery never hides the player.</param>
+    public static ShaderMaterial CreateMaterial(int tier, ModelMotion motion, float prominence, float glow = 1f, bool scenery = false)
     {
-        var mat = new ShaderMaterial { Shader = GD.Load<Shader>($"res://shaders/models/area{Math.Clamp(tier, 1, 5)}_model.gdshader") };
+        string kind = scenery && tier == 2 ? "scenery" : "model";
+        var mat = new ShaderMaterial { Shader = GD.Load<Shader>($"res://shaders/models/area{Math.Clamp(tier, 1, 5)}_{kind}.gdshader") };
         mat.SetShaderParameter("motion", (int)motion);
         mat.SetShaderParameter("prominence", prominence);
         mat.SetShaderParameter("glow_energy", glow);

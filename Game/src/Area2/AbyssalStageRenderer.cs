@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using Accretion.Core.Physics;
 using Accretion.Core.Scale;
@@ -52,6 +53,7 @@ public sealed class AbyssalStageRenderer
     private static readonly StringName ParamFocus = new("focus");
     private static readonly StringName ParamVortexPos = new("vortex_pos");
     private static readonly StringName ParamT = new("t");
+    private static readonly StringName ParamPlayerPos = new("player_pos");
 
     private Node3D? _root;
     private GravityWorld? _world;
@@ -64,6 +66,7 @@ public sealed class AbyssalStageRenderer
     private ShaderMaterial? _depthMat;
     private ShaderMaterial? _groundMat, _wallMat;
     private MeshInstance3D? _barriers;
+    private readonly List<ShaderMaterial> _scenery = new();
     private int _barrierRevision = -1;
     private readonly AbyssalWarnings _warnings = new();
     private MeshInstance3D? _crack;
@@ -111,6 +114,7 @@ public sealed class AbyssalStageRenderer
             _barrierRevision = topo.BarrierRevision;
             _root.AddChild(terrain);
             _terrain = terrain;
+            FindScenery(terrain);
         }
 
         int capacity = Math.Max(1, world.Bodies.Length);
@@ -168,6 +172,7 @@ public sealed class AbyssalStageRenderer
         _depthMat = null;
         _groundMat = null;
         _wallMat = null;
+        _scenery.Clear();
         _barriers = null;
         _crack = null;
         _crackMat = null;
@@ -198,6 +203,8 @@ public sealed class AbyssalStageRenderer
         _groundMat?.SetShaderParameter(ParamVortexPos, vortex);
         _wallMat?.SetShaderParameter(ParamVortexPos, vortex);
         SyncBarriers(_world);
+        var player = new Vector4(vortex.X, vortex.Y, vortex.Z, 1f);
+        for (int i = 0; i < _scenery.Count; i++) _scenery[i].SetShaderParameter(ParamPlayerPos, player);
         _warnings.Sync(_world, focus, playerHorizon);
         SyncCrack(_world);
         _models?.Begin(vortex + Vector3.Up * 0.8f, HoleLight);
@@ -254,7 +261,18 @@ public sealed class AbyssalStageRenderer
         if (_barrierRevision == topo.BarrierRevision) return;
         _barrierRevision = topo.BarrierRevision;
         if (_barriers != null && GodotObject.IsInstanceValid(_barriers)) _barriers.Mesh = TerrainMeshBuilder.BuildBarrierMesh(world);
-        if (_terrain != null) TerrainMeshBuilder.RebuildWallModules(_terrain, world, 2);
+        if (_terrain == null) return;
+        TerrainMeshBuilder.RebuildWallModules(_terrain, world, 2);
+        _scenery.Clear();
+        FindScenery(_terrain);
+    }
+
+    /// <summary>Lists the materials that must know where the player is, so walls and props thin out in front of it.</summary>
+    private void FindScenery(Node node)
+    {
+        if (node is MultiMeshInstance3D { MaterialOverride: ShaderMaterial mat } && mat.Shader.ResourcePath.EndsWith("_scenery.gdshader") && !_scenery.Contains(mat))
+            _scenery.Add(mat);
+        for (int i = 0; i < node.GetChildCount(); i++) FindScenery(node.GetChild(i));
     }
 
     private void UploadMatter(GravityWorld world, float alpha, NumVec2 focus, float pullThreshold)

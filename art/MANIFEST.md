@@ -4,7 +4,7 @@
 
 Models: `blender --background --factory-startup --python art/build_assets.py`. "Blender" rows are shapes written in code, with no generated content. "Flow" rows were made with Google's image model and belong in the Steam AI disclosure.
 
-**Next step:** Finish Phase 2 on `art/phase-2-abyssal-biosphere`. With no other Godot running, time the campaign with `--capture-area 2 --campaign` and again with `--no-models`, at least three alternating runs each. If the new median is more than 2 ms slower, simplify the walls and Behemoth first. Then run the four gates and the crossing capture again, and take the PR out of unfinished. After that, start Phase 3 with `art/area3.py`.
+**Next step:** Area 2 is done and measured. Next is Phase 3, Area 3: `art/area3.py` on `art/phase-3-orbital-grid`. Still open for later phases: floor, cliff and path textures (Phase 6).
 
 | Name | Area | Id | Triangles | Source | Prompt or script | Status |
 |---|---|---|---|---|---|---|
@@ -36,7 +36,7 @@ Models: `blender --background --factory-startup --python art/build_assets.py`. "
 | coral_membrane_b | 2 | `CoralMembrane` 55 | 782 | Blender | `art/area2.py` coral_membrane_b() | in game |
 | coral_membrane_c | 2 | `CoralMembrane` 55 | 720 | Blender | `art/area2.py` coral_membrane_c() | in game |
 | armored_isopod | 2 | `ArmoredIsopod` 70 | 1192 | Blender | `art/area2.py` armored_isopod() | in game |
-| stinging_siphonophore | 2 | `StingingSiphonophore` 130 | 2548 | Blender | `art/area2.py` stinging_siphonophore() | in game |
+| stinging_siphonophore | 2 | `StingingSiphonophore` 130 | 2740 | Blender | `art/area2.py` stinging_siphonophore() | in game |
 | abyssal_behemoth | 2 | `AbyssalBehemoth` 203 | 22568 | Blender | `art/area2.py` abyssal_behemoth() | in game |
 | containment_drone | 2 | `ContainmentDrone` 204 | 11904 | Blender | `art/area2.py` containment_drone() | in game |
 | behemoth_tentacle | 2 | `AbyssalBehemoth limbs` 203 | 800 | Blender | `art/area2.py` behemoth_tentacle() | in game |

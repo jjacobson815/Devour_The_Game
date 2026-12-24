@@ -12,7 +12,7 @@ using NVec2 = System.Numerics.Vector2;
 namespace Accretion.Game;
 
 /// <summary>
-/// CLI-only art review captures: <c>--capture-area N [--no-models] [--capture-out DIR]</c>.
+/// CLI-only art review captures: <c>--capture-area N [--campaign] [--no-models] [--capture-out DIR] [--capture-size 1280x720]</c>.
 /// Saves wide, crowd, landmark and boss views from fixed positions, prints render cost, then quits.
 /// Never runs during normal play.
 /// </summary>
@@ -47,24 +47,25 @@ public partial class GameRoot
             string outDir = Path.GetFullPath(Path.Combine(root, ParseStringArg(args, "--capture-out", $".agents/artifacts/area{area}_captures")));
             Directory.CreateDirectory(outDir);
             DisplayServer.WindowSetMode(DisplayServer.WindowMode.Windowed);
-            DisplayServer.WindowSetSize(new Vector2I(1920, 1080));
+            string[] wh = ParseStringArg(args, "--capture-size", "1920x1080").Split('x');
+            DisplayServer.WindowSetSize(new Vector2I(int.Parse(wh[0]), int.Parse(wh[1])));
             GetWindow().ContentScaleMode = Window.ContentScaleModeEnum.Disabled;
             DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
             RenderingServer.ViewportSetMeasureRenderTime(GetViewport().GetViewportRid(), true);
             await WaitFramesAsync(6);
 
             bool campaign = area == 2 && Array.IndexOf(args, "--campaign") >= 0; // the campaign draws Area 2 with its own renderer
-            string[] shots = { "wide", "crowd", "landmark", "boss" };
+            string[] shots = campaign ? new[] { "wide", "crowd", "landmark", "boss", "boss_too_strong", "lineup" } : new[] { "wide", "crowd", "landmark", "boss" };
             for (int i = 0; i < shots.Length; i++)
             {
                 _fsm.SetPhysicsProcess(false);
                 if (area == 1) StageArea1Shot(i); else if (campaign) StageCampaignAbyssShot(i); else StageCosmicShot(area, i);
-                SetActiveHudVisible(i == 3); // the boss picture also proves the boss name bar
+                SetActiveHudVisible(i is 3 or 4); // the boss pictures also prove the boss name bar
                 await WaitFramesAsync(2);
                 _fsm.SetPhysicsProcess(true);
                 await WaitPhysicsTicksAsync(CaptureSettleTicks);
                 _fsm.SetPhysicsProcess(false);
-                await WaitFramesAsync(24);
+                await WaitFramesAsync(i == 0 ? 400 : 24); // the first view waits until background shader compiling is over
                 await CaptureViewportPngAsync(Path.Combine(outDir, $"area{area}_{shots[i]}.png"));
                 await ReportRenderCostAsync($"area{area}_{shots[i]}");
             }
@@ -113,10 +114,71 @@ public partial class GameRoot
             2 => arena.World.AbyssalMap is { VentCount: > 0 } map ? map.Vents[0].Position + new NVec2(-70f, 70f) : NVec2.Zero,
             _ => arena.Abyss!.LairCenter + new NVec2(85f, 70f),
         };
+        if (shot == 5) at = StageLineup(arena.World, player);
         _host.Place(PlayerId, 2, at);
         _area1Zoom = shot == 0 ? Area1MaxCamDist / Area1BaseCamDist : 1f;
         _camDistance = Area1BaseCamDist * _area1Zoom;
         _arena.Capture();
+    }
+
+    /// <summary>
+    /// Puts food, bodies still too heavy and dangerous ones in three columns above the player, left to right, to check that
+    /// they can be told apart. Everything else nearby is removed, and weights are set to suit, in this staged run only.
+    /// </summary>
+    private static NVec2 StageLineup(GravityWorld world, Singularity player)
+    {
+        float limit = player.Stats.PullThreshold;
+        NVec2 centre = OpenFloor(world);
+        Span<int> row = stackalloc int[3];
+        row.Clear();
+        Span<int> seen = stackalloc int[256];
+        seen.Clear();
+        for (int i = 1; i < world.BodyCount; i++)
+        {
+            ref var b = ref world.Bodies[i];
+            if (b.Alive == 0) continue;
+            int nth = seen[b.VisualType];
+            int column = b.VisualType switch
+            {
+                AbyssalVisual.SchoolingKrill or AbyssalVisual.VentPyrite => nth < 2 ? 0 : -1,
+                AbyssalVisual.CoralMembrane or AbyssalVisual.ArmoredIsopod => nth < 1 ? 0 : nth < 4 ? 1 : -1,
+                AbyssalVisual.StingingSiphonophore => nth < 4 ? 2 : -1,
+                _ => -1,
+            };
+            if (column < 0)
+            {
+                if (NVec2.Distance(b.Position, centre) < 320f) b.Alive = 0;
+                continue;
+            }
+            seen[b.VisualType]++;
+            int n = row[column]++;
+            b.Position = centre + new NVec2(-185f + column * 145f + n % 2 * 60f, -105f + n / 2 * 52f);
+            b.Velocity = NVec2.Zero;
+            if (column < 2) b.MassResistance = column == 0 ? limit * 0.5f : limit * 1.5f;
+        }
+        GD.Print($"LINEUP {row[0]} edible, {row[1]} too heavy, {row[2]} dangerous");
+        return centre + new NVec2(0f, 45f);
+    }
+
+    /// <summary>The spot farthest from walls and slopes, so nothing stands in front of the line-up.</summary>
+    private static NVec2 OpenFloor(GravityWorld world)
+    {
+        NVec2 best = NVec2.Zero;
+        float bestRoom = -1f;
+        for (float x = -700f; x <= 700f; x += 50f)
+        {
+            for (float y = -700f; y <= 700f; y += 50f)
+            {
+                NVec2 p = new(x, y);
+                float room = 400f;
+                for (int w = 0; w < world.WallCount; w++) room = MathF.Min(room, TerrainMeshBuilder.SegmentDistance(p, world.Walls[w].Start, world.Walls[w].End));
+                for (int z = 0; z < world.ZoneCount; z++) room = MathF.Min(room, NVec2.Distance(p, world.Zones[z].Center) - world.Zones[z].Radius);
+                for (float a = 0f; a < 6f; a += 0.7f)
+                    if (MathF.Abs(world.SampleElevation(p + new NVec2(MathF.Cos(a), MathF.Sin(a)) * 170f) - world.SampleElevation(p)) > 2f) room -= 60f;
+                if (room > bestRoom) { bestRoom = room; best = p; }
+            }
+        }
+        return best;
     }
 
     private void StageCosmicShot(int area, int shot)
