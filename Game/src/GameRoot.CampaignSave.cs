@@ -53,6 +53,15 @@ public partial class GameRoot
         _savedCampaignArea = ReadSavedCampaignArea();
     }
 
+    /// <summary>Looks at the save again, because it can change or break during a run. Never changes the file.</summary>
+    private (int Area, bool ThisRun) CheckCampaignSave()
+    {
+        int area = ReadSavedCampaignArea();
+        if (area != _savedCampaignArea) _thisRunIsSaved = false;
+        _savedCampaignArea = area;
+        return (area, _thisRunIsSaved);
+    }
+
     private bool MayUseCampaignSave => _campaignSaveForChecks != null || !DetectCliCaptureOrSmokeArgs();
 
     /// <summary>The area Continue would load right now, or 0. Restores the whole save, so not for every frame.</summary>

@@ -212,6 +212,20 @@ public partial class GameRoot
             await Says("Exit Game", "back to the start of Area 2", unsaved: false, "leaving says where Continue goes");
             await Says("Restart Run", "replaces your save at the start of Area 2", unsaved: false, "restarting warns that it replaces the save");
 
+            // The save breaks while the menu is open, on the way back from the options.
+            byte[] good = File.ReadAllBytes(save), broken = (byte[])good.Clone();
+            broken[^1] ^= 0xFF;
+            await KeyAsync(Key.Escape);
+            await PressAsync("Options");
+            File.WriteAllBytes(save, broken);
+            await KeyAsync(Key.Escape);
+            await PressAsync("Exit Game");
+            Check(!_pauseOverlay!.Question.Contains("Area") && _pauseOverlay.Question.Contains("not saved"), "a save that broke during the run is not promised");
+            Check(System.Linq.Enumerable.SequenceEqual(File.ReadAllBytes(save), broken), "the menu leaves the broken file alone");
+            await KeyAsync(Key.Escape);
+            await KeyAsync(Key.Escape);
+            File.WriteAllBytes(save, good);
+
             Directory.CreateDirectory(save + ".tmp"); // A folder in its place blocks the write and leaves the old save alone.
             Restart();
             await WaitFramesAsync(5);

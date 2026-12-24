@@ -20,10 +20,13 @@ public partial class PauseOverlay : CanvasLayer
     public event Action? ExitGameRequested;
     public event Action? ButtonHovered;
 
+    /// <summary>
+    /// Asked each time a question opens: the area whose start Continue would load, or 0, and whether that save belongs to this run.
+    /// </summary>
+    public Func<(int Area, bool ThisRun)>? ReadSave;
+
     private bool _built;
     private bool _campaign = true;
-    private int _savedArea;
-    private bool _runIsSaved;
     private Label _title = null!;
     private Label _runInfo = null!;
     private VBoxContainer _menu = null!;
@@ -42,14 +45,10 @@ public partial class PauseOverlay : CanvasLayer
         Visible = false;
     }
 
-    /// <param name="savedArea">The area whose start is saved on disk, or 0 if nothing is.</param>
-    /// <param name="runIsSaved">False when that save is left from an earlier run.</param>
-    public void ShowPause(SimHost host, int playerId, bool isCampaign, int savedArea, bool runIsSaved)
+    public void ShowPause(SimHost host, int playerId, bool isCampaign)
     {
         BuildIfNeeded();
         _campaign = isCampaign;
-        _savedArea = savedArea;
-        _runIsSaved = runIsSaved;
         if (host.Singularities.Count > playerId)
         {
             var s = host.Singularities[playerId];
@@ -97,7 +96,12 @@ public partial class PauseOverlay : CanvasLayer
     {
         _askedFrom = from;
         _confirmed = confirmed;
-        _confirmText.Text = _campaign ? question + "\n" + SaveNote(_savedArea, _runIsSaved, restarts) : question;
+        _confirmText.Text = question;
+        if (_campaign)
+        {
+            var (area, thisRun) = ReadSave?.Invoke() ?? (0, false);
+            _confirmText.Text += "\n" + SaveNote(area, thisRun, restarts);
+        }
         _confirmYes.Text = yes;
         _title.Text = "ARE YOU SURE?";
         _menu.Visible = false;
