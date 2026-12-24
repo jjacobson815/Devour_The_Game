@@ -47,6 +47,7 @@ public partial class Area1ArpgHud : CanvasLayer
     private const string ObjectiveHeart = "BREACH SANCTUM: DEVOUR MITOTIC GUARDIAN";
     private const string ObjectiveRift = "CELLULAR RIFT OPEN \u2014 ENTER EAST RIFT";
     private const string ObjectiveCleared = "AREA 1 CLEARED \u2014 CELLULAR RIFT BREACHED";
+    private const string VictoryArea2 = "AREA 2 CLEARED \u2014 ABYSSAL BIOSPHERE";
     private static readonly string[] MutationTitles = BuildMutationTitles();
     private static readonly string[] MutationTags = BuildMutationTags();
     private static readonly string[][] MutationEffects = BuildMutationEffects();
@@ -148,7 +149,7 @@ public partial class Area1ArpgHud : CanvasLayer
 
     private HudSurface? _surface;
     private Control? _victoryOverlay;
-    private Label? _victoryStatsLabel;
+    private Label? _victoryStatsLabel, _victoryTitleLabel;
 
     public bool IsControllerMode => _useControllerGlyphs;
 
@@ -194,7 +195,7 @@ public partial class Area1ArpgHud : CanvasLayer
 
     public override void _Process(double delta)
     {
-        if (!Visible || _host == null || _host.Ruleset != ArenaRuleset.CampaignStadium) return;
+        if (!Visible || _host == null || !_host.IsCampaign) return;
         float dt = MathF.Min((float)delta, 0.05f);
         _elapsed += dt;
 
@@ -388,7 +389,7 @@ public partial class Area1ArpgHud : CanvasLayer
         float scale = Mathf.Clamp(Mathf.Min(view.X / 1920f, view.Y / 1080f), 0.68f, 1.15f);
         Font font = ThemeDB.FallbackFont;
         var s = _host.Singularities[_playerId];
-        var arena = _host.GetArena(ScaleTiers.MinTier);
+        var arena = _host.SlotOf(_playerId).Item1;
         var world = arena.World;
 
         DrawWorldFeedback(c, arena, world, scale);
@@ -1175,7 +1176,7 @@ public partial class Area1ArpgHud : CanvasLayer
         vbox.AddThemeConstantOverride("separation", 20);
         margin.AddChild(vbox);
 
-        var title = new Label
+        var title = _victoryTitleLabel = new Label
         {
             Text = ObjectiveCleared,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -1197,7 +1198,7 @@ public partial class Area1ArpgHud : CanvasLayer
         row.AddThemeConstantOverride("separation", 24);
         vbox.AddChild(row);
 
-        var replayBtn = new Button { Text = "Replay Area 1", CustomMinimumSize = new Vector2(220, 48) };
+        var replayBtn = new Button { Text = "Play Again", CustomMinimumSize = new Vector2(220, 48) };
         replayBtn.AddThemeFontSizeOverride("font_size", 20);
         replayBtn.Pressed += () => ReplayArea1Requested?.Invoke();
         row.AddChild(replayBtn);
@@ -1215,6 +1216,7 @@ public partial class Area1ArpgHud : CanvasLayer
     {
         if (_victoryOverlay == null || _victoryStatsLabel == null || _host == null || _host.Singularities.Count <= _playerId) return;
         var s = _host.Singularities[_playerId];
+        if (_victoryTitleLabel != null) _victoryTitleLabel.Text = _host.ClearedArea >= 2 ? VictoryArea2 : ObjectiveCleared;
         float sec = _host.Tick / 60f;
         _victoryStatsLabel.Text = $"Time: {sec:0.1}s   |   Level: {s.Level}   |   Matter Devoured: {s.ConsumedCount}\nExotic Cores Socketed: {CountCores(s)}/3   |   Mutations: {s.MutationCount}";
         _victoryOverlay.Visible = true;

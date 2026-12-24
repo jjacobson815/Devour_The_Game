@@ -132,7 +132,8 @@ public partial class GameRoot : Node3D
 
     public bool IsTutorialDemoMode { get; private set; }
     public bool IsTutorialFrozen => IsTutorialDemoMode && _tutorialFrozen;
-    public bool IsCampaignStadium => _host?.Ruleset == ArenaRuleset.CampaignStadium;
+    /// <summary>True in every campaign area. They share one camera, HUD and input scheme; <see cref="ArenaView"/> picks the area to draw.</summary>
+    public bool IsCampaignRun => _host?.IsCampaign == true;
 
     public SimHost Host => _host;
     public HudOverlay Hud => _hud;
@@ -170,6 +171,8 @@ public partial class GameRoot : Node3D
         _hud = HudNode ?? GetNode<HudOverlay>("Hud");
         _area1Hud = new Area1ArpgHud { Name = "Area1ArpgHud" };
         AddChild(_area1Hud);
+        _crossing = new AreaCrossing { Name = "AreaCrossing" };
+        AddChild(_crossing);
         _audio = new AudioManager { Name = "AudioManager" };
         AddChild(_audio);
 
@@ -211,6 +214,9 @@ public partial class GameRoot : Node3D
         {
             _fsm.TransitionTo<InRunState>();
             _ = RunArea1CaptureSuiteAsync(_captureArea1Deck);
+        }
+        else if (TryRunArea2CommandLine(userArgs))
+        {
         }
         else if (previewTier > 0)
         {
@@ -274,7 +280,7 @@ public partial class GameRoot : Node3D
 
     public void SetActiveHudVisible(bool visible)
     {
-        if (IsCampaignStadium)
+        if (IsCampaignRun)
         {
             _hud.Visible = false;
             _area1Hud.Visible = visible;
@@ -315,6 +321,8 @@ public partial class GameRoot : Node3D
         _skillLatch = 0;
         _autoDraftDelayTicks = 0;
         _area1Zoom = 1f;
+        _crossing.Cancel();
+        _waitForRelease = false;
 
         _host = new SimHost(WorldSeed, TierSpawner.DefaultCount, ruleset) { Mode = IntegratorMode.Pooled, AllowRivalMovement = AllowRivalMovement, TutorialLeashMode = false };
         _host.AddSingularity(PlayerArchetype, false);
@@ -361,7 +369,7 @@ public partial class GameRoot : Node3D
 
     private void ApplyRulesetCameraAndBind()
     {
-        if (IsCampaignStadium)
+        if (IsCampaignRun)
         {
             _cam.RotationDegrees = new Vector3(-48f, -12f, 0f);
             _cam.Fov = 30f;
@@ -370,7 +378,7 @@ public partial class GameRoot : Node3D
             _hud.Bind(_host, PlayerId);
             _hud.SetTutorialDemoMode(false);
             _hud.Visible = false;
-            _area1Hud.Bind(_host, PlayerId, _cam, _arena.Area1MinimapPolylines);
+            _area1Hud.Bind(_host, PlayerId, _cam, _arena.MinimapPolylines);
         }
         else
         {
@@ -938,6 +946,11 @@ public partial class GameRoot : Node3D
     public void HandleRunInput(InputEvent e)
     {
         if (_codex.Visible) return;
+        if (_crossing.Playing)
+        {
+            HandleCrossingInput(e);
+            return;
+        }
 
         if (IsTutorialDemoMode)
         {
@@ -971,7 +984,7 @@ public partial class GameRoot : Node3D
         else if (e is InputEventKey || e is InputEventMouseButton)
             _area1Hud.SetControllerMode(false);
 
-        if (IsCampaignStadium)
+        if (IsCampaignRun)
         {
             if (e.IsActionPressed("draft_1")) _draftPressed |= InputCmd.BtnDraft1;
             else if (e.IsActionPressed("draft_2")) _draftPressed |= InputCmd.BtnDraft2;
@@ -1098,13 +1111,15 @@ public partial class GameRoot : Node3D
         if (_simFaulted) return;
         try
         {
-            if (IsTutorialFrozen) return;
+            if (IsTutorialFrozen || _crossing.Playing) return;
             if (_host.Transport is SteamNetTransport steamNet)
             {
                 steamNet.PumpToHost(_host);
             }
 
             int prevTier = _host.Singularities[PlayerId].TierIndex;
+            var (prevArena, prevIdx) = _host.SlotOf(PlayerId);
+            var prevPos = prevArena.World.Attractors[prevIdx].Position;
             _arena.Capture();
             _host.SubmitInput(BuildInput());
             _draftPressed = 0;
@@ -1116,7 +1131,7 @@ public partial class GameRoot : Node3D
 
             var s = _host.Singularities[PlayerId];
             var (myArena, myIdx) = _host.SlotOf(PlayerId);
-            if (IsCampaignStadium) ProcessArea1CombatEvents(myArena, myIdx);
+            if (IsCampaignRun) ProcessCampaignCombatEvents(myArena, myIdx);
             if (_audio != null)
             {
                 int evCount = myArena.World.EventCount;
@@ -1148,6 +1163,8 @@ public partial class GameRoot : Node3D
                 }
                 _audio.SetSimState(s.TierIndex, s.Progress, myArena.World.Attractors[myIdx].OrbitCount, s.SurgeTicks > 0, s.JetTicks > 0);
             }
+            if (IsCampaignRun && s.TierIndex > prevTier) BeginCrossing(prevPos, prevArena);
+
             // The save format has no ruleset field, so a campaign save would load back as a Classic run. Don't write one.
             if (!_smoke && !LobbyP2PMode && !IsTutorialDemoMode && !_host.IsCampaign && s.Alive && s.TierIndex > _lastSavedTier)
             {
@@ -1164,7 +1181,7 @@ public partial class GameRoot : Node3D
 
             if (!_smoke && (_host.Outcome != MatchOutcome.Ongoing || !s.Alive))
             {
-                if (IsCampaignStadium && _host.Outcome == MatchOutcome.VictoryAreaCleared && s.Alive)
+                if (IsCampaignRun && _host.Outcome == MatchOutcome.VictoryAreaCleared && s.Alive)
                     return;
                 _fsm.TransitionTo<MatchSummaryState>();
             }
@@ -1181,13 +1198,18 @@ public partial class GameRoot : Node3D
         if (_simFaulted) return;
         float alpha = (frozen || IsTutorialFrozen) ? 1.0f : Mathf.Clamp((float)Engine.GetPhysicsInterpolationFraction(), 0f, 1f);
         float dt = Mathf.Clamp((float)delta, 0f, 0.05f);
+        if (_crossing.Playing)
+        {
+            UpdateCrossing(dt);
+            return;
+        }
         var focus = _arena.GetFocus(PlayerId, alpha, out int tier);
         _arena.Refresh(tier, alpha, dt);
 
         var s = _host.Singularities[PlayerId];
         Engine.TimeScale = (!IsTutorialDemoMode && !LobbyP2PMode && !_smoke && DraftSlowMoInSinglePlayer && s.DraftOpen) ? 0.25 : 1.0;
 
-        if (IsCampaignStadium)
+        if (IsCampaignRun)
         {
             float targetA1Dist = Mathf.Clamp(Area1BaseCamDist * _area1Zoom, Area1MinCamDist, Area1MaxCamDist);
             _camDistance = Mathf.Lerp(_camDistance, targetA1Dist, 1f - Mathf.Exp(-6f * dt));
@@ -1370,7 +1392,7 @@ public partial class GameRoot : Node3D
             return cmd;
         }
 
-        if (IsCampaignStadium)
+        if (IsCampaignRun)
         {
             return BuildCampaignInput();
         }
@@ -1524,6 +1546,7 @@ public partial class GameRoot : Node3D
 
         ushort b = (ushort)(_draftPressed | _skillLatch);
         _skillLatch = 0;
+        if (StillHoldingFromCrossing()) return cmd;
         if (Input.IsMouseButtonPressed(MouseButton.Left) || Input.GetJoyAxis(0, JoyAxis.TriggerRight) > 0.5f)
             b |= InputCmd.BtnLash;
         if (Input.IsMouseButtonPressed(MouseButton.Right) || Input.GetJoyAxis(0, JoyAxis.TriggerLeft) > 0.5f)
@@ -1539,7 +1562,7 @@ public partial class GameRoot : Node3D
         return cmd;
     }
 
-    private void ProcessArea1CombatEvents(Arena arena, int attractorIndex)
+    private void ProcessCampaignCombatEvents(Arena arena, int attractorIndex)
     {
         if (_area1Hud.RecordCombatEvents(arena, attractorIndex))
             _shakeTrauma = Mathf.Min(1f, _shakeTrauma + .35f);
@@ -1587,10 +1610,10 @@ public partial class GameRoot : Node3D
                 if (world.Events[i].Kind == PhysEventKind.ArmorStripped && world.Events[i].AttractorIndex == index) strips++;
             if (first < 0 || second != first || strips != 2) throw new System.InvalidOperationException($"Expected two real armor strip events, got {strips} (hits {first},{second})");
             long allocBefore = System.GC.GetAllocatedBytesForCurrentThread();
-            ProcessArea1CombatEvents(arena, index);
+            ProcessCampaignCombatEvents(arena, index);
             long hitBytes = System.GC.GetAllocatedBytesForCurrentThread() - allocBefore;
             // The regular production event path consumes each tick only once.
-            ProcessArea1CombatEvents(arena, index);
+            ProcessCampaignCombatEvents(arena, index);
             _arena.Capture();
             await WaitFramesAsync(1);
             await CaptureViewportPngAsync(Path.Combine(outDir, "area1_combat_feedback_1080p.png"));
@@ -1693,7 +1716,7 @@ public partial class GameRoot : Node3D
             Buttons = InputCmd.BtnLash,
         });
         _host.Step();
-        ProcessArea1CombatEvents(arena, _host.SlotOf(PlayerId).Item2);
+        ProcessCampaignCombatEvents(arena, _host.SlotOf(PlayerId).Item2);
         await WaitPhysicsTicksAsync(6);
         await WaitFramesAsync(6);
         await CaptureViewportPngAsync(Path.Combine(outDir, "area1_midfield_combat_1080p.png"));
@@ -1713,7 +1736,7 @@ public partial class GameRoot : Node3D
             Buttons = InputCmd.BtnLash,
         });
         _host.Step();
-        ProcessArea1CombatEvents(arena, _host.SlotOf(PlayerId).Item2);
+        ProcessCampaignCombatEvents(arena, _host.SlotOf(PlayerId).Item2);
         await WaitPhysicsTicksAsync(6);
         await WaitFramesAsync(6);
         await CaptureViewportPngAsync(Path.Combine(outDir, "area1_boss_rift_1080p.png"));

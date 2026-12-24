@@ -10,6 +10,8 @@ render_mode unshaded, cull_disabled, shadows_disabled;
 // > 0.26: Stinging Siphonophore
 // <= 0.26: Abyssal Behemoth / Containment Drone
 uniform float layer_alpha : hint_range(0.0, 1.0) = 1.0;
+// These sprites are unshaded, so this keeps them out of the glow range and level with lit models.
+uniform float brightness = 0.42;
 varying vec4 v_custom;
 
 void vertex() {
@@ -22,6 +24,11 @@ void vertex() {
 	float vlen = length(vr);
 	vec2 rx = vlen > 1e-4 ? vr / vlen : vec2(1.0, 0.0);
 	vec2 rz = vec2(rx.y, -rx.x);
+	// Slide the sprite along the view ray towards the camera: same place and size on screen, but clear of the ground.
+	float k = 1.0 - min(0.6, max(sx, sz) * 0.55 / max(0.01, length(view_pos)));
+	view_pos *= k;
+	sx *= k;
+	sz *= k;
 	MODELVIEW_MATRIX = mat4(
 		vec4(rx.x * sx, rx.y * sx, 0.0, 0.0),
 		vec4(0.0, 0.0, 1.0, 0.0),
@@ -177,5 +184,9 @@ void fragment() {
 	float rim = smoothstep(0.70, 0.92, d) * smoothstep(1.0, 0.86, d);
 	vec3 rim_col = threat < 0.25 ? vec3(0.2, 1.1, 0.8) : (threat < 0.75 ? vec3(1.05, 0.75, 0.2) : vec3(1.25, 0.2, 0.28));
 	ALBEDO += rim_col * rim * (threat > 0.75 ? 0.8 : 0.35);
+	// A soft key light from the upper left gives the flat sprites the volume of Area 1's lit models.
+	float dome = sqrt(max(0.0, 1.0 - min(d * d, 1.0)));
+	float key = clamp(dot(normalize(vec3(c.x, -c.y, dome + 0.25)), normalize(vec3(-0.45, 0.60, 0.66))), 0.0, 1.0);
+	ALBEDO *= brightness * (0.45 + 0.85 * key);
 	ALPHA *= layer_alpha;
 }
