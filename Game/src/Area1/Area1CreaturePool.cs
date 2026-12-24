@@ -856,7 +856,7 @@ void fragment() {
         var mat = GuardianShellMaterial(false);
         var organMat = GuardianOrganMaterial();
         AddGuardianBody(root, mat, organMat, false);
-        var legs = Build8Legs(root, mat, 2.15f, 3.4f, 2.4f, guardian: true);
+        var legs = Build8Legs(root, mat, 2.15f, 3.4f, 2.4f, guardian: true, clawLength: 1.11f);
         var tendrils = BuildGuardianFilaments(root, organMat, false);
         return new BossRig { Root = root, Mat = mat, OrganMat = organMat, Legs = legs, Tendrils = tendrils };
     }
@@ -868,12 +868,12 @@ void fragment() {
         var mat = GuardianShellMaterial(true);
         var organMat = GuardianOrganMaterial();
         AddGuardianBody(root, mat, organMat, true);
-        var legs = Build8Legs(root, mat, 1.15f, 1.8f, 1.25f, guardian: true);
+        var legs = Build8Legs(root, mat, 1.15f, 1.8f, 1.25f, guardian: true, clawLength: 1.43f);
         var tendrils = BuildGuardianFilaments(root, organMat, true);
         return new DaughterRig { Root = root, Mat = mat, OrganMat = organMat, Legs = legs, Tendrils = tendrils };
     }
 
-    private MiteLeg[] Build8Legs(Node3D parent, ShaderMaterial mat, float hipRadiusX, float segScale, float zSpan, bool guardian = false)
+    private MiteLeg[] Build8Legs(Node3D parent, ShaderMaterial mat, float hipRadiusX, float segScale, float zSpan, bool guardian = false, float clawLength = 1f)
     {
         var legs = new MiteLeg[8];
         int idx = 0;
@@ -884,24 +884,40 @@ void fragment() {
             {
                 var hip = new Node3D { Position = new Vector3(side * hipRadiusX, -0.08f * segScale, zOff) };
                 parent.AddChild(hip);
-                hip.AddChild(new MeshInstance3D
+                var upper = new MeshInstance3D
                 {
                     Mesh = guardian ? _guardianUpperLeg : _unitCapsule,
                     MaterialOverride = mat,
                     Position = new Vector3(side * 0.25f * segScale, 0.10f * segScale, 0f),
                     Rotation = new Vector3(0f, 0f, side * -1.15f),
                     Scale = Vector3.One * segScale,
-                });
+                };
+                hip.AddChild(upper);
 
-                var knee = new Node3D { Position = new Vector3(side * 0.50f * segScale, 0.20f * segScale, 0f) };
+                // Anchor the hinge at the actual upper-mesh endpoint, not an
+                // estimate in hip space. The same point moves with the hip.
+                Vector3 upperEnd = upper.Transform * new Vector3(0f, upper.Mesh.GetAabb().End.Y, 0f);
+                var knee = new Node3D { Position = upperEnd };
                 hip.AddChild(knee);
-                knee.AddChild(new MeshInstance3D
+                var claw = new MeshInstance3D
                 {
                     Mesh = guardian ? _guardianClaw : _unitSpike,
                     MaterialOverride = mat,
-                    Position = new Vector3(side * 0.12f * segScale, -0.28f * segScale, 0f),
                     Rotation = new Vector3(0f, 0f, side * 0.22f + MathF.PI),
-                    Scale = Vector3.One * segScale,
+                    // The swept claw bends inward on one side and outward on the
+                    // other. A small static length compensation keeps both feet near the deck.
+                    Scale = new Vector3(1f, clawLength + (guardian && side < 0 ? 0.09f : 0f), 1f) * segScale,
+                };
+                // The broad end of the claw is at its negative-Y endpoint.
+                // Put it on the hinge so rotating the knee cannot open a gap.
+                claw.Position = -(claw.Basis * new Vector3(0f, claw.Mesh.GetAabb().Position.Y, 0f));
+                knee.AddChild(claw);
+                knee.AddChild(new MeshInstance3D
+                {
+                    Name = "KneeJoint",
+                    Mesh = _unitSphere,
+                    MaterialOverride = mat,
+                    Scale = Vector3.One * (0.18f * segScale),
                 });
                 legs[idx++] = new MiteLeg { Hip = hip, Knee = knee, Side = side, Pair = pair };
             }
