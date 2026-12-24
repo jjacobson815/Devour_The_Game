@@ -22,7 +22,8 @@ public partial class Area1ArpgHud
     private const string LastLifeLabel = "LAST LIFE";
     private const string RespawnLastLifeLabel = "RECONSTITUTED \u2014 LAST LIFE!";
     private const string RespawnFallbackLabel = "RECONSTITUTED \u2014 RESPAWNED";
-    private const string BossArmorBrokenPad = "ARMOR BROKEN \u2014 HIT IT WITH RAIL HURL (LT) OR QUASAR LANCE (Y)";
+    private const string BossArmorBroken = "ARMOR BROKEN \u2014 HIT IT WITH";
+    private const string BossArmorBrokenPad = "RAIL HURL (LT) OR QUASAR LANCE (Y)";
     private const float RespawnNoticeDuration = 3.25f;
 
     private static readonly string[] OrbitCountLabels = BuildOrbitCountLabels();
@@ -55,8 +56,18 @@ public partial class Area1ArpgHud
     }
 
     /// <summary>Names the player's own keys. Rebuilt only when a key changes, so drawing allocates nothing.</summary>
-    private void RefreshFeedbackKeys(ControlBindings bindings) =>
-        _bossArmorBrokenKeys = $"ARMOR BROKEN \u2014 HIT IT WITH RAIL HURL ({bindings.LabelOf(SlotAction.RailHurl).ToUpperInvariant()}) OR QUASAR LANCE ({bindings.LabelOf(SlotAction.Quasar).ToUpperInvariant()})";
+    private void RefreshFeedbackKeys(ControlBindings bindings)
+    {
+        string? rail = bindings.SlotOf(SlotAction.RailHurl) < 0 ? null : $"RAIL HURL ({bindings.LabelOf(SlotAction.RailHurl).ToUpperInvariant()})";
+        string? lance = bindings.SlotOf(SlotAction.Quasar) < 0 ? null : $"QUASAR LANCE ({bindings.LabelOf(SlotAction.Quasar).ToUpperInvariant()})";
+        _bossArmorBrokenKeys = (rail, lance) switch
+        {
+            (null, null) => "RAIL HURL OR QUASAR LANCE \u2014 PUT ONE IN A SKILL SLOT",
+            (null, _) => lance!,
+            (_, null) => rail,
+            _ => $"{rail} OR {lance}",
+        };
+    }
 
     private void ResetPlayerFeedbackState()
     {
@@ -174,11 +185,14 @@ public partial class Area1ArpgHud
 
         string hint = _useControllerGlyphs ? BossArmorBrokenPad : _bossArmorBrokenKeys;
         int hintFs = Math.Max(14, Mathf.RoundToInt(15f * sc));
-        float hintW = 1000f * sc; // Wide enough for long key names such as RIGHT CLICK.
+        float hintW = 1000f * sc; // The longest pair of key names, about 520 px at 14 px, fits the 680 px this is at 1280x720.
         float hintY = barBottomY + 18f * sc;
         float pulse = 0.82f + 0.18f * MathF.Sin(_elapsed * 4.5f);
         var tint = new Color(ColTextCyan.R, ColTextCyan.G, ColTextCyan.B, pulse);
 
+        c.DrawStringOutline(font, new Vector2(cx - hintW * 0.5f, hintY), BossArmorBroken, HorizontalAlignment.Center, (int)hintW, hintFs, 4, ColTextOutline);
+        c.DrawString(font, new Vector2(cx - hintW * 0.5f, hintY), BossArmorBroken, HorizontalAlignment.Center, (int)hintW, hintFs, tint);
+        hintY += hintFs * 1.3f;
         c.DrawStringOutline(font, new Vector2(cx - hintW * 0.5f, hintY), hint, HorizontalAlignment.Center, (int)hintW, hintFs, 4, ColTextOutline);
         c.DrawString(font, new Vector2(cx - hintW * 0.5f, hintY), hint, HorizontalAlignment.Center, (int)hintW, hintFs, tint);
     }

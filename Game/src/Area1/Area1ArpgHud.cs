@@ -36,12 +36,13 @@ public partial class Area1ArpgHud : CanvasLayer
     private static readonly string[] KeycapPad = { "RT", "LT", "RB", "LB", "Y" };
     private static readonly string[] DraftKeysKbm = { "KEY 1", "KEY 2", "KEY 3" };
     private static readonly string[] DraftKeysPad = { "D-PAD ←", "D-PAD ↑", "D-PAD →" };
+    /// <summary>Counts the anchors already broken; looked up by how many are left.</summary>
     private static readonly string[] AnchorObjectives =
     {
-        "RUPTURE BIO-ANCHORS: 0/3",
-        "RUPTURE BIO-ANCHORS: 1/3",
-        "RUPTURE BIO-ANCHORS: 2/3",
         "RUPTURE BIO-ANCHORS: 3/3",
+        "RUPTURE BIO-ANCHORS: 2/3",
+        "RUPTURE BIO-ANCHORS: 1/3",
+        "RUPTURE BIO-ANCHORS: 0/3",
     };
     private const string ObjectiveHeart = "BREACH SANCTUM: DEVOUR MITOTIC GUARDIAN";
     private const string ObjectiveRift = "CELLULAR RIFT OPEN \u2014 ENTER EAST RIFT";
