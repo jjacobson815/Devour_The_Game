@@ -101,7 +101,7 @@ public sealed class CampaignPilot
         }
         else move = _routes.StepTowards(arena.World, in me, _goal);
 
-        if (!Reckless || arena.Abyss == null) move += AvoidHazards(arena, in me);
+        if (!Reckless || (arena.Abyss == null && arena.Orbital == null)) move += AvoidHazards(arena, in me);
         _move = move.LengthSquared() > 0.01f ? Vector2.Normalize(move) : Vector2.Zero;
     }
 
@@ -122,6 +122,24 @@ public sealed class CampaignPilot
                 _goal = boss.Position;
                 bool swallow = abyss.DroneAgeTicks >= 0 && abyss.BossIntegrity <= 0f;
                 _keepAway = swallow ? 0f : me.HorizonRadius + 3f * GravityWorld.HazardRadius(boss.Mass) + 45f;
+            }
+            return;
+        }
+        if (arena.Orbital is { } orbital)
+        {
+            if (Reckless) _goal = world.Bodies[OrbitalCampaign.BossBodyIndex].Position;
+            else if (arena.OrbitalStage == Area3Stage.Charge) _goal = BestFood(arena, in me);
+            else
+            {
+                ref readonly var boss = ref world.Bodies[OrbitalCampaign.BossBodyIndex];
+                _goal = boss.Position;
+                bool swallow = orbital.ReactorAgeTicks >= 0 && orbital.BossIntegrity <= 0f;
+                float baseKeepAway = swallow ? 0f : me.HorizonRadius + 3f * GravityWorld.HazardRadius(boss.Mass) + 45f;
+                if (!swallow && orbital.PulseWarningActive)
+                    baseKeepAway = MathF.Max(baseKeepAway, Area3Tuning.PulseRadius + 35f);
+                else if (!swallow && orbital.EmpWarningActive)
+                    baseKeepAway = MathF.Max(baseKeepAway, Area3Tuning.EmpRadius + 35f);
+                _keepAway = baseKeepAway;
             }
             return;
         }
@@ -168,6 +186,7 @@ public sealed class CampaignPilot
             float dist = Vector2.Distance(c.Position, me.Position);
             if (dist > 700f || _gaveUpTicks > 0 && Vector2.DistanceSquared(c.Position, _gaveUpOn) < 200f * 200f) continue;
             if (arena.Abyss != null && arena.Abyss.RouteStepsFrom(c.Position, world.Topology!.Elevation) < 0) continue;
+            if (arena.Orbital != null && arena.Orbital.RouteStepsFrom(c.Position, world.Topology!.Elevation) < 0) continue;
             float food = 0f;
             for (int j = i % 3; j < world.BodyCount; j += 3)
             {

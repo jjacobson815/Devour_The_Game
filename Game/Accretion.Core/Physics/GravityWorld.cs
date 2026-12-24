@@ -64,6 +64,7 @@ public sealed class GravityWorld : IDisposable
     public CellularStadiumMap? StadiumMap { get; private set; }
     /// <summary>Area 2 campaign state; null in Classic matches and in every other area.</summary>
     public AbyssalCampaign? Campaign { get; private set; }
+    public OrbitalCampaign? Orbital { get; private set; }
     public BiomeTopology? Topology { get; private set; }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -73,6 +74,7 @@ public sealed class GravityWorld : IDisposable
     public void BindOrbitalMap(OrbitalGridMap map) => OrbitalMap = map;
     public void BindStadiumMap(CellularStadiumMap map) => StadiumMap = map;
     public void BindAbyssalCampaign(AbyssalCampaign campaign) => Campaign = campaign;
+    public void BindOrbitalCampaign(OrbitalCampaign campaign) => Orbital = campaign;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal Vector2 ClampToBounds(Vector2 pos)
@@ -559,7 +561,7 @@ public sealed class GravityWorld : IDisposable
 
     // ---------------------------------------------------------------- Step
 
-    private float WallSplatSpeed => Campaign != null ? Area2Tuning.WallSplatSpeed : 420f;
+    private float WallSplatSpeed => Campaign != null ? Area2Tuning.WallSplatSpeed : Orbital != null ? Area3Tuning.WallSplatSpeed : 420f;
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public void Step()
@@ -587,7 +589,7 @@ public sealed class GravityWorld : IDisposable
             if (at.InvulnTicks > 0) at.InvulnTicks--;
 
             if (Topology != null && !Topology.Elevation.CanTraverseStep(prevPos, at.Position, at.HorizonRadius, out var cliffNormal, out var clampedPos)
-                && !(Campaign != null && Topology.Elevation.IsDropToLowerGround(prevPos, at.Position)))
+                && !((Campaign != null || Orbital != null) && Topology.Elevation.IsDropToLowerGround(prevPos, at.Position)))
             {
                 var currentBand = Topology.Elevation.GetBand(prevPos, out _);
                 var targetBand = Topology.Elevation.GetBand(at.Position, out _);
@@ -607,7 +609,7 @@ public sealed class GravityWorld : IDisposable
                 }
                 Vector2 blockedTo = at.Position;
                 at.Position = clampedPos;
-                if (Campaign != null) SlidePastCorner(ref at, prevPos, blockedTo);
+                if (Campaign != null || Orbital != null) SlidePastCorner(ref at, prevPos, blockedTo);
             }
 
             // EnvironmentalZones on attractors
@@ -1349,7 +1351,7 @@ public sealed class GravityWorld : IDisposable
     private void UpdateHazardSiphonStrain(ref AttractableBody b, int na, bool applyPullVelocity)
     {
         if (b.VisualType == BioVisual.MitoticLeviathan
-            || (Campaign != null && b.Class == BodyClass.Apex)
+            || ((Campaign != null || Orbital != null) && b.Class == BodyClass.Apex)
             || (TierIndex == 2 && b.VisualType == AbyssalVisual.AbyssalBehemoth)
             || (TierIndex == 3 && b.VisualType == OrbitalVisual.PlanetaryAegisGrid))
             return;
@@ -1742,7 +1744,12 @@ public sealed class GravityWorld : IDisposable
         }
 
         // Planetary Aegis Grid -> Orbital Core Reactor two-phase encounter (Tier 3)
-        if (TierIndex == 3)
+        if (Orbital != null)
+        {
+            ReturnOrbitalDebris();
+            StepOrbitalCampaignBoss(Orbital);
+        }
+        else if (TierIndex == 3)
         {
             StepTier3PlanetaryAegisGrid();
         }
@@ -1778,7 +1785,7 @@ public sealed class GravityWorld : IDisposable
                     }
                 }
             }
-            if (maxProgress >= 0.75f && TierIndex <= 4 && Tick % 30 == 0 && Campaign == null)
+            if (maxProgress >= 0.75f && TierIndex <= 4 && Tick % 30 == 0 && Campaign == null && Orbital == null)
             {
                 for (int bi = 0; bi < BodyCount; bi++)
                 {
@@ -2145,6 +2152,231 @@ public sealed class GravityWorld : IDisposable
         Math.Max(0, campaign.DroneAgeTicks - Area2Tuning.DroneIntroTicks) % Area2Tuning.DronePullPeriodTicks;
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private void StepOrbitalCampaignBoss(OrbitalCampaign campaign)
+    {
+        ref var boss = ref Bodies[OrbitalCampaign.BossBodyIndex];
+        if (boss.Alive == 0 || boss.EntityId != campaign.BossEntityId || boss.Class != BodyClass.Apex) return;
+
+        bool isReactor = campaign.ReactorAgeTicks >= 0;
+        if (isReactor) campaign.ReactorAgeTicks++;
+
+        int totalShieldSlots = 0;
+        int aliveShields = 0;
+        if (!isReactor)
+        {
+            boss.Position = Vector2.Zero;
+            boss.Velocity = Vector2.Zero;
+            float basePhase = (Tick + 1) * (0.85f * Dt);
+            for (int si = 0; si < BodyCount; si++)
+            {
+                if (si == OrbitalCampaign.BossBodyIndex) continue;
+                ref var shield = ref Bodies[si];
+                if (shield.Anchor == OrbitalCampaign.BossBodyIndex && shield.VisualType == OrbitalVisual.MagneticPylon)
+                {
+                    totalShieldSlots++;
+                    if (shield.Alive != 0 && shield.Class == BodyClass.Tethered)
+                    {
+                        float ang = basePhase + (aliveShields * (MathF.Tau / 8f));
+                        shield.Position = new Vector2(DetMath.Cos(ang), DetMath.Sin(ang)) * 95f;
+                        shield.Velocity = Vector2.Zero;
+                        aliveShields++;
+                    }
+                }
+            }
+        }
+
+        bool vulnerable = campaign.BossExposed && (!isReactor || campaign.ReactorAgeTicks > Area3Tuning.ReactorIntroTicks);
+        if (vulnerable)
+        {
+            float damage = Math.Max(0, campaign.LastPlates - boss.ArmorPlates) * Area3Tuning.PlateDamage;
+            if (!isReactor && aliveShields < campaign.LastShieldPylons)
+                damage += (campaign.LastShieldPylons - aliveShields) * Area3Tuning.ShieldPylonBreakDamage;
+            if (_campaignLashTick == Tick) damage += _campaignLashHits * Area3Tuning.LashHitDamage;
+            damage += MathF.Max(0f, boss.Strain) * Area3Tuning.LanceDamagePerStrain;
+            for (int e = 0; e < EventCount; e++)
+                if (Events[e].Kind == PhysEventKind.BallisticHit && Events[e].BodyIndex == OrbitalCampaign.BossBodyIndex)
+                    damage += Area3Tuning.RailHitDamage;
+            for (int a = 0; a < AttractorCount; a++)
+            {
+                ref readonly var at = ref Attractors[a];
+                if (at.Active == 0) continue;
+                float dist = Vector2.Distance(boss.Position, at.Position);
+                if (dist > at.InfluenceRadius) continue;
+                float closeness = 0.5f + 0.5f * (1f - dist / at.InfluenceRadius);
+                float strength = MathF.Min(2f, at.PullThreshold / Area3Tuning.PullReferenceThreshold);
+                damage += Area3Tuning.PullDamagePerSecond * strength * closeness * Dt;
+            }
+            campaign.BossIntegrity = MathF.Max(0f, campaign.BossIntegrity - damage);
+        }
+        else
+        {
+            boss.ArmorPlates = campaign.LastPlates;
+        }
+        boss.Strain = 0f;
+        campaign.LastPlates = boss.ArmorPlates;
+        if (!isReactor) campaign.LastShieldPylons = aliveShields;
+
+        if (!isReactor)
+        {
+            boss.MassResistance = Area3Tuning.SealedResistance;
+            campaign.NextEmpTicksRemaining = -1;
+            if (campaign.BossExposed)
+            {
+                int pulsePhase = (int)((Tick + 1) % Area3Tuning.PulsePeriodTicks);
+                campaign.NextPulseTicksRemaining = pulsePhase == 0 ? 0 : Area3Tuning.PulsePeriodTicks - pulsePhase;
+                if (pulsePhase == 0) EmitOrbitalPulse(in boss);
+            }
+            else
+            {
+                campaign.NextPulseTicksRemaining = -1;
+            }
+
+            bool shieldsDepleted = totalShieldSlots >= 3 && aliveShields < 3;
+            if (campaign.BossIntegrity <= 0f || shieldsDepleted)
+            {
+                TransitionToOrbitalCoreReactor(OrbitalCampaign.BossBodyIndex, ref boss);
+                campaign.ReactorAgeTicks = 0;
+                campaign.BossIntegrity = 1f;
+                campaign.LastPlates = boss.ArmorPlates;
+                campaign.NextPulseTicksRemaining = -1;
+                campaign.NextEmpTicksRemaining = Area3Tuning.EmpPeriodTicks;
+                Emit(PhysEventKind.BossShellBroken, -1, OrbitalCampaign.BossBodyIndex, boss.EntityId, boss.Class, boss.VisualType, boss.Mass, boss.Position);
+            }
+            return;
+        }
+
+        // Phase 2: Orbital Core Reactor
+        campaign.NextPulseTicksRemaining = -1;
+        bool broken = campaign.BossIntegrity <= 0f;
+        boss.MassResistance = broken ? Area3Tuning.BrokenResistance : Area3Tuning.SealedResistance;
+        if (broken) boss.ArmorPlates = 0;
+
+        float phase = (Tick + 1) * (0.65f * Dt);
+        Vector2 targetPos = new Vector2(DetMath.Cos(phase), DetMath.Sin(phase)) * 90f;
+        boss.Velocity = (targetPos - boss.Position) / Dt;
+        boss.Position = targetPos;
+
+        const float railRadiusSq = Area3Tuning.TractorRadius * Area3Tuning.TractorRadius;
+        for (int a = 0; a < AttractorCount; a++)
+        {
+            ref var at = ref Attractors[a];
+            if (at.Active == 0 || at.IsolationTicks > 0 || at.DashTicks > 0) continue;
+            Vector2 toCore = boss.Position - at.Position;
+            float dSq = toCore.LengthSquared();
+            if (dSq <= railRadiusSq && dSq > 1e-4f)
+            {
+                float dist = MathF.Sqrt(dSq);
+                float falloff = 1f - dist / Area3Tuning.TractorRadius;
+                at.Velocity += (toCore / dist) * (Area3Tuning.TractorAccel * falloff * Dt);
+                at.Velocity *= MathF.Max(0f, 1f - Area3Tuning.TractorDrag * falloff);
+            }
+        }
+
+        int empMod = campaign.ReactorAgeTicks % Area3Tuning.EmpPeriodTicks;
+        campaign.NextEmpTicksRemaining = empMod == 0 ? 0 : Area3Tuning.EmpPeriodTicks - empMod;
+        if (empMod == 0)
+        {
+            const float empRadiusSq = Area3Tuning.EmpRadius * Area3Tuning.EmpRadius;
+            for (int a = 0; a < AttractorCount; a++)
+            {
+                ref var at = ref Attractors[a];
+                if (at.Active == 0 || at.IsolationTicks > 0) continue;
+                Vector2 diff = at.Position - boss.Position;
+                float dSq = diff.LengthSquared();
+                if (dSq <= empRadiusSq && dSq > 1e-4f)
+                {
+                    float dist = MathF.Sqrt(dSq);
+                    float falloff = 1f - dist / Area3Tuning.EmpRadius;
+                    at.Velocity += (diff / dist) * (Area3Tuning.EmpShove * falloff);
+                    if (at.ParalysisImmunityTicks == 0)
+                        at.ParalysisTicks = Area3Tuning.EmpParalysisTicks;
+                }
+            }
+            Emit(PhysEventKind.BossPulse, -1, OrbitalCampaign.BossBodyIndex, boss.EntityId, boss.Class, boss.VisualType, boss.Mass, boss.Position, Area3Tuning.EmpRadius);
+        }
+    }
+
+    private void EmitOrbitalPulse(in AttractableBody boss)
+    {
+        const float pulseRadiusSq = Area3Tuning.PulseRadius * Area3Tuning.PulseRadius;
+        for (int a = 0; a < AttractorCount; a++)
+        {
+            ref var at = ref Attractors[a];
+            if (at.Active == 0 || at.IsolationTicks > 0) continue;
+            Vector2 diff = at.Position - boss.Position;
+            float dSq = diff.LengthSquared();
+            if (dSq <= pulseRadiusSq && dSq > 1e-4f)
+            {
+                float dist = MathF.Sqrt(dSq);
+                float falloff = 1f - dist / Area3Tuning.PulseRadius;
+                at.Velocity += (diff / dist) * (Area3Tuning.PulseShove * falloff);
+            }
+        }
+        const float subPullSq = Area3Tuning.PulseSubPullRadius * Area3Tuning.PulseSubPullRadius;
+        for (int k = 0; k < BodyCount; k++)
+        {
+            if (k == OrbitalCampaign.BossBodyIndex || Bodies[k].Alive == 0 || Bodies[k].Class != BodyClass.Sub) continue;
+            Vector2 toBoss = boss.Position - Bodies[k].Position;
+            float dSq = toBoss.LengthSquared();
+            if (dSq <= subPullSq && dSq > 1e-4f)
+                Bodies[k].Velocity += (toBoss / MathF.Sqrt(dSq)) * Area3Tuning.PulseSubPullImpulse;
+        }
+        Emit(PhysEventKind.BossPulse, -1, OrbitalCampaign.BossBodyIndex, boss.EntityId, boss.Class, boss.VisualType, boss.Mass, boss.Position, Area3Tuning.PulseRadius);
+    }
+
+    private void ReturnOrbitalDebris()
+    {
+        if (Tick % Area3Tuning.DebrisPeriodTicks != 0 || Topology == null || Orbital == null) return;
+        int eater = 0;
+        while (eater < AttractorCount && Attractors[eater].Active == 0) eater++;
+        if (eater >= AttractorCount) return;
+        Vector2 near = Attractors[eater].Position;
+        const float range = Area3Tuning.DebrisMaxDistance;
+        int food = 0;
+        for (int i = 0; i < BodyCount; i++)
+            if (Bodies[i].Alive != 0 && Bodies[i].Class == BodyClass.Sub && Vector2.DistanceSquared(Bodies[i].Position, near) < range * range
+                && Orbital.RouteStepsFrom(Bodies[i].Position, Topology.Elevation) >= 0) food++;
+        if (food >= Area3Tuning.FoodTarget) return;
+
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            var center = new Vector2(_rng.Range(-1080f, 1080f), _rng.Range(-1080f, 1080f));
+            Topology.Elevation.GetBand(center, out var flags);
+            if ((flags & CellWalkFlags.Walkable) == 0 || (flags & CellWalkFlags.ChasmVoid) != 0 || Orbital.RouteStepsFrom(center, Topology.Elevation) < 0) continue;
+            bool seen = false, wanted = false;
+            for (int a = 0; a < AttractorCount; a++)
+            {
+                if (Attractors[a].Active == 0) continue;
+                float d = Vector2.Distance(center, Attractors[a].Position);
+                seen |= d < Area3Tuning.DebrisMinDistance;
+                wanted |= d < Area3Tuning.DebrisMaxDistance;
+            }
+            if (seen || !wanted) continue;
+
+            float heading = _rng.Range(0f, MathF.Tau);
+            var drift = new Vector2(DetMath.Cos(heading), DetMath.Sin(heading)) * 6f;
+            for (int k = 0; k < Area3Tuning.DebrisBatchSize; k++)
+            {
+                int slot = _freeCount > 0 ? _free[--_freeCount] : (BodyCount < Bodies.Length ? BodyCount++ : -1);
+                if (slot < 0) return;
+                bool cap = k % 6 == 0;
+                Bodies[slot] = new AttractableBody
+                {
+                    Position = ClampToBounds(center + new Vector2(_rng.Range(-70f, 70f), _rng.Range(-70f, 70f))),
+                    Velocity = drift,
+                    MassResistance = cap ? _rng.Range(0.35f, 0.85f) : _rng.Range(0.05f, 0.45f),
+                    Mass = cap ? _rng.Range(1.1f, 1.9f) : _rng.Range(0.10f, 0.30f),
+                    Anchor = -1,
+                    EntityId = TierSpawner.MakeId(TierIndex, 0x00FFFFFF & (int)(0x900000 + (int)(Tick % 0x1000) * 64 + k)),
+                    VisualType = cap ? OrbitalVisual.CapacitorCluster : OrbitalVisual.OrbitalSatellite,
+                    Alive = 1,
+                    Class = BodyClass.Sub,
+                };
+            }
+            return;
+        }
+    }
+
     private void StepTier3PlanetaryAegisGrid()
     {
         for (int bi = 0; bi < BodyCount; bi++)
@@ -2398,12 +2630,13 @@ public sealed class GravityWorld : IDisposable
         float tierTaper = 1f / (1f + 0.22f * (TierIndex - 1));
         float effectiveRelMass = (b.Class == BodyClass.Sub || b.Class == BodyClass.Debris) ? b.Mass : MathF.Min(b.Mass, 18f);
         // Mass the player lost and picks up again is not slowed down.
-        float campaignGrowth = Campaign != null && b.Class != BodyClass.Debris ? Area2Tuning.GrowthScale : 1f;
+        float campaignGrowth = b.Class != BodyClass.Debris ? (Campaign != null ? Area2Tuning.GrowthScale : Orbital != null ? Area3Tuning.GrowthScale : 1f) : 1f;
         at.Log10Mass += effectiveRelMass * MassGainPerRel * at.GainMultiplier * taper * tierTaper * progressTaper * comboMult * campaignGrowth;
         float essenceMult = b.VisualType == BioVisual.Lysosome ? 2.5f : 1.0f;
         bool hasEcoKeystone = (at.SynergyFlags & (1 << 3)) != 0;
         if (hasEcoKeystone) essenceMult *= 1.15f;
         if (Campaign != null) essenceMult *= Area2Tuning.EssenceScale;
+        else if (Orbital != null) essenceMult *= Area3Tuning.EssenceScale;
         at.DarkEssence += b.Mass * EssencePerRel * essenceMult;
         if (hasEcoKeystone && (b.Class == BodyClass.Hazard || b.Class == BodyClass.Apex || b.Class == BodyClass.Tethered))
         {
@@ -2554,7 +2787,7 @@ public sealed class GravityWorld : IDisposable
     public Vector2 ResolveBlinkEndpoint(Vector2 start, Vector2 desiredEnd, float radius)
     {
         Vector2 end = ClampToBounds(desiredEnd);
-        if (Campaign != null) end = StopBlinkAtWalls(start, end, radius);
+        if (Campaign != null || Orbital != null) end = StopBlinkAtWalls(start, end, radius);
         if (Topology == null) return end;
 
         var grid = Topology.Elevation;
@@ -2762,11 +2995,11 @@ public sealed class GravityWorld : IDisposable
                 target.MassResistance = MathF.Max(0.35f, target.MassResistance * 0.72f);
                 Emit(PhysEventKind.ArmorStripped, attractorIdx, bestIdx, target.EntityId, target.Class, target.VisualType, target.Mass, target.Position);
             }
-            else if (Campaign is { } campaign && bestIdx == AbyssalCampaign.BossBodyIndex &&
-                     target.EntityId == campaign.BossEntityId)
+            else if ((Campaign is { } campaign && bestIdx == AbyssalCampaign.BossBodyIndex && target.EntityId == campaign.BossEntityId) ||
+                     (Orbital is { } orbital && bestIdx == OrbitalCampaign.BossBodyIndex && target.EntityId == orbital.BossEntityId))
             {
                 // Record a genuine post-plate hit; the campaign damage pass still
-                // enforces the feed and drone-introduction vulnerability gates.
+                // enforces the feed/charge and phase-introduction vulnerability gates.
                 if (_campaignLashTick != Tick) { _campaignLashTick = Tick; _campaignLashHits = 0; }
                 _campaignLashHits++;
             }

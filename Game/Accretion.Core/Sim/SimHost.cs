@@ -130,10 +130,11 @@ public sealed class SimHost
 
     public bool HasPeer(int peerId) => peerId is > 0 and < MaxPeers && (_peerMask & (1 << peerId)) != 0;
 
-    public SimHost(ulong worldSeed, int bodiesPerTier = TierSpawner.DefaultCount, ArenaRuleset ruleset = ArenaRuleset.ClassicArena)
+    public SimHost(ulong worldSeed, int bodiesPerTier = TierSpawner.DefaultCount, ArenaRuleset ruleset = ArenaRuleset.ClassicArena, int finalCampaignArea = LastCampaignArea)
     {
         if (bodiesPerTier <= 0) throw new ArgumentOutOfRangeException(nameof(bodiesPerTier));
-        WorldSeed = worldSeed; BodiesPerTier = bodiesPerTier; Ruleset = ruleset;
+        if (finalCampaignArea < 1 || finalCampaignArea > ScaleTiers.MaxTier) throw new ArgumentOutOfRangeException(nameof(finalCampaignArea));
+        WorldSeed = worldSeed; BodiesPerTier = bodiesPerTier; Ruleset = ruleset; FinalCampaignArea = finalCampaignArea;
         for (int t = 0; t < Consumed.Length; t++) Consumed[t] = new ConsumedBitset();
     }
 
@@ -142,7 +143,7 @@ public sealed class SimHost
         if (!ScaleTiers.IsValid(tier)) throw new ArgumentOutOfRangeException(nameof(tier));
         var a = Arenas[tier];
         if (a != null) return a;
-        var tierRuleset = tier <= LastCampaignArea ? Ruleset : ArenaRuleset.ClassicArena;
+        var tierRuleset = tier <= FinalCampaignArea ? Ruleset : ArenaRuleset.ClassicArena;
         a = new Arena(tier, WorldSeed, BodiesPerTier, Mode, tierRuleset) { AllowRivalMovement = _allowRivalMovement };
         // Replay previously consumed seed entities (save restore / late join).
         for (int i = 0; i < a.World.BodyCount; i++) if (Consumed[tier].Get(i)) a.World.Bodies[i].Alive = 0;
@@ -285,6 +286,11 @@ public sealed class SimHost
             for (int id = 0; id < Singularities.Count; id++)
                 if (Singularities[id].TierIndex == 1 && !Singularities[id].IsRival) Singularities[id].AscendPending = true;
         }
+        if (IsCampaign && FinalCampaignArea > 2 && Arenas[2] is { AbyssStage: Area2Stage.Cleared })
+        {
+            for (int id = 0; id < Singularities.Count; id++)
+                if (Singularities[id].TierIndex == 2 && !Singularities[id].IsRival) Singularities[id].AscendPending = true;
+        }
 
         for (int id = 0; id < Singularities.Count; id++)
             if (Singularities[id].AscendPending && Singularities[id].Alive) Ascend(id);
@@ -375,7 +381,8 @@ public sealed class SimHost
     {
         if (!IsCampaign) return 0;
         if (FinalCampaignArea == 1) return Arenas[1] is { Stage: Area1Stage.Cleared } ? 1 : 0;
-        return Arenas[2] is { AbyssStage: Area2Stage.Cleared } ? 2 : 0;
+        if (FinalCampaignArea == 2) return Arenas[2] is { AbyssStage: Area2Stage.Cleared } ? 2 : 0;
+        return Arenas[3] is { OrbitalStage: Area3Stage.Cleared } ? 3 : 0;
     }
 
     private void CollectEvents(Arena a)
@@ -449,12 +456,18 @@ public sealed class SimHost
             pos = arena.Abyss.ArrivalPoint;
             s.Log10Mass = ScaleTiers.FloorLog10Mass(arena.TierIndex);
         }
+        else if (arena.Orbital != null)
+        {
+            pos = arena.Orbital.ArrivalPoint;
+            s.Log10Mass = ScaleTiers.FloorLog10Mass(arena.TierIndex);
+        }
         int idx = arena.Join(s, pos);
         _slots[s.Id] = (arena, idx);
         s.TierIndex = arena.TierIndex;
         s.IsolationTicks = Arena.ArrivalProtectionTicks;
         arena.World.Attractors[idx].InvulnTicks = Arena.ArrivalProtectionTicks;
         if (arena.Abyss != null) arena.ProtectArrival(idx, s, arena.Abyss);
+        else if (arena.Orbital != null) arena.ProtectOrbitalArrival(idx, s, arena.Orbital);
     }
 
     internal Singularity RestoreCampaignArrival(Archetype archetype, Action<Singularity> restore)

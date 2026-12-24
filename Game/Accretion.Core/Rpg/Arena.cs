@@ -13,6 +13,9 @@ public enum Area1Stage : byte { BreachAnchors = 0, HeartUnlocked = 1, RiftOpen =
 /// <summary>Area 2 campaign goals, in order.</summary>
 public enum Area2Stage : byte { Feed = 0, BreakBehemoth = 1, DestroyDrone = 2, Cleared = 3 }
 
+/// <summary>Area 3 campaign goals, in order.</summary>
+public enum Area3Stage : byte { Charge = 0, BreakGrid = 1, DestroyReactor = 2, Cleared = 3 }
+
 public struct SkillCastEvent
 {
     public uint Tick;
@@ -57,6 +60,12 @@ public sealed class Arena
     public Area2Stage AbyssStage { get; private set; }
     /// <summary>0..1 towards being big enough to hurt the Behemoth.</summary>
     public float FeedProgress { get; private set; }
+    /// <summary>Area 3 layout and boss state; null outside the campaign's Area 3.</summary>
+    public OrbitalCampaign? Orbital => World.Orbital;
+    /// <summary>Area 3 goal. Only meaningful when <see cref="Orbital"/> is set.</summary>
+    public Area3Stage OrbitalStage { get; private set; }
+    /// <summary>0..1 towards being big enough to hurt the Planetary Aegis Grid.</summary>
+    public float ChargeProgress { get; private set; }
     public readonly List<Singularity> Members = new(MaxMembers);
     public readonly InputCmd[] Inputs = new InputCmd[MaxMembers];
     public readonly RivalBrain?[] Brains = new RivalBrain?[MaxMembers];
@@ -96,6 +105,7 @@ public sealed class Arena
             if (tier == 3) World.BindOrbitalMap(OrbitalGridGenerator.Generate(worldSeed, ScaleTiers.WorldExtent));
             var topology = TierSpawner.GenerateTopology(worldSeed, tier, bodyCount);
             if (tier == 2 && IsCampaign) World.BindAbyssalCampaign(AbyssalCampaign.Prepare(topology));
+            if (tier == 3 && IsCampaign) World.BindOrbitalCampaign(OrbitalCampaign.Prepare(topology));
             World.LoadTopology(topology);
         }
         InitSovereignTracker();
@@ -121,6 +131,7 @@ public sealed class Arena
     public float GetSovereignIntegrity()
     {
         if (Abyss is { } abyss) return AbyssStage == Area2Stage.Cleared ? 0f : abyss.BossIntegrity;
+        if (Orbital is { } orbital) return OrbitalStage == Area3Stage.Cleared ? 0f : orbital.BossIntegrity;
         if (_sovereignBodyIdx < 0 || _sovereignBodyIdx >= World.BodyCount || World.Bodies[_sovereignBodyIdx].Alive == 0 || World.Bodies[_sovereignBodyIdx].Class != BodyClass.Apex)
         {
             InitSovereignTracker();
@@ -234,6 +245,7 @@ public sealed class Arena
         if (IsCampaign)
         {
             if (Abyss != null) StepAbyssalCampaignStage(Abyss);
+            else if (Orbital != null) StepOrbitalCampaignStage(Orbital);
             else StepCampaignStadiumStage();
         }
         else
@@ -304,9 +316,11 @@ public sealed class Arena
             s.AddEssence(at.DarkEssence * EssenceGainScale);
             // The deep feeds a black hole slowly by itself, so upgrades keep coming in a boss fight where there is little to eat.
             if (Abyss != null) s.AddEssence((Defs.EssenceForLevel(s.Level + 1) - Defs.EssenceForLevel(s.Level)) / (Area2Tuning.MaxDraftSeconds * 60.0));
+            else if (Orbital != null && OrbitalStage is Area3Stage.BreakGrid or Area3Stage.DestroyReactor)
+                s.AddEssence((Defs.EssenceForLevel(s.Level + 1) - Defs.EssenceForLevel(s.Level)) / (Area3Tuning.MaxDraftSeconds * 60.0));
             at.DarkEssence = 0;
             if (Brains[i] is { } rb && s.DraftOpen) rb.DraftPick(s);
-            if (Abyss != null) HoldAtAreaCap(s, ref at);
+            if (Abyss != null || (Orbital != null && OrbitalStage != Area3Stage.Cleared)) HoldAtAreaCap(s, ref at);
             if (s.Log10Mass < ScaleTiers.FloorLog10Mass(TierIndex) - CriticalMassMargin * ScaleTiers.DecadesPerTier) Collapse(i, s);
         }
 
@@ -469,7 +483,33 @@ public sealed class Arena
         }
     }
 
-    /// <summary>Growing past the top of Area 2 never skips the boss: mass stops just below the next area's floor.</summary>
+    private void StepOrbitalCampaignStage(OrbitalCampaign orbital)
+    {
+        if (OrbitalStage == Area3Stage.Charge)
+        {
+            float best = 0f;
+            for (int i = 0; i < Members.Count; i++)
+            {
+                var m = Members[i];
+                if (!m.Alive || m.IsRival) continue;
+                best = MathF.Max(best, ScaleRebaser.ProgressInTier(TierIndex, World.Attractors[i].Log10Mass) / Area3Tuning.ChargeProgress);
+            }
+            ChargeProgress = Math.Clamp(best, 0f, 1f);
+            if (best >= 1f)
+            {
+                OrbitalStage = Area3Stage.BreakGrid;
+                orbital.BossExposed = true;
+            }
+        }
+        if (OrbitalStage == Area3Stage.BreakGrid && orbital.ReactorAgeTicks >= 0) OrbitalStage = Area3Stage.DestroyReactor;
+        if (OrbitalStage == Area3Stage.DestroyReactor)
+        {
+            ref readonly var reactor = ref World.Bodies[OrbitalCampaign.BossBodyIndex];
+            if (reactor.Alive == 0 || reactor.EntityId != orbital.BossEntityId) OrbitalStage = Area3Stage.Cleared;
+        }
+    }
+
+    /// <summary>Growing past the top of a campaign area never skips the boss: mass stops just below the next area's floor.</summary>
     private void HoldAtAreaCap(Singularity s, ref Attractor at)
     {
         double cap = ScaleTiers.FloorLog10Mass(TierIndex + 1) - 1e-5;
@@ -724,6 +764,28 @@ public sealed class Arena
         {
             World.Attractors[i].Log10Mass = s.Log10Mass;
             World.Attractors[i].Active = 0;
+        }
+    }
+
+    /// <summary>Clears drifting hazards off the Area 3 arrival point and shields whoever just landed there.</summary>
+    internal void ProtectOrbitalArrival(int i, Singularity s, OrbitalCampaign orbital)
+    {
+        s.IsolationTicks = ArrivalProtectionTicks;
+        World.Attractors[i].IsolationTicks = ArrivalProtectionTicks;
+        World.Attractors[i].InvulnTicks = ArrivalProtectionTicks;
+        const float clear = OrbitalCampaign.ArrivalHazardClearance;
+        for (int b = 0; b < World.BodyCount; b++)
+        {
+            ref var hz = ref World.Bodies[b];
+            if (hz.Alive == 0 || hz.Class != BodyClass.Hazard) continue;
+            Vector2 away = hz.Position - orbital.ArrivalPoint;
+            float d = away.Length();
+            if (d >= clear) continue;
+            Vector2 dir = d > 1e-3f ? away / d : Vector2.UnitX;
+            Vector2 target = orbital.ArrivalPoint + dir * clear;
+            if (World.ClampToBounds(target) != target) target = orbital.ArrivalPoint - dir * clear;
+            hz.Position = target;
+            hz.Velocity = Vector2.Zero;
         }
     }
 

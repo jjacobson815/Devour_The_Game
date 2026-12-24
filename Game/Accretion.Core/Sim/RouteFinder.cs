@@ -122,7 +122,7 @@ public sealed class RouteFinder
     private static bool CanStep(GravityWorld world, Vector2 from, Vector2 to, float radius)
     {
         var grid = world.Topology!.Elevation;
-        return grid.CanTraverseStep(from, to, radius, out _, out _) || world.Campaign != null && grid.IsDropToLowerGround(from, to);
+        return grid.CanTraverseStep(from, to, radius, out _, out _) || (world.Campaign != null || world.Orbital != null) && grid.IsDropToLowerGround(from, to);
     }
 
     private bool IsClear(GravityWorld world, Vector2 from, Vector2 to, float radius)
