@@ -258,6 +258,8 @@ public partial class GameRoot : Node3D
     private void WireOverlayEvents()
     {
         _titleLobby.ContinueCampaignRequested += ContinueCampaign;
+        _titleLobby.ReadSavedCampaignArea = () => DetectCliCaptureOrSmokeArgs()
+            ? 0 : CampaignCheckpointStore.ReadSavedArea(CampaignSavePath);
         _titleLobby.OpenLobbyRequested += p2p =>
         {
             LobbyP2PMode = p2p;

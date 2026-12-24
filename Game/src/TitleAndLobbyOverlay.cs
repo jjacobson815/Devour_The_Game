@@ -30,6 +30,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         "Wide-field caster: widest gravity well and fastest skill cooldowns.",
     };
 
+    public Func<int>? ReadSavedCampaignArea { get; set; }
     public event Action? ContinueCampaignRequested;
     public event Action<bool>? OpenLobbyRequested;
     public event Action? StartTutorialDemoRequested;
@@ -55,6 +56,8 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     private bool _built;
     private Control _titleView = null!;
     private Control _lobbyView = null!;
+    private Control _startOverView = null!;
+    private Button _startOverCancel = null!;
     private Control _summaryView = null!;
 
     private Button _titleContinueBtn = null!;
@@ -108,6 +111,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         BuildIfNeeded();
         Visible = true;
         _titleView.Visible = true;
+        _startOverView.Visible = false;
         _lobbyView.Visible = false;
         _summaryView.Visible = false;
         (_titleContinueBtn.Visible ? _titleContinueBtn : _titleCampaignBtn).GrabFocus();
@@ -126,6 +130,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         IsP2PMode = p2pMode;
         Visible = true;
         _titleView.Visible = false;
+        _startOverView.Visible = false;
         _lobbyView.Visible = true;
         _summaryView.Visible = false;
         RefreshLobbySelectionVisuals();
@@ -154,6 +159,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         BuildIfNeeded();
         Visible = true;
         _titleView.Visible = false;
+        _startOverView.Visible = false;
         _lobbyView.Visible = false;
         _summaryView.Visible = true;
 
@@ -241,10 +247,12 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         AddChild(root);
 
         _titleView = BuildTitleView();
+        _startOverView = BuildStartOverView();
         _lobbyView = BuildLobbyView();
         _summaryView = BuildSummaryView();
 
         root.AddChild(_titleView);
+        root.AddChild(_startOverView);
         root.AddChild(_lobbyView);
         root.AddChild(_summaryView);
 
@@ -303,9 +311,17 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         _titleCampaignBtn = MakeButton("Single-Player Campaign", 500f, primary: true);
         _titleCampaignBtn.Pressed += () =>
         {
-            IsP2PMode = false;
-            SelectedRuleset = ArenaRuleset.CampaignStadium;
-            OpenLobbyRequested?.Invoke(false);
+            // Re-read the real checkpoint when the action is chosen, not the attract-mode
+            // player's current tier or a stale title label.
+            int savedArea = ReadSavedCampaignArea?.Invoke() ?? 0;
+            SetCampaignContinue(savedArea);
+            if (savedArea == 2)
+            {
+                _titleView.Visible = false;
+                _startOverView.Visible = true;
+                _startOverCancel.GrabFocus();
+            }
+            else OpenCampaignLobby();
         };
         vbox.AddChild(_titleCampaignBtn);
 
@@ -353,6 +369,75 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         footer.AddThemeColorOverride("font_color", new Color(0.62f, 0.78f, 0.90f));
         vbox.AddChild(footer);
 
+        return container;
+    }
+
+    private void OpenCampaignLobby()
+    {
+        _startOverView.Visible = false;
+        IsP2PMode = false;
+        SelectedRuleset = ArenaRuleset.CampaignStadium;
+        OpenLobbyRequested?.Invoke(false);
+    }
+
+    private void CancelStartOver()
+    {
+        _startOverView.Visible = false;
+        _titleView.Visible = true;
+        _titleCampaignBtn.GrabFocus();
+    }
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (!Visible || !_startOverView.Visible) return;
+        if (e.IsActionPressed("ui_cancel") || e is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.B })
+        {
+            GetViewport().SetInputAsHandled();
+            CancelStartOver();
+        }
+    }
+
+    private Control BuildStartOverView()
+    {
+        var container = new ColorRect { Name = "CampaignStartOverView", Color = new Color(0.010f, 0.016f, 0.038f, 0.72f), Visible = false };
+        container.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        var center = new CenterContainer();
+        center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        container.AddChild(center);
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(620f, 260f) };
+        panel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(new Color(0.24f, 0.84f, 0.94f, 0.72f)));
+        center.AddChild(panel);
+        var margin = new MarginContainer();
+        margin.AddThemeConstantOverride("margin_left", 32);
+        margin.AddThemeConstantOverride("margin_right", 32);
+        margin.AddThemeConstantOverride("margin_top", 24);
+        margin.AddThemeConstantOverride("margin_bottom", 24);
+        panel.AddChild(margin);
+        var column = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        column.AddThemeConstantOverride("separation", 20);
+        margin.AddChild(column);
+        var title = MakeLabel("Start over?", 32);
+        title.HorizontalAlignment = HorizontalAlignment.Center;
+        column.AddChild(title);
+        var warning = MakeLabel("This replaces your save at the start of Area 2 with a new one at Area 1.");
+        warning.HorizontalAlignment = HorizontalAlignment.Center;
+        warning.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        column.AddChild(warning);
+        var buttons = new HBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        buttons.AddThemeConstantOverride("separation", 16);
+        column.AddChild(buttons);
+        _startOverCancel = MakeButton("Cancel", 200f, primary: true);
+        _startOverCancel.Pressed += CancelStartOver;
+        buttons.AddChild(_startOverCancel);
+        var start = MakeButton("Start over", 200f);
+        start.Pressed += OpenCampaignLobby;
+        buttons.AddChild(start);
+        // Only these two choices are visible/focusable. Keep explicit tab and d-pad
+        // neighbors so the safe default cannot navigate behind the question.
+        _startOverCancel.FocusNeighborLeft = _startOverCancel.FocusNeighborRight =
+            _startOverCancel.FocusNext = _startOverCancel.FocusPrevious = _startOverCancel.GetPathTo(start);
+        start.FocusNeighborLeft = start.FocusNeighborRight =
+            start.FocusNext = start.FocusPrevious = start.GetPathTo(_startOverCancel);
         return container;
     }
 
