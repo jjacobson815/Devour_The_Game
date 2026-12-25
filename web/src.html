@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Accretion: Capillary Reef</title>
-<meta name="claude:search" content="A small playable browser game in Accretion's living-tissue world: glide a black hole across an isometric board by mouse, touch or keys, swallow small cells, grow through four sizes, cut a tentacled Behemoth loose from its six anchors and swallow it whole. A calm eat-and-grow hole game with an optional timer, detailed 3D creatures and gentle sounds.">
+<title>Accretion</title>
+<meta name="claude:search" content="A small playable browser game: glide a black hole across an isometric board by mouse, touch or keys, swallow small things, grow through four sizes and swallow the giant whole. Two places: a living-tissue reef, then a deep sea so big that the whole reef is a crumb in it. A calm eat-and-grow hole game with an optional timer, detailed 3D creatures and gentle sounds.">
 <style>
   :root {
     --bg: #170b12;
@@ -16,6 +16,14 @@
     --gold: #ffd166;
     --teal: #6fe3d0;
     --danger: #f59e0b;
+  }
+  body.deep {
+    --bg: #071620;
+    --panel: rgba(8, 28, 40, 0.82);
+    --panel-border: rgba(160, 225, 240, 0.2);
+    --text: #eefafc;
+    --muted: #a5cbd6;
+    --accent: #cdb0ff;
   }
   * {
     box-sizing: border-box;
@@ -200,6 +208,13 @@
     font-size: 15px;
   }
 
+  .places { display: inline-flex; gap: 4px; }
+  body.deep .bar-fill { background: linear-gradient(90deg, #49c9d6, #ffd166); }
+  body.deep .boss-bar-fill { background: linear-gradient(90deg, #7c5cff, #cdb0ff); }
+  body.deep #toast { background: rgba(6, 26, 38, 0.92); }
+  body.deep .modal { background: #0c2533; border-color: rgba(160, 225, 240, 0.28); }
+  body.deep .overlay { background: rgba(4, 16, 24, 0.74); }
+
   /* Bottom hint & legend */
   .hud-bottom {
     position: fixed;
@@ -343,6 +358,9 @@
     .boss-card { min-width: 160px; }
     .legend-pill { display: none; }
     .hint-pill { font-size: 11px; padding: 6px 11px; }
+    .controls-card { gap: 4px; padding: 6px; }
+    .controls-card .btn { font-size: 12px; padding: 6px 8px; }
+    .timer-pill.idle { display: none; }
     #toast { top: 222px; font-size: 13px; }
   }
 </style>
@@ -365,7 +383,7 @@
 
   <div class="hud-card boss-card">
     <div class="row-between">
-      <span class="boss-title">Behemoth</span>
+      <span class="boss-title" id="bossTitle">Behemoth</span>
       <span class="boss-status" id="bossAnchorText">6/6 Anchors</span>
     </div>
     <div class="bar-track"><div class="boss-bar-fill" id="bossBar"></div></div>
@@ -373,6 +391,10 @@
   </div>
 
   <div class="hud-card controls-card">
+    <span class="places" role="group" aria-label="Place">
+      <button class="btn" id="btnReef" type="button" title="Start the reef">Reef</button>
+      <button class="btn" id="btnDeep" type="button" title="Start the deep sea">Deep sea</button>
+    </span>
     <span class="timer-pill" id="timerDisplay">Relaxed</span>
     <button class="btn" id="btnTimerMode" type="button" title="Switch between Timer and No Timer">Timer: Off</button>
     <button class="btn" id="btnMute" type="button" title="Toggle Sound">Sound: On</button>
@@ -386,7 +408,7 @@
   <div class="hint-pill" id="hintPill">Click, hold, or drag to glide · Glowing items fit now</div>
   <div class="legend-pill">
     <span><span class="dot" style="background:#ffd166;box-shadow:0 0 6px #ffd166"></span>Edible now</span>
-    <span><span class="dot" style="background:#6fe3d0"></span>Mucus (slow)</span>
+    <span><span class="dot" style="background:#6fe3d0"></span><span id="legendZone">Mucus (slow)</span></span>
     <span><span class="dot" style="background:#ff4646"></span>Virus (shrinks you)</span>
   </div>
 </div>
@@ -402,7 +424,7 @@
       </div>
       <div class="stat-box">
         <div class="stat-val" id="statEaten">0%</div>
-        <div class="stat-lbl">Chamber Cleared</div>
+        <div class="stat-lbl">Eaten</div>
       </div>
       <div class="stat-box">
         <div class="stat-val" id="statMode">Relaxed</div>
@@ -412,6 +434,7 @@
     <div class="modal-actions">
       <button class="btn primary" id="btnPlayAgain" type="button">Play Again</button>
       <button class="btn" id="btnContinueRelaxed" type="button" style="display:none">Continue Without Timer</button>
+      <button class="btn" id="btnBackToReef" type="button" style="display:none">Back to the Reef</button>
     </div>
   </div>
 </div>
@@ -478,6 +501,27 @@
   };
 
   // =========================================================================
+  // THE TWO PLACES. Movement, zoom, sizes and growth above are shared; only what is here differs.
+  // =========================================================================
+  const LEVELS = {
+    reef: {
+      name: 'Capillary Reef', boss: 'Behemoth', tierNames: TUNING.TIER_NAMES, hints: TUNING.TIER_NEXT_HINTS,
+      bossStart: TUNING.BOSS_START_RADIUS, bossWeak: TUNING.BOSS_WEAKENED_RADIUS, bossTall: 92,
+      zone: 'Mucus (slow)', tip: 'Click, hold, or drag to glide · Glowing items fit now', bossTip: 'Eat glowing anchors to weaken it',
+      sky: ['#2a1220', '#12070e'], pitch: 1, echo: 0,
+      board: ['#5a2238', '#6a2840', '#4c1c2f', '#3b1526', '#2d0f1d']
+    },
+    deep: {
+      name: 'Deep Sea', boss: 'Siphonophore', tierNames: ['Speck', 'Drifter', 'Hunter', 'Giant'],
+      hints: ['Isopods, Ammonites & Pyrite', 'Corals, Barnacles & Anchors', 'Whale Bones & Vents', 'Swallow the Siphonophore!'],
+      bossStart: 118, bossWeak: 62, bossTall: 100,
+      zone: 'Current (carries food)', tip: 'Currents carry food in circles · Wait downstream or cut across', bossTip: 'Follow its threads to its anchors',
+      sky: ['#12313f', '#061119'], pitch: 0.62, echo: 0.34,
+      board: ['#2a4452', '#31505f', '#243c49', '#1b303b', '#14252e']
+    }
+  };
+
+  // =========================================================================
   // ISOMETRIC PROJECTION HELPERS (2:1 True Isometric)
   // =========================================================================
   const ISO_X = 0.8660254; // cos(30 deg)
@@ -508,12 +552,36 @@
       this.muted = false;
       this.pentatonic = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25];
       this.noteIndex = 0;
+      this.pitch = 1; // the deep sea plays the same notes lower, with a soft echo
+      this.echo = 0;
+    }
+
+    setPlace(L) {
+      this.pitch = L.pitch;
+      this.echo = L.echo;
+      if (this.wet) this.wet.gain.value = this.echo;
     }
 
     unlock() {
       if (!this.ctx) {
         const AC = window.AudioContext || window.webkitAudioContext;
-        if (AC) this.ctx = new AC();
+        if (AC) {
+          const c = this.ctx = new AC(), delay = c.createDelay(1), soft = c.createBiquadFilter(), back = c.createGain();
+          this.out = c.createGain();
+          this.wet = c.createGain();
+          delay.delayTime.value = 0.27;
+          soft.type = 'lowpass';
+          soft.frequency.value = 700;
+          back.gain.value = 0.36;
+          this.wet.gain.value = this.echo;
+          this.out.connect(c.destination);
+          this.out.connect(this.wet);
+          this.wet.connect(delay);
+          delay.connect(soft);
+          soft.connect(c.destination);
+          soft.connect(back);
+          back.connect(delay);
+        }
       }
       if (this.ctx && this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
@@ -529,7 +597,7 @@
       const baseFreq = this.pentatonic[this.noteIndex % this.pentatonic.length];
       this.noteIndex++;
       const tierScale = tier === 1 ? 1.15 : tier === 2 ? 0.92 : tier === 3 ? 0.72 : 0.55;
-      const freq = baseFreq * tierScale;
+      const freq = baseFreq * tierScale * this.pitch;
 
       osc.type = tier >= 3 ? 'triangle' : 'sine';
       osc.frequency.setValueAtTime(freq * 1.18, now);
@@ -541,7 +609,7 @@
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.20 + tier * 0.04);
 
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.out);
       osc.start(now);
       osc.stop(now + 0.28 + tier * 0.04);
     }
@@ -549,7 +617,7 @@
     playTierUp() {
       if (this.muted || !this.ctx) return;
       const now = this.ctx.currentTime;
-      const chord = [329.63, 392.00, 493.88, 659.25];
+      const chord = [329.63, 392.00, 493.88, 659.25].map(f => f * this.pitch);
       chord.forEach((f, idx) => {
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
@@ -560,7 +628,7 @@
         gain.gain.linearRampToValueAtTime(TUNING.SOUND_MASTER_VOLUME * 0.55, t + 0.03);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.out);
         osc.start(t);
         osc.stop(t + 0.6);
       });
@@ -569,7 +637,7 @@
     playAnchorSnap() {
       if (this.muted || !this.ctx) return;
       const now = this.ctx.currentTime;
-      [440, 554.37].forEach((f, idx) => {
+      [440, 554.37].map(f => f * this.pitch).forEach((f, idx) => {
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
         osc.type = 'triangle';
@@ -580,7 +648,7 @@
         gain.gain.linearRampToValueAtTime(TUNING.SOUND_MASTER_VOLUME * 0.6, t + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.out);
         osc.start(t);
         osc.stop(t + 0.38);
       });
@@ -592,13 +660,13 @@
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(190, now);
-      osc.frequency.exponentialRampToValueAtTime(95, now + 0.22);
+      osc.frequency.setValueAtTime(190 * this.pitch, now);
+      osc.frequency.exponentialRampToValueAtTime(95 * this.pitch, now + 0.22);
       gain.gain.setValueAtTime(0.0001, now);
       gain.gain.linearRampToValueAtTime(TUNING.SOUND_MASTER_VOLUME * 0.32, now + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      gain.connect(this.out);
       osc.start(now);
       osc.stop(now + 0.27);
     }
@@ -606,7 +674,7 @@
     playWin() {
       if (this.muted || !this.ctx) return;
       const now = this.ctx.currentTime;
-      const notes = [261.63, 329.63, 392.00, 523.25, 659.25, 783.99];
+      const notes = [261.63, 329.63, 392.00, 523.25, 659.25, 783.99].map(f => f * this.pitch);
       notes.forEach((f, idx) => {
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
@@ -617,7 +685,7 @@
         gain.gain.linearRampToValueAtTime(TUNING.SOUND_MASTER_VOLUME * 0.65, t + 0.04);
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
         osc.connect(gain);
-        gain.connect(this.ctx.destination);
+        gain.connect(this.out);
         osc.start(t);
         osc.stop(t + 0.95);
       });
@@ -653,6 +721,12 @@
   const statMode = document.getElementById('statMode');
   const btnPlayAgain = document.getElementById('btnPlayAgain');
   const btnContinueRelaxed = document.getElementById('btnContinueRelaxed');
+  const btnBackToReef = document.getElementById('btnBackToReef');
+  const btnReef = document.getElementById('btnReef');
+  const btnDeep = document.getElementById('btnDeep');
+  const bossTitleEl = document.getElementById('bossTitle');
+  const legendZoneEl = document.getElementById('legendZone');
+  const hintPillEl = document.getElementById('hintPill');
 
   // =========================================================================
   // DETERMINISTIC SEEDED RNG (Consistent, well-crafted level layout)
@@ -669,6 +743,7 @@
   // GAME STATE
   // =========================================================================
   let state = null;
+  let travel = null; // { t, from, to } while the view pulls out from the reef to the deep sea
   let toastTimeout = null;
   let canvasW = 1280;
   let canvasH = 720;
@@ -699,7 +774,7 @@
   // =========================================================================
   // LEVEL GENERATION — "CAPILLARY REEF" (Living-Tissue Isometric Diorama)
   // =========================================================================
-  function buildLevel(timerEnabled) {
+  function buildReef(timerEnabled) {
     const rng = createRng(20261224);
     const half = TUNING.WORLD_HALF_SIZE;
     const objects = [];
@@ -962,6 +1037,9 @@
     const startIso = worldToIso(220, 220);
 
     return {
+      level: 'reef',
+      streams: [],
+      bossHome: bossPos,
       timeElapsed: 0,
       timerEnabled,
       timeRemaining: TUNING.LEVEL_TIMER_SECONDS,
@@ -1013,6 +1091,172 @@
   }
 
   // =========================================================================
+  // LEVEL GENERATION — "DEEP SEA". A far bigger place: the reef you just left is the first bite.
+  // =========================================================================
+  const STREAM_HALF = 48; // half the width of a current
+
+  // A closed loop, sampled at even steps so that everything in it moves at one steady speed
+  function makeStream(key, cx, cy, radius, wobble, turn, speed) {
+    const raw = [];
+    for (let i = 0; i < 720; i++) {
+      const t = turn * i / 720 * Math.PI * 2, r = radius * (1 + wobble[0] * Math.cos(2 * t + wobble[1]) + wobble[2] * Math.cos(3 * t + wobble[3]));
+      raw.push({ x: cx + Math.cos(t) * r, y: cy + Math.sin(t) * r });
+    }
+    const at = [0];
+    for (let i = 0; i < 720; i++) at.push(at[i] + Math.hypot(raw[(i + 1) % 720].x - raw[i].x, raw[(i + 1) % 720].y - raw[i].y));
+    const length = at[720], n = 240, pts = [];
+    for (let i = 0, j = 0; i < n; i++) {
+      const d = i / n * length;
+      while (at[j + 1] < d) j++;
+      const f = (d - at[j]) / (at[j + 1] - at[j]), a = raw[j], b = raw[(j + 1) % 720];
+      pts.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, a: 0 });
+    }
+    pts.forEach((q, i) => { const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n]; q.a = Math.atan2(b.y - a.y, b.x - a.x); });
+    return { key, pts, length, speed };
+  }
+
+  function streamAt(st, along) {
+    const n = st.pts.length, f = ((along / st.length) % 1 + 1) % 1 * n, i = Math.floor(f) % n, a = st.pts[i], b = st.pts[(i + 1) % n], t = f - Math.floor(f);
+    return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, a: a.a };
+  }
+
+  function buildDeep(timerEnabled) {
+    const rng = createRng(20261225), half = TUNING.WORLD_HALF_SIZE, objects = [], L = LEVELS.deep;
+    const bossPos = { x: -345, y: -345 };
+    // Three loops that almost touch, so you can cross from one to the next
+    const south = makeStream('south', 280, 285, 262, [.07, .6, .05, 1], 1, 52);
+    const west = makeStream('west', -300, 270, 238, [.09, 2.2, .05, 0], -1, 46);
+    const east = makeStream('east', 265, -300, 236, [.10, 1.0, .06, 2], -1, 58);
+    const streams = [south, west, east];
+    // You start in the south current where it passes the middle of the board, facing what it brings
+    let from = 0;
+    south.pts.forEach((q, i) => { if (q.x + q.y < south.pts[from].x + south.pts[from].y) from = i; });
+    const start = { x: south.pts[from].x, y: south.pts[from].y }, startAlong = from / south.pts.length * south.length;
+
+    const KIND = {
+      reef: { tier: 1, radius: 21, height: 14, mass: 2, highlight: '#ffb3c8' },
+      krill: { tier: 1, radius: 13, height: 8, mass: 1.5, highlight: '#ffd9b0' },
+      crumb: { tier: 1, radius: 13, height: 14, mass: 1.5, highlight: '#ffc2d4' },
+      grazer: { tier: 2, radius: 22, height: 22, mass: 3.4, highlight: '#ffe6a8' },
+      coral: { tier: 3, radius: 33, height: 34, mass: 7.5, highlight: '#e3b8ff' },
+      giant: { tier: 4, radius: 47, height: 70, mass: 15, highlight: '#d8f4f4' },
+      virus: { kind: 'bile', tier: 1, radius: 17, height: 20, mass: 0, highlight: '#fde68a', isBile: true },
+      anchor2: { kind: 'nerve', tier: 2, radius: 22, height: 26, mass: 4.5, highlight: '#e6d5ff', isBossAnchor: true },
+      anchor3: { kind: 'nerve', tier: 3, radius: 31, height: 34, mass: 9, highlight: '#e6d5ff', isBossAnchor: true },
+      anchor4: { kind: 'nerve', tier: 4, radius: 40, height: 42, mass: 16, highlight: '#e6d5ff', isBossAnchor: true }
+    };
+    const FLAT = { krill: '#ffb183', crumb: '#e58aa6', reef: '#d9728f', grazer: '#d8b04c', coral: '#a94fc4', giant: '#cfc9ae', virus: '#d97706' }; // colours if 3D is off
+    const place = (name, x, y, more) => objects.push({
+      kind: name, color: FLAT[name] || '#9d7bff', isBile: false, isBossAnchor: false, isBossVesicle: false, ...KIND[name],
+      id: objects.length + 1, x, y, z: 0, orbitAngle: 0, orbitDist: 0, state: 'idle', tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0,
+      startX: x, startY: y, wobblePhase: rng() * Math.PI * 2, wobbleAmp: 0, phase: rng() * Math.PI * 2, ...more
+    });
+
+    // 1) What the currents carry, evenly spaced. The reef is first in line, just upstream of you.
+    const carry = (st, head, list) => {
+      const gap = st.length / list.length;
+      if (gap < 80) console.warn('Current is too crowded:', st.key, gap);
+      list.forEach((name, i) => { if (name === '-') return; const along = ((head - i * gap) % st.length + st.length) % st.length, q = streamAt(st, along); place(name, q.x, q.y, { stream: st, along, heading: q.a }); });
+    };
+    carry(south, startAlong - 112, 'reef krill krill crumb krill grazer krill crumb krill anchor2 krill grazer crumb krill grazer krill coral krill -'.split(' ')); // '-' leaves a gap where you start
+    carry(west, 0, 'krill grazer krill crumb coral krill grazer krill anchor3 krill crumb grazer krill coral krill grazer krill'.split(' '));
+    carry(east, 0, 'krill grazer krill giant krill grazer crumb krill coral krill anchor4 krill grazer krill coral krill'.split(' '));
+
+    // 2) Everything resting on the sea floor keeps out of the currents and away from the boss
+    const isClear = (x, y, r, gap) => {
+      if (Math.max(Math.abs(x), Math.abs(y)) > half - r - 22 || Math.hypot(x - bossPos.x, y - bossPos.y) < 235 + r || Math.hypot(x - start.x, y - start.y) < 70 + r) return false;
+      for (const st of streams) for (const q of st.pts) if (Math.hypot(x - q.x, y - q.y) < STREAM_HALF + r) return false;
+      return objects.every(o => o.stream || Math.hypot(x - o.x, y - o.y) >= r + o.radius + gap);
+    };
+    const settle = (name, count, spot, gap = 8) => {
+      let placed = 0;
+      for (let i = 0; i < count; i++) for (let tries = 0; tries < 600; tries++) {
+        const [x, y] = spot();
+        if (isClear(x, y, KIND[name].radius, gap)) { place(name, x, y); placed++; break; }
+      }
+      if (placed < count) console.warn(`Deep sea: only ${placed} of ${count} ${name} fit`);
+    };
+    const near = (x, y, r) => () => { const a = rng() * Math.PI * 2, d = Math.sqrt(rng()) * r; return [x + Math.cos(a) * d, y + Math.sin(a) * d]; };
+    const anywhere = () => [(rng() - .5) * half * 1.9, (rng() - .5) * half * 1.9];
+
+    settle('anchor2', 1, near(-20, -330, 60));   // toward the east loop
+    settle('anchor3', 1, near(280, 300, 70));    // inside the south loop
+    settle('anchor4', 1, near(-300, 275, 60));   // inside the west loop
+    [[270, -300], [-130, -70], [-590, -20], [590, 590]].forEach(([x, y]) => settle('virus', 1, near(x, y, 60), 20));
+    settle('giant', 9, anywhere, 12);
+    settle('coral', 14, anywhere, 10);
+    settle('grazer', 20, anywhere, 10);
+    for (const [x, y] of [[250, 250], [-280, 250], [260, -270], [0, 0], [0, 560], [560, 0], [-60, -420]]) { settle('krill', 3, near(x, y, 170)); settle('crumb', 4, near(x, y, 170)); }
+
+    // 3) Small company circling the boss
+    for (let i = 0; i < TUNING.BOSS_VESICLE_COUNT; i++) {
+      const orbitAngle = i / TUNING.BOSS_VESICLE_COUNT * Math.PI * 2, t = i % 2 + 1;
+      objects.push({ ...objects[0], ...KIND[t === 1 ? 'krill' : 'grazer'], kind: 'minion', color: '#ffb183', stream: null, id: 1001 + objects.length * 2 + (t === 1 ? 1 : 0), isBossVesicle: true, orbitAngle, orbitDist: 222,
+        mass: t === 1 ? 2.2 : 4.2, x: bossPos.x + Math.cos(orbitAngle) * 222, y: bossPos.y + Math.sin(orbitAngle) * 222, phase: rng() * 6.28 });
+    }
+
+    const iso = worldToIso(start.x, start.y), r0 = TUNING.HOLE_RADIUS_BY_TIER[0];
+    return {
+      level: 'deep', streams, bossHome: bossPos, timeElapsed: 0, timerEnabled, timeRemaining: TUNING.LEVEL_TIMER_SECONDS, status: 'playing',
+      player: { x: start.x, y: start.y, vx: 0, vy: 0, mass: 0, tier: 1, radius: r0, targetRadius: r0, rimPulse: 0, inMucus: false },
+      camera: { isoX: iso.x, isoY: iso.y, zoom: TUNING.CAM_ZOOM_BY_TIER[0] },
+      boss: {
+        x: bossPos.x, y: bossPos.y, z: 0, radius: L.bossStart, targetRadius: L.bossStart, height: L.bossTall, anchorsRemaining: TUNING.BOSS_ANCHOR_COUNT, vesiclesRemaining: TUNING.BOSS_VESICLE_COUNT,
+        state: 'anchored', tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0, startX: bossPos.x, startY: bossPos.y, pulsePhase: 0
+      },
+      objects, mucusPatches: [], vessels: [], ripples: [], particles: [], eatenCount: 0, totalEdible: objects.filter(o => !o.isBile).length + 1, waypointPulse: 0
+    };
+  }
+
+  const buildLevel = (level, timerEnabled) => level === 'deep' ? buildDeep(timerEnabled) : buildReef(timerEnabled);
+
+  // =========================================================================
+  // FROM THE REEF TO THE DEEP SEA: one steady pull-out, no cut. A click skips it.
+  // =========================================================================
+  const TRAVEL_SECONDS = 4.6;
+
+  function startTravel(from) {
+    for (const o of from.objects) if (o.state === 'tipping') o.state = 'eaten';
+    from.ripples.length = from.particles.length = 0;
+    restartGame(true, 'deep');
+    if (!gfx) return;
+    travel = { t: 0, from, to: state };
+    hintPillEl.textContent = 'Click or tap to skip';
+  }
+
+  function stepTravel(dt) {
+    travel.t += dt / TRAVEL_SECONDS;
+    if (travel.t >= 1) endTravel();
+  }
+
+  function endTravel() {
+    travel = null;
+    showPlace(state.level);
+    showToast('Deep Sea');
+  }
+
+  // Where the hole and the camera are in each place's own coordinates, a fraction t of the way out
+  function travelViews({ t, from, to }) {
+    const mix = (a, b, k) => a + (b - a) * k, smooth = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+    const e = smooth(0, 1, t), half = TUNING.WORLD_HALF_SIZE, speck = to.objects.find(o => o.kind === 'reef'), K = speck.radius / half; // K: one reef unit, in deep-sea units
+    const p = from.player, q = to.player, z0 = from.camera.zoom, z1 = to.camera.zoom * K, zoom = z0 * Math.pow(z1 / z0, e);
+    const r = mix(p.radius * z0, q.radius * to.camera.zoom, e) / zoom; // the hole's size barely changes on screen
+    // the middle of the reef, seen from the hole: it starts where it is, slides clear, and ends one step upstream
+    const dx = speck.x - q.x, dy = speck.y - q.y, d = Math.hypot(dx, dy), out = mix(half * 1.5 + r * 1.4, d / K, e), k = smooth(.04, .62, t);
+    const ox = mix(-p.x, dx / d * out, k), oy = mix(-p.y, dy / d * out, k);
+    const lag = worldToIso(p.x, p.y), gap = worldToIso(ox, oy); // look between the two when they would not both fit
+    const wide = Math.max(1, Math.hypot(gap.x, gap.y) * zoom), room = Math.max(0, canvasW * .5 - 85); // the hole itself stays on screen
+    const lean = Math.max(0, Math.min(.5, room / wide, 1 - .38 * canvasW / wide)) * (1 - smooth(.8, 1, t));
+    const lx = (from.camera.isoX - lag.x) * (1 - e) + gap.x * lean, ly = (from.camera.isoY - lag.y) * (1 - e) + gap.y * lean;
+    const view = (x, y, r, zoom, lx, ly, far) => { const c = worldToIso(x, y); return { x, y, r, zoom, isoX: c.x + lx, isoY: c.y + ly, far }; };
+    return {
+      fade: smooth(.12, .72, t), k: e,
+      reef: view(-ox, -oy, r, zoom, lx, ly, Math.max(2600, Math.hypot(ox, oy) + 1200)),
+      deep: view(speck.x - ox * K, speck.y - oy * K, r * K, zoom / K, lx * K, ly * K, 2600)
+    };
+  }
+
+  // =========================================================================
   // GROWTH & TIER COMPUTATION
   // =========================================================================
   function updatePlayerGrowth(s) {
@@ -1027,7 +1271,7 @@
       p.tier = newTier;
       p.rimPulse = 1.0;
       sound.playTierUp();
-      showToast(`Size ${newTier} · ${TUNING.TIER_NAMES[newTier - 1]} Unlocked!`);
+      showToast(`Size ${newTier} · ${LEVELS[s.level].tierNames[newTier - 1]} Unlocked!`);
       addRipple(s, p.x, p.y, p.radius * 1.1, '#ffd166');
     }
 
@@ -1064,6 +1308,12 @@
   // =========================================================================
   function update(dt) {
     const s = state;
+    if (travel) { stepTravel(dt); return; }
+    if (s && s.status === 'won' && s.level === 'reef') { // let the last ripples play, then pull out
+      stepEffects(s, dt);
+      if ((s.wonFor = (s.wonFor || 0) + dt) > 0.65) startTravel(s);
+      return;
+    }
     if (!s || s.status !== 'playing') return;
 
     s.timeElapsed += dt;
@@ -1167,6 +1417,15 @@
           o.y = s.boss.y + Math.sin(o.orbitAngle) * o.orbitDist;
         }
 
+        // Currents carry their food; they never touch the player
+        if (o.stream) {
+          o.along = (o.along + o.stream.speed * dt) % o.stream.length;
+          const q = streamAt(o.stream, o.along);
+          o.x = q.x;
+          o.y = q.y;
+          o.heading = q.a;
+        }
+
         const dx = p.x - o.x;
         const dy = p.y - o.y;
         const dist = Math.hypot(dx, dy);
@@ -1228,7 +1487,7 @@
 
     if (b.state === 'anchored' && b.anchorsRemaining <= 0) {
       b.state = 'vulnerable';
-      showToast('Behemoth weakened! Reach Size 4 to swallow it whole!');
+      showToast(`${LEVELS[s.level].boss} weakened! ${p.tier >= 4 ? 'Swallow it whole!' : 'Reach Size 4 to swallow it whole!'}`);
       addRipple(s, b.x, b.y, b.radius * 1.1, '#ffd166');
     }
 
@@ -1265,13 +1524,18 @@
         addRipple(s, p.x, p.y, p.radius * 1.4, '#ffd166');
         addBurst(s, p.x, p.y, '#ffd166', 26);
         s.status = 'won';
-        setTimeout(() => {
+        if (s.level !== 'reef') setTimeout(() => { // the reef goes on to the deep sea instead
           if (state === s) openEndModal(true);
         }, 650);
       }
     }
 
-    // Update ripples & particles
+    stepEffects(s, dt);
+    updateHud(s);
+  }
+
+  // Ripples & particles
+  function stepEffects(s, dt) {
     for (let i = s.ripples.length - 1; i >= 0; i--) {
       const rp = s.ripples[i];
       rp.radius += (rp.maxRadius - rp.radius) * (1 - Math.exp(-4.5 * dt));
@@ -1288,8 +1552,6 @@
       pt.life -= dt;
       if (pt.life <= 0) s.particles.splice(i, 1);
     }
-
-    updateHud(s);
   }
 
   function onObjectSwallowed(s, o) {
@@ -1318,7 +1580,7 @@
       recomputeBossSize(s);
       sound.playAnchorSnap();
       if (s.boss.anchorsRemaining > 0) {
-        showToast(`Anchor severed! ${s.boss.anchorsRemaining} left on the Behemoth`);
+        showToast(`Anchor severed! ${s.boss.anchorsRemaining} left on the ${LEVELS[s.level].boss}`);
       }
     } else if (o.isBossVesicle) {
       s.boss.vesiclesRemaining = Math.max(0, s.boss.vesiclesRemaining - 1);
@@ -1326,6 +1588,7 @@
       sound.playSwallow(o.tier);
     } else {
       sound.playSwallow(o.tier);
+      if (o.kind === 'reef') showToast('That was the whole reef.');
     }
   }
 
@@ -1334,29 +1597,30 @@
     const anchorFrac = 1 - b.anchorsRemaining / TUNING.BOSS_ANCHOR_COUNT;
     const vesFrac = 1 - b.vesiclesRemaining / TUNING.BOSS_VESICLE_COUNT;
     const wear = anchorFrac * 0.8 + vesFrac * 0.2;
-    b.targetRadius = TUNING.BOSS_START_RADIUS - wear * (TUNING.BOSS_START_RADIUS - TUNING.BOSS_WEAKENED_RADIUS);
-    b.height = 92 - wear * 34;
+    const L = LEVELS[s.level];
+    b.targetRadius = L.bossStart - wear * (L.bossStart - L.bossWeak);
+    b.height = L.bossTall - wear * 34;
   }
 
   // =========================================================================
   // HUD UPDATES & MODALS
   // =========================================================================
   function updateHud(s) {
-    const p = s.player;
+    const p = s.player, L = LEVELS[s.level];
     const tIdx = p.tier - 1;
     const th = TUNING.TIER_MASS_THRESHOLDS;
     const minM = th[tIdx];
     const maxM = th[tIdx + 1];
     const pct = Math.max(0, Math.min(100, Math.round(((p.mass - minM) / (maxM - minM)) * 100)));
 
-    tierBadgeEl.textContent = `Size ${p.tier} · ${TUNING.TIER_NAMES[tIdx]}`;
+    tierBadgeEl.textContent = `Size ${p.tier} · ${L.tierNames[tIdx]}`;
     swallowCountEl.textContent = `${s.eatenCount} / ${s.totalEdible} eaten`;
     growthBarEl.style.width = `${p.tier === 4 && pct >= 100 ? 100 : pct}%`;
 
     if (p.tier < 4) {
-      nextLabelEl.innerHTML = `Next: <strong>Size ${p.tier + 1} (${TUNING.TIER_NEXT_HINTS[tIdx]})</strong> — ${pct}%`;
+      nextLabelEl.innerHTML = `Next: <strong>Size ${p.tier + 1} (${L.hints[tIdx]})</strong> — ${pct}%`;
     } else {
-      nextLabelEl.innerHTML = `<strong>Max Size Reached!</strong> ${s.boss.anchorsRemaining > 0 ? 'Sever remaining anchors' : 'Swallow the Behemoth!'}`;
+      nextLabelEl.innerHTML = `<strong>Max Size Reached!</strong> ${s.boss.anchorsRemaining > 0 ? 'Sever remaining anchors' : `Swallow the ${L.boss}!`}`;
     }
 
     const b = s.boss;
@@ -1364,7 +1628,7 @@
     bossBarEl.style.width = `${b.state === 'eaten' ? 0 : Math.max(8, integrityPct)}%`;
     if (b.state === 'eaten') {
       bossAnchorTextEl.textContent = 'Swallowed!';
-      bossHintEl.innerHTML = '<span class="boss-ready">Chamber cleared!</span>';
+      bossHintEl.innerHTML = '<span class="boss-ready">Swallowed whole!</span>';
     } else if (b.anchorsRemaining === 0) {
       bossAnchorTextEl.textContent = '0/6 Anchors';
       bossHintEl.innerHTML = p.tier >= 4
@@ -1372,9 +1636,10 @@
         : '<span class="boss-ready">Weakened! Reach Size 4 to swallow!</span>';
     } else {
       bossAnchorTextEl.textContent = `${b.anchorsRemaining}/${TUNING.BOSS_ANCHOR_COUNT} Anchors`;
-      bossHintEl.textContent = 'Eat glowing anchors to weaken it';
+      bossHintEl.textContent = L.bossTip;
     }
 
+    timerDisplayEl.classList.toggle('idle', !s.timerEnabled); // phones hide it when there is no countdown
     if (s.timerEnabled) {
       timerDisplayEl.textContent = formatClock(s.timeRemaining);
       timerDisplayEl.classList.toggle('low', s.timeRemaining <= 30);
@@ -1392,14 +1657,15 @@
     statMode.textContent = s.timerEnabled ? 'Timed' : 'Relaxed';
 
     if (won) {
-      modalTitle.textContent = 'Capillary Reef Sealed';
-      modalDesc.textContent = 'You calmly grew across all four scales, severed the Behemoth’s anchors, and swallowed it whole.';
+      modalTitle.textContent = `${LEVELS[s.level].name} Swallowed`;
+      modalDesc.textContent = 'You calmly grew across all four scales, ate every anchor, and swallowed the ' + LEVELS[s.level].boss + ' whole.';
       btnContinueRelaxed.style.display = 'none';
     } else {
       modalTitle.textContent = 'Timer Finished';
       modalDesc.textContent = 'The countdown ended, but you can restart for a faster sweep or keep playing calmly without a timer.';
       btnContinueRelaxed.style.display = 'inline-flex';
     }
+    btnBackToReef.style.display = won && s.level !== 'reef' ? 'inline-flex' : 'none';
     endOverlay.classList.add('visible');
   }
 
@@ -1451,52 +1717,98 @@ vec3 j=b*(.38+1.4*rim)+b*pow(nv,9.)*1.2+vec3(1.,.86,.42)*pow(nv,40.)*.9+sp*1.1;c
 c+=b*vI.a*1.3*(.86+.14*sin(T*2.3+vS));
 if(vC>1.5)c+=vec3(1.,.10,.08)*(smoothstep(.3,.95,1.-nv)*.9+.05);else if(vC>.5)c+=vec3(1.,.74,.30)*smoothstep(.45,.95,1.-nv)*.55;else c=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.7)*.5;
 c*=clamp(1.15+vP.y/(hr*3.),.4,1.);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
-      const MAX = 90, meshes = {};
-      const MOVE = { swim: 1.4, lyso: .3, mite: 1.1, mite2: 1.1, mito: .3, anemone: 1, pod: .6, cilia: 1, gate: .5, virus: 1, isopod: 1.4, boss: .25, arm: .45 };
+      const MAX = 220, meshes = {}, full = new Set(); // room for more than either place holds; says so if it ever isn't
+      const overflow = what => { if (!full.has(what)) { full.add(what); console.warn('Drawing limit reached, some are not shown:', what); } };
+      const MOVE = { swim: 1.4, lyso: .3, mite: 1.1, mite2: 1.1, mito: .3, anemone: 1, pod: .6, cilia: 1, gate: .5, virus: 1, isopod: 1.4, boss: .25, arm: .45, krill1: 1.6, krill2: 1.6, krill3: 1.6, coral1: .5, coral2: .5, coral3: .5, crinoid: .8, siphon: .5 };
       for (const k in ART) {
         const g = geo(k), m = new V.InstancedMesh(g, look(MOVE[k] || 0), MAX);
         m.renderOrder = 4; m.material.transparent = true; m.cue = new V.InstancedBufferAttribute(new Float32Array(MAX * 2), 2); g.setAttribute('cue', m.cue); m.frustumCulled = false; m.count = 0; scene.add(m); meshes[k] = m;
       }
       // Which model stands for which of the level's objects, and its half-width against the object's radius.
       const PICK = { platelet: [['vesicle', .72]], lipid: [['atp', .95]], ribosome: [['swim', 1.3]], vesicle: [['lyso', .85], ['mite', 1.15]], tendon: [['mito', 1], ['mite2', 1.2]],
-        strut: [['anemone', .95], ['arch', 1.05]], villus: [['pod', .95], ['cilia', .85]], gland: [['gate', 1]], marrow: [['husk', .85]], bile: [['virus', 1.15]], anchor: [['bundle', 1]], bossVesicle: [['isopod', 1.15]] };
+        strut: [['anemone', .95], ['arch', 1.05]], villus: [['pod', .95], ['cilia', .85]], gland: [['gate', 1]], marrow: [['husk', .85]], bile: [['virus', 1.15]], anchor: [['bundle', 1]], bossVesicle: [['isopod', 1.15]],
+        // deep sea; the third number turns a model that swims to face along its current
+        reef: [['reef', 1]], krill: [['krill1', 2, 1.571], ['krill2', 2, 1.571], ['krill3', 2, 1.571]], crumb: [['gate', .95], ['husk', .95], ['pod', 1], ['arch', 1.1]],
+        grazer: [['isopod', 1.25, 0], ['ammonite', 1.05], ['pyrite', .85]], coral: [['coral1', 1.1], ['coral2', 1.1], ['barnacle', 1], ['coral3', 1.1]],
+        giant: [['whale', 1.15], ['crinoid', .95], ['smoker', .92], ['probe', 1]], nerve: [['siphon', 1.25]], minion: [['krill1', 2, 1.571], ['isopod', 1.2, 0]] };
       const M4 = new V.Matrix4(), P = new V.Vector3(), Q = new V.Quaternion(), Y = new V.Quaternion(), S = new V.Vector3(), AX = new V.Vector3(), UP = new V.Vector3(0, 1, 0);
       const put = (k, x, y, z, yaw, scale, cue, dx = 0, dy = 0, tip = 0, fall = 0) => {
-        const m = meshes[k]; if (m.count >= MAX) return;
+        const m = meshes[k]; if (m.count >= MAX) return overflow(k);
         Y.setFromAxisAngle(UP, yaw); Q.identity(); if (tip && (dx || dy)) Q.setFromAxisAngle(AX.set(dy, 0, -dx).normalize(), tip);
         M4.compose(P.set(x, z, y), Q.multiply(Y), S.setScalar(scale)); m.setMatrixAt(m.count, M4); m.cue.setXY(m.count++, cue, fall);
       };
-      const tex = new V.TextureLoader().load(FLOOR); tex.wrapS = tex.wrapT = V.RepeatWrapping; tex.anisotropy = 4;
+      const floorTex = {}; for (const [k, src] of [['reef', FLOOR], ['deep', FLOOR_DEEP]]) { const t = floorTex[k] = new V.TextureLoader().load(src); t.wrapS = t.wrapT = V.RepeatWrapping; t.anisotropy = 4; }
+      const G = { map: { value: floorTex.reef }, boss: { value: new V.Vector2() }, deep: { value: 0 }, far: { value: 2600 } }; // what the ground looks like in the place being drawn
       const add = (g, m, order) => { const q = new V.Mesh(g, m); q.frustumCulled = false; q.renderOrder = order; scene.add(q); return q; };
       const uni = more => ({ ...U, ...more }), HS = TUNING.WORLD_HALF_SIZE, der = { derivatives: true };
       // the floor: rings centred on the hole, fine where the bend is steep
       { const R = 72, A = 96, f = [], ix = []; for (let i = 0; i <= R; i++) for (let j = 0; j <= A; j++) f.push(i / R, 0, j / A * Math.PI * 2);
         for (let i = 0; i < R; i++) for (let j = 0; j < A; j++) { const a = i * (A + 1) + j, b = a + A + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); }
         const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix);
-        const m = add(g, new V.ShaderMaterial({ side: V.DoubleSide, extensions: der, uniforms: uni({ map: { value: tex }, boss: { value: new V.Vector2(-180, -220) } }), vertexShader: WARP + `
-varying vec2 g;varying float vY;void main(){float r=hr*.12*pow(2600./(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);g=w.xz;w=warp(w);vY=w.y;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
-uniform float T,hr,edgeAt;uniform vec3 hp;uniform vec2 boss;uniform sampler2D map;varying vec2 g;varying float vY;
+        const m = add(g, new V.ShaderMaterial({ side: V.DoubleSide, extensions: der, uniforms: uni(G), vertexShader: WARP + `
+uniform float far;varying vec2 g;varying float vY;void main(){float r=hr*.12*pow(far/(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);g=w.xz;w=warp(w);vY=w.y;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
+uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss;uniform sampler2D map;varying vec2 g;varying float vY;
 void main(){vec2 e=abs(g);float edge=edgeAt-max(e.x,e.y);if(edge<0.)discard;float d=distance(g,hp.xz)/hr;
-vec3 c=texture2D(map,g/635.).rgb;c=mix(c,c*vec3(.85,.6,1.05),.5*(1.-smoothstep(120.,185.,distance(g,boss))));
+vec3 c=texture2D(map,g/mix(635.,430.,deep)).rgb;
+if(deep>.5){ // sand ripples over broad light and dark patches
+vec3 big=texture2D(map,g.yx/1900.+.31).rgb;float bend=big.g*26.+texture2D(map,g/800.).g*14.,rp=sin(dot(g,vec2(.19,.11))+bend);c=c*(.74+big.g*.75)+vec3(.030,.044,.046)*rp;}
+c=mix(c,c*mix(vec3(.85,.6,1.05),vec3(.95,.80,1.18),deep),.5*(1.-smoothstep(mix(120.,170.,deep),mix(185.,270.,deep),distance(g,boss))));
 c*=mix(1.,.16,smoothstep(.05,1.5,-vY/hr))*mix(1.,.62,(1.-smoothstep(1.4,5.,d)));
 // the grid of space, showing only where it is being bent
 vec2 q=g/18.,l=abs(fract(q-.5)-.5)/fwidth(q);float line=(1.-min(min(l.x,l.y)/1.3,1.))*(1.-smoothstep(1.6,5.,d));
 c+=line*mix(vec3(.45,.62,.95),vec3(1.,.72,.34),1.-smoothstep(.9,2.4,d))*.62*(.8+.2*sin(d*4.+T*2.));
 c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)*.55;c*=smoothstep(.22,.8,d);
-c+=vec3(.55,.36,.42)*(1.-smoothstep(1.,4.,edge))*.6;gl_FragColor=vec4(c,1.);}` }), 0); }
+c+=mix(vec3(.55,.36,.42),vec3(.34,.52,.58),deep)*(1.-smoothstep(1.,4.,edge))*.6;gl_FragColor=vec4(c,1.);}` }), 0); }
       // the two sides of the slab you can see, their top edge bending with the floor
       { const f = [], ix = []; for (const s of [0, 1]) for (let i = 0; i <= 160; i++) { const t = -HS + i / 160 * HS * 2, o = f.length / 3; const P0 = s ? [HS, t] : [t, HS]; f.push(P0[0], 0, P0[1], P0[0], -150, P0[1]); if (i < 160) ix.push(o, o + 1, o + 2, o + 2, o + 1, o + 3); }
         const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix);
-        add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, uniforms: uni({ map: { value: tex } }), vertexShader: WARP + `
+        add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, uniforms: uni(G), vertexShader: WARP + `
 varying vec3 v;void main(){v=position;vec3 w=warp(vec3(position.x,0.,position.z));w.y+=position.y;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
 uniform sampler2D map;varying vec3 v;void main(){float k=clamp(1.+v.y/150.,0.,1.);vec3 c=texture2D(map,vec2((v.x-v.z)/635.,v.y/420.)).rgb*(v.x>659.?.42:.62);gl_FragColor=vec4(c*k,k*k);}` }), 1); }
       // shadows, "fits now" rings, mucus, ripples and the click marker, all lying on the bent floor
-      const DM = 260, dg = new V.PlaneGeometry(2, 2, 10, 10); dg.rotateX(-Math.PI / 2); const dc = new V.InstancedBufferAttribute(new Float32Array(DM * 4), 4), ds = new V.InstancedBufferAttribute(new Float32Array(DM * 3), 3); dg.setAttribute('col', dc); dg.setAttribute('sty', ds);
+      const DM = 700, dg = new V.PlaneGeometry(2, 2, 10, 10); dg.rotateX(-Math.PI / 2); const dc = new V.InstancedBufferAttribute(new Float32Array(DM * 4), 4), ds = new V.InstancedBufferAttribute(new Float32Array(DM * 3), 3); dg.setAttribute('col', dc); dg.setAttribute('sty', ds);
       const dm = new V.InstancedMesh(dg, new V.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: uni({}), vertexShader: WARP + `
 attribute vec4 col;attribute vec3 sty;varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){c=col;s=sty;q=position.xz;vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);n=distance(w.xz,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(warp(w.xyz),1.);}`, fragmentShader: `
 varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){float r=length(q),w=s.x; // s: line width, fill, shadow
 float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-smoothstep(.25,1.,r))*s.z;float o=smoothstep(.75,1.15,n);a*=o;h*=o;if(max(a,h)<.004)discard;gl_FragColor=vec4(c.rgb*step(.004,a),max(a,h));}` }), DM); dm.frustumCulled = false; dm.renderOrder = 2; scene.add(dm);
-      const TC = new V.Color(), mark = (x, y, r, col, alpha, line, fill = 0, shade = 0) => { if (dm.count >= DM) return; M4.makeScale(r, 1, r); M4.setPosition(x, 0, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
+      const TC = new V.Color(), mark = (x, y, r, col, alpha, line, fill = 0, shade = 0) => { if (dm.count >= DM) return overflow('floor marks'); M4.makeScale(r, 1, r); M4.setPosition(x, 0, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
+      // currents: one glowing band per loop, its streaks moving at the speed of the food
+      const band = (n, m, fill) => { const f = [], ix = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { f.push(...fill(i, j / m * 2 - 1)); if (i < n && j < m) { const a = i * (m + 1) + j, b = a + m + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); } } const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix); return g; };
+      const glow = { transparent: true, depthTest: false, depthWrite: false, side: V.DoubleSide, blending: V.CustomBlending, blendSrc: V.OneFactor, blendDst: V.OneMinusSrcAlphaFactor };
+      const flow = { value: 0 }, bands = new Map();
+      const bandFor = st => {
+        if (bands.has(st.key)) return bands.get(st.key);
+        const n = st.pts.length, g = band(n, 8, (i, a) => { const q = st.pts[i % n]; return [q.x - Math.sin(q.a) * a * STREAM_HALF, 0, q.y + Math.cos(q.a) * a * STREAM_HALF]; });
+        const uv = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= 8; j++) uv.push(i / n * st.length, j / 4 - 1); g.setAttribute('uv', new V.Float32BufferAttribute(uv, 2));
+        const m = add(g, new V.ShaderMaterial({ ...glow, uniforms: uni({ flow, len: { value: st.length }, speed: { value: st.speed } }), vertexShader: WARP + `
+varying vec2 q;varying float n;void main(){q=uv;n=distance(position.xz,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(warp(position),1.);}`, fragmentShader: `
+uniform float flow,len,speed;varying vec2 q;varying float n;
+float h1(float x){return fract(sin(x*91.7)*437.5);}
+// streaks repeat a whole number of times round the loop, so there is no seam
+float streak(float lanes,float size,float seed){float c=floor((q.y*.5+.5)*lanes),k=floor(len/size+.5),x=(q.x-flow*speed)/len*k+h1(c+seed)*9.,id=mod(floor(x),k),f=fract(x),y=fract((q.y*.5+.5)*lanes)*2.-1.;
+return step(.45,h1(id*3.1+c*7.7+seed))*smoothstep(0.,.75,f)*(1.-smoothstep(.75,1.,f))*(1.-y*y);}
+void main(){float e=abs(q.y),body=1.-smoothstep(.55,1.,e),rim=smoothstep(.62,.86,e)*(1.-smoothstep(.86,1.,e));
+float a=body*.20+rim*.20+(streak(7.,95.,1.)*.42+streak(11.,60.,5.)*.26)*(1.-smoothstep(.75,1.,e));a*=smoothstep(.8,1.5,n);
+gl_FragColor=vec4(vec3(.42,.93,.88)*a,a*.55);}` }), 1.5);
+        bands.set(st.key, m); return m;
+      };
+      // threads from the deep-sea boss to its anchors: they show the way, and draw back when an anchor is eaten
+      const threadGeo = band(64, 2, (i, a) => [i / 64, a, 0]), threads = Array.from({ length: TUNING.BOSS_ANCHOR_COUNT }, (_, i) => {
+        const m = add(threadGeo, new V.ShaderMaterial({ ...glow, uniforms: uni({ a: { value: new V.Vector2() }, b: { value: new V.Vector2() }, reach: { value: 1 }, ink: { value: new V.Color() }, id: { value: i } }), vertexShader: WARP + `
+uniform vec2 a,b;uniform float reach,id;varying vec2 q;varying float n;void main(){float t=position.x*reach;vec2 d=b-a,s=normalize(vec2(-d.y,d.x)+.001);
+vec2 w=a+d*t+s*(sin(t*3.1416)*length(d)*.09*(mod(id,2.)*2.-1.)+sin(t*15.-T*1.4+id)*5.*sin(t*3.1416)+position.y*(7.-3.5*t));q=vec2(t*length(d),position.y);n=distance(w,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(warp(vec3(w.x,0.,w.y)),1.);}`, fragmentShader: `
+uniform vec3 ink;uniform float T;varying vec2 q;varying float n;void main(){float a=(1.-q.y*q.y)*(.50+.42*pow(.5+.5*sin(q.x*.05-T*3.),6.))*smoothstep(.8,1.4,n);gl_FragColor=vec4(ink*a,a*.8);}` }), 1.7); m.visible = false; return m; });
+      const threadOut = Array(TUNING.BOSS_ANCHOR_COUNT).fill(1); let threadT = 0;
+      const drawRibbons = s => {
+        const dt = Math.max(0, Math.min(.1, s.timeElapsed - threadT)); threadT = flow.value = s.timeElapsed; for (const m of bands.values()) m.visible = false; for (const st of s.streams) bandFor(st).visible = true;
+        const b = s.boss, on = s.level === 'deep' && b.state !== 'eaten' && b.state !== 'tipping', anchors = on ? s.objects.filter(o => o.isBossAnchor) : [];
+        threads.forEach((m, i) => { const o = anchors[i]; if (!o) { m.visible = false; return; }
+          const u = m.material.uniforms, t = threadOut[i] = s.timeElapsed < .05 ? 1 : Math.max(0, Math.min(1, threadOut[i] + (o.state === 'idle' ? dt : -dt))); m.visible = t > .02;
+          u.a.value.set(b.x, b.y); if (o.state === 'idle') u.b.value.set(o.x, o.y); u.reach.value = t; u.ink.value.set(o.tier <= s.player.tier ? '#ffd98a' : '#b79bff'); });
+      };
+      // fades what has been drawn so far, so the deep sea can come up from nothing
+      const veilScene = new V.Scene(), veil = new V.Mesh(new V.PlaneGeometry(2, 2), new V.ShaderMaterial({ uniforms: { a: { value: 0 } }, transparent: true, depthTest: false, depthWrite: false, blending: V.CustomBlending, blendSrc: V.ZeroFactor, blendDst: V.SrcAlphaFactor,
+        vertexShader: 'void main(){gl_Position=vec4(position.xy,0.,1.);}', fragmentShader: 'uniform float a;void main(){gl_FragColor=vec4(0.,0.,0.,a);}' })); veil.frustumCulled = false; veilScene.add(veil);
       // the singularity: a black core, a hot disk turning around it, and the far side of that disk bent up over the top
       const bh = new V.Group(); scene.add(bh);
       const core = new V.Mesh(new V.SphereGeometry(.56, 40, 28), new V.MeshBasicMaterial({ color: 0, transparent: true })); core.renderOrder = 3; bh.add(core);
@@ -1519,21 +1831,30 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       const armOut = Array(TUNING.BOSS_ANCHOR_COUNT).fill(1); let lastT = 0;
       return {
         size() { ratio = ratio ? Math.min(ratio, dpr) : dpr; ren.setPixelRatio(ratio); ren.setSize(canvasW, canvasH, false); },
-        draw(s) {
-          const p = s.player, b = s.boss, dt = Math.max(0, Math.min(.1, s.timeElapsed - lastT)); lastT = s.timeElapsed; if (s.timeElapsed < .05) armOut.fill(1);
-          U.T.value = performance.now() / 1000; U.hp.value.set(p.x, 0, p.y); U.hr.value = p.radius * .884; // the hole as it is drawn on the board
-          const c = isoToWorld(s.camera.isoX, s.camera.isoY), u = s.camera.zoom * 1.2247449;
+        draw(s) { ren.autoClear = true; bh.visible = true; this.pass(s, { x: s.player.x, y: s.player.y, r: s.player.radius, isoX: s.camera.isoX, isoY: s.camera.isoY, zoom: s.camera.zoom, far: 2600 }); },
+        // The trip out: both places drawn at their true sizes in one shrinking view, the deep sea fading in underneath.
+        // The hole keeps its place on the screen while the reef falls away beneath it and ends up as its first bite.
+        travel(tr) {
+          const v = travelViews(tr); ren.autoClear = false; ren.setClearColor(0, 0); ren.clear();
+          bh.visible = false; this.pass(tr.to, v.deep, true); veil.material.uniforms.a.value = v.fade; ren.render(veilScene, cam); ren.clearDepth();
+          bh.visible = true; this.pass(tr.from, v.reef);
+        },
+        pass(s, v, hideReef = false) {
+          const deep = s.level === 'deep', p = s.player, b = s.boss, dt = Math.max(0, Math.min(.1, s.timeElapsed - lastT)); lastT = s.timeElapsed; if (s.timeElapsed < .05) armOut.fill(1);
+          U.T.value = performance.now() / 1000; U.hp.value.set(v.x, 0, v.y); U.hr.value = v.r * .884; // the hole as it is drawn on the board
+          G.map.value = floorTex[s.level]; G.deep.value = deep ? 1 : 0; G.boss.value.set(s.bossHome.x, s.bossHome.y); G.far.value = v.far;
+          const c = isoToWorld(v.isoX, v.isoY), u = v.zoom * 1.2247449;
           cam.left = -canvasW / 2 / u; cam.right = canvasW / 2 / u; cam.top = canvasH * .52 / u; cam.bottom = -canvasH * .48 / u; cam.updateProjectionMatrix();
           cam.position.set(c.x, 0, c.y).addScaledVector(dir, 2000); cam.lookAt(c.x, 0, c.y);
           for (const k in meshes) meshes[k].count = 0;
           const now = performance.now(), gap = now - last; last = now; if (gap < 200) { seen++; if (gap > 26) slow++; if (seen >= 90) { if (slow > 55 && ratio > 1) { ratio = Math.max(1, ratio * .75); this.size(); } seen = slow = 0; } }
           const hr = U.hr.value, th = TUNING.TIER_MASS_THRESHOLDS, i0 = p.tier - 1, du = disk.material.uniforms;
-          bh.position.set(p.x, -hr * .12, p.y); bh.scale.setScalar(hr); halo.quaternion.copy(cam.quaternion);
+          bh.position.set(v.x, -hr * .12, v.y); bh.scale.setScalar(hr); halo.quaternion.copy(cam.quaternion);
           du.frac.value = Math.max(0, Math.min(1, (p.mass - th[i0]) / (th[i0 + 1] - th[i0]))); du.prog.value.set(p.tier >= 4 ? '#ffd166' : '#ff9eb5'); du.pulse.value = p.rimPulse;
-          dm.count = 0;
+          dm.count = 0; drawRibbons(s);
           for (const m of s.mucusPatches) mark(m.x, m.y, m.radius * (1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * .025), '#87f5e4', .5, 3, .22);
           for (const o of [...s.objects, b]) {
-            const boss = o === b; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
+            const boss = o === b; if (hideReef && o.kind === 'reef') continue; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
             mark(o.x, o.y, o.radius * 1.15, '#000000', 0, .1, 0, .62);
             if (boss) { if (o.state === 'vulnerable' && p.tier >= 4) mark(o.x, o.y, o.radius + 8, '#ffd166', .6 + Math.sin(s.timeElapsed * 5) * .3, 4.5); }
             else if (o.isBile) mark(o.x, o.y, o.radius + 4, '#ff4646', .7 + Math.sin(s.timeElapsed * 4 + o.phase) * .25, 3);
@@ -1543,14 +1864,17 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           if (input.targetWorld && s.status === 'playing') mark(input.targetWorld.x, input.targetWorld.y, 14 * (1 + Math.sin(s.waypointPulse) * .14), '#ffd166', .8, 2.4);
           dm.instanceMatrix.needsUpdate = dc.needsUpdate = ds.needsUpdate = true;
           for (const o of s.objects) {
-            if (o.state === 'eaten') continue;
-            const L = PICK[o.kind], [k, w] = L[o.id % L.length], wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14;
-            const yaw = o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
+            if (o.state === 'eaten' || (hideReef && o.kind === 'reef')) continue;
+            const L = PICK[o.kind], [k, w, face] = L[o.id % L.length], wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14;
+            const yaw = o.kind === 'reef' ? 0 : face !== undefined && (o.stream || o.isBossVesicle) ? face - (o.stream ? o.heading : o.orbitAngle + Math.PI / 2) : o.stream && !o.isBossAnchor ? o.phase + s.timeElapsed * .25 : o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : deep && o.isBossAnchor ? Math.atan2(o.x - b.x, o.y - b.y) : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
             put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, 0, yaw, o.radius * w, o.isBile ? 2 : o.tier <= p.tier ? 1 : 0,
               o.tipDirX || (wob ? 1 : 0), o.tipDirY, Math.min(o.tipAngle, .5) + wob, fall);
           }
-          if (b.state !== 'eaten') {
+          if (deep && b.state !== 'eaten') { // its threads are drawn with the currents
+            const ready = b.state !== 'anchored' && p.tier >= 4, gone = b.state === 'tipping' ? Math.max(.01, Math.min(1, b.tipProgress)) : 0;
+            put('siphon', gone ? b.startX : b.x, gone ? b.startY : b.y, 0, Math.PI * 1.25, b.radius * 1.9 * (1 + Math.sin(b.pulsePhase) * .03), ready ? 1 : .6, b.tipDirX, b.tipDirY, Math.min(b.tipAngle, .4), gone);
+          } else if (b.state !== 'eaten') {
             const ready = b.state !== 'anchored' && p.tier >= 4, z = b.radius * 3 * (1 + Math.sin(b.pulsePhase) * .025) , gone = b.state === 'tipping' ? Math.max(.01, Math.min(1, b.tipProgress)) : 0, bx = gone ? b.startX : b.x, by = gone ? b.startY : b.y;
             put('boss', bx, by, 0, 0, z, ready ? 1 : .6, b.tipDirX, b.tipDirY, Math.min(b.tipAngle, .4), gone);
             // one arm holds each anchor and lets go when you swallow it
@@ -1559,7 +1883,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
               if (armOut[i] > .02) put('arm', bx, by, 0, -((i / TUNING.BOSS_ANCHOR_COUNT) * Math.PI * 2 + .35) + .27, z * (.35 + .65 * armOut[i]), .6);
             });
           }
-          for (const k in meshes) { meshes[k].instanceMatrix.needsUpdate = true; meshes[k].cue.needsUpdate = true; }
+          for (const k in meshes) { const m = meshes[k]; if (m.visible = m.count > 0) m.instanceMatrix.needsUpdate = m.cue.needsUpdate = true; }
           ren.render(scene, cam);
         }
       };
@@ -1576,7 +1900,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     }
     const b = s.boss; if (b.state === 'eaten' || b.state === 'tipping') return;
     const q = worldToIso(b.x, b.y), ready = b.state === 'vulnerable' && p.tier >= 4; c.fillStyle = ready ? '#ffd166' : '#f5d0fe'; c.strokeStyle = 'rgba(20,8,16,.8)'; c.lineWidth = 4; c.font = '700 14px sans-serif';
-    const tx = ready ? 'SWALLOW NOW!' : `BEHEMOTH (${b.anchorsRemaining} Anchors)`; c.strokeText(tx, q.x, q.y - b.height - 26); c.fillText(tx, q.x, q.y - b.height - 26);
+    const tx = ready ? 'SWALLOW NOW!' : `${LEVELS[s.level].boss.toUpperCase()} (${b.anchorsRemaining} Anchors)`; const ty = q.y - (s.level === 'deep' ? b.radius * 2.2 : b.height + 26); c.strokeText(tx, q.x, ty); c.fillText(tx, q.x, ty);
   }
 
   // =========================================================================
@@ -1591,10 +1915,17 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
 
     // Background deep biological void
     const bgGrad = ctx.createRadialGradient(canvasW * 0.5, canvasH * 0.45, 40, canvasW * 0.5, canvasH * 0.5, Math.max(canvasW, canvasH) * 0.75);
-    bgGrad.addColorStop(0, '#2a1220');
-    bgGrad.addColorStop(1, '#12070e');
+    const sky = LEVELS[travel ? travel.from.level : s.level].sky;
+    bgGrad.addColorStop(0, sky[0]);
+    bgGrad.addColorStop(1, sky[1]);
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, canvasW, canvasH);
+    if (travel) { // the water comes up behind the reef as it falls away
+      ctx.globalAlpha = Math.min(1, travel.t * 2);
+      ctx.fillStyle = LEVELS[s.level].sky[0];
+      ctx.fillRect(0, 0, canvasW, canvasH);
+      ctx.globalAlpha = 1;
+    }
 
     // Camera transform: center screen, zoom, translate to camera iso position
     ctx.translate(canvasW * 0.5, canvasH * 0.52);
@@ -1605,8 +1936,16 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     // 1. Living-tissue isometric platform (slab + membrane grid + vessels)
     drawMembraneBoard(s);
 
-    // 2. Mucus Sloughs (translucent teal gel patches)
+    // 2. Mucus Sloughs (translucent teal gel patches) and currents
     drawMucusPatches(s);
+    for (const st of s.streams) {
+      ctx.strokeStyle = 'rgba(120, 235, 225, 0.22)';
+      ctx.lineWidth = STREAM_HALF * 1.4;
+      ctx.beginPath();
+      for (const q of st.pts) { const c = worldToIso(q.x, q.y); ctx.lineTo(c.x, c.y); }
+      ctx.closePath();
+      ctx.stroke();
+    }
 
     // 3. Click waypoint ring (if moving to clicked point)
     if (input.targetWorld && s.status === 'playing') {
@@ -1648,6 +1987,13 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     }
 
     let top = ctx;
+    if (travel) {
+      if (gfx) gfx.travel(travel);
+      tctx.setTransform(1, 0, 0, 1, 0, 0);
+      tctx.clearRect(0, 0, topCanvas.width, topCanvas.height);
+      ctx.restore();
+      return;
+    }
     if (gfx) {
       gfx.draw(s);
       top = tctx;
@@ -1673,7 +2019,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
   }
 
   function drawMembraneBoard(s) {
-    const h = TUNING.WORLD_HALF_SIZE;
+    const h = TUNING.WORLD_HALF_SIZE, tone = LEVELS[s.level].board;
     const top = worldToIso(-h, -h);
     const right = worldToIso(h, -h);
     const bottom = worldToIso(h, h);
@@ -1681,7 +2027,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     const slabThickness = 36;
 
     // Extruded tissue slab sides for true diorama depth
-    ctx.fillStyle = '#3b1526';
+    ctx.fillStyle = tone[3];
     ctx.beginPath();
     ctx.moveTo(left.x, left.y);
     ctx.lineTo(bottom.x, bottom.y);
@@ -1690,7 +2036,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     ctx.closePath();
     ctx.fill();
 
-    ctx.fillStyle = '#2d0f1d';
+    ctx.fillStyle = tone[4];
     ctx.beginPath();
     ctx.moveTo(bottom.x, bottom.y);
     ctx.lineTo(right.x, right.y);
@@ -1701,9 +2047,9 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
 
     // Main membrane surface gradient
     const surfGrad = ctx.createLinearGradient(top.x, top.y, bottom.x, bottom.y);
-    surfGrad.addColorStop(0, '#5a2238');
-    surfGrad.addColorStop(0.5, '#6a2840');
-    surfGrad.addColorStop(1, '#4c1c2f');
+    surfGrad.addColorStop(0, tone[0]);
+    surfGrad.addColorStop(0.5, tone[1]);
+    surfGrad.addColorStop(1, tone[2]);
 
     ctx.fillStyle = surfGrad;
     ctx.beginPath();
@@ -2096,7 +2442,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       ctx.font = '700 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(
-        readyToSwallow ? 'SWALLOW NOW!' : `BEHEMOTH (${b.anchorsRemaining} Anchors)`,
+        readyToSwallow ? 'SWALLOW NOW!' : `${LEVELS[s.level].boss.toUpperCase()} (${b.anchorsRemaining} Anchors)`,
         0, -h - 14
       );
     }
@@ -2118,6 +2464,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
 
   canvas.addEventListener('pointerdown', (e) => {
     sound.unlock();
+    if (travel) { endTravel(); return; } // a click skips the trip
     if (state.status !== 'playing') return;
     try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
     input.pointerDown = true;
@@ -2160,12 +2507,26 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     btnMute.textContent = sound.muted ? 'Sound: Off' : 'Sound: On';
   }
 
-  function restartGame(keepTimerMode = true) {
+  // Everything on the page that depends on which place you are in
+  function showPlace(key) {
+    const L = LEVELS[key];
+    document.body.classList.toggle('deep', key === 'deep');
+    btnReef.classList.toggle('active-mode', key === 'reef');
+    btnDeep.classList.toggle('active-mode', key === 'deep');
+    bossTitleEl.textContent = L.boss;
+    legendZoneEl.textContent = L.zone;
+    hintPillEl.textContent = L.tip;
+    sound.setPlace(L);
+  }
+
+  function restartGame(keepTimerMode = true, level = state ? state.level : 'reef') {
     const useTimer = keepTimerMode && state ? state.timerEnabled : TUNING.DEFAULT_TIMER_ENABLED;
     input.pointerDown = false;
     input.targetWorld = null;
     endOverlay.classList.remove('visible');
-    state = buildLevel(useTimer);
+    travel = null;
+    state = buildLevel(level, useTimer);
+    showPlace(level);
     syncToggleButtons();
     updateHud(state);
   }
@@ -2190,13 +2551,21 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
   btnRestart.addEventListener('click', () => {
     sound.unlock();
     restartGame(true);
-    showToast('Capillary Reef reset');
+    showToast(`${LEVELS[state.level].name} reset`);
   });
 
   btnPlayAgain.addEventListener('click', () => {
     sound.unlock();
     restartGame(true);
   });
+
+  for (const [btn, level] of [[btnReef, 'reef'], [btnDeep, 'deep'], [btnBackToReef, 'reef']]) {
+    btn.addEventListener('click', () => {
+      sound.unlock();
+      restartGame(true, level);
+      showToast(LEVELS[level].name);
+    });
+  }
 
   btnContinueRelaxed.addEventListener('click', () => {
     sound.unlock();
@@ -2235,7 +2604,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
 
   // Boot
   resize();
-  restartGame(false);
+  restartGame(false, 'reef');
   requestAnimationFrame(loop);
 })();
 </script>
