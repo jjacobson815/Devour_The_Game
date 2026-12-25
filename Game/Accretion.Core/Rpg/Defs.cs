@@ -110,7 +110,7 @@ public static class Defs
 
     public static readonly string[] MutationDescriptions =
     {
-        "Adds +2 Horizon Density (+12% horizon radius, +10% shed resist up to 90% cap).",
+        "Adds +2 Horizon Density: +12% of the base horizon radius and +10% Shed Resist (up to the 90% cap).",
         "Increases Influence Radius by +25%.",
         "Increases Gravitational Pull by +25%.",
         "Adds +10 Orbital Spin.",
@@ -124,7 +124,7 @@ public static class Defs
         "Increases Influence Radius by +15% and adds +5 Orbital Spin.",
         "Increases Rail Hurl & Quasar Lance damage scaling by +50% and Drift Speed by +10%.",
         "Extends Quasar Lance duration by +50% and reduces skill cooldowns by +5%.",
-        "Adds +20% Pull, +1.0 Pull Threshold, +25% Rail/Lance damage, and unlocks Nucleus Shear.",
+        "Adds +20% Pull, +1.0 Pull Threshold, +25% Rail/Lance damage, and 50% stronger tidal shear stripping.",
         "Adds +20% Influence, +6 Spin, +10% cooldown reduction, and spawns a 1.5s Lensing Well ahead of Rail Hurl.",
     };
 
@@ -135,26 +135,8 @@ public static class Defs
         "Adds +3 Horizon Density and +2.0 flat Pull Threshold.",
         "Multiplies Influence Radius by 1.30x.",
         "Multiplies skill cooldowns by 0.80x and Drift Speed by 1.15x.",
-        "Adds +80% Rail/Lance damage, +6 Spin, +1.0 Pull Threshold, and triggers Cavitation Dash shockwaves on Rail Hurl.",
+        "Adds +80% Rail/Lance damage, +6 Spin, +1.0 Pull Threshold, and a cavitation shockwave on Rail Hurl in every area (Area 2 has it without this core).",
         "Adds +35% Drift Speed, +65% Rail/Lance damage, +20% Shed Resist, 1.15x Pull, and fires an Aegis Rail Lance on Rail Hurl.",
-    };
-
-    public static readonly string[] SynergyNames =
-    {
-        "Gravity Well Synergy",
-        "Accretion Spin Synergy",
-        "Drift Vector Synergy",
-        "Dark Economy Synergy",
-        "Event Shield Synergy",
-    };
-
-    public static readonly string[] SynergyDescriptions =
-    {
-        "Owning 3+ Gravity mutations multiplies Gravitational Pull by 1.15x.",
-        "Owning 3+ Spin mutations adds +8 Orbital Spin.",
-        "Owning 3+ Mobility mutations multiplies Drift Speed by 1.15x.",
-        "Owning 3+ Economy mutations multiplies Mass Gain by 1.10x and boosts mass harvested from combat targets.",
-        "Owning 2+ Defense mutations adds +10% Shed Resist and grants a 2-second Phase Parry every 5 seconds.",
     };
 
     public static readonly CodexTierEntry[] CodexTiers =
@@ -172,17 +154,17 @@ public static class Defs
         new(
             3,
             $"{ScaleTiers.Names[3]} — Apex: {ScaleTiers.ApexNames[3]}",
-            "No grace respawn survives orbital scale. Megacity conduits shove debris through reflective canyons while patrol fleets circle the citadel. Strip the Aegis Grid's pylons to expose its spinning Orbital Core Reactor."
+            "Classic Arena only. No grace respawn survives orbital scale. Megacity conduits shove debris through reflective canyons while patrol fleets circle the citadel. Strip the Aegis Grid's pylons to expose its spinning Orbital Core Reactor."
         ),
         new(
             4,
             $"{ScaleTiers.Names[4]} — Apex: {ScaleTiers.ApexNames[4]}",
-            "At stellar mass, the star itself fights back. Every three seconds a Solar Flare Sweep strips unshielded mass and hurls you outward—duck into the shadow of solid planetary cores while hunting the orbiting Binary Pulsar Dreadnought."
+            "Classic Arena only. At stellar mass, the star itself fights back. Every three seconds a Solar Flare Sweep strips unshielded mass and hurls you outward—duck into the shadow of solid planetary cores while hunting the orbiting Binary Pulsar Dreadnought."
         ),
         new(
             5,
             $"{ScaleTiers.Names[5]} — Apex: {ScaleTiers.ApexNames[5]}",
-            "Tissue, ocean, planet, and star are gone—only filament currents, crushing entropy rims, and one rival horizon at the center. Strip The Great Attractor's armor and devour it to end the run."
+            "Classic Arena only. Tissue, ocean, planet, and star are gone—only filament currents, crushing entropy rims, and one rival horizon at the center. Strip The Great Attractor's armor and devour it to end the run."
         ),
     };
 
