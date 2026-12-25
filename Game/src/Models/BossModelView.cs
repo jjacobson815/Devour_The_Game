@@ -31,6 +31,8 @@ public partial class BossModelView : Node3D
     {
         [2 << 8 | AbyssalVisual.AbyssalBehemoth] = new("abyssal_behemoth", 1.0f, 0.10f, false),
         [2 << 8 | AbyssalVisual.ContainmentDrone] = new("containment_drone", 0.95f, 0.16f, true),
+        [3 << 8 | OrbitalVisual.PlanetaryAegisGrid] = new("planetary_aegis_grid", 1.0f, 0.10f, false),
+        [3 << 8 | OrbitalVisual.OrbitalCoreReactor] = new("orbital_core_reactor", 0.95f, 0.14f, false),
     };
     private static readonly Dictionary<string, PackedScene> Scenes = new();
     private static readonly Dictionary<int, bool> OnDisk = new();

@@ -34,6 +34,16 @@ public static partial class TerrainMeshBuilder
             new("prop_barnacle_cluster", Place.Void, 30, 16f, Prominence: 0.42f),
             new("prop_basalt_columns", Place.Void, 22, 30f, Prominence: 0.7f),
         },
+        3 => new PropSpec[]
+        {
+            new("prop_city_block", Place.Void, 40, 44f, Prominence: 0.62f),
+            new("prop_shuttle_wreck", Place.Void, 5, 48f, Prominence: 0.5f),
+            new("prop_docking_arm", Place.Void, 12, 44f, Prominence: 0.45f),
+            new("prop_solar_array", Place.Void, 20, 52f, Prominence: 0.55f),
+            new("prop_pipe_run", Place.Edge, 50, 22f),
+            new("prop_control_tower", Place.Sanctum, 14, 26f, Prominence: 0.8f),
+            new("prop_antenna_farm", Place.Edge, 34, 24f, Prominence: 0.6f),
+        },
         _ => Array.Empty<PropSpec>(),
     };
 

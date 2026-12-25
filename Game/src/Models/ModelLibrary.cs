@@ -55,6 +55,13 @@ public static class ModelLibrary
         Add(2, AbyssalVisual.StingingSiphonophore, new(3.2f, ModelMotion.Jelly, 1.0f, true, Enemy, 0f, "stinging_siphonophore"));
         // The boss itself is a BossModelView; this is for the limbs that circle it under the same id.
         Add(2, AbyssalVisual.AbyssalBehemoth, new(2.6f, ModelMotion.Swim, 0.6f, true, Matter, 0f, "behemoth_tentacle"));
+
+        Add(3, OrbitalVisual.OrbitalSatellite, new(2.4f, ModelMotion.Tumble, 0.5f, false, Food, 0f, "orbital_satellite_a", "orbital_satellite_b", "orbital_satellite_c"));
+        Add(3, OrbitalVisual.CapacitorCluster, new(1.6f, ModelMotion.Still, 0.3f, false, Food, 0f, "capacitor_cluster"));
+        Add(3, OrbitalVisual.TectonicPlateNode, new(2.3f, ModelMotion.Still, 0.3f, false, Matter, -0.10f, "tectonic_plate_a", "tectonic_plate_b"));
+        Add(3, OrbitalVisual.MagneticPylon, new(2.6f, ModelMotion.Still, 0.3f, false, Matter, 0f, "magnetic_pylon"));
+        Add(3, OrbitalVisual.DefenseFleetInterceptor, new(3.2f, ModelMotion.Still, 1.0f, true, Enemy, 0.15f, "fleet_interceptor"));
+        Add(3, OrbitalVisual.EmpContainmentMine, new(2.7f, ModelMotion.Spin, 0.6f, false, Enemy, 0.10f, "emp_mine"));
     }
 
     private static int Key(int tier, int visual) => tier << 8 | visual;
