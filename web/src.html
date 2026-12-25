@@ -510,6 +510,10 @@
     TRAIL_DEPTH: 0.55,
     TRAIL_FULL_SPEED: 140,         // World units/sec for a full groove; slower leaves less, still leaves nothing
 
+    // Light bending: the ground and the currents are drawn curving round the hole, like light round a black hole (drawn only)
+    BEND_STRENGTH: 1.7,            // In hole radii: the ground under the hole is smeared out into a ring this wide. 0 turns it off
+    BEND_REACH: 7.5,               // Hole radii from the centre at which the ground lies straight again
+
     // Timer settings (target 2 to 4 minutes per level)
     DEFAULT_TIMER_ENABLED: false,  // False = Relaxed (No Timer); player can toggle anytime
     LEVEL_TIMER_SECONDS: 210,      // 3:30 countdown when Timer mode is active
@@ -1881,12 +1885,32 @@
 vec3 warp(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001),q=hr/max(d,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,d);
 float pull=min(.34*hr*q*q*f*(1.+clamp(w.y/hr,0.,2.)*.55),d*.55),a=.62*pow(q,1.6)*f*smoothstep(0.,hr*.5,d);vec2 n=o*((d-pull)/d);n=mat2(cos(a),sin(a),-sin(a),cos(a))*n;
 return vec3(hp.x+n.x,w.y-hr*1.05*pow(min(q,1.75),1.45)*f,hp.z+n.y);}`;
+      // STANDING ON IT. Creatures, their rings and their shadows are never moved sideways by the warp or by the light bending:
+      // they are drawn over the exact spot where the game has them, let down to where the bent floor is there, and only their
+      // tops lean toward the hole. under(p) is the spot of ground that the warp has drawn at p.
+      const STAND = `
+vec2 under(vec2 p){vec2 o=p-hp.xz;float d=max(length(o),.001),e=d,a=0.;for(int i=0;i<3;i++){float q=hr/max(e,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,e);e=d+min(.34*hr*q*q*f,e*.55);a=.62*pow(q,1.6)*f*smoothstep(0.,hr*.5,e);}
+o*=e/d;return hp.xz+mat2(cos(a),-sin(a),sin(a),cos(a))*o;}
+vec3 stand(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001),e=max(distance(under(w.xz),hp.xz),.001),q=hr/max(e,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,e);
+return vec3(w.xz-o/d*min(.25*hr*q*q*f*clamp(w.y/hr,0.,2.),d*.5),w.y-hr*1.05*pow(min(q,1.75),1.45)*f).xzy;}`;
       // THE GROOVE, worked out per floor point from where the hole has just been: x is the depth (0 flat, 1 the bottom), y how fresh it is there.
       // It is added after the warp, so the bend round the hole stays as it is.
       const GROOVE = { trail: { value: Array.from({ length: TRAIL_POINTS }, () => new V.Vector3()) }, rut: { value: 0 } }; // x, z, strength; half-width
       const DENT = `uniform vec3 trail[${TRAIL_POINTS}];uniform float rut;
 vec2 dent(vec2 w){vec2 best=vec2(0.);if(rut>0.)for(int i=0;i<${TRAIL_POINTS - 1};i++){vec3 a=trail[i],b=trail[i+1];if(a.z+b.z>0.){vec2 d=b.xy-a.xy,o=w-a.xy;float t=clamp(dot(o,d)/max(dot(d,d),.001),0.,1.);o-=d*t;float m=mix(a.z,b.z,t),k=m*exp(-dot(o,o)/(rut*rut));if(k>best.x)best=vec2(k,m);}}return best;}
 vec3 sink(vec3 w,float k){return vec3(w.x,w.y-rut*${(TUNING.TRAIL_DEPTH / TUNING.TRAIL_WIDTH).toFixed(4)}*k,w.z);}
+`;
+      // LIGHT BENDING. The ground, the zones lying on it and the currents are drawn pushed aside round the hole, the way a black
+      // hole bends the light from what lies behind it: nearest the hole they are smeared into arcs round it. It is worked out
+      // before the warp, so the funnel keeps its shape. lensOut turns hole radii from the centre, where a spot of ground really
+      // is, into where it is drawn; lensIn is its exact opposite. Closer in than the ring the ground shows once more, turned over
+      // (below 0), as it does round a real one. The groove is not bent: it is a dip in the floor and not a picture on it.
+      const F4 = n => n.toFixed(4), BEND_E2 = F4(TUNING.BEND_STRENGTH ** 2), BEND_R2 = F4(TUNING.BEND_REACH ** 2);
+      const LENS = `
+float lensOut(float x){float t=1.-x*x/${BEND_R2};if(t<=0.)return x;float s=x/sqrt(t),S=.5*(s+sqrt(s*s+4.*${BEND_E2}));return S/sqrt(1.+S*S/${BEND_R2});}
+float lensIn(float x){float t=1.-x*x/${BEND_R2};if(t<=0.)return x;float S=x/sqrt(t),s=max(S-${BEND_E2}/max(S,.0001),-3.);return s/sqrt(1.+s*s/${BEND_R2});}
+vec3 lens(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001);w.xz=hp.xz+o*(lensOut(d/hr)*hr/d);return w;}
+vec2 unlens(vec2 p){vec2 o=p-hp.xz;float d=max(length(o),.001);return hp.xz+o*(lensIn(d/hr)*hr/d);}
 `;
       const raw = (b, A) => new A(Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer);
       // Each vertex carries colour + glow, then gloss, clearness, sway and phase, as in the game's own shader.
@@ -1897,13 +1921,13 @@ vec3 sink(vec3 w,float k){return vec3(w.x,w.y-rut*${(TUNING.TRAIL_DEPTH / TUNING
         g.setAttribute('ink', new V.BufferAttribute(raw(a.k, Uint8Array), 4, true)); g.setAttribute('fx', new V.BufferAttribute(raw(a.u, Uint8Array), 4, true));
         g.setIndex(new V.BufferAttribute(raw(a.i, Uint16Array), 1)); return g;
       };
-      const look = move => new V.ShaderMaterial({ uniforms: { ...U, move: { value: move } }, vertexShader: WARP + `
+      const look = move => new V.ShaderMaterial({ uniforms: { ...U, move: { value: move } }, vertexShader: WARP + STAND + `
 attribute vec4 ink,fx;attribute vec2 cue;uniform float move;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS;
 void main(){vec3 q=position;mat4 m=modelMatrix*instanceMatrix;float s=(fx.z*2.-1.)*move,a=T*2.6+fx.w*6.283+m[3].x*.02+m[3].z*.013;
 q.x+=sin(a)*s*.13;q.z+=cos(a*.9)*s*.13;q.y+=max(sin(a*1.3),0.)*abs(s)*.08;
-vI=ink;vF=fx.xy;vC=cue.x;vS=m[3].x*.031+m[3].z*.02;vN=normalize(mat3(m)*normal);vec4 w=m*vec4(q,1.);vec3 bent=warp(w.xyz);
+vI=ink;vF=fx.xy;vC=cue.x;vS=m[3].x*.031+m[3].z*.02;vN=normalize(mat3(m)*normal);vec4 w=m*vec4(q,1.);vec3 bent=stand(w.xyz);
 if(cue.y>0.){ // falling: drawn out into a thread that ends at the core
-vec3 c0=warp((m*vec4(0.,0.,0.,1.)).xyz),core=vec3(hp.x,-hr*.12,hp.z),along=normalize(core-c0+vec3(.001)),rel=w.xyz-m[3].xyz;float t=cue.y,k=dot(rel,along);
+vec3 c0=stand((m*vec4(0.,0.,0.,1.)).xyz),core=vec3(hp.x,-hr*.12,hp.z),along=normalize(core-c0+vec3(.001)),rel=w.xyz-m[3].xyz;float t=cue.y,k=dot(rel,along);
 bent=mix(c0,core,t*t)+(rel-along*k)*(1.-.85*t)+along*k*(1.+1.5*t*(1.-t)*2.-.6*t*t);}
 w.xyz=bent;vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`, fragmentShader: `
 uniform float T,hr;uniform vec3 hp,eye;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS;
@@ -1946,10 +1970,10 @@ c*=clamp(1.15+vP.y/(hr*3.),.4,1.);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` }
       { const R = 72, A = 96, f = [], ix = []; for (let i = 0; i <= R; i++) for (let j = 0; j <= A; j++) f.push(i / R, 0, j / A * Math.PI * 2);
         for (let i = 0; i < R; i++) for (let j = 0; j < A; j++) { const a = i * (A + 1) + j, b = a + A + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); }
         const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix);
-        const m = add(g, new V.ShaderMaterial({ side: V.DoubleSide, extensions: der, uniforms: uni(G), vertexShader: WARP + DENT + `
-uniform float far;varying vec2 g,vG;varying float vY;void main(){float r=hr*.12*pow(far/(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);g=w.xz;vG=dent(g);w=warp(w);vY=w.y;w=sink(w,vG.x);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
-uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss;uniform sampler2D map;varying vec2 g,vG;varying float vY;
-void main(){vec2 e=abs(g);float edge=edgeAt-max(e.x,e.y);if(edge<0.)discard;float d=distance(g,hp.xz)/hr;
+        const m = add(g, new V.ShaderMaterial({ side: V.DoubleSide, extensions: der, uniforms: uni(G), vertexShader: WARP + DENT + LENS + `
+uniform float far;varying vec2 g,vG;varying float vY,d,over;void main(){float r=hr*.12*pow(far/(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);d=r/hr;over=lensIn(d);g=unlens(w.xz);vG=dent(w.xz);w=warp(w);vY=w.y;w=sink(w,vG.x);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
+uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss;uniform sampler2D map;varying vec2 g,vG;varying float vY,d,over; // g: the spot of ground seen here; d: hole radii from the centre as drawn
+void main(){vec2 e=abs(g);float edge=over<0.?99.:edgeAt-max(e.x,e.y);if(edge<0.)discard;
 vec3 c=texture2D(map,g/mix(635.,430.,deep)).rgb;
 if(deep>.5){ // sand ripples over broad light and dark patches
 vec3 big=texture2D(map,g.yx/1900.+.31).rgb;float bend=big.g*26.+texture2D(map,g/800.).g*14.,rp=sin(dot(g,vec2(.19,.11))+bend);c=c*(.74+big.g*.75)+vec3(.030,.044,.046)*rp;}
@@ -1958,21 +1982,22 @@ c*=mix(1.,.16,smoothstep(.05,1.5,-vY/hr))*mix(1.,.62,(1.-smoothstep(1.4,5.,d)));
 // the groove: a dark bed between two soft lit shoulders, giving way to the bend near the hole
 float out_=smoothstep(1.1,2.,d);float in_=vG.x/max(vG.y,.02);c*=1.-.72*smoothstep(.25,.85,in_)*vG.y*out_;c+=c*vec3(.95,.80,.80)*smoothstep(.03,.16,in_)*(1.-smoothstep(.18,.46,in_))*vG.y*out_;
 // the grid of space, showing only where it is being bent
-vec2 q=g/18.,l=abs(fract(q-.5)-.5)/fwidth(q);float line=(1.-min(min(l.x,l.y)/1.3,1.))*(1.-smoothstep(1.6,5.,d));
+vec2 q=g/18.,l=abs(fract(q-.5)-.5)/max(fwidth(q),.0005);float line=(1.-min(min(l.x,l.y)/1.3,1.))*(1.-smoothstep(1.6,5.,d));
 c+=line*mix(vec3(.45,.62,.95),vec3(1.,.72,.34),1.-smoothstep(.9,2.4,d))*.62*(.8+.2*sin(d*4.+T*2.));
 c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)*.55;c*=smoothstep(.22,.8,d);
 c+=mix(vec3(.55,.36,.42),vec3(.34,.52,.58),deep)*(1.-smoothstep(1.,4.,edge))*.6;gl_FragColor=vec4(c,1.);}` }), 0); }
       // the four sides of the slab, their top edge bending with the floor
       { const f = [], ix = []; for (const s of [0, 1, 2, 3]) for (let i = 0; i <= 160; i++) { const t = -HS + i / 160 * HS * 2, o = f.length / 3; const P0 = [[t, HS], [HS, t], [t, -HS], [-HS, t]][s]; f.push(P0[0], 0, P0[1], P0[0], -150, P0[1]); if (i < 160) ix.push(o, o + 1, o + 2, o + 2, o + 1, o + 3); }
         const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix);
-        add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, uniforms: uni(G), vertexShader: WARP + DENT + `
-varying vec3 v;void main(){v=position;vec3 w=sink(warp(vec3(position.x,0.,position.z)),dent(position.xz).x);w.y+=position.y;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
+        add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, uniforms: uni(G), vertexShader: WARP + DENT + LENS + `
+varying vec3 v;void main(){v=position;vec3 l=lens(vec3(position.x,0.,position.z)),w=sink(warp(l),dent(l.xz).x);w.y+=position.y;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
 uniform sampler2D map;varying vec3 v;void main(){float k=clamp(1.+v.y/150.,0.,1.);vec3 c=texture2D(map,vec2((v.x-v.z)/635.,v.y/420.)).rgb*(abs(v.x)>659.?.42:.62);gl_FragColor=vec4(c*k,k*k);}` }), 1); }
       // shadows, "fits now" rings, mucus, ripples and the click marker, all lying on the bent floor
       // (the second, small set lies round food that is up on a host or in the air, and is hidden by what is in front of it)
       const markSet = (DM, order, depthTest) => { const dg = new V.PlaneGeometry(2, 2, 10, 10); dg.rotateX(-Math.PI / 2); const dc = new V.InstancedBufferAttribute(new Float32Array(DM * 4), 4), ds = new V.InstancedBufferAttribute(new Float32Array(DM * 3), 3); dg.setAttribute('col', dc); dg.setAttribute('sty', ds);
-      const dm = new V.InstancedMesh(dg, new V.ShaderMaterial({ transparent: true, depthTest, depthWrite: false, uniforms: uni({}), vertexShader: WARP + DENT + `
-attribute vec4 col;attribute vec3 sty;varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){c=col;s=sty;q=position.xz;vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);n=distance(w.xz,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(sink(warp(w.xyz),w.y>0.?0.:dent(w.xz).x),1.);}`, fragmentShader: `
+      const dm = new V.InstancedMesh(dg, new V.ShaderMaterial({ transparent: true, depthTest, depthWrite: false, uniforms: uni({}), vertexShader: WARP + STAND + DENT + LENS + `
+attribute vec4 col;attribute vec3 sty;varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){c=col;s=sty;q=position.xz;vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);n=distance(w.xz,hp.xz)/hr; // a filled mark is a zone on the ground and bends with it; the others stay round what they belong to
+bool zone=sty.y>0.;vec3 l=lens(w.xyz),at=zone?warp(l):stand(w.xyz);gl_Position=projectionMatrix*viewMatrix*vec4(sink(at,w.y>0.?0.:dent(zone?l.xz:under(w.xz)).x),1.);}`, fragmentShader: `
 varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){float r=length(q),w=s.x; // s: line width, fill, shadow
 float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-smoothstep(.25,1.,r))*s.z;float o=smoothstep(.75,1.15,n);a*=o;h*=o;if(max(a,h)<.004)discard;gl_FragColor=vec4(c.rgb*step(.004,a),max(a,h));}` }), DM); dm.frustumCulled = false; dm.renderOrder = order; scene.add(dm);
         const mark = (x, y, r, col, alpha, line, fill = 0, shade = 0, up = 0) => { if (dm.count >= DM) return overflow('floor marks'); M4.makeScale(r, 1, r); M4.setPosition(x, up, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
@@ -1986,8 +2011,8 @@ float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-sm
         if (bands.has(st.key)) return bands.get(st.key);
         const n = st.pts.length, g = band(n, 8, (i, a) => { const q = st.pts[i % n]; return [q.x - Math.sin(q.a) * a * STREAM_HALF, 0, q.y + Math.cos(q.a) * a * STREAM_HALF]; });
         const uv = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= 8; j++) uv.push(i / n * st.length, j / 4 - 1); g.setAttribute('uv', new V.Float32BufferAttribute(uv, 2));
-        const m = add(g, new V.ShaderMaterial({ ...glow, uniforms: uni({ flow, len: { value: st.length }, speed: { value: st.speed } }), vertexShader: WARP + `
-varying vec2 q;varying float n;void main(){q=uv;n=distance(position.xz,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(warp(position),1.);}`, fragmentShader: `
+        const m = add(g, new V.ShaderMaterial({ ...glow, uniforms: uni({ flow, len: { value: st.length }, speed: { value: st.speed } }), vertexShader: WARP + LENS + `
+varying vec2 q;varying float n;void main(){q=uv;n=distance(position.xz,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(warp(lens(position)),1.);}`, fragmentShader: `
 uniform float flow,len,speed;varying vec2 q;varying float n;
 float h1(float x){return fract(sin(x*91.7)*437.5);}
 // streaks repeat a whole number of times round the loop, so there is no seam
@@ -2000,9 +2025,9 @@ gl_FragColor=vec4(vec3(.42,.93,.88)*a,a*.55);}` }), 1.5);
       };
       // threads from the deep-sea boss to its anchors: they show the way, and draw back when an anchor is eaten
       const threadGeo = band(64, 2, (i, a) => [i / 64, a, 0]), threads = Array.from({ length: TUNING.BOSS_ANCHOR_COUNT }, (_, i) => {
-        const m = add(threadGeo, new V.ShaderMaterial({ ...glow, uniforms: uni({ a: { value: new V.Vector2() }, b: { value: new V.Vector2() }, reach: { value: 1 }, ink: { value: new V.Color() }, id: { value: i } }), vertexShader: WARP + `
+        const m = add(threadGeo, new V.ShaderMaterial({ ...glow, uniforms: uni({ a: { value: new V.Vector2() }, b: { value: new V.Vector2() }, reach: { value: 1 }, ink: { value: new V.Color() }, id: { value: i } }), vertexShader: WARP + STAND + `
 uniform vec2 a,b;uniform float reach,id;varying vec2 q;varying float n;void main(){float t=position.x*reach;vec2 d=b-a,s=normalize(vec2(-d.y,d.x)+.001);
-vec2 w=a+d*t+s*(sin(t*3.1416)*length(d)*.09*(mod(id,2.)*2.-1.)+sin(t*15.-T*1.4+id)*5.*sin(t*3.1416)+position.y*(7.-3.5*t));q=vec2(t*length(d),position.y);n=distance(w,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(warp(vec3(w.x,0.,w.y)),1.);}`, fragmentShader: `
+vec2 w=a+d*t+s*(sin(t*3.1416)*length(d)*.09*(mod(id,2.)*2.-1.)+sin(t*15.-T*1.4+id)*5.*sin(t*3.1416)+position.y*(7.-3.5*t));q=vec2(t*length(d),position.y);n=distance(w,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(stand(vec3(w.x,0.,w.y)),1.);}`, fragmentShader: `
 uniform vec3 ink;uniform float T;varying vec2 q;varying float n;void main(){float a=(1.-q.y*q.y)*(.50+.42*pow(.5+.5*sin(q.x*.05-T*3.),6.))*smoothstep(.8,1.4,n);gl_FragColor=vec4(ink*a,a*.8);}` }), 1.7); m.visible = false; return m; });
       const threadOut = Array(TUNING.BOSS_ANCHOR_COUNT).fill(1); let threadT = 0;
       const drawRibbons = s => {
