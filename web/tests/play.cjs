@@ -1,4 +1,5 @@
-// Plays the built page with a simple scripted player and prints how long each level takes.
+// Plays the built page with scripted players and prints how long each level takes: on CHALLENGE 'normal' one that rushes at the nearest
+// food and one that approaches cleverly (players.cjs), on 'calm' the first, simple one, whose times must stay what they were before 'normal' existed.
 // It also checks that eating the reef's boss leads to the deep sea, and that the deep sea always has enough food.
 // Usage: node web/tests/play.cjs [page.html]   (needs: npm i playwright, npx playwright install chromium)
 // The page is stepped at a fixed 1/60 s, so two runs of the same page give the same answer.
@@ -14,6 +15,8 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
   page.on('console', m => { if (/Deep sea: only|too crowded|limit reached/.test(m.text())) errors.push(m.text()); });
   await page.route('**/three.min.js', r => r.abort()); // rules only, no drawing
   await page.setContent(html);
+  await page.evaluate(require('./players.cjs'));
+  const use = how => page.evaluate(how => { N.T.CHALLENGE = how; }, how);
   const run = level => page.evaluate(level => {
     N.restartGame(false, level); const s = N.s, sizes = {}; let firstRider = null;
     for (let i = 0; i < 60 * 600 && s.status === 'playing'; i++) {
@@ -87,7 +90,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
     return { bad, paceAtRim: +near.toFixed(3), closestInCurrent: +held.worst.toFixed(1), withoutSlowing: +free.worst.toFixed(1), leastShareOfUsualDistance: +held.least.toFixed(2) };
   });
   // Viruses and mucus: going slowly past a virus melts it into food, running into one costs nothing, mucus slows creatures and not the hole
-  const soft = () => page.evaluate(() => {
+  const soft = (alive = false) => page.evaluate(alive => {
     const T = N.T, bad = [], got = {}, with_ = (set, f) => { const was = {}; for (const k in set) { was[k] = T[k]; T[k] = set[k]; } const r = f(); Object.assign(T, was); return r; };
     const step = (n, each) => { for (let i = 0; i < n; i++) { if (each) each(i); N.update(1 / 60); } };
     // One virus in the middle of an empty board, the hole beside it at some size with half its growth done
@@ -115,21 +118,33 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
     if (across(false) !== across(true)) bad.push('mucus slowed the hole'); if (with_({ MUCUS_SLOWS_CREATURES: false }, () => across(false) === across(true))) bad.push('the old mucus rule is not back with its switch off');
     // ...and the boss's company goes slower through it, one behind the other
     const orbit = on => with_({ MUCUS_SLOWS_CREATURES: on }, () => { N.restartGame(false, 'reef'); const s = N.s, list = s.objects.filter(o => o.isBossVesicle); s.objects = list; s.player.x = s.player.y = 600; let least = 1e9, most = 0, close = 1e9; const at = list.map(o => o.orbitAngle); step(60 * 20, () => {}); for (let i = 0; i < 60 * 16; i++) { N.update(1 / 60); list.forEach((o, k) => { const v = (o.orbitAngle - at[k]) * 60; at[k] = o.orbitAngle; if (i) { least = Math.min(least, v); most = Math.max(most, v); } for (const q of list) if (q !== o) close = Math.min(close, Math.hypot(q.x - o.x, q.y - o.y) - q.radius - o.radius); }); } return { least: least / T.BOSS_ORBIT_SPEED, most: most / T.BOSS_ORBIT_SPEED, close }; });
-    const o1 = orbit(true), o0 = orbit(false); if (Math.abs(o1.least - T.MUCUS_CREATURE_SPEED) > .03 || Math.abs(o1.most - 1) > .01) bad.push('creatures in mucus: ' + JSON.stringify(o1)); if (Math.abs(o0.least - 1) > .01) bad.push('creatures slowed with the switch off'); if (o1.close < 0) bad.push('creatures run together in mucus');
+    const o1 = orbit(true), o0 = orbit(false); if (!alive) { if (Math.abs(o1.least - T.MUCUS_CREATURE_SPEED) > .03 || Math.abs(o1.most - 1) > .01) bad.push('creatures in mucus: ' + JSON.stringify(o1)); if (Math.abs(o0.least - 1) > .01) bad.push('creatures slowed with the switch off'); if (o1.close < 0) bad.push('creatures run together in mucus'); }
     // Nothing on the page still tells the old rules
     for (const level of ['reef', 'deep']) { N.restartGame(false, level); const t = document.body.innerText; if (/shrink|Mucus \(slow\)/i.test(t)) bad.push('old words on the page in the ' + level); }
     return { bad, ...got, creaturePaceInMucus: +o1.least.toFixed(2), closestInMucus: +o1.close.toFixed(1) };
-  });
+  }, alive);
+  for (const level of ['reef', 'deep']) for (const how of ['rush', 'clever']) {
+    const go = () => page.evaluate(([level, how]) => JSON.stringify(players.play(level, how)), [level, how]), a = await go(), b = await go(); console.log(a);
+    if (a !== b) errors.push('Two runs differ: ' + b);
+    if (JSON.parse(a).status !== 'won') errors.push(`${level} was not finished by the player that goes: ${how}`);
+  }
+  if (await page.evaluate(() => { players.play('reef', 'rush'); return true; }) && !await leadsOn()) errors.push('The reef did not lead on to the deep sea');
+  await use('calm');
+  const was = { reef: 31.35, deep: 48.68 }; // before CHALLENGE existed
   for (const level of ['reef', 'deep']) {
     const a = await run(level), on = level === 'reef' ? await leadsOn() : true, b = await run(level); console.log(a);
     if (a !== b) errors.push('Two runs differ: ' + b);
     if (JSON.parse(a).status !== 'won') errors.push(level + ' was not finished');
+    if (JSON.parse(a).seconds !== was[level]) errors.push(level + ' on calm no longer plays as it did');
     if (!on) errors.push('The reef did not lead on to the deep sea');
   }
   const f = await food(); console.log(JSON.stringify(f)); errors.push(...f.bad);
   const r = await riders(); console.log(JSON.stringify(r)); errors.push(...r.bad);
   const w = await slow(); console.log(JSON.stringify(w)); errors.push(...w.bad);
   const v = await soft(); console.log(JSON.stringify(v)); errors.push(...v.bad);
+  // The rules that both settings share, once more with everything alive
+  await use('normal');
+  const w2 = await slow(); errors.push(...w2.bad.map(b => 'normal: ' + b)); const v2 = await soft(true); errors.push(...v2.bad.map(b => 'normal: ' + b)); console.log('normal:', JSON.stringify(w2), JSON.stringify(v2));
   await browser.close();
   if (errors.length) { console.error('Failed', errors); process.exit(1); }
 })();

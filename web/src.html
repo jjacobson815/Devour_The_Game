@@ -448,6 +448,9 @@
   // TUNING & BALANCE CONSTANTS (Edit these to tweak feel, growth, and pacing)
   // =========================================================================
   const TUNING = {
+    // How demanding the places are. 'normal': prey notices the hole, growth is earned. 'calm': as it played before that.
+    CHALLENGE: 'normal',
+
     // World geometry (world-space units; projected 2:1 isometric)
     WORLD_HALF_SIZE: 660,
     TILE_SIZE: 72,
@@ -531,6 +534,26 @@
     TUMBLE_SEC: 0.6,               // From the host to the floor
     TUMBLE_HOP: 34,                // How high it hops on the way
     HOST_LEAN: 0.24,               // Radians the host leans away while you brush it
+
+    // Prey that notices the hole (CHALLENGE 'normal'). Distances are from the hole's rim; speeds in world units/sec (the hole's own is 205 to 277)
+    ALARM_PACE: [0.70, 0.92],      // Shares of the hole's own full speed. Coming straight at them slower than the first alarms nobody; from the second on, fully
+    SCHOOL_SIZE: 8,
+    SCHOOL_MASS: 1.9,              // One small swimmer. Still crumbs are 1.4 to 1.5
+    SCHOOL_CRUISE: 30,             // Its pace round its beat
+    SCHOOL_NOTICE: 120,            // How near a rush alarms it
+    SCHOOL_NOTICE_SEC: 0.3,        // ...and how long the rush has to last
+    SCHOOL_CALM_SEC: 1.6,          // Until it has calmed down again
+    SCHOOL_SPEED: 185,             // Its best pace, while it is fresh
+    SCHOOL_TIRE_SEC: 1.8,          // How long that lasts
+    SHY_MASS: [0, 0, 6.5, 13],     // A creature that bolts, by size. Food of that size that stays put is 3.4 and 7.5
+    SHY_NOTICE: [0, 0, 175, 200],
+    SHY_NOTICE_SEC: 0.15,
+    SHY_TENSE_SEC: 0.4,            // It turns and tenses for this long before it moves off
+    SHY_SPEED: [0, 0, 216, 241],   // By size
+    SHY_TIRE_SEC: 3.2,
+    SHY_REST_SEC: 4,               // Until it has its breath back
+    TIRED_PACE: 0.32,              // The share of its best pace a tired creature has left
+    PREY_REACH: 598,               // They keep this far in from the middle; the hole reaches further at every size
 
     // The groove the moving hole leaves in the reef's floor (drawn only)
     TRAIL_SECONDS: 1.9,            // Until it has closed again
@@ -1375,7 +1398,210 @@
     };
   }
 
-  const buildLevel = (level, timerEnabled) => level === 'deep' ? buildDeep(timerEnabled) : buildReef(timerEnabled);
+  // =========================================================================
+  // CHALLENGE 'normal': both places are built as above, and then some of what lies about in them comes alive.
+  // =========================================================================
+  const LIFE = {
+    reef: { fry: { kind: 'fry', radius: 11, height: 10, color: '#f6a55f', highlight: '#ffd9b0' }, schools: 5, wide: 11.5,
+      shy: { 2: { kind: 'mite', count: 9, radius: 21, height: 22, color: '#d977a6', highlight: '#fbcfe8' }, 3: { kind: 'crawler', count: 5, radius: 31, height: 30, color: '#c45c84', highlight: '#f7b2cd' } } },
+    deep: { fry: { kind: 'shoal', radius: 12, height: 8, color: '#ffb183', highlight: '#ffd9b0' }, schools: 6, wide: 14.5,
+      shy: { 2: { kind: 'crawler', count: 9, radius: 22, height: 22, color: '#d8b04c', highlight: '#ffe6a8' }, 3: { kind: 'spider', count: 6, radius: 32, height: 30, color: '#a94fc4', highlight: '#e3b8ff' } } }
+  };
+
+  function enliven(s) {
+    const rng = createRng(20261226), L = LIFE[s.level], T = TUNING, p = s.player, list = s.objects;
+    // What only looks like an animal makes way for things that really do keep still
+    for (const o of list) {
+      if (o.kind === 'grazer') o.kind = 'nugget';
+      if (o.stream || o.isBile || o.isBossAnchor || o.isBossVesicle) continue;
+      if (o.kind === 'ribosome') o.kind = 'platelet';
+      else if (o.kind === 'vesicle' || o.kind === 'tendon') o.kind = 'pouch';
+      else if (o.kind === 'krill') o.kind = 'crumb';
+    }
+    // The roomiest of many random spots, away from the start, the boss and others of its kind
+    const mine = [], room = (x, y) => {
+      let r = T.PREY_REACH - Math.max(Math.abs(x), Math.abs(y));
+      for (const o of list) if (!o.stream && !o.isBile && o.tier >= 2) r = Math.min(r, Math.hypot(x - o.x, y - o.y) - o.radius);
+      for (const st of s.streams) r = Math.min(r, offStream(st, x, y).d - STREAM_HALF);
+      return Math.min(r, Math.hypot(x - s.boss.x, y - s.boss.y) - 235);
+    };
+    const roomiest = (apart, enough, fromStart) => {
+      let best = null;
+      for (let i = 0; i < 500; i++) {
+        const x = (rng() - .5) * 2 * T.PREY_REACH, y = (rng() - .5) * 2 * T.PREY_REACH;
+        if (Math.hypot(x - p.x, y - p.y) < fromStart) continue;
+        const near = Math.min(1e3, ...mine.map(q => Math.hypot(x - q.x, y - q.y)));
+        const score = Math.min(room(x, y), enough) + Math.min(near, apart) * .5;
+        if (!best || score > best.score) best = { x, y, score };
+      }
+      mine.push(best);
+      return { ...best, room: room(best.x, best.y) };
+    };
+    const add = (x, y, look, more) => list.push({
+      isBile: false, isBossAnchor: false, isBossVesicle: false, orbitAngle: 0, orbitDist: 0, state: 'idle', tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0,
+      id: 5001 + list.length, x, y, z: 0, startX: x, startY: y, wobblePhase: rng() * 6.28, wobbleAmp: 0, phase: rng() * 6.28, kind: look.kind, radius: look.radius, height: look.height, color: look.color, highlight: look.highlight,
+      alive: true, heading: 0, turn: 0, swim: 0, wind: 1, ...more // wind: how fresh it is, 1 down to 0
+    });
+
+    s.schools = [];
+    for (let i = 0; i < L.schools; i++) {
+      const at = roomiest(330, 95, 250), beat = Math.max(26, Math.min(70, at.room - 30)), dir = i % 2 ? 1 : -1, a = rng() * 6.28;
+      const c = { home: { x: at.x, y: at.y }, beat, dir, a, x: at.x + Math.cos(a) * beat, y: at.y + Math.sin(a) * beat, heading: a + dir * Math.PI / 2, alarm: 0, fish: [] };
+      for (let k = 0; k < T.SCHOOL_SIZE; k++) { // places in the school: a loose, slightly long pattern
+        const q = k * 2.4, d = L.wide * Math.sqrt(k + .4), slot = { x: Math.cos(q) * d * 1.35, y: Math.sin(q) * d }, cs = Math.cos(c.heading), sn = Math.sin(c.heading);
+        add(c.x + slot.x * cs - slot.y * sn, c.y + slot.x * sn + slot.y * cs, L.fry, { tier: 1, mass: T.SCHOOL_MASS, school: c, slot, heading: c.heading, swim: T.SCHOOL_CRUISE });
+        c.fish.push(list[list.length - 1]);
+      }
+      s.schools.push(c);
+    }
+    for (const tier of [2, 3]) for (let i = 0; i < L.shy[tier].count; i++) {
+      const at = roomiest(210, tier === 2 ? 48 : 62, 230), a = rng() * 6.28;
+      add(at.x, at.y, L.shy[tier], { tier, mass: T.SHY_MASS[tier], heading: a, shy: { mode: 'graze', t: 0, wary: 0, home: { x: at.x, y: at.y }, a } });
+    }
+    s.totalEdible = list.filter(o => !o.isBile).length + 1;
+  }
+
+  function buildLevel(level, timerEnabled) {
+    const s = level === 'deep' ? buildDeep(timerEnabled) : buildReef(timerEnabled);
+    s.steps = TUNING.TIER_MASS_THRESHOLDS;
+    if (TUNING.CHALLENGE === 'normal') enliven(s);
+    return s;
+  }
+
+  // =========================================================================
+  // PREY THAT NOTICES THE HOLE. Everything that swims or crawls by itself moves the same way: it has a heading and a pace, and both
+  // change gradually, so it can neither dart nor turn on the spot. It is always drawn exactly where these rules have it.
+  // What gives the hole its chances: a rush alarms, a slow approach does not; they need time to turn round; they tire; and the edge,
+  // a current or anything big bars their way.
+  // =========================================================================
+  const soft01 = x => { x = Math.max(0, Math.min(1, x)); return x * x * (3 - 2 * x); };
+  const turnTo = a => a - Math.round(a / (Math.PI * 2)) * Math.PI * 2; // the short way round
+
+  // How far a spot is from the middle of a current, and which way leads off it
+  function offStream(st, x, y) {
+    let d = 1e9, at = null;
+    for (const q of st.pts) { const e = (x - q.x) ** 2 + (y - q.y) ** 2; if (e < d) { d = e; at = q; } }
+    d = Math.sqrt(d);
+    return { d, x: (x - at.x) / (d || 1), y: (y - at.y) / (d || 1) };
+  }
+
+  // Everything that bars a creature's way within `reach`: how much room is left, and the way out
+  function barriers(s, o, reach) {
+    const out = [], far = TUNING.PREY_REACH, r = o.radius * .8, put = (room, x, y) => { if (room < reach) out.push({ room, x, y }); };
+    put(far - o.x, -1, 0); put(far + o.x, 1, 0); put(far - o.y, 0, -1); put(far + o.y, 0, 1);
+    for (const st of s.streams) { const q = offStream(st, o.x, o.y); put(q.d - STREAM_HALF - r, q.x, q.y); }
+    const round = (q, size) => { const dx = o.x - q.x, dy = o.y - q.y; if (Math.abs(dx) > 220 || Math.abs(dy) > 220) return; const d = Math.hypot(dx, dy) || 1; put(d - size - r, dx / d, dy / d); };
+    for (const q of s.objects) if (q !== o && q.state === 'idle' && q.tier >= 2 && !q.stream && !q.isBossVesicle && !(o.school && q.shy)) round(q, q.radius * (q.tier > o.tier ? .8 : .4)); // it squeezes past what is no bigger than itself
+    if (s.boss.state === 'anchored' || s.boss.state === 'vulnerable') round(s.boss, s.boss.radius);
+    return out;
+  }
+
+  // Takes out of a movement whatever leads into a barrier, the more the nearer it is
+  function barred(list, v, margin) {
+    for (const b of list) {
+      const into = -(v.x * b.x + v.y * b.y);
+      if (into <= 0 || b.room >= margin) continue;
+      const k = into * (1 - soft01(b.room / margin));
+      v.x += b.x * k; v.y += b.y * k;
+    }
+    return v;
+  }
+
+  // One step of a creature that would like to move at `want` (a velocity). With `face` it turns that way and stops instead.
+  function swim(s, o, want, most, list, dt, face) {
+    barred(list, want, 46);
+    const pace = Math.hypot(want.x, want.y);
+    let off = turnTo((face !== undefined ? face : pace > 3 ? Math.atan2(want.y, want.x) : o.heading) - o.heading);
+    if (Math.abs(off) > 2.4 && off * o.turn < 0 && Math.abs(o.turn) > .2) off -= Math.sign(off) * Math.PI * 2; // half way round it keeps turning the way it began
+    o.turn += (Math.max(-most, Math.min(most, off * 4.5)) - o.turn) * (1 - Math.exp(-9 * dt));
+    o.heading = turnTo(o.heading + o.turn * dt);
+    const go = face !== undefined ? 0 : pace * Math.max(.12, Math.cos(off));
+    o.swim += (go - o.swim) * (1 - Math.exp(-(go > o.swim ? 6 : 4.5) * dt));
+    const v = barred(list, { x: Math.cos(o.heading) * o.swim, y: Math.sin(o.heading) * o.swim }, 12), keep = mucusPace(s, o) * dt;
+    for (const b of list) if (b.room < 0) { const out = Math.min(45, -b.room * 5); v.x += b.x * out; v.y += b.y * out; } // something came to lie on it: it eases clear
+    const far = TUNING.PREY_REACH + 6;
+    o.x = Math.max(-far, Math.min(far, o.x + v.x * keep));
+    o.y = Math.max(-far, Math.min(far, o.y + v.y * keep));
+  }
+
+  // How hard the hole is rushing straight at a spot: 0 for a slow approach or one that passes to the side, up to 1
+  function rushAt(p, x, y) {
+    const full = TUNING.BASE_MOVE_SPEED + (p.tier - 1) * TUNING.SPEED_PER_TIER_BONUS, v = Math.hypot(p.vx, p.vy) / full, dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy) || 1, [slow, fast] = TUNING.ALARM_PACE;
+    return v < slow ? 0 : soft01((v - slow) / (fast - slow)) * soft01(((p.vx * dx + p.vy * dy) / (v * full * d) - .62) / .28);
+  }
+
+  function stepSchool(s, c, dt) {
+    const T = TUNING, p = s.player;
+    c.fish = c.fish.filter(o => o.state === 'idle');
+    if (!c.fish.length) return;
+    let near = c.fish[0], nd = 1e9, mx = 0, my = 0;
+    for (const o of c.fish) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < nd) { nd = d; near = o; } mx += o.x / c.fish.length; my += o.y / c.fish.length; }
+    const rush = Math.max(rushAt(p, near.x, near.y), rushAt(p, mx, my)) * soft01((p.radius + T.SCHOOL_NOTICE + 50 - nd) / 50);
+    c.alarm = Math.max(0, Math.min(1, c.alarm + (rush > .05 ? rush / T.SCHOOL_NOTICE_SEC : -1 / T.SCHOOL_CALM_SEC) * dt));
+    const fear = soft01((c.alarm - .3) / .5);
+
+    // the school's own spot: round its beat while calm, along with its members while they flee
+    const gx = c.home.x + Math.cos(c.a) * c.beat, gy = c.home.y + Math.sin(c.a) * c.beat, far = Math.hypot(gx - c.x, gy - c.y);
+    if (far < 50) c.a += c.dir * T.SCHOOL_CRUISE / c.beat * dt * (1 - fear);
+    const pull = Math.min(55, far * 1.5) / (far || 1) * (1 - fear);
+    const cx = (gx - c.x) * pull + (mx - c.x) * 2 * fear, cy = (gy - c.y) * pull + (my - c.y) * 2 * fear;
+    c.x += cx * dt; c.y += cy * dt;
+    if (Math.hypot(cx, cy) > 4) c.heading = turnTo(c.heading + Math.max(-1, Math.min(1, turnTo(Math.atan2(cy, cx) - c.heading) * 2)) * dt);
+
+    const v = Math.hypot(p.vx, p.vy) || 1, cs = Math.cos(c.heading), sn = Math.sin(c.heading);
+    for (const o of c.fish) {
+      const dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1, f = fear * soft01((p.radius + 240 - d) / 90);
+      // to its place in the school
+      const tx = c.x + o.slot.x * cs - o.slot.y * sn - o.x, ty = c.y + o.slot.x * sn + o.slot.y * cs - o.y, td = Math.hypot(tx, ty) || 1, home = Math.min(75, td * 1.6) / td;
+      const want = { x: cx + tx * home, y: cy + ty * home };
+      // a hole that rests or creeps is only gone round
+      const shun = 40 * soft01((p.radius + 26 - d) / 24); want.x += dx / d * shun; want.y += dy / d * shun;
+      for (const q of c.fish) if (q !== o) { const ex = o.x - q.x, ey = o.y - q.y, e = Math.hypot(ex, ey) || 1, k = 34 * soft01((o.radius * 1.8 - e) / 13); want.x += ex / e * k; want.y += ey / e * k; }
+      // fleeing: away, and to whichever side of the hole's way it is on, so the school parts
+      const side = Math.tanh((p.vx * dy - p.vy * dx) / v / 14), ax = dx / d * .6 - p.vy / v * side, ay = dy / d * .6 + p.vx / v * side, a = Math.hypot(ax, ay) || 1;
+      const list = barriers(s, o, 60), open = Math.min(1, Math.hypot(...Object.values(barred(list, { x: dx / d, y: dy / d }, 60)))); // 0: something bars the way straight off, and it dithers there
+      const pace = T.SCHOOL_SPEED * (T.TIRED_PACE + (1 - T.TIRED_PACE) * soft01(o.wind / .5)) * (.2 + .8 * open * open);
+      o.wind = Math.max(0, Math.min(1, o.wind + (f > .3 ? -f / T.SCHOOL_TIRE_SEC : .22) * dt));
+      want.x += (ax / a * pace - want.x) * f; want.y += (ay / a * pace - want.y) * f;
+      swim(s, o, want, 1.8 + 1.2 * f, list, dt);
+    }
+  }
+
+  function stepShy(s, o, dt) {
+    const T = TUNING, p = s.player, m = o.shy, dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1, gap = d - p.radius - o.radius;
+    const rush = p.tier >= o.tier ? rushAt(p, o.x, o.y) * soft01((T.SHY_NOTICE[o.tier] + 50 - gap) / 50) : 0;
+    m.wary = Math.max(0, Math.min(1, m.wary + (rush > .05 ? rush / T.SHY_NOTICE_SEC : -1 / 1.2) * dt));
+    m.t += dt;
+    const list = barriers(s, o, 46), away = barred(list, { x: dx / d, y: dy / d }, 46), to = mode => { m.mode = mode; m.t = 0; };
+    let want = { x: 0, y: 0 }, face, most = 1.3;
+    if (m.mode === 'graze') {
+      if (m.wary >= 1 && o.wind > .5) { to('tense'); addRipple(s, o.x, o.y, o.radius * 1.15, '#fff3dc'); }
+      const hx = m.home.x + Math.cos(m.a) * 26 - o.x, hy = m.home.y + Math.sin(m.a) * 26 - o.y, h = Math.hypot(hx, hy) || 1;
+      if (h < 24) m.a += .5 * dt;
+      want = { x: hx / h * Math.min(34, h), y: hy / h * Math.min(34, h) };
+    } else if (m.mode === 'tense') {
+      face = Math.atan2(away.y, away.x); most = 5;
+      if (m.wary <= 0) to('graze'); else if (m.t >= T.SHY_TENSE_SEC) to('flee');
+    } else if (m.mode === 'flee') {
+      const pace = T.SHY_SPEED[o.tier] * (T.TIRED_PACE + (1 - T.TIRED_PACE) * soft01(o.wind / .35));
+      want = { x: dx / d * pace, y: dy / d * pace }; most = 3.4;
+      o.wind = Math.max(0, o.wind - dt / T.SHY_TIRE_SEC);
+      if (o.wind <= 0 || m.wary <= 0 || gap > 330) to('rest');
+    } else { // out of breath
+      want = { x: Math.cos(o.heading) * 12, y: Math.sin(o.heading) * 12 };
+      if (o.wind > .55 && gap > 60 || o.wind >= 1) to('graze');
+    }
+    if (m.mode !== 'flee') o.wind = Math.min(1, o.wind + dt / T.SHY_REST_SEC);
+    o.tense = (o.tense || 0) + ((m.mode === 'tense' ? 1 : 0) - (o.tense || 0)) * (1 - Math.exp(-9 * dt));
+    o.awayX = dx / d; o.awayY = dy / d;
+    swim(s, o, want, most, list, dt, face);
+  }
+
+  function stepPrey(s, dt) {
+    if (!s.schools) return;
+    for (const c of s.schools) stepSchool(s, c, dt);
+    for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt);
+  }
 
   // =========================================================================
   // SLOW TIME NEAR THE HOLE. Whatever drifts (carried by a current, or circling the boss) loses pace as it comes close,
@@ -1485,7 +1711,7 @@
   // =========================================================================
   function updatePlayerGrowth(s) {
     const p = s.player;
-    const th = TUNING.TIER_MASS_THRESHOLDS;
+    const th = s.steps;
     let newTier = 1;
     if (p.mass >= th[3]) newTier = 4;
     else if (p.mass >= th[2]) newTier = 3;
@@ -1745,6 +1971,7 @@
     const pullRad = p.radius * TUNING.PULL_RIM_MULTIPLIER;
     const swallowRad = p.radius * TUNING.SWALLOW_CORE_MULTIPLIER;
     paceDrifters(s, dt); // slow time near the hole
+    stepPrey(s, dt);
     s.melting = false; // whether a virus is melting at the hole right now
 
     for (const o of s.objects) {
@@ -1907,8 +2134,8 @@
     if (o.isBile) {
       sound.playBileSquelch();
       const tIdx = p.tier - 1;
-      const minM = TUNING.TIER_MASS_THRESHOLDS[tIdx];
-      const maxM = TUNING.TIER_MASS_THRESHOLDS[tIdx + 1];
+      const minM = s.steps[tIdx];
+      const maxM = s.steps[tIdx + 1];
       const penalty = (maxM - minM) * TUNING.BILE_PROGRESS_PENALTY;
       p.mass = Math.max(minM, p.mass - penalty);
       updatePlayerGrowth(s);
@@ -1956,7 +2183,7 @@
   function updateHud(s) {
     const p = s.player, L = LEVELS[s.level];
     const tIdx = p.tier - 1;
-    const th = TUNING.TIER_MASS_THRESHOLDS;
+    const th = s.steps;
     const minM = th[tIdx];
     const maxM = th[tIdx + 1];
     const pct = Math.max(0, Math.min(100, Math.round(((p.mass - minM) / (maxM - minM)) * 100)));
@@ -2140,6 +2367,9 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
       // Which model stands for which of the level's objects, and its half-width against the object's radius.
       const PICK = { platelet: [['vesicle', .72]], lipid: [['atp', .95]], ribosome: [['swim', 1.3]], vesicle: [['lyso', .85], ['mite', 1.15]], tendon: [['mito', 1], ['mite2', 1.2]],
         strut: [['anemone', .95], ['arch', 1.05]], villus: [['pod', .95], ['cilia', .85]], gland: [['gate', 1]], marrow: [['husk', .85]], bile: [['virus', 1.15]], anchor: [['bundle', 1]], bossVesicle: [['isopod', 1.15]],
+        // prey that moves by itself; the third number turns its model to face where it is going
+        fry: [['swim', 1.6, 0]], shoal: [['krill1', 2.1, 1.571], ['krill2', 2.1, 1.571], ['krill3', 2.1, 1.571]], mite: [['mite', 1.25, 0], ['mite2', 1.25, 0]], crawler: [['isopod', 1.25, 0]], spider: [['mite', 1.3, 0]],
+        pouch: [['lyso', .85], ['mito', 1]], nugget: [['pyrite', .85], ['ammonite', 1.05]],
         // deep sea; the third number turns a model that swims to face along its current
         reef: [['reef', 1]], krill: [['krill1', 2, 1.571], ['krill2', 2, 1.571], ['krill3', 2, 1.571]], crumb: [['gate', .95], ['husk', .95], ['pod', 1], ['arch', 1.1]],
         grazer: [['isopod', 1.25, 0], ['ammonite', 1.05], ['pyrite', .85]], coral: [['coral1', 1.1], ['coral2', 1.1], ['barnacle', 1], ['coral3', 1.1]],
@@ -2170,7 +2400,9 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         for (let j = 0; j < e.n; j++) { const i = m.count, f = Math.max(0, Math.min(1, (t - .34 * j / (e.n - 1)) / .66)); if (f >= 1) continue; slowCue(m, o); put(e.k, x, y, 0, e.yaw, e.scale, e.cue, ...e.lean, -1); if (m.count === i) break;
           m.rip.setXYZW(i, e.ax, e.az, e.cuts[j], e.cuts[j + 1]); m.rap.setXYZ(i, f, TUNING.SHRED_SWIRL, .55); m.rip.needsUpdate = m.rap.needsUpdate = true; }
       } };
-      const SEAT = new V.Vector3(), leanOf = o => { const wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14; return [o.tipDirX || (wob ? 1 : 0), o.tipDirY, Math.min(o.tipAngle, .5) + wob]; };
+      const SEAT = new V.Vector3(), leanOf = o => { const wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14;
+        if (o.tense > .01) { const k = o.tense * (.46 + .05 * Math.sin(state.timeElapsed * 26)), x = o.tipDirX * o.tipAngle + o.awayX * k, y = o.tipDirY * o.tipAngle + o.awayY * k, a = Math.hypot(x, y); return [x / (a || 1), y / (a || 1), Math.min(a, .5)]; } // rearing back from the hole
+        return [o.tipDirX || (wob ? 1 : 0), o.tipDirY, Math.min(o.tipAngle, .5) + wob]; };
       const floorTex = {}; for (const [k, src] of [['reef', FLOOR], ['deep', FLOOR_DEEP]]) { const t = floorTex[k] = new V.TextureLoader().load(src); t.wrapS = t.wrapT = V.RepeatWrapping; t.anisotropy = 4; }
       const G = { map: { value: floorTex.reef }, boss: { value: new V.Vector2() }, deep: { value: 0 }, far: { value: 2600 }, trip: { value: new V.Vector2() } }; // trip: on the way out, how far the reef has closed up into a round patch, and how far it has given way to the speck it becomes; what the ground looks like in the place being drawn
       const add = (g, m, order) => { const q = new V.Mesh(g, m); q.frustumCulled = false; q.renderOrder = order; scene.add(q); return q; };
@@ -2303,7 +2535,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           for (const k in meshes) meshes[k].count = 0;
           slowFrame(s, v.r);
           const now = performance.now(), gap = now - last; last = now; if (gap < 200) { seen++; if (gap > 26) slow++; if (seen >= 90) { if (slow > 55 && ratio > 1) { ratio = Math.max(1, ratio * .75); this.size(); } seen = slow = 0; } }
-          const hr = U.hr.value, th = TUNING.TIER_MASS_THRESHOLDS, i0 = p.tier - 1, du = disk.material.uniforms;
+          const hr = U.hr.value, th = s.steps, i0 = p.tier - 1, du = disk.material.uniforms;
           bh.position.set(v.x, -hr * .12, v.y); bh.scale.setScalar(hr); halo.quaternion.copy(cam.quaternion);
           du.frac.value = Math.max(0, Math.min(1, (p.mass - th[i0]) / (th[i0 + 1] - th[i0]))); du.prog.value.set(p.tier >= 4 ? '#ffd166' : '#ff9eb5'); du.pulse.value = p.rimPulse;
           rock(tripFit ? null : s.wobble);
@@ -2324,6 +2556,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
               const k = Math.max(0, 1 - (s.timeElapsed - o.melted) / .35), e = k * k * (3 - 2 * k);
               mark(o.x, o.y, o.radius + 3 + (o.body + 1.6 - o.radius) * e, '#ffe082', Math.min(1, .55 + .45 * e + Math.sin(s.timeElapsed * 3 + o.phase) * .16), 2.6 + 1.8 * e, 0, 0, .01);
             }
+            else if (o.school) mark(o.x, o.y, o.radius + 1, '#ffe082', .5 + Math.sin(s.timeElapsed * 3 + o.school.beat) * .1, 1.8); // many close together: a finer ring each, breathing as one
             else if (o.tier <= p.tier) mark(o.x, o.y, o.radius + 3, '#ffe082', Math.min(1, .55 + (o.isBossAnchor ? .35 : 0) + Math.sin(s.timeElapsed * 3 + o.phase) * .16), o.isBossAnchor ? 3.6 : 2.6);
           }
           for (const q of s.ripples) mark(q.x, q.y, q.radius, q.color, q.alpha * .8, 3);
@@ -2331,7 +2564,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           for (const o of s.objects) {
             if (o.state === 'eaten' || (!speck && o.kind === 'reef')) continue;
             const L = PICK[o.kind], [k, w, face] = L[o.id % L.length], size = (o.body || o.radius) * w; slowCue(meshes[k], o); // a melting virus keeps its scale and changes shape instead
-            const yaw = o.kind === 'reef' ? 0 : face !== undefined && (o.stream || o.isBossVesicle) ? face - (o.stream ? o.heading : o.orbitAngle + Math.PI / 2) : o.stream && !o.isBossAnchor ? o.phase + (s.timeElapsed - (o.lag || 0)) * .25 : o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : deep && o.isBossAnchor ? Math.atan2(o.x - b.x, o.y - b.y) : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
+            const yaw = o.kind === 'reef' ? 0 : face !== undefined && (o.stream || o.alive || o.isBossVesicle) ? face - (o.stream || o.alive ? o.heading : o.orbitAngle + Math.PI / 2) : o.stream && !o.isBossAnchor ? o.phase + (s.timeElapsed - (o.lag || 0)) * .25 : o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : deep && o.isBossAnchor ? Math.atan2(o.x - b.x, o.y - b.y) : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
             if (o.state === 'riding' || o.state === 'tumbling') { // up on its host, leaning with it, or turning over once on the way down
               let x = o.x, y = o.y, z = o.z, tx = o.tipDirX, ty = o.tipDirY, tip = o.tipAngle;
               if (o.host) { const h = o.host; [tx, ty, tip] = leanOf(h); SEAT.set(o.x - h.x, o.z, o.y - h.y); if (tip && (tx || ty)) SEAT.applyAxisAngle(AX.set(ty, 0, -tx).normalize(), tip); x = h.x + SEAT.x; z = SEAT.y; y = h.y + SEAT.z;
@@ -2739,7 +2972,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
 
     // Progress Growth Ring hugging the hole rim (shows closeness to next size!)
     const tIdx = p.tier - 1;
-    const th = TUNING.TIER_MASS_THRESHOLDS;
+    const th = s.steps;
     const frac = Math.max(0, Math.min(1, (p.mass - th[tIdx]) / (th[tIdx + 1] - th[tIdx])));
     const ringRx = rx + 6;
     const ringRy = ry + 3;
