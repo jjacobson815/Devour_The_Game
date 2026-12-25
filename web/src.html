@@ -1,0 +1,2243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Accretion: Capillary Reef</title>
+<meta name="claude:search" content="A small playable browser game in Accretion's living-tissue world: glide a black hole across an isometric board by mouse, touch or keys, swallow small cells, grow through four sizes, cut a tentacled Behemoth loose from its six anchors and swallow it whole. A calm eat-and-grow hole game with an optional timer, detailed 3D creatures and gentle sounds.">
+<style>
+  :root {
+    --bg: #170b12;
+    --panel: rgba(28, 13, 22, 0.82);
+    --panel-border: rgba(255, 190, 205, 0.18);
+    --text: #fdf2f4;
+    --muted: #d6aab6;
+    --accent: #ff9eb5;
+    --gold: #ffd166;
+    --teal: #6fe3d0;
+    --danger: #f59e0b;
+  }
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  #gameCanvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+    cursor: crosshair;
+  }
+
+  .layer { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+
+  /* Top HUD */
+  .hud-top {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .hud-card {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    border-radius: 14px;
+    padding: 10px 14px;
+    pointer-events: auto;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+  .growth-card {
+    min-width: 230px;
+    max-width: 320px;
+    flex: 1 1 230px;
+  }
+  .row-between {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .tier-badge {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    color: var(--gold);
+  }
+  .swallow-count {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .bar-track {
+    width: 100%;
+    height: 9px;
+    background: rgba(255, 255, 255, 0.1);
+    border-radius: 999px;
+    overflow: hidden;
+    margin: 7px 0 5px;
+  }
+  .bar-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #ff7aa2, #ffd166);
+    transition: width 0.12s ease-out;
+  }
+  .next-label {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.3;
+  }
+  .next-label strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .boss-card {
+    min-width: 200px;
+    max-width: 270px;
+    flex: 0 1 240px;
+  }
+  .boss-title {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .boss-bar-fill {
+    height: 100%;
+    width: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #d946ef, #fb7185);
+    transition: width 0.25s ease-out;
+  }
+  .boss-status {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .boss-ready {
+    color: var(--gold);
+    font-weight: 700;
+  }
+
+  .controls-card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .timer-pill {
+    font-variant-numeric: tabular-nums;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text);
+    min-width: 68px;
+    text-align: center;
+  }
+  .timer-pill.low {
+    color: #fca5a5;
+    background: rgba(239, 68, 68, 0.22);
+  }
+  .btn {
+    appearance: none;
+    border: 1px solid rgba(255, 210, 220, 0.24);
+    background: rgba(255, 255, 255, 0.09);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 12px;
+    min-height: 38px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+  }
+  .btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(255, 210, 220, 0.45);
+  }
+  .btn:active {
+    transform: scale(0.97);
+  }
+  .btn.active-mode {
+    background: rgba(255, 209, 102, 0.18);
+    border-color: rgba(255, 209, 102, 0.6);
+    color: var(--gold);
+  }
+  .btn.primary {
+    background: linear-gradient(135deg, #f472b6, #fb7185);
+    border-color: transparent;
+    color: #1c0811;
+    font-weight: 700;
+    padding: 11px 22px;
+    font-size: 15px;
+  }
+
+  /* Bottom hint & legend */
+  .hud-bottom {
+    position: fixed;
+    bottom: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+    pointer-events: none;
+    z-index: 10;
+  }
+  .hint-pill {
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-size: 12px;
+    color: var(--muted);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .legend-pill {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--panel);
+    border: 1px solid var(--panel-border);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-size: 12px;
+    color: var(--muted);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .dot {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+
+  /* Toast Banner */
+  #toast {
+    position: fixed;
+    top: 96px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-8px);
+    background: rgba(34, 14, 26, 0.92);
+    border: 1px solid rgba(255, 209, 102, 0.55);
+    color: var(--gold);
+    font-size: 14px;
+    font-weight: 700;
+    padding: 9px 18px;
+    border-radius: 999px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.25s ease, transform 0.25s ease;
+    z-index: 15;
+    white-space: nowrap;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  }
+  #toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  /* Modal Overlay (Win / Time Up) */
+  .overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(16, 6, 12, 0.74);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 30;
+  }
+  .overlay.visible {
+    display: flex;
+  }
+  .modal {
+    background: #22101b;
+    border: 1px solid rgba(255, 190, 205, 0.28);
+    border-radius: 20px;
+    padding: 28px 26px;
+    max-width: 420px;
+    width: 100%;
+    text-align: center;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+  }
+  .modal h1 {
+    margin: 0 0 8px;
+    font-size: 26px;
+    color: var(--gold);
+  }
+  .modal p {
+    margin: 0 0 18px;
+    font-size: 14px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin-bottom: 22px;
+  }
+  .stat-box {
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 12px;
+    padding: 10px 6px;
+  }
+  .stat-val {
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .stat-lbl {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .modal-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  @media (max-width: 640px) {
+    .hud-top { top: 8px; left: 8px; right: 8px; gap: 6px; }
+    .hud-card { padding: 8px 10px; border-radius: 12px; }
+    .growth-card { min-width: 170px; }
+    .boss-card { min-width: 160px; }
+    .legend-pill { display: none; }
+    .hint-pill { font-size: 11px; padding: 6px 11px; }
+    #toast { top: 222px; font-size: 13px; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas" aria-label="Accretion Isometric Playfield"></canvas>
+<canvas id="glCanvas" class="layer" aria-hidden="true"></canvas>
+<canvas id="topCanvas" class="layer" aria-hidden="true"></canvas>
+
+<div class="hud-top">
+  <div class="hud-card growth-card">
+    <div class="row-between">
+      <span class="tier-badge" id="tierBadge">Size 1 · Micro</span>
+      <span class="swallow-count" id="swallowCount">0 / 0 eaten</span>
+    </div>
+    <div class="bar-track"><div class="bar-fill" id="growthBar"></div></div>
+    <div class="next-label" id="nextLabel">Next: <strong>Size 2 (Mites & Mitochondria)</strong> — 0%</div>
+  </div>
+
+  <div class="hud-card boss-card">
+    <div class="row-between">
+      <span class="boss-title">Behemoth</span>
+      <span class="boss-status" id="bossAnchorText">6/6 Anchors</span>
+    </div>
+    <div class="bar-track"><div class="boss-bar-fill" id="bossBar"></div></div>
+    <div class="boss-status" id="bossHint">Eat its glowing anchors to weaken it</div>
+  </div>
+
+  <div class="hud-card controls-card">
+    <span class="timer-pill" id="timerDisplay">Relaxed</span>
+    <button class="btn" id="btnTimerMode" type="button" title="Switch between Timer and No Timer">Timer: Off</button>
+    <button class="btn" id="btnMute" type="button" title="Toggle Sound">Sound: On</button>
+    <button class="btn" id="btnRestart" type="button" title="Restart Level">Restart</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<div class="hud-bottom">
+  <div class="hint-pill" id="hintPill">Click, hold, or drag to glide · Glowing items fit now</div>
+  <div class="legend-pill">
+    <span><span class="dot" style="background:#ffd166;box-shadow:0 0 6px #ffd166"></span>Edible now</span>
+    <span><span class="dot" style="background:#6fe3d0"></span>Mucus (slow)</span>
+    <span><span class="dot" style="background:#ff4646"></span>Virus (shrinks you)</span>
+  </div>
+</div>
+
+<div class="overlay" id="endOverlay" role="dialog" aria-modal="true">
+  <div class="modal">
+    <h1 id="modalTitle">Chamber Sealed</h1>
+    <p id="modalDesc">You calmly wore down the Behemoth and swallowed it whole.</p>
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-val" id="statTime">0:00</div>
+        <div class="stat-lbl">Time</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val" id="statEaten">0%</div>
+        <div class="stat-lbl">Chamber Cleared</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val" id="statMode">Relaxed</div>
+        <div class="stat-lbl">Mode</div>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn primary" id="btnPlayAgain" type="button">Play Again</button>
+      <button class="btn" id="btnContinueRelaxed" type="button" style="display:none">Continue Without Timer</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // TUNING & BALANCE CONSTANTS (Edit these to tweak feel, growth, and pacing)
+  // =========================================================================
+  const TUNING = {
+    // World geometry (world-space units; projected 2:1 isometric)
+    WORLD_HALF_SIZE: 660,
+    TILE_SIZE: 72,
+
+    // Movement & calm steering (zero knockback, predictable easing)
+    BASE_MOVE_SPEED: 205,          // World units/sec at Size 1
+    SPEED_PER_TIER_BONUS: 24,      // Gentle speed boost per tier so larger map stays brisk
+    MOVE_ACCEL_EASE: 9.5,          // Velocity smoothing factor (higher = snappier, still smooth)
+    ARRIVE_SLOW_RADIUS: 42,        // Distance from click waypoint where hole gently eases to a stop
+    ARRIVE_STOP_RADIUS: 4,         // Snap stop distance at waypoint
+    MUCUS_SLOW_MULTIPLIER: 0.65,   // Predictable 35% speed reduction inside Mucus Sloughs
+
+    // Camera easing & dynamic zoom-out
+    CAM_FOLLOW_EASE: 4.8,          // Smooth camera follow rate (never snaps)
+    CAM_ZOOM_EASE: 2.2,            // Smooth zoom-out rate as hole grows
+    CAM_ZOOM_BY_TIER: [1.18, 1.00, 0.85, 0.72], // Size 1 -> Size 4
+
+    // Hole growth & 4 discrete size tiers (total mass thresholds)
+    TIER_NAMES: ['Micro', 'Cellular', 'Vascular', 'Organ'],
+    TIER_NEXT_HINTS: [
+      'Mites & Mitochondria',
+      'Anemones, Pods & Anchors',
+      'Pore Gates & Cell Husks',
+      'Swallow the Behemoth!'
+    ],
+    TIER_MASS_THRESHOLDS: [0, 32, 96, 200, 360], // Mass needed to reach Tiers 1, 2, 3, 4, and Max
+    HOLE_RADIUS_BY_TIER: [24, 37, 52, 70],       // Base world radius for Tiers 1..4
+    HOLE_EXTRA_RADIUS_IN_TIER: 9,                // Smooth continuous radius swell within each tier
+    HOLE_RADIUS_EASE: 5.5,                       // Visual radius growth easing
+
+    // Swallowing & tipping physics
+    PULL_RIM_MULTIPLIER: 1.28,     // Objects start leaning/tipping when inside this * holeRadius
+    SWALLOW_CORE_MULTIPLIER: 0.92, // Center distance ratio where object commits to falling in
+    TIP_DURATION_SEC: 0.42,        // How long an object tips, spirals, and drops beneath the rim
+    LOCKED_PUSH_SOFTNESS: 0.25,    // Gentle visual nudge on locked objects (never pushes player)
+    BILE_PROGRESS_PENALTY: 0.14,   // Fraction of current tier span gently trimmed by a Bile Pustule
+
+    // Timer settings (target 2 to 4 minutes per level)
+    DEFAULT_TIMER_ENABLED: false,  // False = Relaxed (No Timer); player can toggle anytime
+    LEVEL_TIMER_SECONDS: 210,      // 3:30 countdown when Timer mode is active
+
+    // Boss (The Behemoth)
+    BOSS_START_RADIUS: 82,         // Starts larger than Tier 4 hole until worn down
+    BOSS_WEAKENED_RADIUS: 54,      // Final radius after all 6 anchors are eaten (fits Tier 4!)
+    BOSS_ANCHOR_COUNT: 6,          // 2x Tier 2, 2x Tier 3, 2x Tier 4
+    BOSS_VESICLE_COUNT: 6,         // Orbiting Tier 1-2 daughter vesicles
+    BOSS_ORBIT_SPEED: 0.42,        // Calm slow orbit radians/sec
+
+    // Sound master gain
+    SOUND_MASTER_VOLUME: 0.22
+  };
+
+  // =========================================================================
+  // ISOMETRIC PROJECTION HELPERS (2:1 True Isometric)
+  // =========================================================================
+  const ISO_X = 0.8660254; // cos(30 deg)
+  const ISO_Y = 0.4330127; // 0.5 * cos(30 deg) -> clean 2:1 isometric diamond
+
+  function worldToIso(wx, wy, wz = 0) {
+    return {
+      x: (wx - wy) * ISO_X,
+      y: (wx + wy) * ISO_Y - wz
+    };
+  }
+
+  function isoToWorld(ix, iy) {
+    const a = ix / ISO_X;
+    const b = iy / ISO_Y;
+    return {
+      x: 0.5 * (a + b),
+      y: 0.5 * (b - a)
+    };
+  }
+
+  // =========================================================================
+  // PROCEDURAL WEB AUDIO SYNTH (Zero external files, gentle ASMR harmonics)
+  // =========================================================================
+  class SoundEngine {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+      this.pentatonic = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25];
+      this.noteIndex = 0;
+    }
+
+    unlock() {
+      if (!this.ctx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) this.ctx = new AC();
+      }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+    }
+
+    playSwallow(tier) {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      // Lower, warmer resonance for larger tiers; gentle ascending pentatonic for small clusters
+      const baseFreq = this.pentatonic[this.noteIndex % this.pentatonic.length];
+      this.noteIndex++;
+      const tierScale = tier === 1 ? 1.15 : tier === 2 ? 0.92 : tier === 3 ? 0.72 : 0.55;
+      const freq = baseFreq * tierScale;
+
+      osc.type = tier >= 3 ? 'triangle' : 'sine';
+      osc.frequency.setValueAtTime(freq * 1.18, now);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + 0.16);
+
+      const vol = TUNING.SOUND_MASTER_VOLUME * (0.45 + tier * 0.14);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.20 + tier * 0.04);
+
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.28 + tier * 0.04);
+    }
+
+    playTierUp() {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const chord = [329.63, 392.00, 493.88, 659.25];
+      chord.forEach((f, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        const t = now + idx * 0.065;
+        osc.frequency.setValueAtTime(f, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(TUNING.SOUND_MASTER_VOLUME * 0.55, t + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.6);
+      });
+    }
+
+    playAnchorSnap() {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      [440, 554.37].forEach((f, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        const t = now + idx * 0.05;
+        osc.frequency.setValueAtTime(f, t);
+        osc.frequency.exponentialRampToValueAtTime(f * 1.25, t + 0.25);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(TUNING.SOUND_MASTER_VOLUME * 0.6, t + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.38);
+      });
+    }
+
+    playBileSquelch() {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(190, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.22);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(TUNING.SOUND_MASTER_VOLUME * 0.32, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.27);
+    }
+
+    playWin() {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const notes = [261.63, 329.63, 392.00, 523.25, 659.25, 783.99];
+      notes.forEach((f, idx) => {
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'sine';
+        const t = now + idx * 0.09;
+        osc.frequency.setValueAtTime(f, t);
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(TUNING.SOUND_MASTER_VOLUME * 0.65, t + 0.04);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.9);
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.95);
+      });
+    }
+  }
+
+  const sound = new SoundEngine();
+
+  // =========================================================================
+  // DOM REFERENCES
+  // =========================================================================
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+
+  const tierBadgeEl = document.getElementById('tierBadge');
+  const swallowCountEl = document.getElementById('swallowCount');
+  const growthBarEl = document.getElementById('growthBar');
+  const nextLabelEl = document.getElementById('nextLabel');
+  const bossAnchorTextEl = document.getElementById('bossAnchorText');
+  const bossBarEl = document.getElementById('bossBar');
+  const bossHintEl = document.getElementById('bossHint');
+  const timerDisplayEl = document.getElementById('timerDisplay');
+  const btnTimerMode = document.getElementById('btnTimerMode');
+  const btnMute = document.getElementById('btnMute');
+  const btnRestart = document.getElementById('btnRestart');
+  const toastEl = document.getElementById('toast');
+
+  const endOverlay = document.getElementById('endOverlay');
+  const modalTitle = document.getElementById('modalTitle');
+  const modalDesc = document.getElementById('modalDesc');
+  const statTime = document.getElementById('statTime');
+  const statEaten = document.getElementById('statEaten');
+  const statMode = document.getElementById('statMode');
+  const btnPlayAgain = document.getElementById('btnPlayAgain');
+  const btnContinueRelaxed = document.getElementById('btnContinueRelaxed');
+
+  // =========================================================================
+  // DETERMINISTIC SEEDED RNG (Consistent, well-crafted level layout)
+  // =========================================================================
+  function createRng(seed) {
+    let s = seed >>> 0;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  // =========================================================================
+  // GAME STATE
+  // =========================================================================
+  let state = null;
+  let toastTimeout = null;
+  let canvasW = 1280;
+  let canvasH = 720;
+  let dpr = 1;
+
+  // Input state
+  const input = {
+    pointerDown: false,
+    pointerId: null,
+    targetWorld: null,
+    keys: new Set()
+  };
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    if (toastTimeout) clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => toastEl.classList.remove('show'), 2400);
+  }
+
+  function formatClock(sec) {
+    const s = Math.max(0, Math.ceil(sec));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return `${m}:${rem < 10 ? '0' : ''}${rem}`;
+  }
+
+  // =========================================================================
+  // LEVEL GENERATION — "CAPILLARY REEF" (Living-Tissue Isometric Diorama)
+  // =========================================================================
+  function buildLevel(timerEnabled) {
+    const rng = createRng(20261224);
+    const half = TUNING.WORLD_HALF_SIZE;
+    const objects = [];
+    const mucusPatches = [];
+    const vessels = [];
+    let nextId = 1;
+
+    // Decorative sub-membrane capillary vessels
+    for (let i = 0; i < 14; i++) {
+      const x1 = (rng() - 0.5) * half * 1.8;
+      const y1 = (rng() - 0.5) * half * 1.8;
+      const angle = rng() * Math.PI * 2;
+      const len = 180 + rng() * 260;
+      const mx = x1 + Math.cos(angle) * len * 0.5 + (rng() - 0.5) * 90;
+      const my = y1 + Math.sin(angle) * len * 0.5 + (rng() - 0.5) * 90;
+      const x2 = x1 + Math.cos(angle) * len;
+      const y2 = y1 + Math.sin(angle) * len;
+      vessels.push({ x1, y1, mx, my, x2, y2, width: 3 + rng() * 6 });
+    }
+
+    // Calm Mucus Sloughs (viscous slow zones)
+    const sloughCoords = [
+      { x: -240, y: 80, r: 95 },
+      { x: 250, y: 120, r: 88 },
+      { x: 40, y: -280, r: 82 }
+    ];
+    for (const s of sloughCoords) {
+      mucusPatches.push({ x: s.x, y: s.y, radius: s.r, phase: rng() * Math.PI * 2 });
+    }
+
+    // Boss position in upper-north basin
+    const bossPos = { x: -180, y: -220 };
+
+    function isClear(x, y, minDist, excludeBossDist = 145) {
+      if (Math.abs(x) > half - 55 || Math.abs(y) > half - 55) return false;
+      if (Math.hypot(x - bossPos.x, y - bossPos.y) < excludeBossDist) return false;
+      // Keep spawn point (220, 220) welcoming and open
+      if (Math.hypot(x - 220, y - 220) < 55) return false;
+      for (const o of objects) {
+        if (Math.hypot(x - o.x, y - o.y) < minDist + o.radius * 0.75) return false;
+      }
+      return true;
+    }
+
+    function addObj(props) {
+      objects.push({
+        id: nextId++,
+        x: props.x,
+        y: props.y,
+        z: 0,
+        tier: props.tier,
+        kind: props.kind,
+        radius: props.radius,
+        height: props.height,
+        mass: props.mass,
+        color: props.color,
+        highlight: props.highlight,
+        isBile: Boolean(props.isBile),
+        isBossAnchor: Boolean(props.isBossAnchor),
+        isBossVesicle: Boolean(props.isBossVesicle),
+        orbitAngle: props.orbitAngle || 0,
+        orbitDist: props.orbitDist || 0,
+        state: 'idle', // 'idle' | 'tipping' | 'eaten'
+        tipProgress: 0,
+        tipAngle: 0,
+        tipDirX: 0,
+        tipDirY: 0,
+        startX: props.x,
+        startY: props.y,
+        wobblePhase: rng() * Math.PI * 2,
+        wobbleAmp: 0,
+        phase: rng() * Math.PI * 2
+      });
+    }
+
+    // 1) Guiding starter ribbon of Tier 1 Platelets & Lipid Droplets near spawn (220, 220)
+    const starterRibbon = [
+      [175, 200], [140, 185], [105, 175], [75, 190], [45, 215],
+      [255, 175], [275, 140], [285, 105], [270, 70], [240, 45],
+      [185, 260], [150, 285], [115, 295], [80, 280], [50, 255]
+    ];
+    starterRibbon.forEach(([x, y], idx) => {
+      const isLipid = idx % 3 === 1;
+      addObj({
+        x, y,
+        tier: 1,
+        kind: isLipid ? 'lipid' : 'platelet',
+        radius: isLipid ? 11 : 13,
+        height: isLipid ? 14 : 9,
+        mass: 1.5,
+        color: isLipid ? '#f6bd60' : '#ef6f82',
+        highlight: isLipid ? '#fff1b8' : '#ffb3c1'
+      });
+    });
+
+    // 2) Additional Tier 1 clusters across the reef (Micro: ~70 more items)
+    const t1Clusters = [
+      { cx: 360, cy: 260, n: 10 },
+      { cx: 340, cy: -60, n: 10 },
+      { cx: -40, cy: 360, n: 11 },
+      { cx: -360, cy: 280, n: 10 },
+      { cx: -420, cy: -40, n: 9 },
+      { cx: 140, cy: -380, n: 10 },
+      { cx: 380, cy: -320, n: 9 }
+    ];
+    for (const c of t1Clusters) {
+      for (let i = 0; i < c.n; i++) {
+        for (let tries = 0; tries < 20; tries++) {
+          const ang = rng() * Math.PI * 2;
+          const dist = 16 + rng() * 110;
+          const x = c.cx + Math.cos(ang) * dist;
+          const y = c.cy + Math.sin(ang) * dist;
+          if (isClear(x, y, 22)) {
+            const roll = rng();
+            const kind = roll < 0.45 ? 'platelet' : roll < 0.8 ? 'lipid' : 'ribosome';
+            addObj({
+              x, y,
+              tier: 1,
+              kind,
+              radius: kind === 'ribosome' ? 10 : kind === 'lipid' ? 11.5 : 13,
+              height: kind === 'lipid' ? 15 : 10,
+              mass: 1.4,
+              color: kind === 'lipid' ? '#f6bd60' : kind === 'ribosome' ? '#f28482' : '#e85d75',
+              highlight: kind === 'lipid' ? '#fff3c4' : '#ffc2ce'
+            });
+            break;
+          }
+        }
+      }
+    }
+
+    // 3) Tier 2 items (Cellular: Vesicle Pods & Tendon Buds — ~34 items)
+    for (let i = 0; i < 34; i++) {
+      for (let tries = 0; tries < 35; tries++) {
+        const x = (rng() - 0.5) * (half * 1.75);
+        const y = (rng() - 0.5) * (half * 1.75);
+        if (isClear(x, y, 38)) {
+          const isBud = rng() < 0.45;
+          addObj({
+            x, y,
+            tier: 2,
+            kind: isBud ? 'tendon' : 'vesicle',
+            radius: isBud ? 21 : 23,
+            height: isBud ? 34 : 26,
+            mass: 3.4,
+            color: isBud ? '#f4a29e' : '#d977a6',
+            highlight: isBud ? '#ffe2de' : '#fbcfe8'
+          });
+          break;
+        }
+      }
+    }
+
+    // 4) Tier 3 items (Vascular: tall Collagen Struts & Villus Fronds — ~20 items)
+    for (let i = 0; i < 20; i++) {
+      for (let tries = 0; tries < 45; tries++) {
+        const x = (rng() - 0.5) * (half * 1.7);
+        const y = (rng() - 0.5) * (half * 1.7);
+        if (isClear(x, y, 56)) {
+          const isStrut = rng() < 0.55;
+          addObj({
+            x, y,
+            tier: 3,
+            kind: isStrut ? 'strut' : 'villus',
+            radius: isStrut ? 31 : 34,
+            height: isStrut ? 62 : 46,
+            mass: 7.5,
+            color: isStrut ? '#e7c6a5' : '#c45c84',
+            highlight: isStrut ? '#fff1df' : '#f7b2cd'
+          });
+          break;
+        }
+      }
+    }
+
+    // 5) Tier 4 items (Organ: Marrow Bulbs & Gland Pillars — ~11 items)
+    for (let i = 0; i < 11; i++) {
+      for (let tries = 0; tries < 50; tries++) {
+        const x = (rng() - 0.5) * (half * 1.62);
+        const y = (rng() - 0.5) * (half * 1.62);
+        if (isClear(x, y, 78, 180)) {
+          const isGland = rng() < 0.5;
+          addObj({
+            x, y,
+            tier: 4,
+            kind: isGland ? 'gland' : 'marrow',
+            radius: isGland ? 44 : 48,
+            height: isGland ? 82 : 60,
+            mass: 15,
+            color: isGland ? '#b56576' : '#e5989b',
+            highlight: isGland ? '#f8c8d4' : '#ffdede'
+          });
+          break;
+        }
+      }
+    }
+
+    // 6) Calm Bile Pustules (3 amber avoidance hazards; gently trim tier progress)
+    const bileSpots = [
+      { x: -120, y: 200 },
+      { x: 260, y: -170 },
+      { x: -340, y: 120 }
+    ];
+    for (const b of bileSpots) {
+      addObj({
+        x: b.x, y: b.y,
+        tier: 1, // Always swallowable so you must route around it
+        kind: 'bile',
+        radius: 17,
+        height: 20,
+        mass: 0,
+        color: '#d97706',
+        highlight: '#fde68a',
+        isBile: true
+      });
+    }
+
+    // 7) Boss: The Behemoth + 6 Membrane Anchors (2x T2, 2x T3, 2x T4) + 6 Orbiting Daughter Vesicles
+    const anchorTiers = [2, 2, 3, 3, 4, 4];
+    for (let i = 0; i < TUNING.BOSS_ANCHOR_COUNT; i++) {
+      const ang = (i / TUNING.BOSS_ANCHOR_COUNT) * Math.PI * 2 + 0.35;
+      const dist = 122;
+      const t = anchorTiers[i];
+      addObj({
+        x: bossPos.x + Math.cos(ang) * dist,
+        y: bossPos.y + Math.sin(ang) * dist,
+        tier: t,
+        kind: 'anchor',
+        radius: t === 2 ? 22 : t === 3 ? 31 : 40,
+        height: t === 2 ? 32 : t === 3 ? 46 : 58,
+        mass: t === 2 ? 4.5 : t === 3 ? 9 : 16,
+        color: '#a855f7',
+        highlight: '#f5d0fe',
+        isBossAnchor: true
+      });
+    }
+
+    for (let i = 0; i < TUNING.BOSS_VESICLE_COUNT; i++) {
+      const ang = (i / TUNING.BOSS_VESICLE_COUNT) * Math.PI * 2;
+      const dist = 165;
+      const t = i % 2 === 0 ? 1 : 2;
+      addObj({
+        x: bossPos.x + Math.cos(ang) * dist,
+        y: bossPos.y + Math.sin(ang) * dist,
+        tier: t,
+        kind: 'bossVesicle',
+        radius: t === 1 ? 13 : 20,
+        height: t === 1 ? 16 : 24,
+        mass: t === 1 ? 2.2 : 4.2,
+        color: '#c084fc',
+        highlight: '#fae8ff',
+        isBossVesicle: true,
+        orbitAngle: ang,
+        orbitDist: dist
+      });
+    }
+
+    const totalEdible = objects.filter(o => !o.isBile).length + 1; // +1 for boss
+
+    const startIso = worldToIso(220, 220);
+
+    return {
+      timeElapsed: 0,
+      timerEnabled,
+      timeRemaining: TUNING.LEVEL_TIMER_SECONDS,
+      status: 'playing', // 'playing' | 'won' | 'timeout'
+      player: {
+        x: 220,
+        y: 220,
+        vx: 0,
+        vy: 0,
+        mass: 0,
+        tier: 1,
+        radius: TUNING.HOLE_RADIUS_BY_TIER[0],
+        targetRadius: TUNING.HOLE_RADIUS_BY_TIER[0],
+        rimPulse: 0,
+        inMucus: false
+      },
+      camera: {
+        isoX: startIso.x,
+        isoY: startIso.y,
+        zoom: TUNING.CAM_ZOOM_BY_TIER[0]
+      },
+      boss: {
+        x: bossPos.x,
+        y: bossPos.y,
+        z: 0,
+        radius: TUNING.BOSS_START_RADIUS,
+        targetRadius: TUNING.BOSS_START_RADIUS,
+        height: 92,
+        anchorsRemaining: TUNING.BOSS_ANCHOR_COUNT,
+        vesiclesRemaining: TUNING.BOSS_VESICLE_COUNT,
+        state: 'anchored', // 'anchored' | 'vulnerable' | 'tipping' | 'eaten'
+        tipProgress: 0,
+        tipAngle: 0,
+        tipDirX: 0,
+        tipDirY: 0,
+        startX: bossPos.x,
+        startY: bossPos.y,
+        pulsePhase: 0
+      },
+      objects,
+      mucusPatches,
+      vessels,
+      ripples: [],
+      particles: [],
+      eatenCount: 0,
+      totalEdible,
+      waypointPulse: 0
+    };
+  }
+
+  // =========================================================================
+  // GROWTH & TIER COMPUTATION
+  // =========================================================================
+  function updatePlayerGrowth(s) {
+    const p = s.player;
+    const th = TUNING.TIER_MASS_THRESHOLDS;
+    let newTier = 1;
+    if (p.mass >= th[3]) newTier = 4;
+    else if (p.mass >= th[2]) newTier = 3;
+    else if (p.mass >= th[1]) newTier = 2;
+
+    if (newTier > p.tier) {
+      p.tier = newTier;
+      p.rimPulse = 1.0;
+      sound.playTierUp();
+      showToast(`Size ${newTier} · ${TUNING.TIER_NAMES[newTier - 1]} Unlocked!`);
+      addRipple(s, p.x, p.y, p.radius * 1.1, '#ffd166');
+    }
+
+    const tIdx = p.tier - 1;
+    const minM = th[tIdx];
+    const maxM = th[tIdx + 1];
+    const frac = Math.max(0, Math.min(1, (p.mass - minM) / (maxM - minM)));
+    p.targetRadius = TUNING.HOLE_RADIUS_BY_TIER[tIdx] + frac * TUNING.HOLE_EXTRA_RADIUS_IN_TIER;
+  }
+
+  function addRipple(s, x, y, radius, color) {
+    s.ripples.push({ x, y, radius, maxRadius: radius * 2.1, alpha: 0.75, color });
+  }
+
+  function addBurst(s, x, y, color, count = 10) {
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+      const spd = 35 + Math.random() * 75;
+      s.particles.push({
+        x, y, z: 10 + Math.random() * 16,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        vz: 45 + Math.random() * 55,
+        life: 0.65 + Math.random() * 0.35,
+        maxLife: 0.9,
+        size: 3 + Math.random() * 3.5,
+        color
+      });
+    }
+  }
+
+  // =========================================================================
+  // MAIN SIMULATION UPDATE
+  // =========================================================================
+  function update(dt) {
+    const s = state;
+    if (!s || s.status !== 'playing') return;
+
+    s.timeElapsed += dt;
+    s.waypointPulse += dt * 3.2;
+    s.boss.pulsePhase += dt * 2.1;
+
+    if (s.timerEnabled) {
+      s.timeRemaining -= dt;
+      if (s.timeRemaining <= 0) {
+        s.timeRemaining = 0;
+        s.status = 'timeout';
+        openEndModal(false);
+        return;
+      }
+    }
+
+    const p = s.player;
+
+    // Check Mucus Slough slow zone
+    p.inMucus = false;
+    for (const m of s.mucusPatches) {
+      if (Math.hypot(p.x - m.x, p.y - m.y) < m.radius) {
+        p.inMucus = true;
+        break;
+      }
+    }
+
+    const baseSpeed = (TUNING.BASE_MOVE_SPEED + (p.tier - 1) * TUNING.SPEED_PER_TIER_BONUS) *
+      (p.inMucus ? TUNING.MUCUS_SLOW_MULTIPLIER : 1.0);
+
+    // Compute desired velocity from keyboard OR point-and-click/touch waypoint
+    let desiredVx = 0;
+    let desiredVy = 0;
+
+    let kx = 0, ky = 0;
+    if (input.keys.has('KeyW') || input.keys.has('ArrowUp')) { kx -= 1; ky -= 1; }
+    if (input.keys.has('KeyS') || input.keys.has('ArrowDown')) { kx += 1; ky += 1; }
+    if (input.keys.has('KeyA') || input.keys.has('ArrowLeft')) { kx -= 1; ky += 1; }
+    if (input.keys.has('KeyD') || input.keys.has('ArrowRight')) { kx += 1; ky -= 1; }
+
+    if (kx !== 0 || ky !== 0) {
+      input.targetWorld = null;
+      const len = Math.hypot(kx, ky);
+      desiredVx = (kx / len) * baseSpeed;
+      desiredVy = (ky / len) * baseSpeed;
+    } else if (input.targetWorld) {
+      const dx = input.targetWorld.x - p.x;
+      const dy = input.targetWorld.y - p.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= TUNING.ARRIVE_STOP_RADIUS && !input.pointerDown) {
+        input.targetWorld = null;
+      } else if (dist > 0.5) {
+        const slowFactor = input.pointerDown
+          ? Math.min(1, dist / 18)
+          : Math.min(1, dist / TUNING.ARRIVE_SLOW_RADIUS);
+        desiredVx = (dx / dist) * baseSpeed * slowFactor;
+        desiredVy = (dy / dist) * baseSpeed * slowFactor;
+      }
+    }
+
+    // Smooth exponential velocity easing (zero twitch, zero knockback)
+    const vAlpha = 1 - Math.exp(-TUNING.MOVE_ACCEL_EASE * dt);
+    p.vx += (desiredVx - p.vx) * vAlpha;
+    p.vy += (desiredVy - p.vy) * vAlpha;
+
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    // Soft clamp inside living membrane bounds
+    const bound = TUNING.WORLD_HALF_SIZE - p.radius * 0.6;
+    p.x = Math.max(-bound, Math.min(bound, p.x));
+    p.y = Math.max(-bound, Math.min(bound, p.y));
+
+    // Smooth hole visual radius & rim pulse decay
+    const rAlpha = 1 - Math.exp(-TUNING.HOLE_RADIUS_EASE * dt);
+    p.radius += (p.targetRadius - p.radius) * rAlpha;
+    p.rimPulse = Math.max(0, p.rimPulse - dt * 1.4);
+
+    // Update camera smoothly (follow + dynamic zoom-out)
+    const pIso = worldToIso(p.x, p.y);
+    const cAlpha = 1 - Math.exp(-TUNING.CAM_FOLLOW_EASE * dt);
+    s.camera.isoX += (pIso.x - s.camera.isoX) * cAlpha;
+    s.camera.isoY += (pIso.y - s.camera.isoY) * cAlpha;
+
+    const targetZoom = TUNING.CAM_ZOOM_BY_TIER[Math.min(3, p.tier - 1)];
+    const zAlpha = 1 - Math.exp(-TUNING.CAM_ZOOM_EASE * dt);
+    s.camera.zoom += (targetZoom - s.camera.zoom) * zAlpha;
+
+    // Update objects (orbiting vesicles, wobble, tipping, swallowing)
+    const pullRad = p.radius * TUNING.PULL_RIM_MULTIPLIER;
+    const swallowRad = p.radius * TUNING.SWALLOW_CORE_MULTIPLIER;
+
+    for (const o of s.objects) {
+      if (o.state === 'eaten') continue;
+
+      if (o.state === 'idle') {
+        // Calm orbit for boss daughter vesicles
+        if (o.isBossVesicle && s.boss.state !== 'eaten') {
+          o.orbitAngle += TUNING.BOSS_ORBIT_SPEED * dt;
+          o.x = s.boss.x + Math.cos(o.orbitAngle) * o.orbitDist;
+          o.y = s.boss.y + Math.sin(o.orbitAngle) * o.orbitDist;
+        }
+
+        const dx = p.x - o.x;
+        const dy = p.y - o.y;
+        const dist = Math.hypot(dx, dy);
+        const canEat = o.tier <= p.tier;
+
+        if (canEat && dist < pullRad + o.radius * 0.3) {
+          // Gentle lean and wobble toward the rim
+          const prox = Math.max(0, 1 - dist / (pullRad + o.radius * 0.3));
+          o.wobbleAmp = prox;
+          o.wobblePhase += dt * 14;
+          const invD = dist > 0.01 ? 1 / dist : 0;
+          o.tipDirX = dx * invD;
+          o.tipDirY = dy * invD;
+          o.tipAngle = prox * 0.42;
+
+          // Pull gently inward if close to rim
+          if (dist < swallowRad + o.radius * 0.15) {
+            o.state = 'tipping';
+            o.tipProgress = 0;
+            o.startX = o.x;
+            o.startY = o.y;
+          }
+        } else {
+          // Ease wobble back to upright
+          o.wobbleAmp *= Math.exp(-8 * dt);
+          o.tipAngle *= Math.exp(-8 * dt);
+          // Locked objects gently shiver when brushed (never bouncing player)
+          if (!canEat && dist < p.radius + o.radius * 0.85) {
+            o.wobbleAmp = 0.35;
+            o.wobblePhase += dt * 10;
+          }
+        }
+      } else if (o.state === 'tipping') {
+        o.tipProgress += dt / TUNING.TIP_DURATION_SEC;
+        const t = Math.min(1, o.tipProgress);
+        const easeIn = t * t;
+        // Spiral smoothly into hole center and tip over dramatically
+        const swirl = (1 - t) * 0.25;
+        const ox = p.x - o.startX;
+        const oy = p.y - o.startY;
+        const px = -oy * swirl;
+        const py = ox * swirl;
+        o.x = o.startX + ox * easeIn + px * t;
+        o.y = o.startY + oy * easeIn + py * t;
+        o.z = -easeIn * (o.height + 28);
+        o.tipAngle = 0.42 + easeIn * 1.15;
+
+        if (t >= 1) {
+          o.state = 'eaten';
+          onObjectSwallowed(s, o);
+        }
+      }
+    }
+
+    // Update Boss (The Behemoth)
+    const b = s.boss;
+    const bAlpha = 1 - Math.exp(-3.5 * dt);
+    b.radius += (b.targetRadius - b.radius) * bAlpha;
+
+    if (b.state === 'anchored' && b.anchorsRemaining <= 0) {
+      b.state = 'vulnerable';
+      showToast('Behemoth weakened! Reach Size 4 to swallow it whole!');
+      addRipple(s, b.x, b.y, b.radius * 1.1, '#ffd166');
+    }
+
+    if (b.state === 'vulnerable') {
+      const dx = p.x - b.x;
+      const dy = p.y - b.y;
+      const dist = Math.hypot(dx, dy);
+      if (p.tier >= 4 && dist < p.radius * 0.98) {
+        b.state = 'tipping';
+        b.tipProgress = 0;
+        b.startX = b.x;
+        b.startY = b.y;
+        const inv = dist > 0.01 ? 1 / dist : 0;
+        b.tipDirX = dx * inv;
+        b.tipDirY = dy * inv;
+      } else if (p.tier >= 4 && dist < p.radius * 1.45) {
+        const prox = 1 - dist / (p.radius * 1.45);
+        b.tipAngle = prox * 0.35;
+      } else {
+        b.tipAngle *= Math.exp(-6 * dt);
+      }
+    } else if (b.state === 'tipping') {
+      b.tipProgress += dt / 0.85;
+      const t = Math.min(1, b.tipProgress);
+      const easeIn = t * t;
+      b.x = b.startX + (p.x - b.startX) * easeIn;
+      b.y = b.startY + (p.y - b.startY) * easeIn;
+      b.z = -easeIn * 130;
+      b.tipAngle = 0.35 + easeIn * 1.25;
+      if (t >= 1) {
+        b.state = 'eaten';
+        s.eatenCount++;
+        sound.playWin();
+        addRipple(s, p.x, p.y, p.radius * 1.4, '#ffd166');
+        addBurst(s, p.x, p.y, '#ffd166', 26);
+        s.status = 'won';
+        setTimeout(() => {
+          if (state === s) openEndModal(true);
+        }, 650);
+      }
+    }
+
+    // Update ripples & particles
+    for (let i = s.ripples.length - 1; i >= 0; i--) {
+      const rp = s.ripples[i];
+      rp.radius += (rp.maxRadius - rp.radius) * (1 - Math.exp(-4.5 * dt));
+      rp.alpha -= dt * 1.1;
+      if (rp.alpha <= 0.01) s.ripples.splice(i, 1);
+    }
+
+    for (let i = s.particles.length - 1; i >= 0; i--) {
+      const pt = s.particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.z += pt.vz * dt;
+      pt.vz -= 120 * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) s.particles.splice(i, 1);
+    }
+
+    updateHud(s);
+  }
+
+  function onObjectSwallowed(s, o) {
+    const p = s.player;
+    if (o.isBile) {
+      sound.playBileSquelch();
+      const tIdx = p.tier - 1;
+      const minM = TUNING.TIER_MASS_THRESHOLDS[tIdx];
+      const maxM = TUNING.TIER_MASS_THRESHOLDS[tIdx + 1];
+      const penalty = (maxM - minM) * TUNING.BILE_PROGRESS_PENALTY;
+      p.mass = Math.max(minM, p.mass - penalty);
+      updatePlayerGrowth(s);
+      addRipple(s, p.x, p.y, p.radius, '#f59e0b');
+      showToast('Virus: you shrink a little');
+      return;
+    }
+
+    s.eatenCount++;
+    p.mass += o.mass;
+    updatePlayerGrowth(s);
+    addRipple(s, p.x, p.y, p.radius * 0.9, o.highlight);
+    addBurst(s, p.x, p.y, o.highlight, o.tier >= 3 ? 10 : 5);
+
+    if (o.isBossAnchor) {
+      s.boss.anchorsRemaining = Math.max(0, s.boss.anchorsRemaining - 1);
+      recomputeBossSize(s);
+      sound.playAnchorSnap();
+      if (s.boss.anchorsRemaining > 0) {
+        showToast(`Anchor severed! ${s.boss.anchorsRemaining} left on the Behemoth`);
+      }
+    } else if (o.isBossVesicle) {
+      s.boss.vesiclesRemaining = Math.max(0, s.boss.vesiclesRemaining - 1);
+      recomputeBossSize(s);
+      sound.playSwallow(o.tier);
+    } else {
+      sound.playSwallow(o.tier);
+    }
+  }
+
+  function recomputeBossSize(s) {
+    const b = s.boss;
+    const anchorFrac = 1 - b.anchorsRemaining / TUNING.BOSS_ANCHOR_COUNT;
+    const vesFrac = 1 - b.vesiclesRemaining / TUNING.BOSS_VESICLE_COUNT;
+    const wear = anchorFrac * 0.8 + vesFrac * 0.2;
+    b.targetRadius = TUNING.BOSS_START_RADIUS - wear * (TUNING.BOSS_START_RADIUS - TUNING.BOSS_WEAKENED_RADIUS);
+    b.height = 92 - wear * 34;
+  }
+
+  // =========================================================================
+  // HUD UPDATES & MODALS
+  // =========================================================================
+  function updateHud(s) {
+    const p = s.player;
+    const tIdx = p.tier - 1;
+    const th = TUNING.TIER_MASS_THRESHOLDS;
+    const minM = th[tIdx];
+    const maxM = th[tIdx + 1];
+    const pct = Math.max(0, Math.min(100, Math.round(((p.mass - minM) / (maxM - minM)) * 100)));
+
+    tierBadgeEl.textContent = `Size ${p.tier} · ${TUNING.TIER_NAMES[tIdx]}`;
+    swallowCountEl.textContent = `${s.eatenCount} / ${s.totalEdible} eaten`;
+    growthBarEl.style.width = `${p.tier === 4 && pct >= 100 ? 100 : pct}%`;
+
+    if (p.tier < 4) {
+      nextLabelEl.innerHTML = `Next: <strong>Size ${p.tier + 1} (${TUNING.TIER_NEXT_HINTS[tIdx]})</strong> — ${pct}%`;
+    } else {
+      nextLabelEl.innerHTML = `<strong>Max Size Reached!</strong> ${s.boss.anchorsRemaining > 0 ? 'Sever remaining anchors' : 'Swallow the Behemoth!'}`;
+    }
+
+    const b = s.boss;
+    const integrityPct = Math.round((b.anchorsRemaining / TUNING.BOSS_ANCHOR_COUNT) * 100);
+    bossBarEl.style.width = `${b.state === 'eaten' ? 0 : Math.max(8, integrityPct)}%`;
+    if (b.state === 'eaten') {
+      bossAnchorTextEl.textContent = 'Swallowed!';
+      bossHintEl.innerHTML = '<span class="boss-ready">Chamber cleared!</span>';
+    } else if (b.anchorsRemaining === 0) {
+      bossAnchorTextEl.textContent = '0/6 Anchors';
+      bossHintEl.innerHTML = p.tier >= 4
+        ? '<span class="boss-ready">READY — Glide under it to swallow!</span>'
+        : '<span class="boss-ready">Weakened! Reach Size 4 to swallow!</span>';
+    } else {
+      bossAnchorTextEl.textContent = `${b.anchorsRemaining}/${TUNING.BOSS_ANCHOR_COUNT} Anchors`;
+      bossHintEl.textContent = 'Eat glowing anchors to weaken it';
+    }
+
+    if (s.timerEnabled) {
+      timerDisplayEl.textContent = formatClock(s.timeRemaining);
+      timerDisplayEl.classList.toggle('low', s.timeRemaining <= 30);
+    } else {
+      timerDisplayEl.textContent = 'Relaxed';
+      timerDisplayEl.classList.remove('low');
+    }
+  }
+
+  function openEndModal(won) {
+    const s = state;
+    const pct = Math.round((s.eatenCount / Math.max(1, s.totalEdible)) * 100);
+    statTime.textContent = formatClock(s.timeElapsed);
+    statEaten.textContent = `${pct}%`;
+    statMode.textContent = s.timerEnabled ? 'Timed' : 'Relaxed';
+
+    if (won) {
+      modalTitle.textContent = 'Capillary Reef Sealed';
+      modalDesc.textContent = 'You calmly grew across all four scales, severed the Behemoth’s anchors, and swallowed it whole.';
+      btnContinueRelaxed.style.display = 'none';
+    } else {
+      modalTitle.textContent = 'Timer Finished';
+      modalDesc.textContent = 'The countdown ended, but you can restart for a faster sweep or keep playing calmly without a timer.';
+      btnContinueRelaxed.style.display = 'inline-flex';
+    }
+    endOverlay.classList.add('visible');
+  }
+
+  // =========================================================================
+  // ACCRETION'S OWN MODELS, drawn in 3D over the board with the same 2:1 camera.
+  // Only the looks live here: every position, size and rule comes from the game above.
+  // =========================================================================
+  /*ART*/
+  const topCanvas = document.getElementById('topCanvas'), tctx = topCanvas.getContext('2d');
+  const gfx = (() => {
+    if (!window.THREE) return null;
+    try {
+      const V = THREE, ren = new V.WebGLRenderer({ canvas: document.getElementById('glCanvas'), alpha: true, antialias: true, premultipliedAlpha: true });
+      ren.setClearColor(0, 0);
+      const scene = new V.Scene(), cam = new V.OrthographicCamera(-1, 1, 1, -1, 1, 5000), dir = new V.Vector3(0.6123724, 0.5, 0.6123724);
+      const U = { T: { value: 0 }, hp: { value: new V.Vector3() }, hr: { value: 1 }, edgeAt: { value: TUNING.WORLD_HALF_SIZE } };
+      // THE WARP. One bend shared by the floor, its markings and every object, so space itself seems to sag and twist
+      // toward the singularity. It is only drawn: the game's own positions stay flat.
+      const WARP = `uniform float T,hr,edgeAt;uniform vec3 hp;
+vec3 warp(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001),q=hr/max(d,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,d);
+float pull=min(.34*hr*q*q*f*(1.+clamp(w.y/hr,0.,2.)*.55),d*.55),a=.62*pow(q,1.6)*f*smoothstep(0.,hr*.5,d);vec2 n=o*((d-pull)/d);n=mat2(cos(a),sin(a),-sin(a),cos(a))*n;
+return vec3(hp.x+n.x,w.y-hr*1.05*pow(min(q,1.75),1.45)*f,hp.z+n.y);}`;
+      const raw = (b, A) => new A(Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer);
+      // Each vertex carries colour + glow, then gloss, clearness, sway and phase, as in the game's own shader.
+      const geo = k => {
+        const a = ART[k], g = new V.BufferGeometry(), p = raw(a.p, Int16Array), f = new Float32Array(p.length);
+        for (let i = 0; i < p.length; i++) f[i] = p[i] / 32767 * a.m;
+        g.setAttribute('position', new V.BufferAttribute(f, 3)); g.setAttribute('normal', new V.BufferAttribute(raw(a.n, Int8Array), 3, true));
+        g.setAttribute('ink', new V.BufferAttribute(raw(a.k, Uint8Array), 4, true)); g.setAttribute('fx', new V.BufferAttribute(raw(a.u, Uint8Array), 4, true));
+        g.setIndex(new V.BufferAttribute(raw(a.i, Uint16Array), 1)); return g;
+      };
+      const look = move => new V.ShaderMaterial({ uniforms: { ...U, move: { value: move } }, vertexShader: WARP + `
+attribute vec4 ink,fx;attribute vec2 cue;uniform float move;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS;
+void main(){vec3 q=position;mat4 m=modelMatrix*instanceMatrix;float s=(fx.z*2.-1.)*move,a=T*2.6+fx.w*6.283+m[3].x*.02+m[3].z*.013;
+q.x+=sin(a)*s*.13;q.z+=cos(a*.9)*s*.13;q.y+=max(sin(a*1.3),0.)*abs(s)*.08;
+vI=ink;vF=fx.xy;vC=cue.x;vS=m[3].x*.031+m[3].z*.02;vN=normalize(mat3(m)*normal);vec4 w=m*vec4(q,1.);vec3 bent=warp(w.xyz);
+if(cue.y>0.){ // falling: drawn out into a thread that ends at the core
+vec3 c0=warp((m*vec4(0.,0.,0.,1.)).xyz),core=vec3(hp.x,-hr*.12,hp.z),along=normalize(core-c0+vec3(.001)),rel=w.xyz-m[3].xyz;float t=cue.y,k=dot(rel,along);
+bent=mix(c0,core,t*t)+(rel-along*k)*(1.-.85*t)+along*k*(1.+1.5*t*(1.-t)*2.-.6*t*t);}
+w.xyz=bent;vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`, fragmentShader: `
+uniform float T,hr;uniform vec3 hp;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS;
+void main(){vec3 v=vec3(.6123724,.5,.6123724);
+vec3 n=normalize(vN),K=normalize(vec3(-.30,.80,.52)),b=pow(vI.rgb,vec3(2.2));
+float key=clamp(dot(n,K)*.62+.38,0.,1.);key*=key;vec3 light=vec3(1.4,1.32,1.22)*key+mix(vec3(.34,.13,.24),vec3(.42,.40,.52),n.y*.5+.5);
+vec3 d=hp-vP;float near=1.-clamp((length(d)-hr)/150.,0.,1.);light+=vec3(1.3,.62,.22)*near*near*(.2+1.1*max(dot(n,normalize(d+vec3(0.,.1,0.))),0.));
+float nv=clamp(dot(n,v),0.,1.),rim=pow(1.-nv,3.),sp=pow(max(dot(n,normalize(K+v)),0.),mix(14.,60.,vF.x))*vF.x;
+vec3 c=b*light+rim*vec3(.6,.8,.95)*.3*(.35+b*1.3)+sp*.8;c+=(.5+.5*cos(6.283*(vec3(0.,.33,.67)+nv*1.6+vS)))*rim*vF.x*.35;
+vec3 j=b*(.38+1.4*rim)+b*pow(nv,9.)*1.2+vec3(1.,.86,.42)*pow(nv,40.)*.9+sp*1.1;c=mix(c,j,vF.y*.8);
+c+=b*vI.a*1.3*(.86+.14*sin(T*2.3+vS));
+if(vC>1.5)c+=vec3(1.,.10,.08)*(smoothstep(.3,.95,1.-nv)*.9+.05);else if(vC>.5)c+=vec3(1.,.74,.30)*smoothstep(.45,.95,1.-nv)*.55;else c=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.7)*.5;
+c*=clamp(1.15+vP.y/(hr*3.),.4,1.);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
+      const MAX = 90, meshes = {};
+      const MOVE = { swim: 1.4, lyso: .3, mite: 1.1, mite2: 1.1, mito: .3, anemone: 1, pod: .6, cilia: 1, gate: .5, virus: 1, isopod: 1.4, boss: .25, arm: .45 };
+      for (const k in ART) {
+        const g = geo(k), m = new V.InstancedMesh(g, look(MOVE[k] || 0), MAX);
+        m.renderOrder = 4; m.material.transparent = true; m.cue = new V.InstancedBufferAttribute(new Float32Array(MAX * 2), 2); g.setAttribute('cue', m.cue); m.frustumCulled = false; m.count = 0; scene.add(m); meshes[k] = m;
+      }
+      // Which model stands for which of the level's objects, and its half-width against the object's radius.
+      const PICK = { platelet: [['vesicle', .72]], lipid: [['atp', .95]], ribosome: [['swim', 1.3]], vesicle: [['lyso', .85], ['mite', 1.15]], tendon: [['mito', 1], ['mite2', 1.2]],
+        strut: [['anemone', .95], ['arch', 1.05]], villus: [['pod', .95], ['cilia', .85]], gland: [['gate', 1]], marrow: [['husk', .85]], bile: [['virus', 1.15]], anchor: [['bundle', 1]], bossVesicle: [['isopod', 1.15]] };
+      const M4 = new V.Matrix4(), P = new V.Vector3(), Q = new V.Quaternion(), Y = new V.Quaternion(), S = new V.Vector3(), AX = new V.Vector3(), UP = new V.Vector3(0, 1, 0);
+      const put = (k, x, y, z, yaw, scale, cue, dx = 0, dy = 0, tip = 0, fall = 0) => {
+        const m = meshes[k]; if (m.count >= MAX) return;
+        Y.setFromAxisAngle(UP, yaw); Q.identity(); if (tip && (dx || dy)) Q.setFromAxisAngle(AX.set(dy, 0, -dx).normalize(), tip);
+        M4.compose(P.set(x, z, y), Q.multiply(Y), S.setScalar(scale)); m.setMatrixAt(m.count, M4); m.cue.setXY(m.count++, cue, fall);
+      };
+      const tex = new V.TextureLoader().load(FLOOR); tex.wrapS = tex.wrapT = V.RepeatWrapping; tex.anisotropy = 4;
+      const add = (g, m, order) => { const q = new V.Mesh(g, m); q.frustumCulled = false; q.renderOrder = order; scene.add(q); return q; };
+      const uni = more => ({ ...U, ...more }), HS = TUNING.WORLD_HALF_SIZE, der = { derivatives: true };
+      // the floor: rings centred on the hole, fine where the bend is steep
+      { const R = 72, A = 96, f = [], ix = []; for (let i = 0; i <= R; i++) for (let j = 0; j <= A; j++) f.push(i / R, 0, j / A * Math.PI * 2);
+        for (let i = 0; i < R; i++) for (let j = 0; j < A; j++) { const a = i * (A + 1) + j, b = a + A + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); }
+        const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix);
+        const m = add(g, new V.ShaderMaterial({ side: V.DoubleSide, extensions: der, uniforms: uni({ map: { value: tex }, boss: { value: new V.Vector2(-180, -220) } }), vertexShader: WARP + `
+varying vec2 g;varying float vY;void main(){float r=hr*.12*pow(2600./(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);g=w.xz;w=warp(w);vY=w.y;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
+uniform float T,hr,edgeAt;uniform vec3 hp;uniform vec2 boss;uniform sampler2D map;varying vec2 g;varying float vY;
+void main(){vec2 e=abs(g);float edge=edgeAt-max(e.x,e.y);if(edge<0.)discard;float d=distance(g,hp.xz)/hr;
+vec3 c=texture2D(map,g/635.).rgb;c=mix(c,c*vec3(.85,.6,1.05),.5*(1.-smoothstep(120.,185.,distance(g,boss))));
+c*=mix(1.,.16,smoothstep(.05,1.5,-vY/hr))*mix(1.,.62,(1.-smoothstep(1.4,5.,d)));
+// the grid of space, showing only where it is being bent
+vec2 q=g/18.,l=abs(fract(q-.5)-.5)/fwidth(q);float line=(1.-min(min(l.x,l.y)/1.3,1.))*(1.-smoothstep(1.6,5.,d));
+c+=line*mix(vec3(.45,.62,.95),vec3(1.,.72,.34),1.-smoothstep(.9,2.4,d))*.62*(.8+.2*sin(d*4.+T*2.));
+c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)*.55;c*=smoothstep(.22,.8,d);
+c+=vec3(.55,.36,.42)*(1.-smoothstep(1.,4.,edge))*.6;gl_FragColor=vec4(c,1.);}` }), 0); }
+      // the two sides of the slab you can see, their top edge bending with the floor
+      { const f = [], ix = []; for (const s of [0, 1]) for (let i = 0; i <= 160; i++) { const t = -HS + i / 160 * HS * 2, o = f.length / 3; const P0 = s ? [HS, t] : [t, HS]; f.push(P0[0], 0, P0[1], P0[0], -150, P0[1]); if (i < 160) ix.push(o, o + 1, o + 2, o + 2, o + 1, o + 3); }
+        const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix);
+        add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, uniforms: uni({ map: { value: tex } }), vertexShader: WARP + `
+varying vec3 v;void main(){v=position;vec3 w=warp(vec3(position.x,0.,position.z));w.y+=position.y;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
+uniform sampler2D map;varying vec3 v;void main(){float k=clamp(1.+v.y/150.,0.,1.);vec3 c=texture2D(map,vec2((v.x-v.z)/635.,v.y/420.)).rgb*(v.x>659.?.42:.62);gl_FragColor=vec4(c*k,k*k);}` }), 1); }
+      // shadows, "fits now" rings, mucus, ripples and the click marker, all lying on the bent floor
+      const DM = 260, dg = new V.PlaneGeometry(2, 2, 10, 10); dg.rotateX(-Math.PI / 2); const dc = new V.InstancedBufferAttribute(new Float32Array(DM * 4), 4), ds = new V.InstancedBufferAttribute(new Float32Array(DM * 3), 3); dg.setAttribute('col', dc); dg.setAttribute('sty', ds);
+      const dm = new V.InstancedMesh(dg, new V.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: uni({}), vertexShader: WARP + `
+attribute vec4 col;attribute vec3 sty;varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){c=col;s=sty;q=position.xz;vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);n=distance(w.xz,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(warp(w.xyz),1.);}`, fragmentShader: `
+varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){float r=length(q),w=s.x; // s: line width, fill, shadow
+float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-smoothstep(.25,1.,r))*s.z;float o=smoothstep(.75,1.15,n);a*=o;h*=o;if(max(a,h)<.004)discard;gl_FragColor=vec4(c.rgb*step(.004,a),max(a,h));}` }), DM); dm.frustumCulled = false; dm.renderOrder = 2; scene.add(dm);
+      const TC = new V.Color(), mark = (x, y, r, col, alpha, line, fill = 0, shade = 0) => { if (dm.count >= DM) return; M4.makeScale(r, 1, r); M4.setPosition(x, 0, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
+      // the singularity: a black core, a hot disk turning around it, and the far side of that disk bent up over the top
+      const bh = new V.Group(); scene.add(bh);
+      const core = new V.Mesh(new V.SphereGeometry(.56, 40, 28), new V.MeshBasicMaterial({ color: 0, transparent: true })); core.renderOrder = 3; bh.add(core);
+      const FIRE = `float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec4 h=fract(sin(vec4(dot(i,vec2(127.1,311.7)),dot(i+vec2(1.,0.),vec2(127.1,311.7)),dot(i+vec2(0.,1.),vec2(127.1,311.7)),dot(i+1.,vec2(127.1,311.7))))*437.5);return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);}
+vec3 heat(float x){return mix(mix(vec3(.75,.16,.05),vec3(1.,.52,.14),smoothstep(0.,.5,x)),vec3(1.,.95,.80),smoothstep(.45,1.,x));}`;
+      const blend = { transparent: true, depthWrite: false, side: V.DoubleSide, blending: V.CustomBlending, blendSrc: V.OneFactor, blendDst: V.OneMinusSrcAlphaFactor };
+      const disk = new V.Mesh(new V.RingGeometry(.5, 1.5, 80, 1), new V.ShaderMaterial({ ...blend, uniforms: uni({ frac: { value: 0 }, prog: { value: new V.Color() }, pulse: { value: 0 } }), vertexShader: `varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: FIRE + `
+uniform float T,frac,pulse;uniform vec3 prog;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x);
+// two turning layers that cross-fade, so the streaks never wind up
+float s=0.;for(int i=0;i<2;i++){float ph=fract(T*.16+float(i)*.5),w=1.-abs(ph*2.-1.),A=a+(ph-.5)*5.5/(r*r+.25);s+=w*(n2(vec2(cos(A),sin(A))*3.2+r*9.)*.55+n2(vec2(cos(A),sin(A))*1.4+vec2(r*24.,3.))*.45);}
+float body=smoothstep(.52,.66,r)*(1.-smoothstep(.86,1.22,r)),beam=1.+.45*cos(a-2.6);vec3 c=heat(clamp((1.25-r)*1.25*(.35+s)*beam,0.,1.))*body*(.35+1.05*s)*beam*(1.+pulse*.7);float al=clamp(body*(.25+s)*1.1,0.,1.);
+float ring=1.-smoothstep(.016,.032,abs(r-1.34)),on=step(fract((-a)/6.2831853+.625),frac);vec3 rc=mix(vec3(1.)*.22,prog,on);float ra=ring*mix(.28,1.,on);
+gl_FragColor=vec4(c+rc*ra,max(al,ra));}` })); disk.rotation.x = -Math.PI / 2; disk.renderOrder = 5; bh.add(disk);
+      const halo = new V.Mesh(new V.PlaneGeometry(3, 3), new V.ShaderMaterial({ ...blend, uniforms: uni({ pulse: disk.material.uniforms.pulse }), vertexShader: `varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: FIRE + `
+uniform float T,pulse;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x),up=smoothstep(-.25,.75,q.y/max(r,.01));
+float ph=exp(-pow((r-.585)/.022,2.)),s=n2(vec2(a*3.-T*.7,r*16.)),arc=smoothstep(.57,.62,r)*(1.-smoothstep(.70,.90,r))*up*(.45+.8*s);
+vec3 c=vec3(1.,.90,.70)*ph*(.75+.25*pulse)+heat(clamp(1.7-r*1.5,0.,1.))*arc;c+=vec3(1.,.46,.14)*exp(-max(r-.56,0.)*5.)*.20*step(.56,r)*(1.-smoothstep(1.,1.5,r));
+gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; bh.add(halo);
+      let last = 0, slow = 0, seen = 0, ratio = 0; // eases the picture's sharpness down if the device can't keep up
+      const armOut = Array(TUNING.BOSS_ANCHOR_COUNT).fill(1); let lastT = 0;
+      return {
+        size() { ratio = ratio ? Math.min(ratio, dpr) : dpr; ren.setPixelRatio(ratio); ren.setSize(canvasW, canvasH, false); },
+        draw(s) {
+          const p = s.player, b = s.boss, dt = Math.max(0, Math.min(.1, s.timeElapsed - lastT)); lastT = s.timeElapsed; if (s.timeElapsed < .05) armOut.fill(1);
+          U.T.value = performance.now() / 1000; U.hp.value.set(p.x, 0, p.y); U.hr.value = p.radius * .884; // the hole as it is drawn on the board
+          const c = isoToWorld(s.camera.isoX, s.camera.isoY), u = s.camera.zoom * 1.2247449;
+          cam.left = -canvasW / 2 / u; cam.right = canvasW / 2 / u; cam.top = canvasH * .52 / u; cam.bottom = -canvasH * .48 / u; cam.updateProjectionMatrix();
+          cam.position.set(c.x, 0, c.y).addScaledVector(dir, 2000); cam.lookAt(c.x, 0, c.y);
+          for (const k in meshes) meshes[k].count = 0;
+          const now = performance.now(), gap = now - last; last = now; if (gap < 200) { seen++; if (gap > 26) slow++; if (seen >= 90) { if (slow > 55 && ratio > 1) { ratio = Math.max(1, ratio * .75); this.size(); } seen = slow = 0; } }
+          const hr = U.hr.value, th = TUNING.TIER_MASS_THRESHOLDS, i0 = p.tier - 1, du = disk.material.uniforms;
+          bh.position.set(p.x, -hr * .12, p.y); bh.scale.setScalar(hr); halo.quaternion.copy(cam.quaternion);
+          du.frac.value = Math.max(0, Math.min(1, (p.mass - th[i0]) / (th[i0 + 1] - th[i0]))); du.prog.value.set(p.tier >= 4 ? '#ffd166' : '#ff9eb5'); du.pulse.value = p.rimPulse;
+          dm.count = 0;
+          for (const m of s.mucusPatches) mark(m.x, m.y, m.radius * (1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * .025), '#87f5e4', .5, 3, .22);
+          for (const o of [...s.objects, b]) {
+            const boss = o === b; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
+            mark(o.x, o.y, o.radius * 1.15, '#000000', 0, .1, 0, .62);
+            if (boss) { if (o.state === 'vulnerable' && p.tier >= 4) mark(o.x, o.y, o.radius + 8, '#ffd166', .6 + Math.sin(s.timeElapsed * 5) * .3, 4.5); }
+            else if (o.isBile) mark(o.x, o.y, o.radius + 4, '#ff4646', .7 + Math.sin(s.timeElapsed * 4 + o.phase) * .25, 3);
+            else if (o.tier <= p.tier) mark(o.x, o.y, o.radius + 3, '#ffe082', Math.min(1, .55 + (o.isBossAnchor ? .35 : 0) + Math.sin(s.timeElapsed * 3 + o.phase) * .16), o.isBossAnchor ? 3.6 : 2.6);
+          }
+          for (const q of s.ripples) mark(q.x, q.y, q.radius, q.color, q.alpha * .8, 3);
+          if (input.targetWorld && s.status === 'playing') mark(input.targetWorld.x, input.targetWorld.y, 14 * (1 + Math.sin(s.waypointPulse) * .14), '#ffd166', .8, 2.4);
+          dm.instanceMatrix.needsUpdate = dc.needsUpdate = ds.needsUpdate = true;
+          for (const o of s.objects) {
+            if (o.state === 'eaten') continue;
+            const L = PICK[o.kind], [k, w] = L[o.id % L.length], wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14;
+            const yaw = o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
+            const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
+            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, 0, yaw, o.radius * w, o.isBile ? 2 : o.tier <= p.tier ? 1 : 0,
+              o.tipDirX || (wob ? 1 : 0), o.tipDirY, Math.min(o.tipAngle, .5) + wob, fall);
+          }
+          if (b.state !== 'eaten') {
+            const ready = b.state !== 'anchored' && p.tier >= 4, z = b.radius * 3 * (1 + Math.sin(b.pulsePhase) * .025) , gone = b.state === 'tipping' ? Math.max(.01, Math.min(1, b.tipProgress)) : 0, bx = gone ? b.startX : b.x, by = gone ? b.startY : b.y;
+            put('boss', bx, by, 0, 0, z, ready ? 1 : .6, b.tipDirX, b.tipDirY, Math.min(b.tipAngle, .4), gone);
+            // one arm holds each anchor and lets go when you swallow it
+            s.objects.filter(o => o.isBossAnchor).forEach((o, i) => {
+              armOut[i] = Math.max(0, Math.min(1, armOut[i] + (o.state === 'idle' ? dt : -dt * 1.6)));
+              if (armOut[i] > .02) put('arm', bx, by, 0, -((i / TUNING.BOSS_ANCHOR_COUNT) * Math.PI * 2 + .35) + .27, z * (.35 + .65 * armOut[i]), .6);
+            });
+          }
+          for (const k in meshes) { meshes[k].instanceMatrix.needsUpdate = true; meshes[k].cue.needsUpdate = true; }
+          ren.render(scene, cam);
+        }
+      };
+    } catch (e) { console.warn('3D art is off:', e.message); return null; }
+  })();
+
+  // Size badges and the boss's label stay above the models.
+  function drawTopLabels(s) {
+    const p = s.player, c = tctx; c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (const o of s.objects) {
+      if (o.state !== 'idle' || o.isBile || o.tier <= p.tier || Math.hypot(p.x - o.x, p.y - o.y) >= p.radius + o.radius + 95) continue;
+      const q = worldToIso(o.x, o.y), y = q.y - o.height - 14; c.fillStyle = 'rgba(20, 8, 16, 0.85)'; c.beginPath(); c.arc(q.x, y, 11, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = 'rgba(255, 190, 205, 0.55)'; c.lineWidth = 1.5; c.stroke(); c.fillStyle = '#fdf2f4'; c.font = '700 11px sans-serif'; c.fillText(`S${o.tier}`, q.x, y + .5);
+    }
+    const b = s.boss; if (b.state === 'eaten' || b.state === 'tipping') return;
+    const q = worldToIso(b.x, b.y), ready = b.state === 'vulnerable' && p.tier >= 4; c.fillStyle = ready ? '#ffd166' : '#f5d0fe'; c.strokeStyle = 'rgba(20,8,16,.8)'; c.lineWidth = 4; c.font = '700 14px sans-serif';
+    const tx = ready ? 'SWALLOW NOW!' : `BEHEMOTH (${b.anchorsRemaining} Anchors)`; c.strokeText(tx, q.x, q.y - b.height - 26); c.fillText(tx, q.x, q.y - b.height - 26);
+  }
+
+  // =========================================================================
+  // RENDERING (Lush Isometric Living-Tissue World + Masked Falling Physics)
+  // =========================================================================
+  function render() {
+    const s = state;
+    if (!s) return;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Background deep biological void
+    const bgGrad = ctx.createRadialGradient(canvasW * 0.5, canvasH * 0.45, 40, canvasW * 0.5, canvasH * 0.5, Math.max(canvasW, canvasH) * 0.75);
+    bgGrad.addColorStop(0, '#2a1220');
+    bgGrad.addColorStop(1, '#12070e');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, canvasW, canvasH);
+
+    // Camera transform: center screen, zoom, translate to camera iso position
+    ctx.translate(canvasW * 0.5, canvasH * 0.52);
+    ctx.scale(s.camera.zoom, s.camera.zoom);
+    ctx.translate(-s.camera.isoX, -s.camera.isoY);
+
+    if (!gfx) {
+    // 1. Living-tissue isometric platform (slab + membrane grid + vessels)
+    drawMembraneBoard(s);
+
+    // 2. Mucus Sloughs (translucent teal gel patches)
+    drawMucusPatches(s);
+
+    // 3. Click waypoint ring (if moving to clicked point)
+    if (input.targetWorld && s.status === 'playing') {
+      const wp = worldToIso(input.targetWorld.x, input.targetWorld.y);
+      const pulse = 1 + Math.sin(s.waypointPulse) * 0.14;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 209, 102, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(wp.x, wp.y, 16 * pulse, 8 * pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Boss organic anchor tethers (under objects, above membrane)
+    drawBossTethers(s);
+
+    // 5. The Black Hole (event horizon + growth ring + ripples)
+    drawBlackHole(s);
+
+    // 6. Depth-sorted isometric objects + Boss (sorted by wx + wy)
+    const renderList = [];
+    for (const o of s.objects) {
+      if (o.state === 'eaten') continue;
+      renderList.push({ type: 'obj', depth: o.x + o.y, item: o });
+    }
+    if (s.boss.state !== 'eaten') {
+      renderList.push({ type: 'boss', depth: s.boss.x + s.boss.y, item: s.boss });
+    }
+    renderList.sort((a, b) => a.depth - b.depth);
+
+    for (const entry of renderList) {
+      if (entry.type === 'obj') {
+        drawObject(s, entry.item);
+      } else {
+        drawBoss(s, entry.item);
+      }
+    }
+    }
+
+    let top = ctx;
+    if (gfx) {
+      gfx.draw(s);
+      top = tctx;
+      top.setTransform(1, 0, 0, 1, 0, 0);
+      top.clearRect(0, 0, topCanvas.width, topCanvas.height);
+      top.setTransform(ctx.getTransform());
+      drawTopLabels(s);
+    }
+
+    // 7. Bioluminescent particles on top
+    for (const pt of s.particles) {
+      const pos = worldToIso(pt.x, pt.y, Math.max(0, pt.z));
+      top.save();
+      top.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      top.fillStyle = pt.color;
+      top.beginPath();
+      top.arc(pos.x, pos.y, pt.size, 0, Math.PI * 2);
+      top.fill();
+      top.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function drawMembraneBoard(s) {
+    const h = TUNING.WORLD_HALF_SIZE;
+    const top = worldToIso(-h, -h);
+    const right = worldToIso(h, -h);
+    const bottom = worldToIso(h, h);
+    const left = worldToIso(-h, h);
+    const slabThickness = 36;
+
+    // Extruded tissue slab sides for true diorama depth
+    ctx.fillStyle = '#3b1526';
+    ctx.beginPath();
+    ctx.moveTo(left.x, left.y);
+    ctx.lineTo(bottom.x, bottom.y);
+    ctx.lineTo(bottom.x, bottom.y + slabThickness);
+    ctx.lineTo(left.x, left.y + slabThickness);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#2d0f1d';
+    ctx.beginPath();
+    ctx.moveTo(bottom.x, bottom.y);
+    ctx.lineTo(right.x, right.y);
+    ctx.lineTo(right.x, right.y + slabThickness);
+    ctx.lineTo(bottom.x, bottom.y + slabThickness);
+    ctx.closePath();
+    ctx.fill();
+
+    // Main membrane surface gradient
+    const surfGrad = ctx.createLinearGradient(top.x, top.y, bottom.x, bottom.y);
+    surfGrad.addColorStop(0, '#5a2238');
+    surfGrad.addColorStop(0.5, '#6a2840');
+    surfGrad.addColorStop(1, '#4c1c2f');
+
+    ctx.fillStyle = surfGrad;
+    ctx.beginPath();
+    ctx.moveTo(top.x, top.y);
+    ctx.lineTo(right.x, right.y);
+    ctx.lineTo(bottom.x, bottom.y);
+    ctx.lineTo(left.x, left.y);
+    ctx.closePath();
+    ctx.fill();
+
+    // Clip interior details to membrane diamond
+    ctx.save();
+    ctx.clip();
+
+    // Subtle pulsing sub-membrane capillary vessels
+    const pulse = 0.22 + Math.sin(s.timeElapsed * 1.4) * 0.06;
+    ctx.lineCap = 'round';
+    for (const v of s.vessels) {
+      const p1 = worldToIso(v.x1, v.y1);
+      const pm = worldToIso(v.mx, v.my);
+      const p2 = worldToIso(v.x2, v.y2);
+      ctx.strokeStyle = `rgba(170, 52, 92, ${pulse})`;
+      ctx.lineWidth = v.width;
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.quadraticCurveTo(pm.x, pm.y, p2.x, p2.y);
+      ctx.stroke();
+    }
+
+    // Soft isometric cellular grid lines
+    ctx.strokeStyle = 'rgba(255, 200, 215, 0.065)';
+    ctx.lineWidth = 1;
+    const step = TUNING.TILE_SIZE;
+    for (let g = -h; g <= h; g += step) {
+      const a1 = worldToIso(g, -h);
+      const a2 = worldToIso(g, h);
+      ctx.beginPath();
+      ctx.moveTo(a1.x, a1.y);
+      ctx.lineTo(a2.x, a2.y);
+      ctx.stroke();
+
+      const b1 = worldToIso(-h, g);
+      const b2 = worldToIso(h, g);
+      ctx.beginPath();
+      ctx.moveTo(b1.x, b1.y);
+      ctx.lineTo(b2.x, b2.y);
+      ctx.stroke();
+    }
+
+    // Subtle boss basin ring
+    const bIso = worldToIso(s.boss.x, s.boss.y);
+    ctx.fillStyle = 'rgba(130, 40, 120, 0.16)';
+    ctx.beginPath();
+    ctx.ellipse(bIso.x, bIso.y, 175 * ISO_X, 175 * ISO_Y, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+
+    // Outer membrane rim highlight
+    ctx.strokeStyle = 'rgba(255, 185, 205, 0.26)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(top.x, top.y);
+    ctx.lineTo(right.x, right.y);
+    ctx.lineTo(bottom.x, bottom.y);
+    ctx.lineTo(left.x, left.y);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  function drawMucusPatches(s) {
+    for (const m of s.mucusPatches) {
+      const c = worldToIso(m.x, m.y);
+      const rx = m.radius * ISO_X * 1.12;
+      const ry = m.radius * ISO_Y * 1.12;
+      const wobble = 1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * 0.025;
+      ctx.save();
+      ctx.fillStyle = 'rgba(94, 224, 205, 0.20)';
+      ctx.strokeStyle = 'rgba(135, 245, 228, 0.42)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, rx * wobble, ry * wobble, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawBossTethers(s) {
+    const b = s.boss;
+    if (b.state === 'eaten') return;
+    const bIso = worldToIso(b.x, b.y, 14);
+    for (const o of s.objects) {
+      if (!o.isBossAnchor || o.state === 'eaten') continue;
+      const oIso = worldToIso(o.x, o.y, Math.max(0, o.z + 10));
+      ctx.save();
+      ctx.strokeStyle = o.tier <= s.player.tier ? 'rgba(255, 209, 102, 0.65)' : 'rgba(192, 132, 252, 0.45)';
+      ctx.lineWidth = o.tier <= s.player.tier ? 3.5 : 2.5;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(bIso.x, bIso.y);
+      ctx.lineTo(oIso.x, oIso.y);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawBlackHole(s) {
+    const p = s.player;
+    const c = worldToIso(p.x, p.y);
+    const rx = p.radius * ISO_X * 1.25;
+    const ry = p.radius * ISO_Y * 1.25;
+
+    // Ripples
+    for (const rp of s.ripples) {
+      const rc = worldToIso(rp.x, rp.y);
+      ctx.save();
+      ctx.globalAlpha = rp.alpha;
+      ctx.strokeStyle = rp.color;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(rc.x, rc.y, rp.radius * ISO_X * 1.25, rp.radius * ISO_Y * 1.25, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Soft outer accretion halo
+    ctx.save();
+    const glowScale = 1.28 + p.rimPulse * 0.25;
+    const grad = ctx.createRadialGradient(c.x, c.y, rx * 0.5, c.x, c.y, rx * glowScale);
+    grad.addColorStop(0, 'rgba(255, 160, 195, 0.0)');
+    grad.addColorStop(0.75, 'rgba(255, 145, 185, 0.26)');
+    grad.addColorStop(1, 'rgba(255, 145, 185, 0.0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, rx * glowScale, ry * glowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner void pit (dark velvet gradient)
+    const pitGrad = ctx.createRadialGradient(c.x, c.y - ry * 0.2, rx * 0.1, c.x, c.y, rx);
+    pitGrad.addColorStop(0, '#050206');
+    pitGrad.addColorStop(0.78, '#0c0410');
+    pitGrad.addColorStop(1, '#260b24');
+    ctx.fillStyle = pitGrad;
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Thin inner lip shadow
+    ctx.strokeStyle = 'rgba(255, 180, 210, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Progress Growth Ring hugging the hole rim (shows closeness to next size!)
+    const tIdx = p.tier - 1;
+    const th = TUNING.TIER_MASS_THRESHOLDS;
+    const frac = Math.max(0, Math.min(1, (p.mass - th[tIdx]) / (th[tIdx + 1] - th[tIdx])));
+    const ringRx = rx + 6;
+    const ringRy = ry + 3;
+
+    // Background track
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, ringRx, ringRy, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Active progress arc
+    ctx.strokeStyle = p.tier >= 4 ? '#ffd166' : '#ff9eb5';
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.ellipse(c.x, c.y, ringRx, ringRy, 0, -Math.PI * 0.5, -Math.PI * 0.5 + frac * Math.PI * 2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawObject(s, o) {
+    const p = s.player;
+    const canEat = o.tier <= p.tier;
+    const pos = worldToIso(o.x, o.y, o.z);
+    const holeIso = worldToIso(p.x, p.y);
+    const holeRx = p.radius * ISO_X * 1.25;
+    const holeRy = p.radius * ISO_Y * 1.25;
+
+    ctx.save();
+
+    // If tipping into hole, clip cleanly to the hole's upper opening + sky so it sinks beneath the lower rim!
+    if (o.state === 'tipping') {
+      ctx.beginPath();
+      ctx.rect(holeIso.x - 260, holeIso.y - 320, 520, 320);
+      ctx.ellipse(holeIso.x, holeIso.y, holeRx, holeRy, 0, 0, Math.PI);
+      ctx.clip();
+    }
+
+    // Ground shadow / edible indicator ring (when upright on membrane)
+    if (o.state === 'idle') {
+      const shRx = o.radius * ISO_X * 1.1;
+      const shRy = o.radius * ISO_Y * 1.1;
+      ctx.fillStyle = 'rgba(18, 4, 12, 0.38)';
+      ctx.beginPath();
+      ctx.ellipse(pos.x, pos.y + 2, shRx, shRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Clear readability: edible items carry a warm bioluminescent ring; Bile carries amber warning ring
+      if (o.isBile) {
+        const bp = 0.65 + Math.sin(s.timeElapsed * 4 + o.phase) * 0.25;
+        ctx.strokeStyle = `rgba(245, 158, 11, ${bp})`;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(pos.x, pos.y + 1, shRx + 4, shRy + 2, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (canEat) {
+        const gp = 0.42 + Math.sin(s.timeElapsed * 3 + o.phase) * 0.16;
+        ctx.strokeStyle = o.isBossAnchor ? `rgba(255, 209, 102, ${gp + 0.35})` : `rgba(255, 224, 130, ${gp})`;
+        ctx.lineWidth = o.isBossAnchor ? 3 : 2;
+        ctx.beginPath();
+        ctx.ellipse(pos.x, pos.y + 1, shRx + 3, shRy + 1.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    // Apply satisfying tipping rotation + subtle wobble
+    const wobble = Math.sin(o.wobblePhase) * o.wobbleAmp * 0.14;
+    const screenDirX = (o.tipDirX - o.tipDirY) >= 0 ? 1 : -1;
+    const rot = o.tipAngle * screenDirX + wobble;
+    const scaleFade = o.state === 'tipping' ? Math.max(0.25, 1 - o.tipProgress * 0.55) : 1;
+
+    ctx.translate(pos.x, pos.y);
+    ctx.rotate(rot);
+    ctx.scale(scaleFade, scaleFade);
+
+    // Dim locked items slightly so edible items pop unmistakably
+    if (!canEat && !o.isBile) {
+      ctx.globalAlpha = 0.66;
+    }
+
+    // Draw organic tissue silhouettes by kind
+    const r = o.radius * 0.85;
+    const h = o.height;
+
+    if (o.kind === 'strut' || o.kind === 'gland' || o.kind === 'tendon') {
+      // Tall organic pillar / collagen strut (tips over dramatically!)
+      const g = ctx.createLinearGradient(-r, -h, r, 0);
+      g.addColorStop(0, o.highlight);
+      g.addColorStop(0.55, o.color);
+      g.addColorStop(1, '#4a1c30');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.72, 0);
+      ctx.lineTo(-r * 0.58, -h);
+      ctx.ellipse(0, -h, r * 0.58, r * 0.28, 0, Math.PI, Math.PI * 2);
+      ctx.lineTo(r * 0.72, 0);
+      ctx.ellipse(0, 0, r * 0.72, r * 0.35, 0, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+
+      // Top cap highlight
+      ctx.fillStyle = o.highlight;
+      ctx.beginPath();
+      ctx.ellipse(0, -h, r * 0.55, r * 0.26, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (o.kind === 'platelet') {
+      // Biconcave disc platelet
+      ctx.fillStyle = o.color;
+      ctx.beginPath();
+      ctx.ellipse(0, -4, r, r * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = o.highlight;
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.18, -5.5, r * 0.45, r * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Organic dome / vesicle / anchor / marrow bulb / bile pustule
+      const domeGrad = ctx.createRadialGradient(-r * 0.28, -h * 0.65, r * 0.12, 0, -h * 0.4, r * 1.15);
+      domeGrad.addColorStop(0, o.highlight);
+      domeGrad.addColorStop(0.55, o.color);
+      domeGrad.addColorStop(1, '#3b1025');
+      ctx.fillStyle = domeGrad;
+      ctx.beginPath();
+      ctx.ellipse(0, -h * 0.45, r, h * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Inner nucleus or anchor glow
+      if (o.isBossAnchor || o.kind === 'vesicle' || o.kind === 'marrow') {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.22, -h * 0.6, r * 0.28, h * 0.18, -0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (o.isBile) {
+        ctx.fillStyle = '#fef3c7';
+        ctx.beginPath();
+        ctx.arc(-4, -h * 0.55, 3, 0, Math.PI * 2);
+        ctx.arc(5, -h * 0.38, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Small crisp tier number badge on locked objects when player gets nearby
+    if (!canEat && !o.isBile && o.state === 'idle') {
+      const dist = Math.hypot(p.x - o.x, p.y - o.y);
+      if (dist < p.radius + o.radius + 95) {
+        ctx.globalAlpha = 0.92;
+        ctx.fillStyle = 'rgba(20, 8, 16, 0.85)';
+        ctx.beginPath();
+        ctx.arc(0, -h - 10, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255, 190, 205, 0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.fillStyle = '#fdf2f4';
+        ctx.font = '700 10px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`S${o.tier}`, 0, -h - 9.5);
+      }
+    }
+
+    ctx.restore();
+  }
+
+  function drawBoss(s, b) {
+    const p = s.player;
+    const pos = worldToIso(b.x, b.y, b.z);
+    const holeIso = worldToIso(p.x, p.y);
+    const holeRx = p.radius * ISO_X * 1.25;
+    const holeRy = p.radius * ISO_Y * 1.25;
+    const readyToSwallow = b.state === 'vulnerable' && p.tier >= 4;
+
+    ctx.save();
+
+    if (b.state === 'tipping') {
+      ctx.beginPath();
+      ctx.rect(holeIso.x - 320, holeIso.y - 360, 640, 360);
+      ctx.ellipse(holeIso.x, holeIso.y, holeRx, holeRy, 0, 0, Math.PI);
+      ctx.clip();
+    }
+
+    const breathe = 1 + Math.sin(b.pulsePhase) * 0.035;
+    const r = b.radius * 0.9 * breathe;
+    const h = b.height * breathe;
+
+    // Ground shadow & golden swallow-ready ring
+    if (b.state !== 'tipping') {
+      const shRx = b.radius * ISO_X * 1.15;
+      const shRy = b.radius * ISO_Y * 1.15;
+      ctx.fillStyle = 'rgba(15, 3, 12, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(pos.x, pos.y + 4, shRx, shRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (readyToSwallow) {
+        const gp = 0.6 + Math.sin(s.timeElapsed * 5) * 0.3;
+        ctx.strokeStyle = `rgba(255, 209, 102, ${gp})`;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(pos.x, pos.y + 2, shRx + 8, shRy + 4, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+
+    const scaleFade = b.state === 'tipping' ? Math.max(0.2, 1 - b.tipProgress * 0.65) : 1;
+    ctx.translate(pos.x, pos.y);
+    ctx.rotate(b.tipAngle);
+    ctx.scale(scaleFade, scaleFade);
+
+    // Multi-lobed organic Behemoth body
+    const bodyGrad = ctx.createRadialGradient(-r * 0.25, -h * 0.62, r * 0.1, 0, -h * 0.45, r * 1.2);
+    bodyGrad.addColorStop(0, readyToSwallow ? '#fef08a' : '#f5d0fe');
+    bodyGrad.addColorStop(0.45, readyToSwallow ? '#f472b6' : '#a21caf');
+    bodyGrad.addColorStop(1, '#3b0764');
+
+    ctx.fillStyle = bodyGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, -h * 0.46, r, h * 0.56, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner mitotic nuclei
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
+    ctx.beginPath();
+    ctx.ellipse(-r * 0.24, -h * 0.54, r * 0.22, h * 0.16, -0.25, 0, Math.PI * 2);
+    ctx.ellipse(r * 0.22, -h * 0.42, r * 0.18, h * 0.13, 0.25, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Floating status label above Boss
+    if (b.state !== 'tipping') {
+      ctx.fillStyle = readyToSwallow ? '#ffd166' : '#f5d0fe';
+      ctx.font = '700 12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(
+        readyToSwallow ? 'SWALLOW NOW!' : `BEHEMOTH (${b.anchorsRemaining} Anchors)`,
+        0, -h - 14
+      );
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // POINTER (DESKTOP CLICK/HOLD + MOBILE TOUCH DRAG) & KEYBOARD INPUT
+  // =========================================================================
+  function screenToWorld(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const isoX = (sx - canvasW * 0.5) / state.camera.zoom + state.camera.isoX;
+    const isoY = (sy - canvasH * 0.52) / state.camera.zoom + state.camera.isoY;
+    return isoToWorld(isoX, isoY);
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    sound.unlock();
+    if (state.status !== 'playing') return;
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    input.pointerDown = true;
+    input.pointerId = e.pointerId;
+    input.targetWorld = screenToWorld(e.clientX, e.clientY);
+  });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (!input.pointerDown || e.pointerId !== input.pointerId) return;
+    if (state.status !== 'playing') return;
+    input.targetWorld = screenToWorld(e.clientX, e.clientY);
+  });
+
+  function releasePointer(e) {
+    if (e.pointerId === input.pointerId) {
+      input.pointerDown = false;
+      input.pointerId = null;
+      // Note: we intentionally keep input.targetWorld set so a single click glides smoothly to the clicked spot!
+    }
+  }
+  canvas.addEventListener('pointerup', releasePointer);
+  canvas.addEventListener('pointercancel', releasePointer);
+
+  window.addEventListener('keydown', (e) => {
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+      sound.unlock();
+      input.keys.add(e.code);
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    input.keys.delete(e.code);
+  });
+
+  // =========================================================================
+  // UI BUTTON HANDLERS
+  // =========================================================================
+  function syncToggleButtons() {
+    btnTimerMode.textContent = state.timerEnabled ? 'Timer: On' : 'Timer: Off';
+    btnTimerMode.classList.toggle('active-mode', state.timerEnabled);
+    btnMute.textContent = sound.muted ? 'Sound: Off' : 'Sound: On';
+  }
+
+  function restartGame(keepTimerMode = true) {
+    const useTimer = keepTimerMode && state ? state.timerEnabled : TUNING.DEFAULT_TIMER_ENABLED;
+    input.pointerDown = false;
+    input.targetWorld = null;
+    endOverlay.classList.remove('visible');
+    state = buildLevel(useTimer);
+    syncToggleButtons();
+    updateHud(state);
+  }
+
+  btnTimerMode.addEventListener('click', () => {
+    sound.unlock();
+    state.timerEnabled = !state.timerEnabled;
+    if (state.timerEnabled && state.timeRemaining <= 0) {
+      state.timeRemaining = TUNING.LEVEL_TIMER_SECONDS;
+    }
+    syncToggleButtons();
+    updateHud(state);
+    showToast(state.timerEnabled ? 'Timer Mode: 3:30 Countdown' : 'Relaxed Mode: No Timer');
+  });
+
+  btnMute.addEventListener('click', () => {
+    sound.unlock();
+    sound.muted = !sound.muted;
+    syncToggleButtons();
+  });
+
+  btnRestart.addEventListener('click', () => {
+    sound.unlock();
+    restartGame(true);
+    showToast('Capillary Reef reset');
+  });
+
+  btnPlayAgain.addEventListener('click', () => {
+    sound.unlock();
+    restartGame(true);
+  });
+
+  btnContinueRelaxed.addEventListener('click', () => {
+    sound.unlock();
+    state.timerEnabled = false;
+    state.status = 'playing';
+    endOverlay.classList.remove('visible');
+    syncToggleButtons();
+    updateHud(state);
+    showToast('Switched to Relaxed Mode — take your time');
+  });
+
+  // =========================================================================
+  // RESIZE & MAIN ANIMATION LOOP
+  // =========================================================================
+  function resize() {
+    canvasW = window.innerWidth;
+    canvasH = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.floor(canvasW * dpr);
+    canvas.height = Math.floor(canvasH * dpr);
+    topCanvas.width = canvas.width;
+    topCanvas.height = canvas.height;
+    if (gfx) gfx.size();
+  }
+  window.addEventListener('resize', resize);
+
+  let lastTime = 0;
+  function loop(ts) {
+    if (!lastTime) lastTime = ts;
+    const dt = Math.min(0.05, (ts - lastTime) / 1000);
+    lastTime = ts;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // Boot
+  resize();
+  restartGame(false);
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
