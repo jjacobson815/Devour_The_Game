@@ -489,8 +489,8 @@
     ],
     TIER_MASS_THRESHOLDS: [0, 32, 96, 200, 360], // Mass needed to reach Tiers 1, 2, 3, 4, and Max
     CLIMB: { // The same on CHALLENGE 'normal', where each size takes real work. Lower numbers make a size shorter
-      reef: [0, 95, 285, 545, 740],
-      deep: [0, 140, 395, 735, 940]
+      reef: [0, 78, 310, 590, 785],
+      deep: [0, 112, 390, 735, 940]
     },
     HOLE_RADIUS_BY_TIER: [24, 37, 52, 70],       // Base world radius for Tiers 1..4
     HOLE_EXTRA_RADIUS_IN_TIER: 9,                // Smooth continuous radius swell within each tier
@@ -540,7 +540,7 @@
     HOST_LEAN: 0.24,               // Radians the host leans away while you brush it
 
     // Prey that notices the hole (CHALLENGE 'normal'). Distances are from the hole's rim; a pace is a share of the hole's own full speed, so nothing outruns it
-    ALARM_PACE: [0.70, 0.92],      // Coming straight at them slower than the first alarms nobody; from the second on, fully
+    ALARM_PACE: [0.76, 0.93],      // Coming straight at them slower than the first alarms nobody; from the second on, fully
     SCHOOL_SIZE: 8,
     SCHOOL_MASS: 2.6,              // One small swimmer. Still crumbs are 1.4 to 1.5
     SCHOOL_CRUISE: 30,             // World units/sec round its beat
@@ -548,13 +548,13 @@
     SCHOOL_NOTICE_SEC: 0.3,        // ...and how long the rush has to last
     SCHOOL_CALM_SEC: 2.6,          // Until it has calmed down again
     SCHOOL_PACE: 0.92,             // Its best, while it is fresh
-    SCHOOL_TIRE_SEC: 3,            // How long that lasts
+    SCHOOL_TIRE_SEC: 3.6,          // How long that lasts
     SHY_MASS: [0, 0, 12, 24],      // A creature that bolts, by size. Food of that size that stays put is 3.4 and 7.5
     SHY_NOTICE: [0, 0, 160, 185],
     SHY_NOTICE_SEC: 0.15,
     SHY_TENSE_SEC: 0.4,            // It turns and tenses for this long before it moves off
     SHY_PACE: 0.95,
-    SHY_TIRE_SEC: 3.6,
+    SHY_TIRE_SEC: 4.4,
     SHY_REST_SEC: 4,               // Until it has its breath back
     TIRED_PACE: 0.32,              // The share of its best pace a tired creature has left
     PREY_REACH: 598,               // They keep this far in from the middle; the hole reaches further at every size
@@ -620,7 +620,7 @@
       name: 'Capillary Reef', boss: 'Behemoth', tierNames: TUNING.TIER_NAMES, hints: TUNING.TIER_NEXT_HINTS,
       bossStart: TUNING.BOSS_START_RADIUS, bossWeak: TUNING.BOSS_WEAKENED_RADIUS, bossTall: 92,
       zone: TUNING.MUCUS_SLOWS_CREATURES ? 'Mucus (slows creatures)' : 'Mucus (slow)', zoneColor: '#e2f4ea', tip: 'Click, hold, or drag to glide · Glowing items fit now', bossTip: 'Eat glowing anchors to weaken it',
-      lively: { tip: 'Glowing items fit now · Rushed prey slips away: come slowly, or cut it off', bossTip: 'Its company gathers where you come from' },
+      lively: { tip: 'Glowing items fit now · Rushed prey slips away: cut it off, or come in short hops', bossTip: 'Draw its company away' },
       sky: ['#2a1220', '#12070e'], pitch: 1, echo: 0,
       board: ['#5a2238', '#6a2840', '#4c1c2f', '#3b1526', '#2d0f1d']
     },
@@ -629,7 +629,7 @@
       hints: ['Isopods, Ammonites & Pyrite', 'Corals, Barnacles & Anchors', 'Whale Bones & Vents', 'Swallow the Siphonophore!'],
       bossStart: 118, bossWeak: 62, bossTall: 100,
       zone: 'Current (carries food)', zoneColor: '#6fe3d0', tip: 'Currents carry food in circles · Wait downstream or cut across', bossTip: 'Follow its threads to its anchors',
-      lively: { tip: 'Currents carry food · Rushed prey slips away: come slowly, or cut it off', bossTip: 'Glide along a thread to open its anchor' },
+      lively: { tip: 'Currents carry food · Rushed prey slips away: cut it off, or come in short hops', bossTip: 'Glide along a thread to open its anchor' },
       sky: ['#12313f', '#061119'], pitch: 0.62, echo: 0.34,
       board: ['#2a4452', '#31505f', '#243c49', '#1b303b', '#14252e']
     }
@@ -1422,9 +1422,9 @@
   // CHALLENGE 'normal': both places are built as above, and then some of what lies about in them comes alive.
   // =========================================================================
   const LIFE = {
-    reef: { fry: { kind: 'fry', radius: 11, height: 10, color: '#f6a55f', highlight: '#ffd9b0' }, schools: 6, wide: 11.5, fewer: [0, 16, 10, 4],
+    reef: { fry: { kind: 'fry', radius: 11, height: 10, color: '#f6a55f', highlight: '#ffd9b0' }, schools: 6, wide: 11.5, fewer: [0, 7, 10, 4],
       shy: { 2: { kind: 'mite', herds: [3, 3, 2, 2], radius: 21, height: 22, color: '#d977a6', highlight: '#fbcfe8' }, 3: { kind: 'crawler', herds: [3, 2, 2], radius: 31, height: 30, color: '#c45c84', highlight: '#f7b2cd' } } },
-    deep: { fry: { kind: 'shoal', radius: 12, height: 8, color: '#ffb183', highlight: '#ffd9b0' }, schools: 8, wide: 14.5, fewer: [0, 16, 6, 3],
+    deep: { fry: { kind: 'shoal', radius: 12, height: 8, color: '#ffb183', highlight: '#ffd9b0' }, schools: 8, wide: 14.5, fewer: [0, 10, 6, 3],
       shy: { 2: { kind: 'crawler', herds: [3, 3, 3, 3, 2], radius: 22, height: 22, color: '#d8b04c', highlight: '#ffe6a8' }, 3: { kind: 'spider', herds: [3, 3, 3, 2], radius: 32, height: 30, color: '#a94fc4', highlight: '#e3b8ff' } } }
   };
 
@@ -1549,9 +1549,11 @@
     o.heading = turnTo(o.heading + o.turn * dt);
     const go = face !== undefined ? 0 : pace * Math.max(.12, Math.cos(off));
     o.swim += (go - o.swim) * (1 - Math.exp(-(go > o.swim ? 6 : 4.5) * dt));
-    const v = barred(list, { x: Math.cos(o.heading) * o.swim, y: Math.sin(o.heading) * o.swim }, 30), keep = mucusPace(s, o) * dt;
+    const v = barred(list, { x: Math.cos(o.heading) * o.swim, y: Math.sin(o.heading) * o.swim }, 30 + o.swim * .18), keep = mucusPace(s, o) * dt;
     for (const b of list) if (b.room < 0) { const out = Math.min(40, -b.room * 3); v.x += b.x * out; v.y += b.y * out; } // something came to lie on it: it eases clear
-    const far = TUNING.PREY_REACH + 6;
+    if (o.vel) { const dx = v.x - o.vel.x, dy = v.y - o.vel.y, k = Math.min(1, 1100 * dt / (Math.hypot(dx, dy) || 1)); v.x = o.vel.x + dx * k; v.y = o.vel.y + dy * k; } // never a jump of pace, also when what was in its way is suddenly gone
+    const far = TUNING.PREY_REACH + 6, ease = (at, v) => Math.max(-(far + at) * 8, Math.min((far - at) * 8, v)); // at the very edge it runs out softly
+    v.x = ease(o.x, v.x); v.y = ease(o.y, v.y); o.vel = v;
     o.x = Math.max(-far, Math.min(far, o.x + v.x * keep));
     o.y = Math.max(-far, Math.min(far, o.y + v.y * keep));
   }
@@ -1596,7 +1598,7 @@
       for (const q of c.fish) if (q !== o) { const ex = o.x - q.x, ey = o.y - q.y, e = Math.hypot(ex, ey) || 1, k = 34 * soft01((o.radius * 1.8 - e) / 13); want.x += ex / e * k; want.y += ey / e * k; }
       // fleeing: away, and to whichever side of the hole's way it is on, so the school parts
       const side = Math.tanh((p.vx * dy - p.vy * dx) / v / 14), ax = dx / d * .6 - p.vy / v * side, ay = dy / d * .6 + p.vx / v * side, a = Math.hypot(ax, ay) || 1;
-      const list = barriers(s, o, 60), open = Math.min(1, Math.hypot(...Object.values(barred(list, { x: dx / d, y: dy / d }, 60)))); // 0: something bars the way straight off, and it dithers there
+      const list = barriers(s, o, 75), open = Math.min(1, Math.hypot(...Object.values(barred(list, { x: dx / d, y: dy / d }, 60)))); // 0: something bars the way straight off, and it dithers there
       const pace = T.SCHOOL_PACE * fullSpeed(p) * (T.TIRED_PACE + (1 - T.TIRED_PACE) * soft01(o.wind / .5)) * (.2 + .8 * open * open);
       const met = f * soft01((-(Math.cos(o.heading) * dx + Math.sin(o.heading) * dy) / d + .1) / .6); // swimming right at the hole that cut it off, it balks and has to come round first
       o.wind = Math.max(0, Math.min(1, o.wind + (f > .3 ? -f / T.SCHOOL_TIRE_SEC : .22) * dt));
@@ -1611,7 +1613,7 @@
     const rush = p.tier >= o.tier ? rushAt(p, o.x, o.y) * soft01((T.SHY_NOTICE[o.tier] + 50 - gap) / 50) : 0;
     m.wary = Math.max(0, Math.min(1, m.wary + (rush > .05 ? rush / T.SHY_NOTICE_SEC : -1 / 1.2) * dt));
     m.t += dt;
-    const list = barriers(s, o, 46), away = barred(list, { x: dx / d, y: dy / d }, 46), to = mode => { m.mode = mode; m.t = 0; };
+    const list = barriers(s, o, 75), away = barred(list, { x: dx / d, y: dy / d }, 46), to = mode => { m.mode = mode; m.t = 0; };
     let want = { x: 0, y: 0 }, face, most = 1.3;
     if (m.mode === 'graze') {
       if (m.wary >= 1 && o.wind > .5) { to('tense'); addRipple(s, o.x, o.y, o.radius * 1.15, '#fff3dc'); }
@@ -1619,7 +1621,7 @@
       if (h < 24) m.a += .5 * dt;
       want = { x: hx / h * Math.min(34, h), y: hy / h * Math.min(34, h) };
     } else if (m.mode === 'tense') {
-      face = Math.atan2(away.y, away.x); most = 5;
+      face = Math.atan2(away.y, away.x); most = 3.8;
       if (m.wary <= 0) to('graze'); else if (m.t >= T.SHY_TENSE_SEC) to('flee');
     } else if (m.mode === 'flee') {
       const pace = T.SHY_PACE * fullSpeed(p) * (T.TIRED_PACE + (1 - T.TIRED_PACE) * soft01(o.wind / .35));
@@ -1640,6 +1642,15 @@
   // THE BOSSES' HABITS. Nothing here touches the hole: an anchor that is covered or shut simply does not fit for now.
   // =========================================================================
   const eatable = (p, o) => o.tier <= p.tier && !o.guard && !o.covered && !o.shut;
+
+  // The locked anchor that the hole is hiding, if any, and how far it hides it. A virus melting under the hole comes first: one sign at a time.
+  const overLock = (o, p) => 1 - Math.max(0, Math.min(1, (Math.hypot(o.x - p.x, o.y - p.y) - p.radius * .7) / 14));
+  function lockUnder(s) {
+    const p = s.player; let best = null, most = 0;
+    if (!s.schools || s.objects.some(o => o.isBile && o.state === 'idle' && o.melt > 0 && overLock(o, p) > 0)) return null;
+    for (const o of s.objects) if (o.isBossAnchor && o.state === 'idle' && o.tier <= p.tier && (o.cover > 0 || o.shut)) { const k = overLock(o, p); if (k > most) { most = k; best = o; } }
+    return best;
+  }
 
   // The Behemoth's company: spread evenly while you are far, and drawn up on your side when you come near. In mucus it is slow.
   function stepGuards(s, dt) {
@@ -2646,6 +2657,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           GROOVE.trail.value.forEach((v, i) => { const q = s.trail[Math.min(i, s.trail.length - 1)]; if (!q) { v.set(0, 0, 0); return; } const a = Math.max(0, Math.min(1, (q.age / TUNING.TRAIL_SECONDS - .3) / .7)); v.set(q.x, q.y, q.w * (1 - a * a * (3 - 2 * a))); });
           floorMarks.clear(); highMarks.clear(); drawRibbons(s);
           for (const m of s.mucusPatches) mark(m.x, m.y, m.radius * (1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * .025), LEVELS.reef.zoneColor, .5, 3, .20);
+          const under = lockUnder(s);
           for (const o of [...s.objects, b]) {
             const boss = o === b; if (speck < 1 && o.kind === 'reef') continue; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
             mark(o.x, o.y, o.radius * 1.15, '#000000', 0, .1, 0, .62, o.kind === 'bile' ? .01 : 0);
@@ -2659,8 +2671,14 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
               const k = Math.max(0, 1 - (s.timeElapsed - o.melted) / .35), e = k * k * (3 - 2 * k);
               mark(o.x, o.y, o.radius + 3 + (o.body + 1.6 - o.radius) * e, '#ffe082', Math.min(1, .55 + .45 * e + Math.sin(s.timeElapsed * 3 + o.phase) * .16), 2.6 + 1.8 * e, 0, 0, .01);
             }
-            else if (o.cover > 0 && o.tier <= p.tier) mark(o.x, o.y, o.radius + 3, '#b98cff', .85 * o.cover, 3.4); // held down by the company
-            else if (o.shut && o.tier <= p.tier) { const th = s.threads.find(t => t.o === o); if (th.lit > .02) mark(o.x, o.y, o.radius + 3, '#ffd166', .9, 3.6, 0, -th.lit); } // how far it has been coaxed open
+            else if ((o.cover > 0 || o.shut) && o.tier <= p.tier) { // held down by the company, or shut until its thread has been followed
+              const lock = (x, y, r, a) => {
+                if (o.cover > 0) return mark(x, y, r, '#b98cff', .85 * o.cover * a, 3.4);
+                const lit = s.threads.find(t => t.o === o).lit; mark(x, y, r, '#f1e6ff', .34 * a, 2.6); if (lit > .02) mark(x, y, r + .6, '#ffd166', .9 * a, 3.6, 0, -lit); // how far it has been coaxed open
+              }, over = o === under ? overLock(o, p) : 0;
+              if (over < 1) lock(o.x, o.y, o.radius + 3, 1 - over);
+              if (over > 0) lock(p.x, p.y, p.radius * 1.62, over); // the hole is right on top of it: the same sign goes round the hole
+            }
             else if (o.guard) continue;
             else if (o.school) mark(o.x, o.y, o.radius + 1, '#ffe082', .5 + Math.sin(s.timeElapsed * 3 + o.school.beat) * .1, 1.8); // many close together: a finer ring each, breathing as one
             else if (o.tier <= p.tier) mark(o.x, o.y, o.radius + 3, '#ffe082', Math.min(1, .55 + (o.isBossAnchor ? .35 : 0) + Math.sin(s.timeElapsed * 3 + o.phase) * .16), o.isBossAnchor ? 3.6 : 2.6);
@@ -3155,6 +3173,10 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
         ctx.beginPath();
         ctx.ellipse(pos.x, pos.y + 1, shRx + 3, shRy + 1.5, 0, 0, Math.PI * 2);
         ctx.stroke();
+      } else if ((o.cover > 0 || o.shut) && o.tier <= p.tier) { // a locked anchor; its sign goes round the hole while the hole hides it
+        const hid = o === lockUnder(s) && overLock(o, p) > .5, at = hid ? holeIso : pos, rx = hid ? holeRx + 14 : shRx + 3, ry = hid ? holeRy + 7 : shRy + 1.5, lit = o.shut ? s.threads.find(t => t.o === o).lit : 0;
+        const ring = (color, part, width) => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.ellipse(at.x, at.y + 1, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + part * Math.PI * 2); ctx.stroke(); };
+        ring(o.shut ? 'rgba(241, 230, 255, 0.4)' : `rgba(185, 140, 255, ${.85 * o.cover})`, 1, 2.5); if (lit > .02) ring('#ffd166', lit, 3.5);
       }
     }
 

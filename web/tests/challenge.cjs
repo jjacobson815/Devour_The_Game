@@ -25,7 +25,7 @@ const file = path.resolve(args[0] || path.join(__dirname, '..', 'index.html'));
         const mid = () => { const l = list.filter(o => o.state === 'idle'); return { x: l.reduce((a, o) => a + o.x / l.length, 0), y: l.reduce((a, o) => a + o.y / l.length, 0) }; }, q0 = mid(), h = c ? c.heading : m.heading, a = how === 'ahead' ? h : how === 'behind' ? h + Math.PI : Math.PI;
         p.x = q0.x + Math.cos(a) * 320; p.y = q0.y + Math.sin(a) * 320; p.vx = p.vy = 0; let t = 0;
         while (t < limit && list.some(o => o.state === 'idle')) { const q = mid(), near = list.filter(o => o.state === 'idle').reduce((b, o) => players.far(o, p) < players.far(b, p) ? o : b, list.find(o => o.state === 'idle'));
-          if (how === 'slow' && players.far(near, p) < p.radius + 190) players.creep(s, q.x, q.y, .66 * players.V(s)); else if (how === 'slow') players.go(q.x, q.y); else players.go(near.x, near.y); N.update(1 / 60); t += 1 / 60; }
+          if (how === 'slow' && players.far(near, p) < p.radius + 190) players.creep(s, q.x, q.y, (N.T.ALARM_PACE[0] - .04) * players.V(s)); else if (how === 'hops' && players.far(near, p) < p.radius + 190) { if (Math.round(t * 60) % 20 === 0) { const d = players.far(q, p) || 1, k = Math.min(45, d) / d; players.go(p.x + (q.x - p.x) * k, p.y + (q.y - p.y) * k); } } else if (how === 'slow' || how === 'hops') players.go(q.x, q.y); else players.go(near.x, near.y); N.update(1 / 60); t += 1 / 60; }
         caught += list.filter(o => o.state !== 'idle').length / N0; seconds += t / N0;
       } N.input.targetWorld = null; return { caught, seconds }; };
   });
@@ -36,6 +36,11 @@ const file = path.resolve(args[0] || path.join(__dirname, '..', 'index.html'));
     check(`a shy creature of size ${size}: chasing it works but takes longest`, rush.caught > .99 && slow.seconds < rush.seconds - .3 && edge.seconds < rush.seconds - .3, `chased ${n1(rush.seconds)} s, slowly ${n1(slow.seconds)} s, against the edge ${n1(edge.seconds)} s`); }
   { const r = await page.evaluate(() => { N.restartGame(false, 'reef'); const s = N.s, p = s.player, m = s.objects.find(o => o.shy && o.tier === 3); s.objects = [m]; s.schools = []; p.x = m.x > 0 ? m.x - 300 : m.x + 300; p.y = m.y; const modes = new Set(); for (let i = 0; i < 150; i++) { players.go(m.x, m.y); N.update(1 / 60); modes.add(m.shy.mode); } return [...modes].join(); });
     check('a creature too big to eat takes no notice', r === 'graze', r); }
+
+  { const r = [await prey('reef', 1, 'hops'), await prey('reef', 1, 'behind'), await prey('reef', 2, 'hops'), await prey('reef', 2, 'behind')]; // what a hand can do: a click close ahead, three times a second
+    check('coming in short clicks pays as well', r[0].caught >= r[1].caught * 1.6 && r[2].seconds < r[3].seconds, `of a school in three seconds ${n1(r[0].caught)}, chased ${n1(r[1].caught)}; a shy creature ${n1(r[2].seconds)} s, chased ${n1(r[3].seconds)} s`); }
+  { const r = await page.evaluate(() => ['reef', 'deep'].map(level => { N.restartGame(false, level); const s = N.s, p = s.player; let i = 0; for (; i < 60 * 90 && p.tier === 1; i++) { let b = null; for (const o of s.objects) if (players.fits(s, o) && !o.alive && (!b || players.far(o, p) < players.far(b, p))) b = o; if (!b) break; players.go(b.x, b.y); N.update(1 / 60); } return { level, size: p.tier, seconds: Math.round(i / 60), mass: Math.round(p.mass) }; }));
+    check('food that keeps still is enough to outgrow size 1', r.every(q => q.size > 1), JSON.stringify(r)); }
 
   // 2) The bosses
   const g = await page.evaluate(() => { N.restartGame(false, 'reef'); const s = N.s, p = s.player, b = s.boss, out = {}; s.objects = s.objects.filter(o => o.isBossAnchor || o.isBossVesicle); s.schools = []; p.tier = 2; p.radius = p.targetRadius = 40;
