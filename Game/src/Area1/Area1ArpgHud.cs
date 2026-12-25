@@ -403,7 +403,8 @@ public partial class Area1ArpgHud : CanvasLayer
         DrawWorldPopups(c, font, world, scale);
         DrawBottomLeft(c, font, view, scale, s);
         DrawPlayerFeedback(c, font, view, scale, arena, world, attractorIdx, s);
-        DrawTopCenter(c, font, view, scale, arena, world);
+        // Orbital campaign owns its objective and two-phase boss bar. Do not draw the Area 1 banner over it.
+        if (arena.Orbital == null) DrawTopCenter(c, font, view, scale, arena, world);
         DrawTopLeftCores(c, font, scale, s);
         DrawDraftCards(c, font, view, scale, s);
         DrawTopRightMinimap(c, view, scale, arena, world);
@@ -1106,10 +1107,11 @@ public partial class Area1ArpgHud : CanvasLayer
             if (!hit.Active) continue;
             if (!IsLiveTarget(world, hit.Index, hit.EntityId, hit.VisualType)) { hit.Active = false; continue; }
             ref readonly var b = ref world.Bodies[hit.Index];
-            float elev = world.SampleElevation(b.Position) * IsometricStadiumRenderer.SimToWorldScale;
+            float scale = arena.Orbital == null ? IsometricStadiumRenderer.SimToWorldScale : 1f;
+            float elev = world.SampleElevation(b.Position) * scale;
             bool boss = arena.Abyss != null ? hit.Index == AbyssalCampaign.BossBodyIndex : b.VisualType == BioVisual.MitoticLeviathan;
             float height = boss ? 2.6f : arena.Abyss != null ? 1f : b.VisualType == BioVisual.BioticGenerator ? 1.25f : .8f;
-            var wp = new Vector3(b.Position.X * IsometricStadiumRenderer.SimToWorldScale, elev + height, b.Position.Y * IsometricStadiumRenderer.SimToWorldScale);
+            var wp = new Vector3(b.Position.X * scale, elev + height, b.Position.Y * scale);
             if (_cam.IsPositionBehind(wp)) continue;
             Vector2 sp = _cam.UnprojectPosition(wp);
             if (sp.X < 0f || sp.X > c.Size.X || sp.Y < 0f || sp.Y > c.Size.Y) continue;
@@ -1154,8 +1156,9 @@ public partial class Area1ArpgHud : CanvasLayer
             if (!p.Active) continue;
             int fs = Math.Max(12, Mathf.RoundToInt((p.IsDamage ? 19f : 14f) * sc));
             float t = p.Age / p.MaxAge;
-            float elevM = world.SampleElevation(p.SimPos) * IsometricStadiumRenderer.SimToWorldScale;
-            Vector3 wp = new(p.SimPos.X * IsometricStadiumRenderer.SimToWorldScale, elevM + 1.6f + t * 1.8f, p.SimPos.Y * IsometricStadiumRenderer.SimToWorldScale);
+            float scale = world.Orbital == null ? IsometricStadiumRenderer.SimToWorldScale : 1f;
+            float elevM = world.SampleElevation(p.SimPos) * scale;
+            Vector3 wp = new(p.SimPos.X * scale, elevM + 1.6f + t * 1.8f, p.SimPos.Y * scale);
             if (_cam.IsPositionBehind(wp)) continue;
             Vector2 sp = _cam.UnprojectPosition(wp);
             if (sp.X < 0f || sp.X > c.Size.X || sp.Y < 0f || sp.Y > c.Size.Y) continue;

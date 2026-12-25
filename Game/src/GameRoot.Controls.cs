@@ -203,7 +203,7 @@ public partial class GameRoot
     private bool TryGetCursor(out NumVec2 point)
     {
         bool hit = TryGetMouseWorldPos(out Vector2 meters);
-        point = new NumVec2(meters.X, meters.Y) / IsometricStadiumRenderer.SimToWorldScale;
+        point = new NumVec2(meters.X, meters.Y) / (IsOrbitalCampaign ? 1f : IsometricStadiumRenderer.SimToWorldScale);
         return hit;
     }
 }

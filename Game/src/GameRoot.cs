@@ -134,6 +134,8 @@ public partial class GameRoot : Node3D
     public bool IsTutorialFrozen => IsTutorialDemoMode && _tutorialFrozen;
     /// <summary>True in every campaign area. They share one camera, HUD and input scheme; <see cref="ArenaView"/> picks the area to draw.</summary>
     public bool IsCampaignRun => _host?.IsCampaign == true;
+    private bool IsOrbitalCampaign => IsCampaignRun && _host.SlotOf(PlayerId).Arena.Orbital != null;
+    private float OrbitalCameraDistance(Singularity s) => Mathf.Max(540f, 220f + 42f * s.Stats.Radius) * _area1Zoom;
 
     public SimHost Host => _host;
     public HudOverlay Hud => _hud;
@@ -1239,6 +1241,16 @@ public partial class GameRoot : Node3D
 
         if (IsCampaignRun)
         {
+            if (IsOrbitalCampaign)
+            {
+                // Area 3 uses ArenaView's unscaled cosmic renderer, not the miniature stadium renderer.
+                _cam.RotationDegrees = CameraAnglesDeg;
+                _cam.Fov = CameraFov;
+                float target = OrbitalCameraDistance(s);
+                _camDistance = _camDistance < 100f ? target : Mathf.Lerp(_camDistance, target, 1f - Mathf.Exp(-6f * dt));
+                _cam.GlobalPosition = focus + _cam.GlobalBasis.Z * _camDistance;
+                return;
+            }
             float targetA1Dist = Mathf.Clamp(Area1BaseCamDist * _area1Zoom, Area1MinCamDist, Area1MaxCamDist);
             _camDistance = Mathf.Lerp(_camDistance, targetA1Dist, 1f - Mathf.Exp(-6f * dt));
             _shakeTrauma = Mathf.Max(0f, _shakeTrauma - dt * 2.0f);
@@ -1561,7 +1573,8 @@ public partial class GameRoot : Node3D
         {
             var (arena, idx) = _host.SlotOf(PlayerId);
             var p = arena.World.Attractors[idx].Position;
-            aim = new Vector2(hitMeters.X * 10f - p.X, hitMeters.Y * 10f - p.Y);
+            float simPerWorld = arena.Orbital != null ? 1f : 10f;
+            aim = new Vector2(hitMeters.X * simPerWorld - p.X, hitMeters.Y * simPerWorld - p.Y);
         }
         else
         {

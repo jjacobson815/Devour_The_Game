@@ -31,10 +31,10 @@ public partial class GameRoot
             var player = _host.Singularities[PlayerId];
             _audio?.SetSimState(player.TierIndex, player.Progress, 0, false, false, muted: true);
         }
-        _crossing.Begin(
-            "AREA 2",
-            "ABYSSAL BIOSPHERE",
-            "The deep crushes you small. Feed to grow back.");
+        if (left.Abyss != null && IsOrbitalCampaign)
+            _crossing.Begin("AREA 3", "ORBITAL DEFENSE GRID", "No second life from here. Charge along the conduits.");
+        else
+            _crossing.Begin("AREA 2", "ABYSSAL BIOSPHERE", "The deep crushes you small. Feed to grow back.");
         _arena.SetLeavingPose(from, 1f);
     }
 
@@ -57,6 +57,12 @@ public partial class GameRoot
         else
         {
             if (!_crossingSwitched) EnterNewArea();
+            if (IsOrbitalCampaign)
+            {
+                _cam.RotationDegrees = CameraAnglesDeg;
+                _cam.Fov = CameraFov;
+                zoom = OrbitalCameraDistance(_host.Singularities[PlayerId]);
+            }
             _camDistance = zoom * _crossing.ArrivalZoom;
         }
 

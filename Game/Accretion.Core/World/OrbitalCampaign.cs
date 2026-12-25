@@ -290,7 +290,7 @@ public static class Area3Tuning
     /// <summary>Progress through Area 3's mass band at which the player can damage the Planetary Aegis Grid.</summary>
     public const float ChargeProgress = 0.35f;
 
-    public const float GrowthScale = 0.14f;
+    public const float GrowthScale = 0.065f;
     public const float EssenceScale = 0.20f;
     /// <summary>Passive essence drip in Area 3 guarantees a level at least this often during the boss fight.</summary>
     public const float MaxDraftSeconds = 75f;
@@ -307,8 +307,8 @@ public static class Area3Tuning
     public const float PlateDamage = 0.05f;
     public const float ShieldPylonBreakDamage = 0.14f;
     public const float RailHitDamage = 0.014f;
-    public const float LanceDamagePerStrain = 0.022f;
-    public const float PullDamagePerSecond = 0.012f;
+    public const float LanceDamagePerStrain = 0.012f;
+    public const float PullDamagePerSecond = 0.009f;
     public const float LashHitDamage = 0.005f;
     public const float PullReferenceThreshold = 18f;
 
@@ -330,6 +330,7 @@ public static class Area3Tuning
     public const float TractorRadius = 210f;
     public const float TractorAccel = 24f;
     public const float TractorDrag = 0.04f;
+    public const float BrokenReactorPullSpeed = 110f;
 
     /// <summary>Resistance kept while the current boss phase still has integrity.</summary>
     public const float SealedResistance = 400f;
