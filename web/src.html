@@ -514,6 +514,13 @@
     BEND_STRENGTH: 1.7,            // In hole radii: the ground under the hole is smeared out into a ring this wide. 0 turns it off
     BEND_REACH: 7.5,               // Hole radii from the centre at which the ground lies straight again
 
+    // Shredding: a small hole tears what it eats into glowing strips that wind round it; a big one swallows it whole (drawn only)
+    SHRED_BELOW: 40,               // Hole radius up to which things are torn completely (Sizes 1 and 2)
+    WHOLE_ABOVE: 64,               // Hole radius from which they go in whole (Size 4)
+    SHRED_STRIPS: 5,               // Most strips; fewer in between
+    SHRED_SECONDS: 1.05,           // How long the strips are seen. The food itself counts as soon as ever
+    SHRED_SWIRL: 5.2,              // Radians a strip winds round the hole on its way in
+
     // Timer settings (target 2 to 4 minutes per level)
     DEFAULT_TIMER_ENABLED: false,  // False = Relaxed (No Timer); player can toggle anytime
     LEVEL_TIMER_SECONDS: 210,      // 3:30 countdown when Timer mode is active
@@ -1972,17 +1979,26 @@ vec2 unlens(vec2 p){vec2 o=p-hp.xz;float d=max(length(o),.001);return hp.xz+o*(l
         g.setAttribute('ink', new V.BufferAttribute(raw(a.k, Uint8Array), 4, true)); g.setAttribute('fx', new V.BufferAttribute(raw(a.u, Uint8Array), 4, true));
         g.setIndex(new V.BufferAttribute(raw(a.i, Uint16Array), 1)); return g;
       };
-      const look = move => new V.ShaderMaterial({ uniforms: { ...U, move: { value: move } }, vertexShader: WARP + STAND + `
+      // SHREDDING. A torn thing is drawn as a few copies of its own model, each showing one slice of it (cue.y below 0):
+      //   rip = which way the cuts lie side by side in the model (x, z), then where this slice starts and ends that way
+      //   rap = how far into its fall the slice is (0 to 1), how far it winds round the hole, how far its near end runs ahead
+      const SHRED = `attribute vec4 rip;attribute vec3 rap;varying float vCut,vHot;
+vec3 strip(vec3 w,vec3 p,mat4 m,inout vec3 n){vec2 side=(mat3(m)*vec3(rip.x,0.,rip.y)).xz,in_=normalize(hp.xz-m[3].xz+.001);float wide=length(side),half_=(rip.w-rip.z)*.5,off=dot(p.xz,rip.xy)-(rip.z+rip.w)*.5;
+vCut=off/max(half_,.0001);float t=min(1.,rap.x*(1.+rap.z*clamp(.5+dot(w.xz-m[3].xz,in_)/(2.*wide),0.,1.)));vHot=t;
+float A=rap.y*t*t*(1.5-.5*t),r=(1.-t*t*t)*(1.+.55*sin(3.1416*min(1.,t*1.25))),ground=stand(vec3(m[3].x,0.,m[3].z)).y;mat2 R=mat2(cos(A),sin(A),-sin(A),cos(A));n.xz=R*n.xz;
+vec2 o=R*((w.xz-side*off*.55*t)-hp.xz)*r;return vec3(hp.x+o.x,mix(ground,hr*.10,smoothstep(0.,.12,t))+w.y*(1.-.6*t)*(1.-t*t*t),hp.z+o.y);}
+`;
+      const look = move => new V.ShaderMaterial({ uniforms: { ...U, move: { value: move } }, vertexShader: WARP + STAND + SHRED + `
 attribute vec4 ink,fx;attribute vec2 cue;attribute float lag;uniform float move;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS;
 void main(){vec3 q=position;mat4 m=modelMatrix*instanceMatrix;float s=(fx.z*2.-1.)*move,a=(T-lag)*2.6+fx.w*6.283+m[3].x*.02+m[3].z*.013;
 q.x+=sin(a)*s*.13;q.z+=cos(a*.9)*s*.13;q.y+=max(sin(a*1.3),0.)*abs(s)*.08;
 vI=ink;vF=fx.xy;vC=cue.x;vS=m[3].x*.031+m[3].z*.02;vN=normalize(mat3(m)*normal);vec4 w=m*vec4(q,1.);vec3 bent=stand(w.xyz);
-if(cue.y>0.){ // falling: drawn out into a thread that ends at the core
-vec3 c0=stand((m*vec4(0.,0.,0.,1.)).xyz),core=vec3(hp.x,-hr*.12,hp.z),along=normalize(core-c0+vec3(.001)),rel=w.xyz-m[3].xyz;float t=cue.y,k=dot(rel,along);
-bent=mix(c0,core,t*t)+(rel-along*k)*(1.-.85*t)+along*k*(1.+1.5*t*(1.-t)*2.-.6*t*t);}
+vCut=vHot=0.;if(cue.y<0.)bent=strip(w.xyz,position,m,vN);
+if(cue.y>0.){ // falling in whole: it keeps its shape and sinks away into the core
+vec3 c0=stand(m[3].xyz),core=vec3(hp.x,-hr*.12,hp.z);float t=cue.y;vec3 at=mix(c0,core,t*t);at.y=mix(c0.y,core.y,smoothstep(0.,.6,t));bent=at+mix(bent-c0,w.xyz-m[3].xyz,smoothstep(0.,.35,t))*(1.-.96*t*t*t);}
 w.xyz=bent;vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`, fragmentShader: `
-uniform float T,hr;uniform vec3 hp,eye;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS;
-void main(){vec3 v=eye;
+uniform float T,hr;uniform vec3 hp,eye;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS,vCut,vHot;
+void main(){if(abs(vCut)>1.)discard;vec3 v=eye;
 vec3 n=normalize(vN),K=normalize(vec3(-.30,.80,.52)),b=pow(vI.rgb,vec3(2.2));
 float key=clamp(dot(n,K)*.62+.38,0.,1.);key*=key;vec3 light=vec3(1.4,1.32,1.22)*key+mix(vec3(.34,.13,.24),vec3(.42,.40,.52),n.y*.5+.5);
 vec3 d=hp-vP;float near=1.-clamp((length(d)-hr)/150.,0.,1.);light+=vec3(1.3,.62,.22)*near*near*(.2+1.1*max(dot(n,normalize(d+vec3(0.,.1,0.))),0.));
@@ -1991,7 +2007,8 @@ vec3 c=b*light+rim*vec3(.6,.8,.95)*.3*(.35+b*1.3)+sp*.8;c+=(.5+.5*cos(6.283*(vec
 vec3 j=b*(.38+1.4*rim)+b*pow(nv,9.)*1.2+vec3(1.,.86,.42)*pow(nv,40.)*.9+sp*1.1;c=mix(c,j,vF.y*.8);
 c+=b*vI.a*1.3*(.86+.14*sin(T*2.3+vS));
 if(vC>1.5)c+=vec3(1.,.10,.08)*(smoothstep(.3,.95,1.-nv)*.9+.05);else if(vC>.5)c+=vec3(1.,.74,.30)*smoothstep(.45,.95,1.-nv)*.55;else c=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.7)*.5;
-c*=clamp(1.15+vP.y/(hr*3.),.4,1.);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
+c*=clamp(1.15+vP.y/(hr*3.),.4,1.);c=mix(c,mix(b,vec3(1.,.30,.04),.78)*(1.+.5*nv),smoothstep(.12,.75,vHot)*.85); // a strip heats up on its way in
+gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
       const MAX = 220, meshes = {}, full = new Set(); // room for more than either place holds; says so if it ever isn't
       const overflow = what => { if (!full.has(what)) { full.add(what); console.warn('Drawing limit reached, some are not shown:', what); } };
       const MOVE = { swim: 1.4, lyso: .3, mite: 1.1, mite2: 1.1, mito: .3, anemone: 1, pod: .6, cilia: 1, gate: .5, virus: 1, isopod: 1.4, boss: .25, arm: .45, krill1: 1.6, krill2: 1.6, krill3: 1.6, coral1: .5, coral2: .5, coral3: .5, crinoid: .8, siphon: .5 };
@@ -2022,6 +2039,25 @@ c*=clamp(1.15+vP.y/(hr*3.),.4,1.);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` }
         Y.setFromAxisAngle(UP, yaw); Q.identity(); if (tip && (dx || dy)) Q.setFromAxisAngle(AX.set(dy, 0, -dx).normalize(), tip);
         M4.compose(P.set(x, z, y), Q.multiply(Y), S.setScalar(scale)); m.setMatrixAt(m.count, M4); m.cue.setXY(m.count++, cue, fall);
       };
+      // One entry for each thing being torn, from the moment it starts to go in until its last strip is gone
+      const torn = new WeakMap(); for (const k in meshes) { const m = meshes[k]; for (const [name, n] of [['rip', 4], ['rap', 3]]) m.geometry.setAttribute(name, m[name] = new V.InstancedBufferAttribute(new Float32Array(MAX * n), n)); }
+      const tearFor = (s, o, k, yaw, scale, cue) => { // null: it goes in whole
+        const list = torn.get(s) || torn.set(s, new Map()).get(s); if (list.has(o)) return list.get(o);
+        const p = s.player, x = Math.max(0, Math.min(1, (TUNING.WHOLE_ABOVE - p.radius) / (TUNING.WHOLE_ABOVE - TUNING.SHRED_BELOW))), n = Math.round(1 + x * (TUNING.SHRED_STRIPS - 1)); let e = null;
+        if (n > 1) { // the cuts lie side by side across the pull, a little uneven, and the same every time
+          const sx = -o.tipDirY, sz = o.tipDirX, c = Math.cos(yaw), d = Math.sin(yaw), ax = sx * c - sz * d, az = sx * d + sz * c, q = meshes[k].geometry.attributes.position; let lo = 1e9, hi = -1e9;
+          for (let i = 0; i < q.count; i++) { const u = q.getX(i) * ax + q.getZ(i) * az; if (u < lo) lo = u; if (u > hi) hi = u; }
+          const cuts = Array.from({ length: n + 1 }, (_, i) => lo - .1 + (hi - lo + .2) * (i % n ? i + ((o.id * 7 + i * 13) % 10 - 4.5) * .05 : i) / n);
+          e = { o, k, yaw, scale, cue, ax, az, cuts, n, at: s.timeElapsed, x: o.startX, y: o.startY, rx: o.startX - p.x, ry: o.startY - p.y, lean: leanOf(o) };
+        }
+        list.set(o, e); return e;
+      };
+      const drawTorn = (s, v) => { const list = torn.get(s); if (list) for (const [o, e] of list) {
+        const t = e ? (s.timeElapsed - e.at) / TUNING.SHRED_SECONDS : 0; if (!e || t >= 1) { if (o.state === 'eaten') list.delete(o); continue; }
+        const g = Math.min(1, t / .3), carry = g * g * (3 - 2 * g), x = e.x + (v.x + e.rx - e.x) * carry, y = e.y + (v.y + e.ry - e.y) * carry, m = meshes[e.k]; // soon carried along by the hole
+        for (let j = 0; j < e.n; j++) { const i = m.count, f = Math.max(0, Math.min(1, (t - .34 * j / (e.n - 1)) / .66)); if (f >= 1) continue; slowCue(m, o); put(e.k, x, y, 0, e.yaw, e.scale, e.cue, ...e.lean, -1); if (m.count === i) break;
+          m.rip.setXYZW(i, e.ax, e.az, e.cuts[j], e.cuts[j + 1]); m.rap.setXYZ(i, f, TUNING.SHRED_SWIRL, .55); m.rip.needsUpdate = m.rap.needsUpdate = true; }
+      } };
       const SEAT = new V.Vector3(), leanOf = o => { const wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14; return [o.tipDirX || (wob ? 1 : 0), o.tipDirY, Math.min(o.tipAngle, .5) + wob]; };
       const floorTex = {}; for (const [k, src] of [['reef', FLOOR], ['deep', FLOOR_DEEP]]) { const t = floorTex[k] = new V.TextureLoader().load(src); t.wrapS = t.wrapT = V.RepeatWrapping; t.anisotropy = 4; }
       const G = { map: { value: floorTex.reef }, boss: { value: new V.Vector2() }, deep: { value: 0 }, far: { value: 2600 } }; // what the ground looks like in the place being drawn
@@ -2172,11 +2208,12 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
               highMarks.mark(x, y, o.radius + 3, '#ffe082', .8 + Math.sin(s.timeElapsed * 3 + o.phase) * .16, 2.6, 0, 0, z + 1);
               put(k, x, y, z, yaw, o.radius * w, 1, tx, ty, tip); continue;
             }
+            if (o.state === 'tipping' && tearFor(s, o, k, yaw, o.radius * w, o.isBile ? 2 : 1)) continue; // torn: drawn below
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
             put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, 0, yaw, o.radius * w, o.isBile ? 2 : o.tier <= p.tier ? 1 : 0,
               ...leanOf(o), fall);
           }
-          floorMarks.done(); highMarks.done();
+          drawTorn(s, v); floorMarks.done(); highMarks.done();
           if (deep && b.state !== 'eaten') { // its threads are drawn with the currents
             const ready = b.state !== 'anchored' && p.tier >= 4, gone = b.state === 'tipping' ? Math.max(.01, Math.min(1, b.tipProgress)) : 0;
             put('siphon', gone ? b.startX : b.x, gone ? b.startY : b.y, 0, Math.PI * 1.25, b.radius * 1.9 * (1 + Math.sin(b.pulsePhase) * .03), ready ? 1 : .6, b.tipDirX, b.tipDirY, Math.min(b.tipAngle, .4), gone);
