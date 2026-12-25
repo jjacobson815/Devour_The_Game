@@ -496,6 +496,14 @@
     LOCKED_PUSH_SOFTNESS: 0.25,    // Gentle visual nudge on locked objects (never pushes player)
     BILE_PROGRESS_PENALTY: 0.14,   // Fraction of current tier span gently trimmed by a Bile Pustule
 
+    // Food riding on big creatures in the reef: brush past the host while moving to shake it off
+    RIDER_HOSTS: 9,                // Two or three pieces of food on each
+    SHAKE_MIN_SPEED: 40,           // World units/sec; sitting beside a host does nothing
+    SHAKE_BEAT_SEC: 0.24,          // Between one rider letting go and the next
+    TUMBLE_SEC: 0.6,               // From the host to the floor
+    TUMBLE_HOP: 34,                // How high it hops on the way
+    HOST_LEAN: 0.24,               // Radians the host leans away while you brush it
+
     // Timer settings (target 2 to 4 minutes per level)
     DEFAULT_TIMER_ENABLED: false,  // False = Relaxed (No Timer); player can toggle anytime
     LEVEL_TIMER_SECONDS: 210,      // 3:30 countdown when Timer mode is active
@@ -853,6 +861,14 @@
   // =========================================================================
   // LEVEL GENERATION — "CAPILLARY REEF" (Living-Tissue Isometric Diorama)
   // =========================================================================
+  // Where food sits on each kind of host, for its two models: how far out and how high, in host radii
+  const PERCH = {
+    strut: [{ out: .72, up: 1.0 }, { out: .60, up: .98, line: 1.28 }],
+    villus: [{ out: .68, up: .62 }, { out: .60, up: 1.05 }],
+    gland: [{ out: .78, up: .80 }, { out: .78, up: .80 }],
+    marrow: [{ out: .62, up: .86 }, { out: .62, up: .86 }]
+  };
+
   function buildReef(timerEnabled) {
     const rng = createRng(20261224);
     const half = TUNING.WORLD_HALF_SIZE;
@@ -916,7 +932,7 @@
         isBossVesicle: Boolean(props.isBossVesicle),
         orbitAngle: props.orbitAngle || 0,
         orbitDist: props.orbitDist || 0,
-        state: 'idle', // 'idle' | 'tipping' | 'eaten'
+        state: 'idle', // 'riding' | 'tumbling' | 'idle' | 'tipping' | 'eaten'
         tipProgress: 0,
         tipAngle: 0,
         tipDirX: 0,
@@ -1111,6 +1127,26 @@
       });
     }
 
+    // 8) Some of the loose food above rides on big hosts instead. Nothing is added, and nothing else has moved.
+    const hosts = [];
+    for (const h of objects.filter(o => PERCH[o.kind]).sort((a, b) => Math.hypot(a.x - 220, a.y - 220) - Math.hypot(b.x - 220, b.y - 220))) {
+      if (hosts.length < TUNING.RIDER_HOSTS && hosts.every(q => Math.hypot(q.x - h.x, q.y - h.y) > 170)) hosts.push(h);
+    }
+    const loose = objects.filter(o => o.tier === 1 && !o.isBile && !o.isBossVesicle).slice(starterRibbon.length); // the ribbon stays
+    hosts.forEach((h, i) => {
+      const n = 2 + i % 2, { out, up, line } = PERCH[h.kind][h.id % 2];
+      h.riders = loose.sort((a, b) => Math.hypot(a.x - h.x, a.y - h.y) - Math.hypot(b.x - h.x, b.y - h.y)).splice(0, n);
+      h.riders.forEach((o, j) => {
+        // round the host, the first ones toward the normal view; an arch has room only along its top
+        const a = line ? -h.phase + (j === 1 ? Math.PI : 0) : Math.PI / 4 + (n === 2 ? (j - .5) * 1.9 : (j - 1) * 2.1), d = line && j === 2 ? 0 : out * h.radius;
+        o.state = 'riding';
+        o.host = h;
+        o.x = h.x + Math.cos(a) * d;
+        o.y = h.y + Math.sin(a) * d;
+        o.z = (line && j === 2 ? line : up) * h.radius;
+      });
+    });
+
     const totalEdible = objects.filter(o => !o.isBile).length + 1; // +1 for boss
 
     return {
@@ -1161,6 +1197,7 @@
       vessels,
       ripples: [],
       particles: [],
+      shaken: 0, // riders the player has shaken loose
       eatenCount: 0,
       totalEdible,
       waypointPulse: 0
@@ -1384,6 +1421,64 @@
   }
 
   // =========================================================================
+  // RIDERS: food holding on to a creature too big to eat. It is ordinary food once it has tumbled clear.
+  // =========================================================================
+  // The player is moving past a host it cannot eat yet; dx, dy point from the host to the player
+  function brushHost(s, h, dx, dy, dist, dt) {
+    if (!h.riders.length && s.timeElapsed > h.nextDrop) return;
+    const inv = dist > 0.01 ? 1 / dist : 0;
+    h.tipDirX = -dx * inv;
+    h.tipDirY = -dy * inv;
+    h.tipAngle += (TUNING.HOST_LEAN - h.tipAngle) * (1 - Math.exp(-22 * dt));
+    h.wobbleAmp = 0.8;
+    h.wobblePhase += dt * 24;
+    if (!h.riders.length || s.timeElapsed < (h.nextDrop || 0)) return;
+    const p = s.player;
+    h.riders.sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y)); // the one you touched goes first
+    letGo(s, h.riders.shift());
+    s.shaken++;
+    h.nextDrop = s.timeElapsed + TUNING.SHAKE_BEAT_SEC;
+  }
+
+  function letGo(s, o) {
+    const h = o.host, p = s.player, b = s.boss, reach = TUNING.WORLD_HALF_SIZE - 45, away = Math.atan2(o.y - h.y, o.x - h.x);
+    let best = null, most = -1e9;
+    for (const far of [22, 40, 58]) for (const turn of [0, .5, -.5, 1, -1, 1.5, -1.5, 2.1, -2.1, 2.8, -2.8]) {
+      const d = h.radius + o.radius + far, x = h.x + Math.cos(away + turn) * d, y = h.y + Math.sin(away + turn) * d;
+      // room left over: clear of the hole so you see it land, and of everything else, above all a virus
+      let room = Math.min(reach - Math.max(Math.abs(x), Math.abs(y)), Math.hypot(x - p.x, y - p.y) - p.radius * TUNING.PULL_RIM_MULTIPLIER - o.radius - 14, Math.hypot(x - b.x, y - b.y) - b.radius - o.radius - 20);
+      for (const q of s.objects) {
+        if (q === o || q === h || q.state === 'eaten' || q.state === 'riding') continue;
+        room = Math.min(room, Math.hypot(x - (q.hop ? q.hop.x : q.x), y - (q.hop ? q.hop.y : q.y)) - q.radius * .9 - o.radius - (q.isBile ? 30 : 3));
+      }
+      if (best && best.room >= 0) break;
+      if (room >= 0 || room > most) { most = room; best = { x, y, room }; }
+    }
+    o.state = 'tumbling';
+    o.host = null;
+    o.hop = { t: 0, x: best.x, y: best.y, x0: o.x, y0: o.y, z0: o.z };
+    const d = Math.hypot(best.x - o.x, best.y - o.y) || 1;
+    o.tipDirX = (best.x - o.x) / d;
+    o.tipDirY = (best.y - o.y) / d;
+  }
+
+  function stepTumbling(s, dt) {
+    for (const o of s.objects) {
+      if (o.state !== 'tumbling') continue;
+      const h = o.hop, t = h.t = Math.min(1, h.t + dt / TUNING.TUMBLE_SEC), k = 1 - (1 - t) * (1 - t);
+      o.x = h.x0 + (h.x - h.x0) * k;
+      o.y = h.y0 + (h.y - h.y0) * k;
+      o.z = h.z0 * (1 - t * t) + TUNING.TUMBLE_HOP * 4 * t * (1 - t);
+      o.tipAngle = Math.PI * 2 * k;
+      if (t < 1) continue;
+      o.state = 'idle';
+      o.hop = null;
+      o.z = o.tipAngle = 0;
+      o.wobbleAmp = 1;
+    }
+  }
+
+  // =========================================================================
   // MAIN SIMULATION UPDATE
   // =========================================================================
   function update(dt) {
@@ -1454,6 +1549,7 @@
     p.vx += (desiredVx - p.vx) * vAlpha;
     p.vy += (desiredVy - p.vy) * vAlpha;
 
+    const wasX = p.x, wasY = p.y;
     p.x += p.vx * dt;
     p.y += p.vy * dt;
 
@@ -1461,6 +1557,7 @@
     const bound = TUNING.WORLD_HALF_SIZE - p.radius * 0.6;
     p.x = Math.max(-bound, Math.min(bound, p.x));
     p.y = Math.max(-bound, Math.min(bound, p.y));
+    const moving = Math.hypot(p.x - wasX, p.y - wasY) > TUNING.SHAKE_MIN_SPEED * dt;
 
     // Smooth hole visual radius & rim pulse decay
     const rAlpha = 1 - Math.exp(-TUNING.HOLE_RADIUS_EASE * dt);
@@ -1521,6 +1618,7 @@
             o.tipProgress = 0;
             o.startX = o.x;
             o.startY = o.y;
+            if (o.riders) while (o.riders.length) letGo(s, o.riders.shift());
           }
         } else {
           // Ease wobble back to upright
@@ -1530,6 +1628,7 @@
           if (!canEat && dist < p.radius + o.radius * 0.85) {
             o.wobbleAmp = 0.35;
             o.wobblePhase += dt * 10;
+            if (o.riders && moving) brushHost(s, o, dx, dy, dist, dt);
           }
         }
       } else if (o.state === 'tipping') {
@@ -1608,8 +1707,9 @@
     updateHud(s);
   }
 
-  // Ripples & particles
+  // Ripples, particles and food in the air
   function stepEffects(s, dt) {
+    stepTumbling(s, dt);
     for (let i = s.ripples.length - 1; i >= 0; i--) {
       const rp = s.ripples[i];
       rp.radius += (rp.maxRadius - rp.radius) * (1 - Math.exp(-4.5 * dt));
@@ -1811,6 +1911,7 @@ c*=clamp(1.15+vP.y/(hr*3.),.4,1.);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` }
         Y.setFromAxisAngle(UP, yaw); Q.identity(); if (tip && (dx || dy)) Q.setFromAxisAngle(AX.set(dy, 0, -dx).normalize(), tip);
         M4.compose(P.set(x, z, y), Q.multiply(Y), S.setScalar(scale)); m.setMatrixAt(m.count, M4); m.cue.setXY(m.count++, cue, fall);
       };
+      const SEAT = new V.Vector3(), leanOf = o => { const wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14; return [o.tipDirX || (wob ? 1 : 0), o.tipDirY, Math.min(o.tipAngle, .5) + wob]; };
       const floorTex = {}; for (const [k, src] of [['reef', FLOOR], ['deep', FLOOR_DEEP]]) { const t = floorTex[k] = new V.TextureLoader().load(src); t.wrapS = t.wrapT = V.RepeatWrapping; t.anisotropy = 4; }
       const G = { map: { value: floorTex.reef }, boss: { value: new V.Vector2() }, deep: { value: 0 }, far: { value: 2600 } }; // what the ground looks like in the place being drawn
       const add = (g, m, order) => { const q = new V.Mesh(g, m); q.frustumCulled = false; q.renderOrder = order; scene.add(q); return q; };
@@ -1840,12 +1941,15 @@ c+=mix(vec3(.55,.36,.42),vec3(.34,.52,.58),deep)*(1.-smoothstep(1.,4.,edge))*.6;
 varying vec3 v;void main(){v=position;vec3 w=warp(vec3(position.x,0.,position.z));w.y+=position.y;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
 uniform sampler2D map;varying vec3 v;void main(){float k=clamp(1.+v.y/150.,0.,1.);vec3 c=texture2D(map,vec2((v.x-v.z)/635.,v.y/420.)).rgb*(abs(v.x)>659.?.42:.62);gl_FragColor=vec4(c*k,k*k);}` }), 1); }
       // shadows, "fits now" rings, mucus, ripples and the click marker, all lying on the bent floor
-      const DM = 700, dg = new V.PlaneGeometry(2, 2, 10, 10); dg.rotateX(-Math.PI / 2); const dc = new V.InstancedBufferAttribute(new Float32Array(DM * 4), 4), ds = new V.InstancedBufferAttribute(new Float32Array(DM * 3), 3); dg.setAttribute('col', dc); dg.setAttribute('sty', ds);
-      const dm = new V.InstancedMesh(dg, new V.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: uni({}), vertexShader: WARP + `
+      // (the second, small set lies round food that is up on a host or in the air, and is hidden by what is in front of it)
+      const markSet = (DM, order, depthTest) => { const dg = new V.PlaneGeometry(2, 2, 10, 10); dg.rotateX(-Math.PI / 2); const dc = new V.InstancedBufferAttribute(new Float32Array(DM * 4), 4), ds = new V.InstancedBufferAttribute(new Float32Array(DM * 3), 3); dg.setAttribute('col', dc); dg.setAttribute('sty', ds);
+      const dm = new V.InstancedMesh(dg, new V.ShaderMaterial({ transparent: true, depthTest, depthWrite: false, uniforms: uni({}), vertexShader: WARP + `
 attribute vec4 col;attribute vec3 sty;varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){c=col;s=sty;q=position.xz;vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);n=distance(w.xz,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(warp(w.xyz),1.);}`, fragmentShader: `
 varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){float r=length(q),w=s.x; // s: line width, fill, shadow
-float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-smoothstep(.25,1.,r))*s.z;float o=smoothstep(.75,1.15,n);a*=o;h*=o;if(max(a,h)<.004)discard;gl_FragColor=vec4(c.rgb*step(.004,a),max(a,h));}` }), DM); dm.frustumCulled = false; dm.renderOrder = 2; scene.add(dm);
-      const TC = new V.Color(), mark = (x, y, r, col, alpha, line, fill = 0, shade = 0) => { if (dm.count >= DM) return overflow('floor marks'); M4.makeScale(r, 1, r); M4.setPosition(x, 0, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
+float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-smoothstep(.25,1.,r))*s.z;float o=smoothstep(.75,1.15,n);a*=o;h*=o;if(max(a,h)<.004)discard;gl_FragColor=vec4(c.rgb*step(.004,a),max(a,h));}` }), DM); dm.frustumCulled = false; dm.renderOrder = order; scene.add(dm);
+        const mark = (x, y, r, col, alpha, line, fill = 0, shade = 0, up = 0) => { if (dm.count >= DM) return overflow('floor marks'); M4.makeScale(r, 1, r); M4.setPosition(x, up, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
+        return { mark, clear() { dm.count = 0; }, done() { dm.instanceMatrix.needsUpdate = dc.needsUpdate = ds.needsUpdate = true; } }; };
+      const TC = new V.Color(), floorMarks = markSet(700, 2, false), highMarks = markSet(60, 4.5, true), mark = floorMarks.mark;
       // currents: one glowing band per loop, its streaks moving at the speed of the food
       const band = (n, m, fill) => { const f = [], ix = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { f.push(...fill(i, j / m * 2 - 1)); if (i < n && j < m) { const a = i * (m + 1) + j, b = a + m + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); } } const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix); return g; };
       const glow = { transparent: true, depthTest: false, depthWrite: false, side: V.DoubleSide, blending: V.CustomBlending, blendSrc: V.OneFactor, blendDst: V.OneMinusSrcAlphaFactor };
@@ -1926,7 +2030,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           const hr = U.hr.value, th = TUNING.TIER_MASS_THRESHOLDS, i0 = p.tier - 1, du = disk.material.uniforms;
           bh.position.set(v.x, -hr * .12, v.y); bh.scale.setScalar(hr); halo.quaternion.copy(cam.quaternion);
           du.frac.value = Math.max(0, Math.min(1, (p.mass - th[i0]) / (th[i0 + 1] - th[i0]))); du.prog.value.set(p.tier >= 4 ? '#ffd166' : '#ff9eb5'); du.pulse.value = p.rimPulse;
-          dm.count = 0; drawRibbons(s);
+          floorMarks.clear(); highMarks.clear(); drawRibbons(s);
           for (const m of s.mucusPatches) mark(m.x, m.y, m.radius * (1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * .025), '#87f5e4', .5, 3, .22);
           for (const o of [...s.objects, b]) {
             const boss = o === b; if (hideReef && o.kind === 'reef') continue; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
@@ -1937,15 +2041,22 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           }
           for (const q of s.ripples) mark(q.x, q.y, q.radius, q.color, q.alpha * .8, 3);
           if (input.targetWorld && s.status === 'playing') mark(input.targetWorld.x, input.targetWorld.y, 14 * (1 + Math.sin(s.waypointPulse) * .14), '#ffd166', .8, 2.4);
-          dm.instanceMatrix.needsUpdate = dc.needsUpdate = ds.needsUpdate = true;
           for (const o of s.objects) {
             if (o.state === 'eaten' || (hideReef && o.kind === 'reef')) continue;
-            const L = PICK[o.kind], [k, w, face] = L[o.id % L.length], wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14;
+            const L = PICK[o.kind], [k, w, face] = L[o.id % L.length];
             const yaw = o.kind === 'reef' ? 0 : face !== undefined && (o.stream || o.isBossVesicle) ? face - (o.stream ? o.heading : o.orbitAngle + Math.PI / 2) : o.stream && !o.isBossAnchor ? o.phase + s.timeElapsed * .25 : o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : deep && o.isBossAnchor ? Math.atan2(o.x - b.x, o.y - b.y) : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
+            if (o.state === 'riding' || o.state === 'tumbling') { // up on its host, leaning with it, or turning over once on the way down
+              let x = o.x, y = o.y, z = o.z, tx = o.tipDirX, ty = o.tipDirY, tip = o.tipAngle;
+              if (o.host) { const h = o.host; [tx, ty, tip] = leanOf(h); SEAT.set(o.x - h.x, o.z, o.y - h.y); if (tip && (tx || ty)) SEAT.applyAxisAngle(AX.set(ty, 0, -tx).normalize(), tip); x = h.x + SEAT.x; z = SEAT.y; y = h.y + SEAT.z; }
+              else mark(x, y, o.radius * 1.15, '#000000', 0, .1, 0, .5);
+              highMarks.mark(x, y, o.radius + 3, '#ffe082', .8 + Math.sin(s.timeElapsed * 3 + o.phase) * .16, 2.6, 0, 0, z + 1);
+              put(k, x, y, z, yaw, o.radius * w, 1, tx, ty, tip); continue;
+            }
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
             put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, 0, yaw, o.radius * w, o.isBile ? 2 : o.tier <= p.tier ? 1 : 0,
-              o.tipDirX || (wob ? 1 : 0), o.tipDirY, Math.min(o.tipAngle, .5) + wob, fall);
+              ...leanOf(o), fall);
           }
+          floorMarks.done(); highMarks.done();
           if (deep && b.state !== 'eaten') { // its threads are drawn with the currents
             const ready = b.state !== 'anchored' && p.tier >= 4, gone = b.state === 'tipping' ? Math.max(.01, Math.min(1, b.tipProgress)) : 0;
             put('siphon', gone ? b.startX : b.x, gone ? b.startY : b.y, 0, Math.PI * 1.25, b.radius * 1.9 * (1 + Math.sin(b.pulsePhase) * .03), ready ? 1 : .6, b.tipDirX, b.tipDirY, Math.min(b.tipAngle, .4), gone);
