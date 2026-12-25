@@ -489,6 +489,19 @@
     HOLE_EXTRA_RADIUS_IN_TIER: 9,                // Smooth continuous radius swell within each tier
     HOLE_RADIUS_EASE: 5.5,                       // Visual radius growth easing
 
+    // Embers: a hole at rest gives off a few slow glowing sparks (drawn only; it never loses mass or size)
+    EMBER_REST_SEC: 1.0,           // Still, with nothing being swallowed, for this long before the first one
+    EMBER_STILL_SPEED: 6,          // World units/sec; anything faster is moving, and they stop at once
+    EMBER_PER_SEC: 4,              // A few per second at size 1; a bigger hole has a longer rim and gives off a little more (by the square root of its radius)
+    EMBER_MAX: 22,                 // Never more than this in the air; they have their own list, apart from swallow bursts
+    EMBER_LIFE_SEC: [1.8, 2.7],    // Each one fades over this long
+    EMBER_QUENCH_SEC: 0.3,         // Those in the air go out this fast when the hole moves or swallows
+    EMBER_RIM: 0.95,               // Where they lift off, in hole radii
+    EMBER_RISE: 1.5,               // How far up one drifts in its life, in hole radii
+    EMBER_DRIFT: 0.42,             // ...and how far outward
+    EMBER_SIZE: 2.8,               // Radius of its bright core on screen at size 1, in pixels at the normal zoom; grows by the square root of the hole's radius
+    EMBER_COLOR: ['#fff0dc', '#ff7a2e'], // Core and glow: the hot orange of the disk they come from, clear of edible gold and virus red
+
     // Swallowing & tipping physics
     PULL_RIM_MULTIPLIER: 1.28,     // Objects start leaning/tipping when inside this * holeRadius
     SWALLOW_CORE_MULTIPLIER: 0.92, // Center distance ratio where object commits to falling in
@@ -1791,6 +1804,7 @@
   function stepEffects(s, dt) {
     for (const q of s.trail) q.age += dt;
     stepTumbling(s, dt);
+    stepEmbers(s, dt);
     for (let i = s.ripples.length - 1; i >= 0; i--) {
       const rp = s.ripples[i];
       rp.radius += (rp.maxRadius - rp.radius) * (1 - Math.exp(-4.5 * dt));
@@ -2250,6 +2264,84 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
   }
 
   // =========================================================================
+  // EMBERS: a hole at rest gives off a few slow glowing sparks. They lift off its rim, drift up and outward, and fade.
+  // Looks only. They are told where the hole is and nothing reads them back: mass, size and movement are untouched.
+  // =========================================================================
+  const EMBER_UP = ISO_SCALE * Math.cos(HOME.tilt); // turns a true height into the units project() takes
+  const EMBER_TAIL = [1, .45, .2];                  // how bright an ember and its two echoes are
+  let emberSprite = null;                           // one soft dot: a bright core inside a wide, faint glow
+
+  // Once a step. Still: the hole itself has not moved. Quiet: nothing else is happening at it either.
+  function stepEmbers(s, dt) {
+    const p = s.player, T = TUNING, e = s.embers || (s.embers = { list: [], rest: 0, due: 0, turn: 0, x: p.x, y: p.y, rnd: createRng(4099) });
+    const still = Math.hypot(p.x - e.x, p.y - e.y) <= T.EMBER_STILL_SPEED * dt;
+    e.x = p.x;
+    e.y = p.y;
+    // a swallow, its ripple and its burst come first, so there is only ever one passing signal at the hole
+    const quiet = still && s.status === 'playing' && !s.ripples.length && !s.particles.length && s.boss.state !== 'tipping' && !s.objects.some(o => o.state === 'tipping');
+    e.rest = quiet ? e.rest + dt : 0;
+    for (let i = e.list.length - 1; i >= 0; i--) {
+      const m = e.list[i];
+      m.age += dt;
+      if (!quiet) m.out += dt / T.EMBER_QUENCH_SEC;
+      if (m.age >= m.life || m.out >= 1) e.list.splice(i, 1);
+    }
+    const rate = T.EMBER_PER_SEC * Math.sqrt(p.radius / T.HOLE_RADIUS_BY_TIER[0]);
+    if (e.rest < T.EMBER_REST_SEC || !(rate > 0)) { e.due = 0; return; }
+    for (e.due -= dt; e.due <= 0; e.due += (0.55 + 0.9 * e.rnd()) / rate) { // uneven gaps, so it never ticks like a clock
+      if (e.list.length >= T.EMBER_MAX) continue;
+      e.turn += 2.4 + (e.rnd() - 0.5); // the golden angle and a little chance: all round the rim, never bunched and never in a pattern
+      const r = p.radius, dx = Math.cos(e.turn), dy = Math.sin(e.turn), [short, long] = T.EMBER_LIFE_SEC;
+      e.list.push({
+        x: p.x + dx * r * T.EMBER_RIM, y: p.y + dy * r * T.EMBER_RIM, dx, dy, age: 0, out: 0,
+        life: short + (long - short) * e.rnd(),
+        rise: r * T.EMBER_RISE * (0.75 + 0.5 * e.rnd()),
+        drift: r * T.EMBER_DRIFT * (0.6 + 0.8 * e.rnd()),
+        sway: r * 0.07, phase: e.rnd() * Math.PI * 2, big: 0.8 + 0.4 * e.rnd()
+      });
+    }
+  }
+
+  // Where one is follows from its age alone, so its path is smooth at any frame rate: out from the rim, easing off; up, gathering pace; swaying a little
+  function emberPlace(m, age) {
+    const t = age / m.life, out = m.drift * (1 - Math.exp(-3 * t)), side = Math.sin(m.phase + age * 2.4) * m.sway * t;
+    return { x: m.x + m.dx * out - m.dy * side, y: m.y + m.dy * out + m.dx * side, z: m.rise * Math.pow(t, 1.3) };
+  }
+
+  function emberLook() {
+    const n = 64, cv = document.createElement('canvas'), ink = (hex, a) => { const v = parseInt(hex.slice(1), 16); return `rgba(${v >> 16},${v >> 8 & 255},${v & 255},${a})`; };
+    cv.width = cv.height = n;
+    const c = cv.getContext('2d'), [core, glow] = TUNING.EMBER_COLOR, g = c.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+    for (const [at, col, a] of [[0, core, 1], [.11, core, 1], [.24, glow, .62], [.48, glow, .2], [.76, glow, .05], [1, glow, 0]]) g.addColorStop(at, ink(col, a));
+    c.fillStyle = g;
+    c.fillRect(0, 0, n, n);
+    return cv;
+  }
+
+  function drawEmbers(s, c) {
+    const e = s.embers;
+    if (!e || !e.list.length || s.status !== 'playing') return;
+    emberSprite = emberSprite || emberLook();
+    const p = s.player, k = viewZoom(), hr = p.radius * .884, px = Math.max(1.2, TUNING.EMBER_SIZE * Math.sqrt(p.radius / TUNING.HOLE_RADIUS_BY_TIER[0]) * orbit.zoom) * 7;
+    // never over the dark middle of the hole, which stays dark: the black core in 3D, the pit in the flat drawing
+    const dark = gfx ? { ...project(p.x, p.y, -hr * .12 * EMBER_UP), rx: hr * .56 * ISO_SCALE * k, ry: hr * .56 * ISO_SCALE * k } : { ...project(p.x, p.y), rx: p.radius * ISO_X * 1.25 * k, ry: p.radius * ISO_Y * 1.25 * k };
+    c.save();
+    c.globalCompositeOperation = 'lighter';
+    for (const m of e.list) {
+      const t = m.age / m.life, late = Math.max(0, t * 2 - 1); // bright for the first half of its life, then it goes out
+      const a = Math.min(1, m.age / 0.15) * (1 - late * late * (3 - 2 * late)) * (1 - m.out) * (1 - m.out) * (0.88 + 0.12 * Math.sin(m.phase * 3 + m.age * 8.5));
+      for (let i = 0; i < 3; i++) { // itself, then two fainter echoes of where it has just been: a short tail
+        const w = emberPlace(m, Math.max(0, m.age - i * 0.09)), q = project(w.x, w.y, w.z * EMBER_UP), r = px * m.big * (1 - 0.25 * t) * (1 - 0.2 * i);
+        const clear = ((Math.hypot((q.x - dark.x) / dark.rx, (q.y - dark.y) / dark.ry) - 1) * dark.rx - r * 0.45) / 2.5, shown = a * EMBER_TAIL[i] * Math.max(0, Math.min(1, clear));
+        if (shown < 0.01) continue;
+        c.globalAlpha = shown;
+        c.drawImage(emberSprite, q.x - r, q.y - r, r * 2, r * 2);
+      }
+    }
+    c.restore();
+  }
+
+  // =========================================================================
   // RENDERING (Lush Isometric Living-Tissue World + Masked Falling Physics)
   // =========================================================================
   function render() {
@@ -2351,6 +2443,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       drawTopLabels(s);
     }
 
+    drawEmbers(s, top); // under the particles, so a swallow burst is never hidden
     // 7. Bioluminescent particles on top
     for (const pt of s.particles) {
       const pos = project(pt.x, pt.y, Math.max(0, pt.z));
