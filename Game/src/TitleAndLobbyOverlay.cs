@@ -25,9 +25,9 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
 
     private static readonly string[] ArchBlurbs =
     {
-        "Armored tank: widest event horizon and strongest shed defense.",
-        "High-velocity hunter: fast drift thrust and intense orbital spin.",
-        "Wide-field caster: widest gravity well and fastest skill cooldowns.",
+        "Heavy anchor build: widest horizon, strongest pull and shed resist.",
+        "Fast orbiting hunter: quick drift thrust and high orbital spin.",
+        "Skill-driven caster: widest gravity well and fastest cooldowns.",
     };
 
     public Func<int>? ReadSavedCampaignArea { get; set; }
@@ -152,7 +152,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
                     ? $"P2P Lobby ID: {lobbyId} | SDR Relay: {relayStatus} (Authoritative Host Active)"
                     : "P2P Lockstep Preview: Local authoritative host active (UDP lockstep transport ready for peer binding).")
                 : (SelectedRuleset == ArenaRuleset.CampaignStadium
-                    ? "Campaign: Breach 3 Bio-Anchors, devour the Mitotic Guardian, cross the rift, and destroy what waits in the Abyssal Biosphere."
+                    ? "Campaign: Breach 3 Bio-Anchors, devour the Mitotic Leviathan, cross the rift, and destroy what waits in the Abyssal Biosphere."
                     : "Classic 5-Tier Rival Arena: Outgrow AI singularities from Cellular scale to The Great Attractor.");
         }
     }
@@ -877,7 +877,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
                 ? $"P2P Lobby ID: {ActiveLobbyId} | SDR Relay: {RelayStatus} (Authoritative Host Active)"
                 : "P2P Lockstep Preview: Local authoritative host active (UDP lockstep transport ready for peer binding).")
             : (campaign
-                ? "Campaign: Breach 3 Bio-Anchors, devour the Mitotic Guardian, fall through the rift, and destroy what waits in the Abyssal Biosphere."
+                ? "Campaign: Breach 3 Bio-Anchors, devour the Mitotic Leviathan, fall through the rift, and destroy what waits in the Abyssal Biosphere."
                 : "Classic 5-Tier Rival Arena: Outgrow AI singularities from Cellular scale to The Great Attractor.");
 
         _lobbyControlsStrip.Text = campaign

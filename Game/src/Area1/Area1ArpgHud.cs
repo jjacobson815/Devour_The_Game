@@ -44,7 +44,7 @@ public partial class Area1ArpgHud : CanvasLayer
         "RUPTURE BIO-ANCHORS: 1/3",
         "RUPTURE BIO-ANCHORS: 0/3",
     };
-    private const string ObjectiveHeart = "BREACH SANCTUM: DEVOUR MITOTIC GUARDIAN";
+    private const string ObjectiveHeart = "BREACH SANCTUM: DEVOUR MITOTIC LEVIATHAN";
     private const string ObjectiveRift = "CELLULAR RIFT OPEN \u2014 ENTER EAST RIFT";
     private const string ObjectiveCleared = "AREA 1 CLEARED \u2014 CELLULAR RIFT BREACHED";
     private const string VictoryArea2 = "AREA 2 CLEARED \u2014 ABYSSAL BIOSPHERE";
@@ -760,7 +760,7 @@ public partial class Area1ArpgHud : CanvasLayer
         int bestIdx = -1;
         float bestDistSq = 290f * 290f;
 
-        // Prioritize awakened Mitotic Guardian or Daughters when in sanctum or engaged
+        // Prioritize awakened Mitotic Leviathan or Daughters when in sanctum or engaged
         int daughterIdx = -1;
         for (int i = 0; i < world.BodyCount; i++)
         {
@@ -768,7 +768,7 @@ public partial class Area1ArpgHud : CanvasLayer
             if (b.Alive == 0) continue;
             if (b.VisualType == BioVisual.MitoticLeviathan && arena.Stage >= Area1Stage.HeartUnlocked)
             {
-                targetName = "MITOTIC GUARDIAN";
+                targetName = "MITOTIC LEVIATHAN";
                 ratio = arena.GetSovereignIntegrity();
                 armorPips = b.ArmorPlates;
                 return true;
@@ -800,9 +800,9 @@ public partial class Area1ArpgHud : CanvasLayer
         ref readonly var t = ref world.Bodies[bestIdx];
         targetName = t.VisualType switch
         {
-            BioVisual.BioticGenerator => "BIO-ANCHOR CYST",
+            BioVisual.BioticGenerator => "BIO-ANCHOR",
             BioVisual.MitoticDaughter => "MITOTIC DAUGHTER",
-            BioVisual.CrawlingMite => "CHITIN MITE",
+            BioVisual.CrawlingMite => "CRAWLING MITE",
             BioVisual.FlagellateSwimmer => "FLAGELLATE SWIMMER",
             _ => "CELLULAR HAZARD",
         };
