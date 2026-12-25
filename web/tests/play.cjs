@@ -94,7 +94,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
     const T = N.T, bad = [], got = {}, with_ = (set, f) => { const was = {}; for (const k in set) { was[k] = T[k]; T[k] = set[k]; } const r = f(); Object.assign(T, was); return r; };
     const step = (n, each) => { for (let i = 0; i < n; i++) { if (each) each(i); N.update(1 / 60); } };
     // One virus in the middle of an empty board, the hole beside it at some size with half its growth done
-    const set = (level, size, off, keep = true) => { N.restartGame(false, level); const s = N.s, p = s.player, th = T.TIER_MASS_THRESHOLDS, o = s.objects.find(o => o.isBile); s.objects = keep ? [o] : []; s.mucusPatches.length = 0; s.boss.state = 'eaten'; o.x = o.y = 0;
+    const set = (level, size, off, keep = true) => { N.restartGame(false, level); const s = N.s, p = s.player, th = s.steps, o = s.objects.find(o => o.isBile); s.objects = keep ? [o] : []; s.mucusPatches.length = 0; s.boss.state = 'eaten'; o.x = o.y = 0;
       p.tier = size; p.mass = (th[size - 1] + th[size]) / 2; p.radius = p.targetRadius = T.HOLE_RADIUS_BY_TIER[size - 1] + T.HOLE_EXTRA_RADIUS_IN_TIER / 2; p.x = -170; p.y = off; return { s, p, o }; };
     // a steady pace: a held pointer that keeps just as far ahead as makes the hole go that fast
     const pass = (level, size, off, pace, keep) => { const { s, p, o } = set(level, size, off, keep), full = T.BASE_MOVE_SPEED + (size - 1) * T.SPEED_PER_TIER_BONUS, m0 = p.mass, r0 = p.targetRadius, path = []; let least = m0, small = 1e9, near = 0; N.input.pointerDown = true;
@@ -129,6 +129,11 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
     if (JSON.parse(a).status !== 'won') errors.push(`${level} was not finished by the player that goes: ${how}`);
   }
   if (await page.evaluate(() => { players.play('reef', 'rush'); return true; }) && !await leadsOn()) errors.push('The reef did not lead on to the deep sea');
+  // There is always food left that fits and can be reached: even without the boss's company and its anchors, each size has clearly more than the next one needs
+  const spare = await page.evaluate(() => { const bad = [], out = {}; for (const level of ['reef', 'deep']) { N.restartGame(false, level); const s = N.s; out[level] = {}; for (let k = 1; k < 4; k++) {
+    const have = s.objects.reduce((m, o) => m + (o.tier <= k && !o.isBile && !o.isBossAnchor && !o.isBossVesicle ? o.mass : 0), 0), still = s.objects.reduce((m, o) => m + (o.tier <= k && !o.isBile && !o.alive && !o.isBossAnchor && !o.isBossVesicle ? o.mass : 0), 0);
+    out[level][k + 1] = `needs ${s.steps[k]}, has ${Math.round(have)}, ${Math.round(still)} of it keeps still`; if (have < s.steps[k] * 1.12) bad.push(level + ': too little food for size ' + (k + 1)); } } return { bad, ...out }; });
+  console.log(JSON.stringify(spare)); errors.push(...spare.bad);
   await use('calm');
   const was = { reef: 31.35, deep: 48.68 }; // before CHALLENGE existed
   for (const level of ['reef', 'deep']) {

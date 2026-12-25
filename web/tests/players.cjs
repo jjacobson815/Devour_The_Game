@@ -35,12 +35,13 @@ window.players = (() => {
     return (s, i) => {
       const p = s.player, alive = aim && (aim === s.boss || fits(s, aim));
       if (!alive || i >= till) {
-        let best = null, most = 0; for (const o of s.objects) if (fits(s, o)) { const w = value(s, o) * (o === aim ? 1.35 : 1); if (w > most) { most = w; best = o; } }
+        let best = null, most = 0; for (const o of s.objects) if (fits(s, o) && (p.tier < 4 || o.isBossAnchor)) { const w = value(s, o) * (o === aim ? 1.35 : 1) * (o.isBossAnchor ? 1.5 : 1); if (w > most) { most = w; best = o; } }
         if (!best || (!s.boss.anchorsRemaining && p.tier === 4)) best = s.boss; aim = best; till = i + 20;
       }
       if (aim.school) { // slowly, through the middle of what is left of it
         const f = aim.school.fish.filter(o => o.state === 'idle'), near = Math.min(...f.map(o => far(o, p))) - p.radius;
-        if (near < 170) creep(s, aim.x, aim.y, .66 * V(s)); else go(aim.x, aim.y);
+                const c = aim.school, ahead = Math.cos(Math.atan2(p.y - c.y, p.x - c.x) - c.heading);
+        if (near < 170 && ahead < .8) creep(s, aim.x, aim.y, .68 * V(s)); else go(aim.x, aim.y); // or at full speed, right from ahead
       } else if (aim.shy && far(aim, p) - p.radius - aim.radius < 220 && aim.shy.mode === 'graze') creep(s, aim.x, aim.y, .66 * V(s));
       else go(aim.x, aim.y);
     };
