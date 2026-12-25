@@ -9,8 +9,25 @@ window.players = (() => {
   // toward a spot at a chosen pace: a target close ahead of the hole makes it ease off, as short clicks do
   const creep = (s, x, y, pace) => { const p = s.player, d = Math.hypot(x - p.x, y - p.y) || 1, ahead = Math.min(d, N.T.ARRIVE_SLOW_RADIUS * pace / V(s)); go(p.x + (x - p.x) / d * ahead, p.y + (y - p.y) / d * ahead); };
 
+  // A shut anchor of the Siphonophore: get onto its thread far enough from the anchor, then stay on it. True while there is one to work on.
+  const way = new Map(), along = (s, th) => {
+    const p = s.player, b = s.boss, len = Math.hypot(th.o.x - b.x, th.o.y - b.y), most = 1 - Math.min(N.T.THREAD_FOLLOW, .6 * len) / len - .03;
+    if (th.on) { // toward the anchor; if that is reached before it has opened, back the way it came for as long as it takes
+      if (th.at > .95) way.set(th, -1); else if (th.at < .15 || !way.has(th)) way.set(th, 1);
+      const q = N.threadSpot(s, th, Math.max(.1, Math.min(1, th.at + way.get(th) * 60 / len))); return go(q.x, q.y);
+    }
+    way.delete(th);
+    let best = null, d = 1e9; for (let t = .15; t <= Math.max(.2, most); t += .05) { const q = N.threadSpot(s, th, t), e = far(q, p); if (e < d) { d = e; best = q; } }
+    go(best.x, best.y);
+  };
+  const threads = s => (s.threads || []).filter(t => t.o.state === 'idle' && t.o.tier <= s.player.tier);
+  const joinAt = (s, th) => { let d = 1e9; for (let t = .15; t < .65; t += .1) d = Math.min(d, far(N.threadSpot(s, th, t), s.player)); return d; };
+  // Covered anchors of the Behemoth: go round to the far side of it, so that its company follows, and come back through the middle
+  const lure = s => { const b = s.boss, c = s.objects.filter(o => o.covered && o.state === 'idle' && o.tier <= s.player.tier); if (!c.length) return false;
+    const a = Math.atan2(c.reduce((m, o) => m + o.y - b.y, 0), c.reduce((m, o) => m + o.x - b.x, 0)) + Math.PI; go(b.x + Math.cos(a) * 185, b.y + Math.sin(a) * 185); return true; };
+
   function rush() {
-    let aim = null;
+    let aim = null, work = null;
     return (s, i) => {
       const p = s.player;
       if (i % 10 === 0 || !aim || aim.state !== 'idle') {
@@ -18,22 +35,33 @@ window.players = (() => {
         for (const o of s.objects) if (o !== aim && fits(s, o) && cost(o) < least) { least = cost(o); best = o; }
         if (!best || (!s.boss.anchorsRemaining && p.tier === 4)) best = s.boss;
         aim = best;
+        if (!work || work.o.state !== 'idle') { work = null; for (const th of threads(s)) if (joinAt(s, th) / th.o.tier < least) { least = joinAt(s, th) / th.o.tier; work = th; } }
       }
+      if (work && work.o.state === 'idle' && work.o.shut) return along(s, work);
+      if (work && work.o.state === 'idle') return go(work.o.x, work.o.y);
+      if (aim === s.boss && s.boss.anchorsRemaining && lure(s)) return;
       go(aim.x, aim.y);
     };
   }
 
   function clever() {
-    let aim = null, till = 0;
+    let aim = null, till = 0, work = null, task = null, since = 0, rest = 0;
     const value = (s, o) => {
       const p = s.player, v = V(s), d = Math.max(0, far(o, p) - p.radius);
-      if (o.school) { const n = o.school.fish.length, k = d < 130 ? d / 120 : (d - 130) / v + 130 / 120; return n * .75 * o.mass / (k + .8); }
-      if (o.shy) { const k = d < 210 ? d / 128 : (d - 210) / v + 210 / 128; return o.mass / (k + .15); }
+      if (o.school) { const n = o.school.fish.length, k = d < 130 ? d / (.68 * v) : (d - 130) / v + 130 / (.68 * v); return n * .75 * o.mass / (k + .8); }
+      if (o.shy) { const m = o.shy.mode, k = m === 'rest' ? d / v : m !== 'graze' ? d / v + 2.5 : d < 195 ? d / (.66 * v) : (d - 195) / v + 195 / (.66 * v); let herd = o.mass; for (const q of s.objects) if (q !== o && q.shy && fits(s, q) && far(q, o) < 150) herd += q.mass * .6; return herd / (k + .15 + .5 * (herd / o.mass - 1)); }
       let near = o.mass; for (const q of s.objects) if (q !== o && fits(s, q) && !q.school && !q.shy && Math.abs(q.x - o.x) < 90 && Math.abs(q.y - o.y) < 90) near += q.mass * .45;
       return near / (d / v + .25);
     };
     return (s, i) => {
-      const p = s.player, alive = aim && (aim === s.boss || fits(s, aim));
+      const p = s.player;
+      if (work && work.o.state !== 'idle') work = null;
+      if (!work) { let d = p.tier === 4 ? 1e9 : 230; for (const th of threads(s)) { const e = joinAt(s, th); if (e < d) { d = e; work = th; } } } // a thread close by, or, once grown, the nearest
+      if (work) return work.o.shut ? along(s, work) : go(work.o.x, work.o.y);
+      if (!s.threads && s.boss.anchorsRemaining && !task && (p.tier === 4 || far(p, s.boss) < 330 && i > rest)) { const l = s.objects.filter(o => o.isBossAnchor && o.state === 'idle' && o.tier <= p.tier).sort((a, b) => far(a, p) - far(b, p)); task = l.find(o => !o.covered) || l[0]; since = i; }
+      if (task && (task.state !== 'idle' || i - since > 600 && p.tier < 4)) { if (task.state === 'idle') rest = i + 900; task = null; }
+      if (task) { if (!task.covered || !lure(s)) go(task.x, task.y); return; } // one anchor at a time, and it sees that through
+      const alive = aim && (aim === s.boss || fits(s, aim));
       if (!alive || i >= till) {
         let best = null, most = 0; for (const o of s.objects) if (fits(s, o) && (p.tier < 4 || o.isBossAnchor)) { const w = value(s, o) * (o === aim ? 1.35 : 1) * (o.isBossAnchor ? 1.5 : 1); if (w > most) { most = w; best = o; } }
         if (!best || (!s.boss.anchorsRemaining && p.tier === 4)) best = s.boss; aim = best; till = i + 20;
@@ -42,7 +70,7 @@ window.players = (() => {
         const f = aim.school.fish.filter(o => o.state === 'idle'), near = Math.min(...f.map(o => far(o, p))) - p.radius;
                 const c = aim.school, ahead = Math.cos(Math.atan2(p.y - c.y, p.x - c.x) - c.heading);
         if (near < 170 && ahead < .8) creep(s, aim.x, aim.y, .68 * V(s)); else go(aim.x, aim.y); // or at full speed, right from ahead
-      } else if (aim.shy && far(aim, p) - p.radius - aim.radius < 220 && aim.shy.mode === 'graze') creep(s, aim.x, aim.y, .66 * V(s));
+      } else if (aim.shy && far(aim, p) - p.radius - aim.radius < 205 && aim.shy.mode === 'graze') creep(s, aim.x, aim.y, .66 * V(s));
       else go(aim.x, aim.y);
     };
   }

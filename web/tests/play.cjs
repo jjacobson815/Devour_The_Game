@@ -8,7 +8,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
 (async () => {
   const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('Hook not found, update play.cjs: ' + a.slice(0, 50)); return s.replace(a, () => b); };
   let html = fs.readFileSync(file, 'utf8');
-  html = swap(html, '  // Boot\n  resize();', '  window.N = { get s() { return state }, get travel() { return travel }, streamAt, input, update, restartGame, T: TUNING };\n  // Boot\n  resize();');
+  html = swap(html, '  // Boot\n  resize();', '  window.N = { get s() { return state }, get travel() { return travel }, streamAt, input, update, restartGame, T: TUNING , threadSpot };\n  // Boot\n  resize();');
   html = swap(html, 'requestAnimationFrame(loop);\n})();', '})();');
   const browser = await chromium.launch(), page = await browser.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
