@@ -408,8 +408,8 @@
   <div class="hint-pill" id="hintPill">Click, hold, or drag to glide · Glowing items fit now</div>
   <div class="legend-pill">
     <span><span class="dot" style="background:#ffd166;box-shadow:0 0 6px #ffd166"></span>Edible now</span>
-    <span><span class="dot" style="background:#6fe3d0"></span><span id="legendZone">Mucus (slow)</span></span>
-    <span><span class="dot" style="background:#ff4646"></span>Virus (shrinks you)</span>
+    <span><span class="dot" id="legendZoneDot" style="background:#e2f4ea"></span><span id="legendZone">Mucus (slows creatures)</span></span>
+    <span><span class="dot" style="background:#ff4646"></span><span id="legendVirus">Virus (go slow to melt it)</span></span>
   </div>
 </div>
 
@@ -458,7 +458,7 @@
     MOVE_ACCEL_EASE: 9.5,          // Velocity smoothing factor (higher = snappier, still smooth)
     ARRIVE_SLOW_RADIUS: 42,        // Distance from click waypoint where hole gently eases to a stop
     ARRIVE_STOP_RADIUS: 4,         // Snap stop distance at waypoint
-    MUCUS_SLOW_MULTIPLIER: 0.65,   // Predictable 35% speed reduction inside Mucus Sloughs
+    MUCUS_SLOW_MULTIPLIER: 0.65,   // The hole's pace in mucus, when MUCUS_SLOWS_CREATURES is off
 
     // Camera easing & dynamic zoom-out
     CAM_FOLLOW_EASE: 4.8,          // Smooth camera follow rate (never snaps)
@@ -507,7 +507,22 @@
     SWALLOW_CORE_MULTIPLIER: 0.92, // Center distance ratio where object commits to falling in
     TIP_DURATION_SEC: 0.42,        // How long an object tips, spirals, and drops beneath the rim
     LOCKED_PUSH_SOFTNESS: 0.25,    // Gentle visual nudge on locked objects (never pushes player)
-    BILE_PROGRESS_PENALTY: 0.14,   // Fraction of current tier span gently trimmed by a Bile Pustule
+    BILE_PROGRESS_PENALTY: 0.14,   // Fraction of current tier span trimmed by swallowing a virus, when VIRUS_BUMP_IS_FREE is off
+
+    // Viruses and mucus: three rules, each with its own switch. Set one to false and that rule plays as it did before.
+    VIRUS_MELTS: true,             // Go past a virus slowly, or stop beside it, and it melts into food
+    VIRUS_BUMP_IS_FREE: true,      // Running into a virus only makes the hole's disk wobble. false: it is swallowed and trims growth by BILE_PROGRESS_PENALTY
+    MUCUS_SLOWS_CREATURES: true,   // Mucus slows whatever moves by itself, and not the hole. false: it slows the hole by MUCUS_SLOW_MULTIPLIER
+    VIRUS_MELT_SEC: 1.0,           // How long that takes
+    VIRUS_MELT_SPEEDS: [100, 150], // World units/sec: up to the first it melts at full rate, from the second on not at all (the hole's full speed is 205 to 277)
+    VIRUS_MELT_REACH: 28,          // How far the hole may be from the virus: 1.3 hole radii, the virus's own, and this much more
+    VIRUS_COOL_SEC: 2.5,           // If you leave early, a nearly melted virus takes this long to stand up again
+    VIRUS_FOOD_RADIUS: 12,         // What it is as food: small, for any size of hole
+    VIRUS_FOOD_MASS: 1.5,
+    WOBBLE_SEC: 0.6,               // How long the hole's disk rocks after a bump (drawn only)
+    WOBBLE_TILT: 0.42,             // Radians, at its widest
+    MUCUS_CREATURE_SPEED: 0.4,     // The share of its own pace a creature keeps in mucus
+    MUCUS_EDGE: 22,                // World units in from the rim over which that sets in
 
     // Food riding on big creatures in the reef: brush past the host while moving to shake it off
     RIDER_HOSTS: 9,                // Two or three pieces of food on each
@@ -563,7 +578,7 @@
     reef: {
       name: 'Capillary Reef', boss: 'Behemoth', tierNames: TUNING.TIER_NAMES, hints: TUNING.TIER_NEXT_HINTS,
       bossStart: TUNING.BOSS_START_RADIUS, bossWeak: TUNING.BOSS_WEAKENED_RADIUS, bossTall: 92,
-      zone: 'Mucus (slow)', tip: 'Click, hold, or drag to glide · Glowing items fit now', bossTip: 'Eat glowing anchors to weaken it',
+      zone: TUNING.MUCUS_SLOWS_CREATURES ? 'Mucus (slows creatures)' : 'Mucus (slow)', zoneColor: '#e2f4ea', tip: 'Click, hold, or drag to glide · Glowing items fit now', bossTip: 'Eat glowing anchors to weaken it',
       sky: ['#2a1220', '#12070e'], pitch: 1, echo: 0,
       board: ['#5a2238', '#6a2840', '#4c1c2f', '#3b1526', '#2d0f1d']
     },
@@ -571,7 +586,7 @@
       name: 'Deep Sea', boss: 'Siphonophore', tierNames: ['Speck', 'Drifter', 'Hunter', 'Giant'],
       hints: ['Isopods, Ammonites & Pyrite', 'Corals, Barnacles & Anchors', 'Whale Bones & Vents', 'Swallow the Siphonophore!'],
       bossStart: 118, bossWeak: 62, bossTall: 100,
-      zone: 'Current (carries food)', tip: 'Currents carry food in circles · Wait downstream or cut across', bossTip: 'Follow its threads to its anchors',
+      zone: 'Current (carries food)', zoneColor: '#6fe3d0', tip: 'Currents carry food in circles · Wait downstream or cut across', bossTip: 'Follow its threads to its anchors',
       sky: ['#12313f', '#061119'], pitch: 0.62, echo: 0.34,
       board: ['#2a4452', '#31505f', '#243c49', '#1b303b', '#14252e']
     }
@@ -927,11 +942,11 @@
       vessels.push({ x1, y1, mx, my, x2, y2, width: 3 + rng() * 6 });
     }
 
-    // Calm Mucus Sloughs (viscous slow zones)
+    // Mucus
     const sloughCoords = [
       { x: -240, y: 80, r: 95 },
       { x: 250, y: 120, r: 88 },
-      { x: 40, y: -280, r: 82 }
+      TUNING.MUCUS_SLOWS_CREATURES ? { x: -28, y: -270, r: 82 } : { x: 40, y: -280, r: 82 } // across the path of the Behemoth's company, so there is something for it to slow
     ];
     for (const s of sloughCoords) {
       mucusPatches.push({ x: s.x, y: s.y, radius: s.r, phase: rng() * Math.PI * 2 });
@@ -1104,7 +1119,7 @@
       }
     }
 
-    // 6) Calm Bile Pustules (3 amber avoidance hazards; gently trim tier progress)
+    // 6) Three viruses
     const bileSpots = [
       { x: -120, y: 200 },
       { x: 260, y: -170 },
@@ -1373,6 +1388,16 @@
     return 1 - (1 - TUNING.SLOW_AT_RIM) * (1 - k * k * (3 - 2 * k));
   }
 
+  // The share of its own pace a creature keeps where it is: 1 outside mucus, MUCUS_CREATURE_SPEED once well inside
+  function mucusPace(s, o) {
+    let keep = 1;
+    if (TUNING.MUCUS_SLOWS_CREATURES) for (const m of s.mucusPatches) {
+      const k = Math.max(0, Math.min(1, (m.radius - Math.hypot(o.x - m.x, o.y - m.y)) / TUNING.MUCUS_EDGE));
+      keep = Math.min(keep, 1 - (1 - TUNING.MUCUS_CREATURE_SPEED) * k * k * (3 - 2 * k));
+    }
+    return keep;
+  }
+
   // Gives every drifting thing its pace for this step (o.pace), and counts the time it has lost so far (o.lag).
   // The members of one loop never overtake, so a slowed one would be run into from behind: the one behind eases down to
   // its pace instead, and they queue with clear floor between them.
@@ -1380,7 +1405,7 @@
     const p = s.player, lanes = new Map(), back = 1 - Math.exp(-TUNING.SLOW_RECOVER * dt), ringOn = s.boss.state !== 'eaten';
     for (const o of s.objects) {
       if (o.state !== 'idle') continue;
-      if (!(o.stream || o.isBossVesicle && ringOn)) { o.lag = (o.lag || 0) + (1 - slowAt(p, o.x, o.y)) * dt; continue; } // stays where it is: only its swaying slows
+      if (!(o.stream || o.isBossVesicle && ringOn)) { o.lag = (o.lag || 0) + (1 - Math.min(slowAt(p, o.x, o.y), mucusPace(s, o))) * dt; continue; } // stays where it is: only its swaying slows
       const key = o.stream || o.orbitDist, round = Math.PI * 2 * o.orbitDist; // one current, or the ring round the boss
       if (!lanes.has(key)) lanes.set(key, { length: o.stream ? o.stream.length : round, of: [] });
       o.laneAt = o.stream ? o.along : (o.orbitAngle * o.orbitDist % round + round) % round;
@@ -1390,7 +1415,7 @@
       of.sort((a, b) => a.laneAt - b.laneAt);
       for (let i = of.length - 1; i >= 0; i--) { // roughly front to back, so a queue slows together
         const o = of[i], q = of[(i + 1) % of.length], was = o.pace === undefined ? 1 : o.pace;
-        let want = slowAt(p, o.x, o.y);
+        let want = Math.min(slowAt(p, o.x, o.y), mucusPace(s, o));
         if (q !== o) {
           const room = ((q.laneAt - o.laneAt) % length + length) % length - o.radius - q.radius - TUNING.SLOW_QUEUE_GAP;
           const k = Math.max(0, Math.min(1, room / TUNING.SLOW_QUEUE_EASE)), lead = q.pace === undefined ? 1 : q.pace;
@@ -1547,7 +1572,7 @@
   function stepTumbling(s, dt) {
     for (const o of s.objects) {
       if (o.state !== 'tumbling') continue;
-      const h = o.hop, t = h.t = Math.min(1, h.t + dt / TUNING.TUMBLE_SEC), k = 1 - (1 - t) * (1 - t);
+      const h = o.hop, t = h.t = Math.min(1, h.t + dt * mucusPace(s, o) / TUNING.TUMBLE_SEC), k = 1 - (1 - t) * (1 - t);
       o.x = h.x0 + (h.x - h.x0) * k;
       o.y = h.y0 + (h.y - h.y0) * k;
       o.z = h.z0 * (1 - t * t) + TUNING.TUMBLE_HOP * 4 * t * (1 - t);
@@ -1558,6 +1583,56 @@
       o.z = o.tipAngle = 0;
       o.wobbleAmp = 1;
     }
+  }
+
+  // =========================================================================
+  // VIRUSES. Go past one slowly and it melts into food; run into one and the hole's disk wobbles, no more than that.
+  // =========================================================================
+  // One step for a virus. dx, dy point from it to the hole, which moved at `speed`. True while it is not to be leaned or swallowed.
+  function stepVirus(s, o, dx, dy, dist, speed, dt) {
+    const T = TUNING, p = s.player, [slow, fast] = T.VIRUS_MELT_SPEEDS;
+    if (!T.VIRUS_MELTS && !T.VIRUS_BUMP_IS_FREE) return false;
+    if (o.melt === undefined) { o.melt = o.shiver = 0; o.body = o.radius; }
+
+    const touching = dist < p.radius * T.SWALLOW_CORE_MULTIPLIER + o.body * 0.15, hit = touching && speed >= fast; // where it would be swallowed
+    if (hit && !T.VIRUS_BUMP_IS_FREE) return false;
+    if (hit && !o.touching) bumpVirus(s, o, dx, dy);
+    o.touching = touching && (hit || o.touching); // one bump for each time it is run over
+
+    if (T.VIRUS_MELTS) {
+      const near = dist < p.radius * 1.3 + o.body + T.VIRUS_MELT_REACH, rate = near ? Math.max(0, Math.min(1, (fast - speed) / (fast - slow))) : 0;
+      o.melt = Math.max(0, Math.min(1, o.melt + (rate > 0 ? rate * dt / T.VIRUS_MELT_SEC : near ? 0 : -dt / T.VIRUS_COOL_SEC)));
+      if (o.melt >= 1) { meltIntoFood(s, o); return false; }
+    }
+
+    // from here on only how it looks: it shivers when hit, and trembles while it melts
+    o.radius = o.body + (T.VIRUS_FOOD_RADIUS - o.body) * o.melt;
+    o.shiver = Math.max(0, o.shiver - dt / T.WOBBLE_SEC);
+    o.wobbleAmp = Math.max(2.4 * o.shiver, 0.5 * o.melt * (1 - o.melt) * 4, o.wobbleAmp * Math.exp(-8 * dt));
+    o.wobblePhase += dt * (o.shiver > 0 ? 32 : 14);
+    o.tipAngle = Math.max(0.22 * o.shiver, o.tipAngle * Math.exp(-8 * dt));
+    return true;
+  }
+
+  // Run into at speed: no growth is lost and the hole's way is not changed
+  function bumpVirus(s, o, dx, dy) {
+    const p = s.player, dead = Math.hypot(dx, dy) < 0.01, x = dead ? p.vx : -dx, y = dead ? p.vy : -dy, d = Math.hypot(x, y) || 1;
+    o.shiver = 1;
+    o.tipDirX = x / d;
+    o.tipDirY = y / d;
+    s.wobble = { t: 0, x: x / d, y: y / d }; // the disk dips toward what it hit
+    s.bumps = (s.bumps || 0) + 1;
+    sound.playBileSquelch();
+    if (TUNING.VIRUS_MELTS && s.bumps <= 2) showToast('Slow down beside a virus to melt it');
+  }
+
+  // From now on it is ordinary small food
+  function meltIntoFood(s, o) {
+    const T = TUNING;
+    Object.assign(o, { melt: 1, isBile: false, tier: 1, mass: T.VIRUS_FOOD_MASS, radius: T.VIRUS_FOOD_RADIUS, height: 12, highlight: '#ffe9b0', shiver: 0, tipAngle: 0 });
+    s.totalEdible++;
+    s.melted = (s.melted || 0) + 1;
+    if (s.melted === 1) showToast('Melted! Now it is food');
   }
 
   // A short list of recent places, for the groove in the floor. The first follows the hole; the rest stay put and grow old.
@@ -1600,10 +1675,10 @@
 
     const p = s.player;
 
-    // Check Mucus Slough slow zone
+    // Mucus slows the hole only if its new rule is switched off
     p.inMucus = false;
     for (const m of s.mucusPatches) {
-      if (Math.hypot(p.x - m.x, p.y - m.y) < m.radius) {
+      if (!TUNING.MUCUS_SLOWS_CREATURES && Math.hypot(p.x - m.x, p.y - m.y) < m.radius) {
         p.inMucus = true;
         break;
       }
@@ -1693,6 +1768,7 @@
         const dx = p.x - o.x;
         const dy = p.y - o.y;
         const dist = Math.hypot(dx, dy);
+        if (o.isBile && stepVirus(s, o, dx, dy, dist, speed, dt)) continue; // still a virus, and not to be swallowed
         const canEat = o.tier <= p.tier;
 
         if (canEat && dist < pullRad + o.radius * 0.3) {
@@ -1804,6 +1880,7 @@
   function stepEffects(s, dt) {
     for (const q of s.trail) q.age += dt;
     stepTumbling(s, dt);
+    if (s.wobble && (s.wobble.t += dt / TUNING.WOBBLE_SEC) >= 1) s.wobble = null;
     stepEmbers(s, dt);
     for (let i = s.ripples.length - 1; i >= 0; i--) {
       const rp = s.ripples[i];
@@ -2007,11 +2084,18 @@ vec2 o=R*((w.xz-side*off*(.45*smoothstep(0.,.25,t)+.25*t))-hp.xz)*r;return vec3(
         for (let i = 0; i < 3; i++) { q = hr / Math.max(e, hr * .3); e = d + Math.min(.34 * hr * q * q * fade(e), e * .55); }
         return -hr * 1.05 * Math.min(hr / Math.max(e, hr * .3), 1.75) ** 1.45 * fade(e);
       };
-      const look = move => new V.ShaderMaterial({ uniforms: { ...U, move: { value: move } }, vertexShader: WARP + STAND + SHRED + `
+      // MELTING. A virus's knees give way and its feet slide out, its head comes down, and everything draws in under it (melt: 0 to 1).
+      // p is in the model's own space: feet at y = 0 out to 1 from the middle, head from .53 to 1.54.
+      const SLUMP = `attribute float melt;
+vec3 slump(vec3 p,float m){if(m<=0.)return p;float a=smoothstep(0.,.7,m),b=smoothstep(.35,1.,m),r2=dot(p.xz,p.xz),top=smoothstep(.56,.8,p.y)*(1.-smoothstep(.49,.54,sqrt(r2)));
+vec3 low=vec3(p.xz*(1.+.2*a)*(1.-.5*b),p.y*(1.-.86*a)).xzy,high=vec3(p.xz*(1.+.3*b),max(.03,(p.y-.5*a-.03)*(1.-.4*b)+.03-.5*b*r2)).xzy;return mix(low,high,top);}
+`;
+      const look = (move, melts) => new V.ShaderMaterial({ uniforms: { ...U, move: { value: move } }, vertexShader: WARP + STAND + SHRED + (melts ? SLUMP : '') + `
 attribute vec4 ink,fx;attribute vec2 cue;attribute float lag;uniform float move;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS;
 void main(){vec3 q=position;mat4 m=modelMatrix*instanceMatrix;float s=(fx.z*2.-1.)*move,a=(T-lag)*2.6+fx.w*6.283+m[3].x*.02+m[3].z*.013;
 q.x+=sin(a)*s*.13;q.z+=cos(a*.9)*s*.13;q.y+=max(sin(a*1.3),0.)*abs(s)*.08;
-vI=ink;vF=fx.xy;vC=cue.x;vS=m[3].x*.031+m[3].z*.02;vN=normalize(mat3(m)*normal);vec4 w=m*vec4(q,1.);vec3 bent=stand(w.xyz);
+${melts ? 'q=slump(position,melt)+(q-position)*(1.-.85*melt);' : ''}
+vI=ink;${melts ? 'vI.rgb=mix(vI.rgb,vec3(.98,.84,.52),.75*melt);vI.a*=1.-.6*melt;' : ''}vF=fx.xy;vC=cue.x;vS=m[3].x*.031+m[3].z*.02;vN=normalize(mat3(m)*normal);vec4 w=m*vec4(q,1.);vec3 bent=stand(w.xyz);
 // it rides down into the funnel as one piece and only tilts a little: let down point by point it would be drawn out into a spike
 float down=stand(vec3(m[3].x,0.,m[3].z)).y,most=length(m[0].xyz)*${F4(TILT)};bent.y=w.y+down+clamp(bent.y-w.y-down,-most,most);
 vCut=vHot=0.;if(cue.y<0.)bent=strip(w.xyz,position,m,vN);
@@ -2029,26 +2113,28 @@ float nv=clamp(dot(n,v),0.,1.),rim=pow(1.-nv,3.),sp=pow(max(dot(n,normalize(K+v)
 vec3 c=b*light+rim*vec3(.6,.8,.95)*.3*(.35+b*1.3)+sp*.8;c+=(.5+.5*cos(6.283*(vec3(0.,.33,.67)+nv*1.6+vS)))*rim*vF.x*.35;
 vec3 j=b*(.38+1.4*rim)+b*pow(nv,9.)*1.2+vec3(1.,.86,.42)*pow(nv,40.)*.9+sp*1.1;c=mix(c,j,vF.y*.8);
 c+=b*vI.a*1.3*(.86+.14*sin(T*2.3+vS));
-if(vC>1.5)c+=vec3(1.,.10,.08)*(smoothstep(.3,.95,1.-nv)*.9+.05);else if(vC>.5)c+=vec3(1.,.74,.30)*smoothstep(.45,.95,1.-nv)*.55;else c=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.7)*.5;
+if(vC>.5)c+=mix(vec3(1.,.74,.30)*smoothstep(.45,.95,1.-nv)*.55,vec3(1.,.10,.08)*(smoothstep(.3,.95,1.-nv)*.9+.05),clamp(vC-1.,0.,1.)); // gold: fits now, red: a virus, between: melting
+else c=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.7)*.5;
 c*=clamp(1.15+vP.y/(hr*3.),.4,1.);c=mix(c,mix(b,vec3(1.,.27,.03),.86)*(1.1+.7*nv),smoothstep(.02,.3,vHot)*.92); // a strip heats up on its way in
 gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
       const MAX = 220, meshes = {}, full = new Set(); // room for more than either place holds; says so if it ever isn't
       const overflow = what => { if (!full.has(what)) { full.add(what); console.warn('Drawing limit reached, some are not shown:', what); } };
       const MOVE = { swim: 1.4, lyso: .3, mite: 1.1, mite2: 1.1, mito: .3, anemone: 1, pod: .6, cilia: 1, gate: .5, virus: 1, isopod: 1.4, boss: .25, arm: .45, krill1: 1.6, krill2: 1.6, krill3: 1.6, coral1: .5, coral2: .5, coral3: .5, crinoid: .8, siphon: .5 };
       for (const k in ART) {
-        const g = geo(k), m = new V.InstancedMesh(g, look(MOVE[k] || 0), MAX);
+        const g = geo(k), m = new V.InstancedMesh(g, look(MOVE[k] || 0, k === 'virus'), MAX);
         m.renderOrder = 4; m.material.transparent = true; m.cue = new V.InstancedBufferAttribute(new Float32Array(MAX * 2), 2); g.setAttribute('cue', m.cue); m.frustumCulled = false; m.count = 0; scene.add(m); meshes[k] = m;
       }
       // SLOW TIME NEAR THE HOLE, as it is drawn. Nothing here moves anything: a slowed creature only sways in slow motion too
       // (each drawn copy carries the time it has lost), and a current's streaks lose pace beside the hole like the food they carry.
       const SLOW = { beat: { value: 0 }, cyc: { value: 1 } }; Object.assign(U, SLOW); let slowT = 0, slowOf = null;
       for (const k in meshes) { const m = meshes[k]; m.lag = new V.InstancedBufferAttribute(new Float32Array(MAX), 1); m.geometry.setAttribute('lag', m.lag); }
+      { const m = meshes.virus; m.melt = new V.InstancedBufferAttribute(new Float32Array(MAX), 1); m.geometry.setAttribute('melt', m.melt); }
       const slowFrame = (s, r) => { // once per picture, before anything is put in it; r is the hole's radius
         const dt = s === slowOf ? Math.max(0, Math.min(.1, s.timeElapsed - slowT)) : 0; slowT = s.timeElapsed; slowOf = s; // (on the trip out two places take turns)
         SLOW.cyc.value = 2.2 * r / 52; SLOW.beat.value = (SLOW.beat.value + dt / SLOW.cyc.value) % 1; // the streaks' two layers swap sooner round a small hole, where the slowing is steeper
         for (const k in meshes) { const m = meshes[k]; m.lag.array.fill(0); m.lag.needsUpdate = true; }
       };
-      const slowCue = (m, o) => { if (o.lag && m.count < MAX) m.lag.setX(m.count, o.lag); }; // for the copy that put() draws next
+      const slowCue = (m, o) => { if (o.lag && m.count < MAX) m.lag.setX(m.count, o.lag); if (m.melt && m.count < MAX) { m.melt.setX(m.count, o.melt || 0); m.melt.needsUpdate = true; } }; // for the copy that put() draws next
       // Which model stands for which of the level's objects, and its half-width against the object's radius.
       const PICK = { platelet: [['vesicle', .72]], lipid: [['atp', .95]], ribosome: [['swim', 1.3]], vesicle: [['lyso', .85], ['mite', 1.15]], tendon: [['mito', 1], ['mite2', 1.2]],
         strut: [['anemone', .95], ['arch', 1.05]], villus: [['pod', .95], ['cilia', .85]], gland: [['gate', 1]], marrow: [['husk', .85]], bile: [['virus', 1.15]], anchor: [['bundle', 1]], bossVesicle: [['isopod', 1.15]],
@@ -2121,8 +2207,9 @@ c=mix(c,c*${FADE.dim}+mix(vec3(.050,.020,.036),vec3(.030,.085,.110),deep),smooth
       const dm = new V.InstancedMesh(dg, new V.ShaderMaterial({ transparent: true, depthTest, depthWrite: false, uniforms: uni({}), vertexShader: WARP + STAND + DENT + LENS + `
 attribute vec4 col;attribute vec3 sty;varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){c=col;s=sty;q=position.xz;vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);n=distance(w.xz,hp.xz)/hr; // a filled mark is a zone on the ground and bends with it; the others stay round what they belong to
 bool zone=sty.y>0.;vec3 l=lens(w.xyz),at=zone?warp(l):stand(w.xyz);gl_Position=projectionMatrix*viewMatrix*vec4(sink(at,w.y>0.?0.:dent(zone?l.xz:under(w.xz)).x),1.);}`, fragmentShader: `
-varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){float r=length(q),w=s.x; // s: line width, fill, shadow
-float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-smoothstep(.25,1.,r))*s.z;float o=smoothstep(.75,1.15,n);a*=o;h*=o;if(max(a,h)<.004)discard;gl_FragColor=vec4(c.rgb*step(.004,a),max(a,h));}` }), DM); dm.frustumCulled = false; dm.renderOrder = order; scene.add(dm);
+uniform float turn;varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){float r=length(q),w=s.x; // s: line width, fill, shadow; a shadow below 0 is how much of the ring is drawn, from the far side round
+if(s.z<0.&&fract((atan(q.x,q.y)-turn)/6.2831853+.375)>-s.z)discard;
+float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-smoothstep(.25,1.,r))*max(s.z,0.);float o=smoothstep(.75,1.15,n);a*=o;h*=o;if(max(a,h)<.004)discard;gl_FragColor=vec4(c.rgb*step(.004,a),max(a,h));}` }), DM); dm.frustumCulled = false; dm.renderOrder = order; scene.add(dm);
         const mark = (x, y, r, col, alpha, line, fill = 0, shade = 0, up = 0) => { if (tripFit) { const k = tripFit(x, y); if (k < .02) return; alpha *= k; fill *= k; shade *= k; } if (dm.count >= DM) return overflow('floor marks'); M4.makeScale(r, 1, r); M4.setPosition(x, up, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
         return { mark, clear() { dm.count = 0; }, done() { dm.instanceMatrix.needsUpdate = dc.needsUpdate = ds.needsUpdate = true; } }; };
       const TC = new V.Color(), floorMarks = markSet(700, 2, false), highMarks = markSet(60, 4.5, true), mark = floorMarks.mark;
@@ -2184,6 +2271,12 @@ uniform float T,pulse;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.
 float ph=exp(-pow((r-.585)/.022,2.)),s=n2(vec2(a*3.-T*.7,r*16.)),arc=smoothstep(.57,.62,r)*(1.-smoothstep(.70,.90,r))*up*(.45+.8*s);
 vec3 c=vec3(1.,.90,.70)*ph*(.75+.25*pulse)+heat(clamp(1.7-r*1.5,0.,1.))*arc;c+=vec3(1.,.46,.14)*exp(-max(r-.56,0.)*5.)*.20*step(.56,r)*(1.-smoothstep(1.,1.5,r));
 gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; bh.add(halo);
+      // after running into a virus the disk rocks for a moment, first toward what it hit. The hole itself stays where it is.
+      const level = disk.quaternion.clone(), tilt1 = new V.Quaternion(), tilt2 = new V.Quaternion(), rock = w => {
+        disk.quaternion.copy(level); if (!w) return;
+        const a = TUNING.WOBBLE_TILT * (1 - w.t) * Math.min(1, w.t * 8); tilt1.setFromAxisAngle(AX.set(w.y, 0, -w.x), a * Math.sin(w.t * Math.PI * 4)); tilt2.setFromAxisAngle(AX.set(w.x, 0, w.y), a * .45 * Math.sin(w.t * Math.PI * 3));
+        disk.quaternion.premultiply(tilt1).premultiply(tilt2); halo.rotateZ(a * .7 * Math.sin(w.t * Math.PI * 4) * ((w.x * Math.cos(orbit.turn) - w.y * Math.sin(orbit.turn)) < 0 ? 1 : -1)); // the bright arc over the top leans with it
+      };
       let last = 0, slow = 0, seen = 0, ratio = 0; // eases the picture's sharpness down if the device can't keep up
       const armOut = Array(TUNING.BOSS_ANCHOR_COUNT).fill(1); let lastT = 0;
       return {
@@ -2211,22 +2304,27 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           const hr = U.hr.value, th = TUNING.TIER_MASS_THRESHOLDS, i0 = p.tier - 1, du = disk.material.uniforms;
           bh.position.set(v.x, -hr * .12, v.y); bh.scale.setScalar(hr); halo.quaternion.copy(cam.quaternion);
           du.frac.value = Math.max(0, Math.min(1, (p.mass - th[i0]) / (th[i0 + 1] - th[i0]))); du.prog.value.set(p.tier >= 4 ? '#ffd166' : '#ff9eb5'); du.pulse.value = p.rimPulse;
+          rock(tripFit ? null : s.wobble);
           GROOVE.rut.value = !deep && s.trail.some(q => q.w > 0 && q.age < TUNING.TRAIL_SECONDS) ? p.radius * .884 * TUNING.TRAIL_WIDTH : 0;
           GROOVE.trail.value.forEach((v, i) => { const q = s.trail[Math.min(i, s.trail.length - 1)]; if (!q) { v.set(0, 0, 0); return; } const a = Math.max(0, Math.min(1, (q.age / TUNING.TRAIL_SECONDS - .3) / .7)); v.set(q.x, q.y, q.w * (1 - a * a * (3 - 2 * a))); });
           floorMarks.clear(); highMarks.clear(); drawRibbons(s);
-          for (const m of s.mucusPatches) mark(m.x, m.y, m.radius * (1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * .025), '#87f5e4', .5, 3, .22);
+          for (const m of s.mucusPatches) mark(m.x, m.y, m.radius * (1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * .025), LEVELS.reef.zoneColor, .5, 3, .20);
           for (const o of [...s.objects, b]) {
             const boss = o === b; if (speck < 1 && o.kind === 'reef') continue; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
             mark(o.x, o.y, o.radius * 1.15, '#000000', 0, .1, 0, .62);
             if (boss) { if (o.state === 'vulnerable' && p.tier >= 4) mark(o.x, o.y, o.radius + 8, '#ffd166', .6 + Math.sin(s.timeElapsed * 5) * .3, 4.5); }
-            else if (o.isBile) mark(o.x, o.y, o.radius + 4, '#ff4646', .7 + Math.sin(s.timeElapsed * 4 + o.phase) * .25, 3);
+            else if (o.isBile) {
+              const R = (o.body || o.radius) + 4, clear = o.melt === undefined ? 1 : Math.max(0, Math.min(1, (Math.hypot(o.x - p.x, o.y - p.y) - p.radius * .7) / 14));
+              mark(o.x, o.y, R, '#ff4646', (.7 + Math.sin(s.timeElapsed * 4 + o.phase) * .25) * clear, 3);
+              if (o.melt > 0) mark(o.x, o.y, R + .6, '#ffd166', clear, 4.4, 0, -o.melt); // how far it has melted
+            }
             else if (o.tier <= p.tier) mark(o.x, o.y, o.radius + 3, '#ffe082', Math.min(1, .55 + (o.isBossAnchor ? .35 : 0) + Math.sin(s.timeElapsed * 3 + o.phase) * .16), o.isBossAnchor ? 3.6 : 2.6);
           }
           for (const q of s.ripples) mark(q.x, q.y, q.radius, q.color, q.alpha * .8, 3);
           if (input.targetWorld && s.status === 'playing') mark(input.targetWorld.x, input.targetWorld.y, 14 * (1 + Math.sin(s.waypointPulse) * .14), '#ffd166', .8, 2.4);
           for (const o of s.objects) {
             if (o.state === 'eaten' || (!speck && o.kind === 'reef')) continue;
-            const L = PICK[o.kind], [k, w, face] = L[o.id % L.length]; slowCue(meshes[k], o);
+            const L = PICK[o.kind], [k, w, face] = L[o.id % L.length], size = (o.body || o.radius) * w; slowCue(meshes[k], o); // a melting virus keeps its scale and changes shape instead
             const yaw = o.kind === 'reef' ? 0 : face !== undefined && (o.stream || o.isBossVesicle) ? face - (o.stream ? o.heading : o.orbitAngle + Math.PI / 2) : o.stream && !o.isBossAnchor ? o.phase + (s.timeElapsed - (o.lag || 0)) * .25 : o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : deep && o.isBossAnchor ? Math.atan2(o.x - b.x, o.y - b.y) : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
             if (o.state === 'riding' || o.state === 'tumbling') { // up on its host, leaning with it, or turning over once on the way down
               let x = o.x, y = o.y, z = o.z, tx = o.tipDirX, ty = o.tipDirY, tip = o.tipAngle;
@@ -2236,9 +2334,9 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
               highMarks.mark(x, y, o.radius + 3, '#ffe082', .8 + Math.sin(s.timeElapsed * 3 + o.phase) * .16, 2.6, 0, 0, z + 1);
               put(k, x, y, z, yaw, o.radius * w, 1, tx, ty, tip); continue;
             }
-            if (o.state === 'tipping' && tearFor(s, o, k, yaw, o.radius * w, o.isBile ? 2 : 1)) continue; // torn: drawn below
+            if (o.state === 'tipping' && tearFor(s, o, k, yaw, size, o.isBile ? 2 : 1)) continue; // torn: drawn below
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
-            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, 0, yaw, o.radius * w * (o.kind === 'reef' ? speck : 1), o.isBile ? 2 : o.tier <= p.tier ? 1 : 0,
+            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, 0, yaw, size * (o.kind === 'reef' ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.tier <= p.tier ? 1 : 0,
               ...leanOf(o), fall);
           }
           drawTorn(s, v); floorMarks.done(); highMarks.done();
@@ -2541,8 +2639,8 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       const ry = m.radius * ISO_Y * 1.12;
       const wobble = 1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * 0.025;
       ctx.save();
-      ctx.fillStyle = 'rgba(94, 224, 205, 0.20)';
-      ctx.strokeStyle = 'rgba(135, 245, 228, 0.42)';
+      ctx.fillStyle = 'rgba(226, 244, 234, 0.14)';
+      ctx.strokeStyle = 'rgba(226, 244, 234, 0.45)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.ellipse(c.x, c.y, rx * wobble, ry * wobble, 0, 0, Math.PI * 2);
@@ -2592,6 +2690,12 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
 
     // Soft outer accretion halo
     ctx.save();
+    if (s.wobble) { // it has just run into a virus: it rocks, on the spot
+      const w = s.wobble;
+      ctx.translate(c.x, c.y);
+      ctx.rotate(TUNING.WOBBLE_TILT * 0.5 * (1 - w.t) * Math.sin(w.t * Math.PI * 4) * (w.x - w.y >= 0 ? 1 : -1));
+      ctx.translate(-c.x, -c.y);
+    }
     const glowScale = 1.28 + p.rimPulse * 0.25;
     const grad = ctx.createRadialGradient(c.x, c.y, rx * 0.5, c.x, c.y, rx * glowScale);
     grad.addColorStop(0, 'rgba(255, 160, 195, 0.0)');
@@ -2642,6 +2746,9 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     ctx.restore();
   }
 
+  // The flat drawing's colour for a virus, from red to gold as it melts
+  const meltTint = m => `rgb(${Math.round(217 + 38 * m)}, ${Math.round(64 + 145 * m)}, ${Math.round(70 + 32 * m)})`;
+
   function drawObject(s, o) {
     const p = s.player;
     const canEat = o.tier <= p.tier;
@@ -2669,14 +2776,21 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       ctx.ellipse(pos.x, pos.y + 2, shRx, shRy, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Clear readability: edible items carry a warm bioluminescent ring; Bile carries amber warning ring
+      // Clear readability: edible items carry a gold ring, viruses a red one
       if (o.isBile) {
         const bp = 0.65 + Math.sin(s.timeElapsed * 4 + o.phase) * 0.25;
-        ctx.strokeStyle = `rgba(245, 158, 11, ${bp})`;
+        ctx.strokeStyle = `rgba(255, 70, 70, ${bp})`;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.ellipse(pos.x, pos.y + 1, shRx + 4, shRy + 2, 0, 0, Math.PI * 2);
         ctx.stroke();
+        if (o.melt > 0) { // gold closes round it as it melts
+          ctx.strokeStyle = '#ffd166';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.ellipse(pos.x, pos.y + 1, shRx + 4, shRy + 2, 0, -Math.PI / 2, -Math.PI / 2 + o.melt * Math.PI * 2);
+          ctx.stroke();
+        }
       } else if (canEat) {
         const gp = 0.42 + Math.sin(s.timeElapsed * 3 + o.phase) * 0.16;
         ctx.strokeStyle = o.isBossAnchor ? `rgba(255, 209, 102, ${gp + 0.35})` : `rgba(255, 224, 130, ${gp})`;
@@ -2704,7 +2818,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
 
     // Draw organic tissue silhouettes by kind
     const r = o.radius * 0.85;
-    const h = o.height;
+    const h = o.kind === 'bile' && o.isBile ? o.height - (o.height - 12) * (o.melt || 0) : o.height;
 
     if (o.kind === 'strut' || o.kind === 'gland' || o.kind === 'tendon') {
       // Tall organic pillar / collagen strut (tips over dramatically!)
@@ -2741,7 +2855,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       // Organic dome / vesicle / anchor / marrow bulb / bile pustule
       const domeGrad = ctx.createRadialGradient(-r * 0.28, -h * 0.65, r * 0.12, 0, -h * 0.4, r * 1.15);
       domeGrad.addColorStop(0, o.highlight);
-      domeGrad.addColorStop(0.55, o.color);
+      domeGrad.addColorStop(0.55, o.kind === 'bile' ? meltTint(o.melt || 0) : o.color);
       domeGrad.addColorStop(1, '#3b1025');
       ctx.fillStyle = domeGrad;
       ctx.beginPath();
@@ -2980,6 +3094,8 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     btnDeep.classList.toggle('active-mode', key === 'deep');
     bossTitleEl.textContent = L.boss;
     legendZoneEl.textContent = L.zone;
+    document.getElementById('legendZoneDot').style.background = L.zoneColor;
+    document.getElementById('legendVirus').textContent = TUNING.VIRUS_MELTS ? 'Virus (go slow to melt it)' : TUNING.VIRUS_BUMP_IS_FREE ? 'Virus (harmless)' : 'Virus (shrinks you)';
     hintPillEl.textContent = L.tip + (gfx && matchMedia('(any-hover: hover)').matches ? ' · Right-drag to look around' : ''); // the camera needs a mouse or keys
     sound.setPlace(L);
   }

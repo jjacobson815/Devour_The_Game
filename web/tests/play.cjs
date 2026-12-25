@@ -86,6 +86,40 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
     const free = go(1, rest), held = go(keep, rest); if (held.worst < Math.min(0, free.worst) - .5) bad.push('food in a current runs together: ' + held.worst.toFixed(1) + ' against ' + free.worst.toFixed(1)); if (held.least < .3) bad.push('food in a current got stuck');
     return { bad, paceAtRim: +near.toFixed(3), closestInCurrent: +held.worst.toFixed(1), withoutSlowing: +free.worst.toFixed(1), leastShareOfUsualDistance: +held.least.toFixed(2) };
   });
+  // Viruses and mucus: going slowly past a virus melts it into food, running into one costs nothing, mucus slows creatures and not the hole
+  const soft = () => page.evaluate(() => {
+    const T = N.T, bad = [], got = {}, with_ = (set, f) => { const was = {}; for (const k in set) { was[k] = T[k]; T[k] = set[k]; } const r = f(); Object.assign(T, was); return r; };
+    const step = (n, each) => { for (let i = 0; i < n; i++) { if (each) each(i); N.update(1 / 60); } };
+    // One virus in the middle of an empty board, the hole beside it at some size with half its growth done
+    const set = (level, size, off, keep = true) => { N.restartGame(false, level); const s = N.s, p = s.player, th = T.TIER_MASS_THRESHOLDS, o = s.objects.find(o => o.isBile); s.objects = keep ? [o] : []; s.mucusPatches.length = 0; s.boss.state = 'eaten'; o.x = o.y = 0;
+      p.tier = size; p.mass = (th[size - 1] + th[size]) / 2; p.radius = p.targetRadius = T.HOLE_RADIUS_BY_TIER[size - 1] + T.HOLE_EXTRA_RADIUS_IN_TIER / 2; p.x = -170; p.y = off; return { s, p, o }; };
+    // a steady pace: a held pointer that keeps just as far ahead as makes the hole go that fast
+    const pass = (level, size, off, pace, keep) => { const { s, p, o } = set(level, size, off, keep), full = T.BASE_MOVE_SPEED + (size - 1) * T.SPEED_PER_TIER_BONUS, m0 = p.mass, r0 = p.targetRadius, path = []; let least = m0, small = 1e9, near = 0; N.input.pointerDown = true;
+      step(Math.round(340 / Math.min(pace, full) * 60 + 45), () => { N.input.targetWorld = { x: p.x + (pace < full ? 18 * pace / full : 60), y: off }; least = Math.min(least, p.mass); small = Math.min(small, p.targetRadius); path.push(p.x, p.y); if (o.melt > 0 && !o.melted_) { near++; if (o.melt >= 1) o.melted_ = true; } });
+      N.input.pointerDown = false; N.input.targetWorld = null; return { s, p, o, m0, lost: Math.max(m0 - least, 0), shrank: Math.max(r0 - small, 0), path: JSON.stringify(path), seconds: near / 60 }; };
+    for (const level of ['reef', 'deep']) for (const size of [1, 2, 3, 4]) {
+      const what = `${level} size ${size}: `, beside = T.HOLE_RADIUS_BY_TIER[size - 1] + 17;
+      const slow = pass(level, size, beside, 90); if (slow.o.isBile || slow.s.melted !== 1) bad.push(what + 'going past slowly did not melt it'); if (slow.lost || slow.s.bumps) bad.push(what + 'melting cost something'); if (slow.seconds < .9 || slow.seconds > 1.3) bad.push(what + 'melting took ' + slow.seconds.toFixed(2) + ' s');
+      got.meltSeconds = +slow.seconds.toFixed(2);
+      { const { s, p, o } = set(level, size, 0); p.x = -beside; step(120); if (s.melted !== 1 || o.isBile) bad.push(what + 'stopping beside it did not melt it'); const m = p.mass, of = s.totalEdible; N.input.targetWorld = { x: 0, y: 0 }; step(150); if (o.state !== 'eaten' || Math.abs(p.mass - m - T.VIRUS_FOOD_MASS) > 1e-9 || s.eatenCount !== 1) bad.push(what + 'a melted virus was not food'); }
+      const fast = pass(level, size, 0, 400), none = pass(level, size, 0, 400, false); if (fast.s.bumps !== 1) bad.push(what + 'bumps counted: ' + fast.s.bumps); if (fast.lost || fast.shrank || fast.p.mass !== fast.m0) bad.push(what + 'bumping cost growth'); if (!fast.o.isBile || fast.o.state !== 'idle') bad.push(what + 'a bumped virus did not stay'); if (fast.path !== none.path) bad.push(what + 'bumping changed the way the hole goes');
+      const by = pass(level, size, beside, 400); if (by.s.melted || by.o.melt > .05) bad.push(what + 'rushing past melted it');
+      const old = with_({ VIRUS_MELTS: false, VIRUS_BUMP_IS_FREE: false }, () => pass(level, size, 0, 400)); if (!(old.lost > 0) || old.o.state !== 'eaten') bad.push(what + 'the old rule is not back with both switches off');
+    }
+    // The wobble is short and ends by itself
+    { const { s } = pass('reef', 2, 0, 400); step(60); if (s.wobble) bad.push('the wobble did not end'); }
+    // Leaving early: it stands up again and is still a virus
+    { const { s, p, o } = set('reef', 1, 0); p.x = -40; step(30); const m = o.melt; p.x = -400; step(240); if (!(m > .3 && m < .8) || o.melt !== 0 || !o.isBile) bad.push('a half melted virus did not recover: ' + m); }
+    // Mucus: the hole's path straight across every patch is the same as with no mucus, to the last digit
+    const across = clear => { const out = []; N.restartGame(false, 'reef'); const list = N.s.mucusPatches.map(m => ({ ...m })); for (const m of list) { N.restartGame(false, 'reef'); const s = N.s, p = s.player; s.objects.length = 0; s.boss.state = 'eaten'; if (clear) s.mucusPatches.length = 0; p.x = m.x - m.radius - 30; p.y = m.y; N.input.targetWorld = { x: m.x + m.radius + 30, y: m.y }; let inside = 0; step(100, () => { out.push(p.x, p.y, p.vx); if (p.inMucus) inside++; }); if (inside && T.MUCUS_SLOWS_CREATURES) bad.push('the hole counts as being in mucus'); } N.input.targetWorld = null; return JSON.stringify(out); };
+    if (across(false) !== across(true)) bad.push('mucus slowed the hole'); if (with_({ MUCUS_SLOWS_CREATURES: false }, () => across(false) === across(true))) bad.push('the old mucus rule is not back with its switch off');
+    // ...and the boss's company goes slower through it, one behind the other
+    const orbit = on => with_({ MUCUS_SLOWS_CREATURES: on }, () => { N.restartGame(false, 'reef'); const s = N.s, list = s.objects.filter(o => o.isBossVesicle); s.objects = list; s.player.x = s.player.y = 600; let least = 1e9, most = 0, close = 1e9; const at = list.map(o => o.orbitAngle); step(60 * 20, () => {}); for (let i = 0; i < 60 * 16; i++) { N.update(1 / 60); list.forEach((o, k) => { const v = (o.orbitAngle - at[k]) * 60; at[k] = o.orbitAngle; if (i) { least = Math.min(least, v); most = Math.max(most, v); } for (const q of list) if (q !== o) close = Math.min(close, Math.hypot(q.x - o.x, q.y - o.y) - q.radius - o.radius); }); } return { least: least / T.BOSS_ORBIT_SPEED, most: most / T.BOSS_ORBIT_SPEED, close }; });
+    const o1 = orbit(true), o0 = orbit(false); if (Math.abs(o1.least - T.MUCUS_CREATURE_SPEED) > .03 || Math.abs(o1.most - 1) > .01) bad.push('creatures in mucus: ' + JSON.stringify(o1)); if (Math.abs(o0.least - 1) > .01) bad.push('creatures slowed with the switch off'); if (o1.close < 0) bad.push('creatures run together in mucus');
+    // Nothing on the page still tells the old rules
+    for (const level of ['reef', 'deep']) { N.restartGame(false, level); const t = document.body.innerText; if (/shrink|Mucus \(slow\)/i.test(t)) bad.push('old words on the page in the ' + level); }
+    return { bad, ...got, creaturePaceInMucus: +o1.least.toFixed(2), closestInMucus: +o1.close.toFixed(1) };
+  });
   for (const level of ['reef', 'deep']) {
     const a = await run(level), on = level === 'reef' ? await leadsOn() : true, b = await run(level); console.log(a);
     if (a !== b) errors.push('Two runs differ: ' + b);
@@ -95,6 +129,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
   const f = await food(); console.log(JSON.stringify(f)); errors.push(...f.bad);
   const r = await riders(); console.log(JSON.stringify(r)); errors.push(...r.bad);
   const w = await slow(); console.log(JSON.stringify(w)); errors.push(...w.bad);
+  const v = await soft(); console.log(JSON.stringify(v)); errors.push(...v.bad);
   await browser.close();
   if (errors.length) { console.error('Failed', errors); process.exit(1); }
 })();
