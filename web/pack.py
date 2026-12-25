@@ -19,22 +19,20 @@ T2=lambda f:load(R+'tier2/models/'+f+'.glb')
 for k,f,t in [('krill1','schooling_krill_a',(1,.66,.40)),('krill2','schooling_krill_b',(1,.84,.48)),('krill3','schooling_krill_c',(1,.74,.66))]:M[k]=pack(paint(T2(f),warm(t)))
 for k,f in [('pyrite','vent_pyrite'),('coral1','coral_membrane_a'),('coral2','coral_membrane_b'),('coral3','coral_membrane_c'),('smoker','vent_smoker'),('whale','prop_whale_bone_arch'),('crinoid','prop_crinoid_garden'),('barnacle','prop_barnacle_cluster'),('ammonite','prop_ammonite_steps'),('probe','prop_sunken_probe')]:M[k]=pack(T2(f))
 M['siphon']=pack(paint(T2('stinging_siphonophore'),violet))
-# The whole Capillary Reef as one crumb: its slab, with a few of its own models standing on it.
-def slab(n=10,d=.24):
-    P=[];N=[];C=[];I=[];q=np.random.default_rng(4)
-    def face(o,u,v,nrm,col,m):
-        b=len(P)
-        for i in range(m+1):
-            for j in range(m+1):P.append(o+u*i/m+v*j/m);N.append(nrm);C.append([*(np.array(col)*(.8+.4*q.random())),.05])
-        for i in range(m):
-            for j in range(m):a=b+i*(m+1)+j;I.extend([a,a+1,a+m+1,a+1,a+m+2,a+m+1])
-    A=np.array;face(A([-1.,0,-1]),A([2.,0,0]),A([0,0,2.]),[0,1,0],(.74,.36,.50),n)
-    for o,u,w in [([-1.,-d,1],[2.,0,0],[0,0,1]),([1.,-d,-1],[0,0,2.],[1,0,0])]:face(A(o),A(u),A([0,d,0]),w,(.42,.17,.27),4)
-    k=len(P);return ('slab',np.zeros(3),A(P),A(N,float),np.clip(A(C),0,1),np.tile([.1,0],(k,1)),np.tile([.5,0],(k,1)),A(I,'u4'))
+# The whole Capillary Reef as one crumb: a low round patch of its ground, sinking away at an uneven rim, with a few of its own models standing on it.
+def patch(R_=12,A_=40):
+    P=[];C=[];I=[];q=np.random.default_rng(4);rim=lambda a:.86+.07*np.sin(3*a+1)+.05*np.sin(5*a+2.2)
+    for i in range(R_+1):
+        for j in range(A_):
+            a=j/A_*2*np.pi;r=i/R_;y=.09*(1-r**3)-.07*r**8;P.append([np.cos(a)*r*rim(a),y,np.sin(a)*r*rim(a)])
+            C.append([*(np.array((.70,.35,.48))*(.82+.36*q.random())*(1-.45*r**4)),.05])
+            if i<R_:k=i*A_;n=(j+1)%A_;I.extend([k+j,k+n,k+A_+j,k+n,k+A_+n,k+A_+j])
+    P=np.array(P);N=np.c_[P[:,0]*.3,np.ones(len(P)),P[:,2]*.3];N/=np.linalg.norm(N,axis=1,keepdims=True);k=len(P)
+    return ('patch',np.zeros(3),P,N,np.clip(np.array(C),0,1),np.tile([.1,0],(k,1)),np.tile([.5,0],(k,1)),np.array(I,'u4'))
 def mini(f,x,z,s):
     qs=load(f'{R}tier1/models/{f}.glb');P=np.vstack([q[2]+q[1] for q in qs]);lo,hi=P.min(0),P.max(0);c=np.array([(lo[0]+hi[0])/2,lo[1],(lo[2]+hi[2])/2]);w=max(hi[0]-lo[0],hi[2]-lo[2])/2
-    return [(q[0],np.array([x,0,z]),(q[2]+q[1]-c)/w*s,q[3],q[4],q[5],np.c_[np.full(len(q[6]),.5),q[6][:,1]],q[7]) for q in qs]
-M['reef']=pack([slab()]+[q for a in [('prop_broken_cell_husk',-.5,-.45,.42),('prop_pore_gate',.45,-.5,.42),('prop_stalked_anemone',-.55,.5,.36),('prop_spore_pod',.5,.45,.36),('nutrient_vesicle',0,.05,.2)] for q in mini(*a)],fit=False,centre=False)
+    return [(q[0],np.array([x,.05,z]),(q[2]+q[1]-c)/w*s,q[3],q[4],q[5],np.c_[np.full(len(q[6]),.5),q[6][:,1]],q[7]) for q in qs]
+M['reef']=pack([patch()]+[q for a in [('prop_broken_cell_husk',-.5,-.45,.42),('prop_pore_gate',.45,-.5,.42),('prop_stalked_anemone',-.55,.5,.36),('prop_spore_pod',.5,.45,.36),('nutrient_vesicle',0,.05,.2)] for q in mini(*a)],fit=False,centre=False)
 im=np.asarray(Image.open(R+'tier1/terrain/trabecular_iridescent_albedo.png').convert('RGB').filter(ImageFilter.GaussianBlur(1.2)),float)/255
 g=im.mean(2,keepdims=True);lo,hi=np.array([.40,.165,.285]),np.array([.66,.32,.46]);f=(lo+(hi-lo)*np.clip(g*1.35,0,1)**.8)*.76+(.30+.42*im)*.24
 B=io.BytesIO();Image.fromarray((np.clip(f,0,1)*255).astype('uint8')).save(B,'JPEG',quality=74)

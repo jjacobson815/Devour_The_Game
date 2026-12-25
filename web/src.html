@@ -1449,7 +1449,7 @@
     const lx = (eye.x - lag.x) * (1 - e) + gap.x * lean, ly = (eye.y - lag.y) * (1 - e) + gap.y * lean;
     const view = (x, y, r, zoom, lx, ly, far) => { const c = worldToIso(x, y), at = isoToWorld(c.x + lx, c.y + ly); return { x, y, r, zoom, cx: at.x, cy: at.y, far }; };
     return {
-      fade: smooth(.12, .72, t), k: e,
+      fade: smooth(.12, .72, t), k: e, round: smooth(0, .3, t), swap: smooth(.66, .97, t),
       reef: view(-ox, -oy, r, zoom, lx, ly, Math.max(2600, Math.hypot(ox, oy) + 1200)),
       deep: view(speck.x - ox * K, speck.y - oy * K, r * K, zoom / K, lx * K, ly * K, 2600)
     };
@@ -2057,8 +2057,9 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         grazer: [['isopod', 1.25, 0], ['ammonite', 1.05], ['pyrite', .85]], coral: [['coral1', 1.1], ['coral2', 1.1], ['barnacle', 1], ['coral3', 1.1]],
         giant: [['whale', 1.15], ['crinoid', .95], ['smoker', .92], ['probe', 1]], nerve: [['siphon', 1.25]], minion: [['krill1', 2, 1.571], ['isopod', 1.2, 0]] };
       const M4 = new V.Matrix4(), P = new V.Vector3(), Q = new V.Quaternion(), Y = new V.Quaternion(), S = new V.Vector3(), AX = new V.Vector3(), UP = new V.Vector3(0, 1, 0);
+      let tripFit = null; // on the trip out: what stands past the closing outline of the reef shrinks away with the ground under it
       const put = (k, x, y, z, yaw, scale, cue, dx = 0, dy = 0, tip = 0, fall = 0) => {
-        const m = meshes[k]; if (m.count >= MAX) return overflow(k);
+        const m = meshes[k]; if (tripFit) { scale *= tripFit(x, y); if (scale < .5) return; } if (m.count >= MAX) return overflow(k);
         Y.setFromAxisAngle(UP, yaw); Q.identity(); if (tip && (dx || dy)) Q.setFromAxisAngle(AX.set(dy, 0, -dx).normalize(), tip);
         M4.compose(P.set(x, z, y), Q.multiply(Y), S.setScalar(scale)); m.setMatrixAt(m.count, M4); m.cue.setXY(m.count++, cue, fall);
       };
@@ -2083,18 +2084,24 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
       } };
       const SEAT = new V.Vector3(), leanOf = o => { const wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14; return [o.tipDirX || (wob ? 1 : 0), o.tipDirY, Math.min(o.tipAngle, .5) + wob]; };
       const floorTex = {}; for (const [k, src] of [['reef', FLOOR], ['deep', FLOOR_DEEP]]) { const t = floorTex[k] = new V.TextureLoader().load(src); t.wrapS = t.wrapT = V.RepeatWrapping; t.anisotropy = 4; }
-      const G = { map: { value: floorTex.reef }, boss: { value: new V.Vector2() }, deep: { value: 0 }, far: { value: 2600 } }; // what the ground looks like in the place being drawn
+      const G = { map: { value: floorTex.reef }, boss: { value: new V.Vector2() }, deep: { value: 0 }, far: { value: 2600 }, trip: { value: new V.Vector2() } }; // trip: on the way out, how far the reef has closed up into a round patch, and how far it has given way to the speck it becomes; what the ground looks like in the place being drawn
       const add = (g, m, order) => { const q = new V.Mesh(g, m); q.frustumCulled = false; q.renderOrder = order; scene.add(q); return q; };
-      const uni = more => ({ ...U, ...more }), HS = TUNING.WORLD_HALF_SIZE, der = { derivatives: true }; Object.assign(U, GROOVE);
-      // the floor: rings centred on the hole, fine where the bend is steep
+      const uni = more => ({ ...U, ...more }), der = { derivatives: true }; Object.assign(U, GROOVE);
+      const FADE = Object.fromEntries(Object.entries({ from: 50, to: 500, dimFrom: -70, dimTo: 85, dim: .36, rough: 40, veins: 260, round: 500, roundTo: 260 }).map(([k, v]) => [k, v.toFixed(3)])); // world units past the edge
+      // the floor: rings centred on the hole, fine where the bend is steep. The outermost ring is drawn first: the ground in front of the
+      // funnel then hides the funnel even where that ground is half dissolved, so its tip never shows through
+      // Past the playable area the ground carries on for a while: darker and emptier at once, then breaking up unevenly into the water behind it.
+      // Looks only. The place where the hole stops is WORLD_HALF_SIZE, as ever, and there is nothing out there.
       { const R = 72, A = 96, f = [], ix = []; for (let i = 0; i <= R; i++) for (let j = 0; j <= A; j++) f.push(i / R, 0, j / A * Math.PI * 2);
-        for (let i = 0; i < R; i++) for (let j = 0; j < A; j++) { const a = i * (A + 1) + j, b = a + A + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); }
+        for (let i = R - 1; i >= 0; i--) for (let j = 0; j < A; j++) { const a = i * (A + 1) + j, b = a + A + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); }
         const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix);
-        const m = add(g, new V.ShaderMaterial({ side: V.DoubleSide, extensions: der, uniforms: uni(G), vertexShader: WARP + DENT + LENS + `
+        const m = add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, extensions: der, uniforms: uni(G), vertexShader: WARP + DENT + LENS + `
 uniform float far;varying vec2 g,vG;varying float vY,d,over;void main(){float r=hr*.12*pow(far/(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);d=r/hr;over=lensIn(d);g=unlens(w.xz);vG=dent(w.xz);w=warp(w);vY=w.y;w=sink(w,vG.x);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
-uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss;uniform sampler2D map;varying vec2 g,vG;varying float vY,d,over; // g: the spot of ground seen here; d: hole radii from the centre as drawn
-void main(){vec2 e=abs(g);float edge=over<0.?99.:edgeAt-max(e.x,e.y);if(edge<0.)discard;
-vec3 c=texture2D(map,g/mix(635.,430.,deep)).rgb;
+uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss,trip;uniform sampler2D map;varying vec2 g,vG;varying float vY,d,over; // g: the spot of ground seen here; d: hole radii from the centre as drawn
+float past(vec2 p){vec2 e=abs(p)-edgeAt;return length(max(e,0.))+min(max(e.x,e.y),0.);} // how far outside the playable area (below 0: inside)
+void main(){vec3 c=texture2D(map,g/mix(635.,430.,deep)).rgb;
+float off=mix(past(g),length(g)-${FADE.round},trip.x),lum=dot(c,vec3(.3,.5,.2)),rough=sin(g.x*.0131+2.*sin(g.y*.0073+1.))+sin(g.y*.0157+1.7*sin(g.x*.0091)); // rough: -2 to 2, broad and uneven, so the fade follows no line
+off+=rough*${FADE.rough}*smoothstep(-40.,320.,off);
 if(deep>.5){ // sand ripples over broad light and dark patches
 vec3 big=texture2D(map,g.yx/1900.+.31).rgb;float bend=big.g*26.+texture2D(map,g/800.).g*14.,rp=sin(dot(g,vec2(.19,.11))+bend);c=c*(.74+big.g*.75)+vec3(.030,.044,.046)*rp;}
 c=mix(c,c*mix(vec3(.85,.6,1.05),vec3(.95,.80,1.18),deep),.5*(1.-smoothstep(mix(120.,170.,deep),mix(185.,270.,deep),distance(g,boss))));
@@ -2105,13 +2112,9 @@ float out_=smoothstep(1.1,2.,d);float in_=vG.x/max(vG.y,.02);c*=1.-.72*smoothste
 vec2 q=g/18.,l=abs(fract(q-.5)-.5)/max(fwidth(q),.0005);float line=(1.-min(min(l.x,l.y)/1.3,1.))*(1.-smoothstep(1.6,5.,d));
 c+=line*mix(vec3(.45,.62,.95),vec3(1.,.72,.34),1.-smoothstep(.9,2.4,d))*.62*(.8+.2*sin(d*4.+T*2.));
 c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)*.55;c*=smoothstep(.22,.8,d);
-c+=mix(vec3(.55,.36,.42),vec3(.34,.52,.58),deep)*(1.-smoothstep(1.,4.,edge))*.6;gl_FragColor=vec4(c,1.);}` }), 0); }
-      // the four sides of the slab, their top edge bending with the floor
-      { const f = [], ix = []; for (const s of [0, 1, 2, 3]) for (let i = 0; i <= 160; i++) { const t = -HS + i / 160 * HS * 2, o = f.length / 3; const P0 = [[t, HS], [HS, t], [t, -HS], [-HS, t]][s]; f.push(P0[0], 0, P0[1], P0[0], -150, P0[1]); if (i < 160) ix.push(o, o + 1, o + 2, o + 2, o + 1, o + 3); }
-        const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix);
-        add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, uniforms: uni(G), vertexShader: WARP + DENT + LENS + `
-varying vec3 v;void main(){v=position;vec3 l=lens(vec3(position.x,0.,position.z)),w=sink(warp(l),dent(l.xz).x);w.y+=position.y;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
-uniform sampler2D map;varying vec3 v;void main(){float k=clamp(1.+v.y/150.,0.,1.);vec3 c=texture2D(map,vec2((v.x-v.z)/635.,v.y/420.)).rgb*(abs(v.x)>659.?.42:.62);gl_FragColor=vec4(c*k,k*k);}` }), 1); }
+// the fade: dim first, then gone, the bright veins last. Close round a hole that is on the board the ground stays whole
+float gone=smoothstep(${FADE.from},mix(${FADE.to},${FADE.roundTo},trip.x),off-(lum-.35)*${FADE.veins}),whole=(1.-smoothstep(2.,5.,d))*(1.-smoothstep(0.,60.,past(hp.xz)));
+c=mix(c,c*${FADE.dim}+mix(vec3(.050,.020,.036),vec3(.030,.085,.110),deep),smoothstep(${FADE.dimFrom},${FADE.dimTo},off)*(1.-trip.x));gl_FragColor=vec4(c,(1.-gone*(1.-whole))*(1.-trip.y));}` }), 0); }
       // shadows, "fits now" rings, mucus, ripples and the click marker, all lying on the bent floor
       // (the second, small set lies round food that is up on a host or in the air, and is hidden by what is in front of it)
       const markSet = (DM, order, depthTest) => { const dg = new V.PlaneGeometry(2, 2, 10, 10); dg.rotateX(-Math.PI / 2); const dc = new V.InstancedBufferAttribute(new Float32Array(DM * 4), 4), ds = new V.InstancedBufferAttribute(new Float32Array(DM * 3), 3); dg.setAttribute('col', dc); dg.setAttribute('sty', ds);
@@ -2120,7 +2123,7 @@ attribute vec4 col;attribute vec3 sty;varying vec4 c;varying vec3 s;varying vec2
 bool zone=sty.y>0.;vec3 l=lens(w.xyz),at=zone?warp(l):stand(w.xyz);gl_Position=projectionMatrix*viewMatrix*vec4(sink(at,w.y>0.?0.:dent(zone?l.xz:under(w.xz)).x),1.);}`, fragmentShader: `
 varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){float r=length(q),w=s.x; // s: line width, fill, shadow
 float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-smoothstep(.25,1.,r))*s.z;float o=smoothstep(.75,1.15,n);a*=o;h*=o;if(max(a,h)<.004)discard;gl_FragColor=vec4(c.rgb*step(.004,a),max(a,h));}` }), DM); dm.frustumCulled = false; dm.renderOrder = order; scene.add(dm);
-        const mark = (x, y, r, col, alpha, line, fill = 0, shade = 0, up = 0) => { if (dm.count >= DM) return overflow('floor marks'); M4.makeScale(r, 1, r); M4.setPosition(x, up, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
+        const mark = (x, y, r, col, alpha, line, fill = 0, shade = 0, up = 0) => { if (tripFit) { const k = tripFit(x, y); if (k < .02) return; alpha *= k; fill *= k; shade *= k; } if (dm.count >= DM) return overflow('floor marks'); M4.makeScale(r, 1, r); M4.setPosition(x, up, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
         return { mark, clear() { dm.count = 0; }, done() { dm.instanceMatrix.needsUpdate = dc.needsUpdate = ds.needsUpdate = true; } }; };
       const TC = new V.Color(), floorMarks = markSet(700, 2, false), highMarks = markSet(60, 4.5, true), mark = floorMarks.mark;
       // currents: one glowing band per loop, its streaks moving at the speed of the food
@@ -2190,10 +2193,11 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
         // The hole keeps its place on the screen while the reef falls away beneath it and ends up as its first bite.
         travel(tr) {
           const v = travelViews(tr); ren.autoClear = false; ren.setClearColor(0, 0); ren.clear();
-          bh.visible = false; this.pass(tr.to, v.deep, true); veil.material.uniforms.a.value = v.fade; ren.render(veilScene, cam); ren.clearDepth();
-          bh.visible = true; this.pass(tr.from, v.reef);
+          bh.visible = false; this.pass(tr.to, v.deep, v.swap); veil.material.uniforms.a.value = v.fade; ren.render(veilScene, cam); ren.clearDepth();
+          G.trip.value.set(v.round, v.swap); tripFit = (x, y) => { const k = Math.max(0, Math.min(1, (Math.hypot(x, y) - 470) / 130)); return (1 - v.round * k * k * (3 - 2 * k)) * (1 - v.swap); };
+          bh.visible = true; this.pass(tr.from, v.reef); G.trip.value.set(0, 0); tripFit = null;
         },
-        pass(s, v, hideReef = false) {
+        pass(s, v, speck = 1) { // speck: how much of the tiny reef is shown; it comes up as the real one fades
           const deep = s.level === 'deep', p = s.player, b = s.boss, dt = Math.max(0, Math.min(.1, s.timeElapsed - lastT)); lastT = s.timeElapsed; if (s.timeElapsed < .05) armOut.fill(1);
           U.T.value = performance.now() / 1000; U.hp.value.set(v.x, 0, v.y); U.hr.value = v.r * .884; // the hole as it is drawn on the board
           G.map.value = floorTex[s.level]; G.deep.value = deep ? 1 : 0; G.boss.value.set(s.bossHome.x, s.bossHome.y); G.far.value = v.far;
@@ -2212,7 +2216,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           floorMarks.clear(); highMarks.clear(); drawRibbons(s);
           for (const m of s.mucusPatches) mark(m.x, m.y, m.radius * (1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * .025), '#87f5e4', .5, 3, .22);
           for (const o of [...s.objects, b]) {
-            const boss = o === b; if (hideReef && o.kind === 'reef') continue; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
+            const boss = o === b; if (speck < 1 && o.kind === 'reef') continue; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
             mark(o.x, o.y, o.radius * 1.15, '#000000', 0, .1, 0, .62);
             if (boss) { if (o.state === 'vulnerable' && p.tier >= 4) mark(o.x, o.y, o.radius + 8, '#ffd166', .6 + Math.sin(s.timeElapsed * 5) * .3, 4.5); }
             else if (o.isBile) mark(o.x, o.y, o.radius + 4, '#ff4646', .7 + Math.sin(s.timeElapsed * 4 + o.phase) * .25, 3);
@@ -2221,7 +2225,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           for (const q of s.ripples) mark(q.x, q.y, q.radius, q.color, q.alpha * .8, 3);
           if (input.targetWorld && s.status === 'playing') mark(input.targetWorld.x, input.targetWorld.y, 14 * (1 + Math.sin(s.waypointPulse) * .14), '#ffd166', .8, 2.4);
           for (const o of s.objects) {
-            if (o.state === 'eaten' || (hideReef && o.kind === 'reef')) continue;
+            if (o.state === 'eaten' || (!speck && o.kind === 'reef')) continue;
             const L = PICK[o.kind], [k, w, face] = L[o.id % L.length]; slowCue(meshes[k], o);
             const yaw = o.kind === 'reef' ? 0 : face !== undefined && (o.stream || o.isBossVesicle) ? face - (o.stream ? o.heading : o.orbitAngle + Math.PI / 2) : o.stream && !o.isBossAnchor ? o.phase + (s.timeElapsed - (o.lag || 0)) * .25 : o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : deep && o.isBossAnchor ? Math.atan2(o.x - b.x, o.y - b.y) : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
             if (o.state === 'riding' || o.state === 'tumbling') { // up on its host, leaning with it, or turning over once on the way down
@@ -2234,7 +2238,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
             }
             if (o.state === 'tipping' && tearFor(s, o, k, yaw, o.radius * w, o.isBile ? 2 : 1)) continue; // torn: drawn below
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
-            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, 0, yaw, o.radius * w, o.isBile ? 2 : o.tier <= p.tier ? 1 : 0,
+            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, 0, yaw, o.radius * w * (o.kind === 'reef' ? speck : 1), o.isBile ? 2 : o.tier <= p.tier ? 1 : 0,
               ...leanOf(o), fall);
           }
           drawTorn(s, v); floorMarks.done(); highMarks.done();
@@ -2382,7 +2386,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     ctx.scale(s.camera.zoom, s.camera.zoom);
     ctx.translate(-eye.x, -eye.y);
 
-    // 1. Living-tissue isometric platform (slab + membrane grid + vessels)
+    // 1. The ground (membrane grid + vessels), dissolving past the playable area
     drawMembraneBoard(s);
 
     // 2. Mucus Sloughs (translucent teal gel patches) and currents
@@ -2469,106 +2473,65 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     ctx.restore();
   }
 
-  function drawMembraneBoard(s) {
-    const h = TUNING.WORLD_HALF_SIZE, tone = LEVELS[s.level].board;
-    const top = worldToIso(-h, -h);
-    const right = worldToIso(h, -h);
-    const bottom = worldToIso(h, h);
-    const left = worldToIso(-h, h);
-    const slabThickness = 36;
+  // The flat drawing's ground, painted once for each place, seen from straight above: the board with its vessels and grid, going darker
+  // at the end of the playable area and then dissolving, unevenly and without a line. A simple version of the fade in the 3D floor.
+  const GROUND_REACH = 1180, grounds = {}; // world units from the middle to the side of the painting; all of it has faded by then
 
-    // Extruded tissue slab sides for true diorama depth
-    ctx.fillStyle = tone[3];
-    ctx.beginPath();
-    ctx.moveTo(left.x, left.y);
-    ctx.lineTo(bottom.x, bottom.y);
-    ctx.lineTo(bottom.x, bottom.y + slabThickness);
-    ctx.lineTo(left.x, left.y + slabThickness);
-    ctx.closePath();
-    ctx.fill();
+  function groundPainting(s) {
+    if (grounds[s.level]) return grounds[s.level];
+    const h = TUNING.WORLD_HALF_SIZE, R = GROUND_REACH, tone = LEVELS[s.level].board, sheet = n => { const c = document.createElement('canvas'); c.width = c.height = n; return c; };
+    const smooth = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+    const full = sheet(1536), c = full.getContext('2d'), k = 1536 / (2 * R);
+    c.setTransform(k, 0, 0, k, 768, 768);
+    const surf = c.createLinearGradient(-h, -h, h, h);
+    surf.addColorStop(0, tone[0]);
+    surf.addColorStop(0.5, tone[1]);
+    surf.addColorStop(1, tone[2]);
+    c.fillStyle = surf;
+    c.fillRect(-R, -R, 2 * R, 2 * R);
 
-    ctx.fillStyle = tone[4];
-    ctx.beginPath();
-    ctx.moveTo(bottom.x, bottom.y);
-    ctx.lineTo(right.x, right.y);
-    ctx.lineTo(right.x, right.y + slabThickness);
-    ctx.lineTo(bottom.x, bottom.y + slabThickness);
-    ctx.closePath();
-    ctx.fill();
-
-    // Main membrane surface gradient
-    const surfGrad = ctx.createLinearGradient(top.x, top.y, bottom.x, bottom.y);
-    surfGrad.addColorStop(0, tone[0]);
-    surfGrad.addColorStop(0.5, tone[1]);
-    surfGrad.addColorStop(1, tone[2]);
-
-    ctx.fillStyle = surfGrad;
-    ctx.beginPath();
-    ctx.moveTo(top.x, top.y);
-    ctx.lineTo(right.x, right.y);
-    ctx.lineTo(bottom.x, bottom.y);
-    ctx.lineTo(left.x, left.y);
-    ctx.closePath();
-    ctx.fill();
-
-    // Clip interior details to membrane diamond
-    ctx.save();
-    ctx.clip();
-
-    // Subtle pulsing sub-membrane capillary vessels
-    const pulse = 0.22 + Math.sin(s.timeElapsed * 1.4) * 0.06;
-    ctx.lineCap = 'round';
+    c.lineCap = 'round';
+    c.strokeStyle = 'rgba(170, 52, 92, 0.22)';
     for (const v of s.vessels) {
-      const p1 = worldToIso(v.x1, v.y1);
-      const pm = worldToIso(v.mx, v.my);
-      const p2 = worldToIso(v.x2, v.y2);
-      ctx.strokeStyle = `rgba(170, 52, 92, ${pulse})`;
-      ctx.lineWidth = v.width;
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.quadraticCurveTo(pm.x, pm.y, p2.x, p2.y);
-      ctx.stroke();
+      c.lineWidth = v.width;
+      c.beginPath();
+      c.moveTo(v.x1, v.y1);
+      c.quadraticCurveTo(v.mx, v.my, v.x2, v.y2);
+      c.stroke();
     }
+    c.strokeStyle = 'rgba(255, 200, 215, 0.075)';
+    c.lineWidth = 1.6;
+    c.beginPath();
+    for (let g = -h - 7 * TUNING.TILE_SIZE; g <= R; g += TUNING.TILE_SIZE) { c.moveTo(g, -R); c.lineTo(g, R); c.moveTo(-R, g); c.lineTo(R, g); }
+    c.stroke();
+    c.fillStyle = 'rgba(130, 40, 120, 0.16)'; // the boss's basin
+    c.beginPath();
+    c.arc(s.bossHome.x, s.bossHome.y, 175, 0, Math.PI * 2);
+    c.fill();
 
-    // Soft isometric cellular grid lines
-    ctx.strokeStyle = 'rgba(255, 200, 215, 0.065)';
-    ctx.lineWidth = 1;
-    const step = TUNING.TILE_SIZE;
-    for (let g = -h; g <= h; g += step) {
-      const a1 = worldToIso(g, -h);
-      const a2 = worldToIso(g, h);
-      ctx.beginPath();
-      ctx.moveTo(a1.x, a1.y);
-      ctx.lineTo(a2.x, a2.y);
-      ctx.stroke();
-
-      const b1 = worldToIso(-h, g);
-      const b2 = worldToIso(h, g);
-      ctx.beginPath();
-      ctx.moveTo(b1.x, b1.y);
-      ctx.lineTo(b2.x, b2.y);
-      ctx.stroke();
+    // two soft masks: how dark, and how much is left
+    const n = 256, sky = parseInt(LEVELS[s.level].sky[0].slice(1), 16), water = [sky >> 16, sky >> 8 & 255, sky & 255], dark = sheet(n), left = sheet(n), dc = dark.getContext('2d'), lc = left.getContext('2d'), dp = dc.createImageData(n, n), lp = lc.createImageData(n, n);
+    for (let i = 0; i < n * n; i++) {
+      const x = ((i % n + 0.5) / n * 2 - 1) * R, y = ((Math.floor(i / n) + 0.5) / n * 2 - 1) * R, ex = Math.abs(x) - h, ey = Math.abs(y) - h;
+      const past = Math.hypot(Math.max(ex, 0), Math.max(ey, 0)) + Math.min(Math.max(ex, ey), 0);
+      const rough = Math.sin(x * .0131 + 2 * Math.sin(y * .0073 + 1)) + Math.sin(y * .0157 + 1.7 * Math.sin(x * .0091)), off = past + rough * 45 * smooth(-160, 200, past);
+      for (let q = 0; q < 3; q++) dp.data[i * 4 + q] = water[q] * 0.8;
+      dp.data[i * 4 + 3] = 175 * smooth(-100, 120, off);
+      lp.data[i * 4 + 3] = 255 * (1 - smooth(20, 420, off));
     }
+    dc.putImageData(dp, 0, 0);
+    lc.putImageData(lp, 0, 0);
+    c.drawImage(dark, -R, -R, 2 * R, 2 * R);
+    c.globalCompositeOperation = 'destination-in';
+    c.drawImage(left, -R, -R, 2 * R, 2 * R);
+    return grounds[s.level] = full;
+  }
 
-    // Subtle boss basin ring
-    const bIso = worldToIso(s.boss.x, s.boss.y);
-    ctx.fillStyle = 'rgba(130, 40, 120, 0.16)';
-    ctx.beginPath();
-    ctx.ellipse(bIso.x, bIso.y, 175 * ISO_X, 175 * ISO_Y, 0, 0, Math.PI * 2);
-    ctx.fill();
-
+  function drawMembraneBoard(s) {
+    ctx.save();
+    ctx.transform(ISO_X, ISO_Y, -ISO_X, ISO_Y, 0, 0); // from above to the flat drawing's slant
+    ctx.drawImage(groundPainting(s), -GROUND_REACH, -GROUND_REACH, 2 * GROUND_REACH, 2 * GROUND_REACH);
     ctx.restore();
-
-    // Outer membrane rim highlight
-    ctx.strokeStyle = 'rgba(255, 185, 205, 0.26)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(top.x, top.y);
-    ctx.lineTo(right.x, right.y);
-    ctx.lineTo(bottom.x, bottom.y);
-    ctx.lineTo(left.x, left.y);
-    ctx.closePath();
-    ctx.stroke();
   }
 
   function drawMucusPatches(s) {
