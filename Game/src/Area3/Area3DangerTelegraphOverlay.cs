@@ -22,7 +22,6 @@ namespace Accretion.Game;
 /// </summary>
 public partial class Area3DangerTelegraphOverlay : CanvasLayer
 {
-    private const float SimToWorldScale = IsometricStadiumRenderer.SimToWorldScale;
     private const float HazardWarnRange = 300f;
     private const float PylonWarnRange = 260f;
     private const float PylonTetherRadius = 140f;
@@ -270,7 +269,7 @@ public partial class Area3DangerTelegraphOverlay : CanvasLayer
         screen = default;
         if (_cam == null) return false;
         float elev = MathF.Max(0f, world.SampleElevation(simPos));
-        var wp = new Vector3(simPos.X * SimToWorldScale, (elev + yLift) * SimToWorldScale, simPos.Y * SimToWorldScale);
+        var wp = new Vector3(simPos.X, elev + yLift, simPos.Y);
         if (_cam.IsPositionBehind(wp)) return false;
         screen = _cam.UnprojectPosition(wp);
         return true;

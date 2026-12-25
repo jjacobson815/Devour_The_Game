@@ -22,8 +22,9 @@ public partial class GameRoot
             DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
             StartNewRun(Archetype.SchwarzschildMaw, 0, 101UL, false, true, ArenaRuleset.CampaignStadium, writeCheckpoint:false);
             _fsm.SetPhysicsProcess(false);
-            _host.FinalCampaignArea=3; // capture-only opt-in, never changes shipping default
-            _host.Mode=IntegratorMode.Sequential;
+            _host = new SimHost(101UL, ruleset:ArenaRuleset.CampaignStadium, finalCampaignArea:3) { Mode=IntegratorMode.Sequential };
+            _host.AddSingularity(Archetype.SchwarzschildMaw,false);
+            ApplyRulesetCameraAndBind();
             var p=_host.Singularities[0];
             var pilot=new CampaignPilot(101UL);
             void Step()
@@ -42,17 +43,35 @@ public partial class GameRoot
             await WaitFramesAsync(40);
             await CaptureViewportPngAsync(Path.Combine(outDir,"01-arrival.png"));
             var a3=_host.GetArena(3);var o=a3.Orbital!;
-            bool NearBoss() => NVec2.Distance(a3.World.Attractors[0].Position, a3.World.Bodies[OrbitalCampaign.BossBodyIndex].Position) < 300f;
-            while((!o.PulseWarningActive || !NearBoss())&&_host.Outcome==MatchOutcome.Ongoing&&_host.Tick-arrival<10*3600)Step();
-            if(!o.PulseWarningActive || !NearBoss())throw new Exception("Actual pulse warning missing");
+            // Capture deterministic staged phase views, not fabricated gameplay performance evidence.
+            // The arrival above is a real played crossing; phase snapshots drive the real simulation
+            // forward from an explicit staged mass/position for stable, comparable framing.
+            p.Log10Mass=Accretion.Core.Scale.ScaleTiers.FloorLog10Mass(3)+0.4*Accretion.Core.Scale.ScaleTiers.DecadesPerTier;
+            _host.Place(0,3,new NVec2(190f,0f));
+            a3.World.Attractors[0].Log10Mass=p.Log10Mass;
+            void Idle() { _host.SubmitInput(new InputCmd { Tick=_host.Tick,PlayerId=0 }); _host.Step(); }
+            for(int k=0;k<240&&!o.PulseWarningActive;k++)Idle();
+            if(!o.PulseWarningActive)throw new Exception("Staged pulse warning missing");
             _area3Hud!.Sync(_host,PlayerId,8f,true);
-            p.CapacitorCount=4;p.ApplyFluxShieldBuff(240); // staged active meter sample only
+            p.CapacitorCount=4;p.ApplyFluxShieldBuff(240);
             _arena.Capture();
             await WaitFramesAsync(12);
+            if(_area3DangerTelegraphs!.Layer >= _area1Hud.Layer)throw new Exception("Danger overlay covers normal HUD");
+            Vector3 ground=new(a3.World.Attractors[0].Position.X,0f,a3.World.Attractors[0].Position.Y);
+            Vector2 target=_cam.UnprojectPosition(ground);
+            if(!TryGetScreenWorldPos(target,out Vector2 hit)||hit.DistanceTo(new Vector2(ground.X,ground.Z))>0.1f)
+                throw new Exception("Orbital raw-unit projection does not round-trip");
+            Input.WarpMouse(target);
+            await WaitFramesAsync(2);
+            if(!TryGetCursor(out NVec2 cursor)||NVec2.Distance(cursor,new NVec2(ground.X,ground.Z))>4f)
+                throw new Exception("Orbital cursor mapping does not round-trip");
+            GD.Print("D70 ORBITAL CURSOR OK");
             await CaptureViewportPngAsync(Path.Combine(outDir,"02-pulse-flux.png"));
-            while((!o.EmpWarningActive || !NearBoss())&&_host.Outcome==MatchOutcome.Ongoing&&_host.Tick-arrival<10*3600)Step();
-            if(!o.EmpWarningActive || !NearBoss())throw new Exception("Actual EMP warning missing");
-            p.ApplyOverchargeSurgeBuff(150);p.ApplyFluxShieldBuff(210); // staged active meter sample only
+            o.BossIntegrity=0f;Idle();
+            if(o.ReactorAgeTicks<0)throw new Exception("Reactor transition missing");
+            for(int k=0;k<Area3Tuning.EmpPeriodTicks&&!o.EmpWarningActive;k++)Idle();
+            if(!o.EmpWarningActive)throw new Exception("Staged EMP warning missing");
+            p.ApplyOverchargeSurgeBuff(150);p.ApplyFluxShieldBuff(210);
             _arena.Capture();
             await WaitFramesAsync(12);
             await CaptureViewportPngAsync(Path.Combine(outDir,"03-emp-overcharge.png"));

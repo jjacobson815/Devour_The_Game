@@ -124,8 +124,9 @@ public partial class Area1ArpgHud
     private bool OnScreen(Arena arena, GravityWorld world, int body, out Vector2 at, out float radius)
     {
         ref readonly var b = ref world.Bodies[body];
-        float size = DrawnRadius(in b, arena.Abyss != null);
-        var center = new Vector3(b.Position.X * SimToWorld, world.SampleElevation(b.Position) * SimToWorld + MathF.Max(size * 0.5f, 0.5f), b.Position.Y * SimToWorld);
+        float scale = arena.Orbital == null ? SimToWorld : 1f;
+        float size = arena.Orbital == null ? DrawnRadius(in b, arena.Abyss != null) : GravityWorld.HazardRadius(b.Mass);
+        var center = new Vector3(b.Position.X * scale, world.SampleElevation(b.Position) * scale + MathF.Max(size * 0.5f, 0.5f), b.Position.Y * scale);
         at = default;
         radius = 0f;
         if (_cam!.IsPositionBehind(center)) return false;
@@ -161,7 +162,8 @@ public partial class Area1ArpgHud
                 c.DrawArc(at, radius, k * Mathf.Pi * 0.5f + 0.35f, k * Mathf.Pi * 0.5f + 1.22f, 10, tint, 2.4f * sc, true);
         }
         if (!ShowWalkGoal) return;
-        var goal = new Vector3(WalkGoal.X * SimToWorld, world.SampleElevation(WalkGoal) * SimToWorld + 0.05f, WalkGoal.Y * SimToWorld);
+        float scale = arena.Orbital == null ? SimToWorld : 1f;
+        var goal = new Vector3(WalkGoal.X * scale, world.SampleElevation(WalkGoal) * scale + 0.05f, WalkGoal.Y * scale);
         if (_cam.IsPositionBehind(goal)) return;
         Vector2 spot = _cam.UnprojectPosition(goal);
         float pulse = 0.5f + 0.5f * MathF.Sin(_elapsed * 9f);

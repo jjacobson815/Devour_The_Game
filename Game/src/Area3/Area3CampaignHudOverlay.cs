@@ -140,7 +140,7 @@ public partial class Area3CampaignHudOverlay : CanvasLayer
         switch (arena.OrbitalStage)
         {
             case Area3Stage.Charge:
-                goalText = "AREA 3: ORBITAL DEFENSE GRID  \u2014  CHARGE MASS ALONG CONDUITS";
+                goalText = "AREA 3: CHARGE MASS ALONG CONDUITS";
                 barFill = Math.Clamp(arena.ChargeProgress, 0f, 1f);
                 barCol = ColCyan;
                 break;
@@ -163,7 +163,7 @@ public partial class Area3CampaignHudOverlay : CanvasLayer
                 break;
         }
 
-        float w = MathF.Min(view.X - 360f * sc, 560f * sc);
+        float w = MathF.Min(view.X - 360f * sc, MathF.Max(520f, 620f * sc));
         float h = 54f * sc;
         float x = (view.X - w) * 0.5f;
         float y = 14f * sc;
@@ -183,21 +183,24 @@ public partial class Area3CampaignHudOverlay : CanvasLayer
 
     private static void DrawSuddenDeathBadge(Control c, Font font, Vector2 view, float sc, int bodySize)
     {
-        float w = 236f * sc;
-        float h = 34f * sc;
+        // The shared minimap occupies the upper-right corner. Keep this badge below it.
+        float w = MathF.Max(250f, 296f * sc);
+        float h = MathF.Max(30f, 34f * sc);
         float x = view.X - w - 16f * sc;
-        float y = 14f * sc;
+        float y = 192f * sc;
         var rect = new Rect2(x, y, w, h);
         c.DrawRect(rect, ColSuddenBg, true);
         c.DrawRect(rect, ColAmber, false, 1.8f);
-        c.DrawString(font, new Vector2(x + 10f * sc, y + 23f * sc), "NO SECOND LIFE \u2022 SUDDEN DEATH", HorizontalAlignment.Left, w - 20f * sc, bodySize, ColAmber);
+        c.DrawString(font, new Vector2(x + 10f * sc, y + h * 0.5f + bodySize * 0.36f), "NO SECOND LIFE \u2022 SUDDEN DEATH", HorizontalAlignment.Left, w - 20f * sc, bodySize, ColAmber);
     }
 
     private static void DrawCapacitorAndFluxMeters(Control c, Font font, Vector2 view, float sc, int bodySize, Singularity s)
     {
         float w = 250f * sc;
         float x = 18f * sc;
-        float y = view.Y - 148f * sc;
+        // Reserve the lower-left orb, last-life/orbit pills, skill bar and buff tray.
+        // This column stays to the left of the live mutation cards at 1280×720 and 1920×1080.
+        float y = view.Y - 310f * sc;
 
         // 0-to-5 Capacitor meter (or Overcharge Surge bar when active)
         float capH = 54f * sc;
@@ -208,7 +211,7 @@ public partial class Area3CampaignHudOverlay : CanvasLayer
         if (s.OverchargeSurgeTicks > 0)
         {
             int tenths = Math.Clamp((s.OverchargeSurgeTicks * 10 + 30) / 60, 0, SecLabels.Length - 1);
-            c.DrawString(font, new Vector2(x + 10f * sc, y + 22f * sc), "OVERCHARGE SURGE", HorizontalAlignment.Left, w - 70f * sc, bodySize, ColCyan);
+            c.DrawString(font, new Vector2(x + 10f * sc, y + 22f * sc), "OVERCHARGE", HorizontalAlignment.Left, w - 70f * sc, bodySize, ColCyan);
             c.DrawString(font, new Vector2(x + w - 58f * sc, y + 22f * sc), SecLabels[tenths], HorizontalAlignment.Left, 52f * sc, bodySize, ColWhite);
             float fill = Math.Clamp(s.OverchargeSurgeTicks / OverchargeMaxTicks, 0f, 1f);
             c.DrawRect(new Rect2(x + 10f * sc, y + 32f * sc, w - 20f * sc, 12f * sc), ColPipOff, true);
@@ -251,7 +254,7 @@ public partial class Area3CampaignHudOverlay : CanvasLayer
     private void DrawArrivalNotice(Control c, Font font, Vector2 view, float sc, int bannerSize, int bodySize)
     {
         float alpha = Math.Clamp(_arrivalNoticeRemaining / 1.2f, 0f, 1f);
-        float w = MathF.Min(view.X - 80f, 560f * sc);
+        float w = MathF.Min(view.X - 80f, MathF.Max(520f, 620f * sc));
         float h = 76f * sc;
         float x = (view.X - w) * 0.5f;
         float y = 82f * sc;
@@ -265,10 +268,10 @@ public partial class Area3CampaignHudOverlay : CanvasLayer
         c.DrawRect(rect, bg, true);
         c.DrawRect(rect, border, false, 2.2f);
         c.DrawString(font, new Vector2(x + 16f * sc, y + 30f * sc),
-            "AREA 3: ORBITAL DEFENSE GRID \u2014 NO SECOND LIFE FROM HERE",
+            "AREA 3: NO SECOND LIFE",
             HorizontalAlignment.Left, w - 32f * sc, bannerSize, headCol);
         c.DrawString(font, new Vector2(x + 16f * sc, y + 58f * sc),
-            "Grace respawns ended after Area 2. Collapsing below critical mass ends the run immediately.",
+            "Collapse below critical mass ends the run.",
             HorizontalAlignment.Left, w - 32f * sc, bodySize, subCol);
     }
 }
