@@ -66,6 +66,26 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
     if (s.eatenCount !== s.objects.filter(o => o.state === 'eaten').length) bad.push('food counted wrongly'); if (s.shaken) bad.push('a swallowed host counted as shaken');
     return { bad, hosts: hosts.length, riders: riding.length, spareLooseFoodForSize2: Math.round(have - need) };
   });
+  // Slow time near the hole: drifting food loses pace there, but falling food and the hole itself never do, and nothing piles up
+  const slow = () => page.evaluate(() => {
+    const bad = [], keep = N.T.SLOW_AT_RIM, step = n => { for (let i = 0; i < n; i++) N.update(1 / 60); }, fresh = () => { N.restartGame(false, 'deep'); return N.s; };
+    const go = (rim, f) => { N.T.SLOW_AT_RIM = rim; const r = f(); N.T.SLOW_AT_RIM = keep; return r; }, same = f => JSON.stringify(go(1, f)) === JSON.stringify(go(keep, f));
+    // pace: full far away, slowest at the rim
+    let s = fresh(), st = s.streams[0]; const q = st.pts[150], big = s.objects.find(o => o.stream === st && o.tier > 1) || s.objects.find(o => o.stream === st);
+    const pace = away => { s = fresh(); const o = s.objects.find(o => o.id === big.id); s.objects = [o]; s.player.x = o.x + away; s.player.y = o.y; o.tier = 4; step(1); return o.pace; };
+    const near = pace(s.player.radius), far = pace(s.player.radius * N.T.SLOW_REACH_RADII + 5); if (Math.abs(near - keep) > .02 || far !== 1) bad.push('pace near ' + near + ', far ' + far);
+    // food that has begun to fall takes the same path in the same time
+    const fall = () => { s = fresh(); const o = s.objects.find(o => o.id === big.id), path = []; s.objects = [o]; o.tier = 1; s.player.x = o.x; s.player.y = o.y; o.state = 'tipping'; o.tipProgress = 0; o.startX = o.x + 15; o.startY = o.y; for (let i = 0; i < 40 && o.state !== 'eaten'; i++) { step(1); path.push(o.x, o.y, o.tipProgress); } return path; };
+    if (!same(fall)) bad.push('falling food was slowed');
+    // the hole glides through a crowded current just as it does without it
+    const glide = () => { s = fresh(); for (const o of s.objects) if (!o.isBile) o.tier = 4; s.objects = s.objects.filter(o => !o.isBile); s.player.x = q.x - 150; s.player.y = q.y - 90; N.input.targetWorld = { x: q.x + 150, y: q.y + 90 }; const path = []; for (let i = 0; i < 180; i++) { step(1); path.push(s.player.x, s.player.y); } N.input.targetWorld = null; return path; };
+    if (!same(glide)) bad.push('the hole was slowed');
+    // a small hole resting in a current for a minute: everything still comes past, and nothing runs into anything
+    const touch = () => { let worst = 1e9; const list = s.objects.filter(o => o.stream === st && o.state === 'idle'); for (const a of list) for (const b of list) if (a !== b) { const room = ((b.along - a.along) % st.length + st.length) % st.length - a.radius - b.radius; worst = Math.min(worst, room); } return worst; };
+    const rest = () => { s = fresh(); st = s.streams[0]; for (const o of s.objects) if (o.stream) o.tier = 4; s.objects = s.objects.filter(o => o.stream === st); s.player.x = q.x; s.player.y = q.y; let worst = 1e9, went = new Map(s.objects.map(o => [o, 0])), at = new Map(s.objects.map(o => [o, o.along])); for (let i = 0; i < 60; i++) { step(60); worst = Math.min(worst, touch()); for (const o of s.objects) { went.set(o, went.get(o) + ((o.along - at.get(o)) % st.length + st.length) % st.length); at.set(o, o.along); } } if (went.size < 10) bad.push('too little in the current to test'); return { worst, least: Math.min(...went.values()) / (st.speed * 60) }; };
+    const free = go(1, rest), held = go(keep, rest); if (held.worst < Math.min(0, free.worst) - .5) bad.push('food in a current runs together: ' + held.worst.toFixed(1) + ' against ' + free.worst.toFixed(1)); if (held.least < .3) bad.push('food in a current got stuck');
+    return { bad, paceAtRim: +near.toFixed(3), closestInCurrent: +held.worst.toFixed(1), withoutSlowing: +free.worst.toFixed(1), leastShareOfUsualDistance: +held.least.toFixed(2) };
+  });
   for (const level of ['reef', 'deep']) {
     const a = await run(level), on = level === 'reef' ? await leadsOn() : true, b = await run(level); console.log(a);
     if (a !== b) errors.push('Two runs differ: ' + b);
@@ -74,6 +94,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
   }
   const f = await food(); console.log(JSON.stringify(f)); errors.push(...f.bad);
   const r = await riders(); console.log(JSON.stringify(r)); errors.push(...r.bad);
+  const w = await slow(); console.log(JSON.stringify(w)); errors.push(...w.bad);
   await browser.close();
   if (errors.length) { console.error('Failed', errors); process.exit(1); }
 })();

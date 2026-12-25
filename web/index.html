@@ -518,6 +518,13 @@
     DEFAULT_TIMER_ENABLED: false,  // False = Relaxed (No Timer); player can toggle anytime
     LEVEL_TIMER_SECONDS: 210,      // 3:30 countdown when Timer mode is active
 
+    // Slow time near the hole: whatever drifts (carried by a current, or circling the boss) loses pace as it comes close
+    SLOW_AT_RIM: 0.3,              // Its pace at the hole's rim, against 1 far away. Keep it above 0, or things would park there
+    SLOW_REACH_RADII: 3.4,         // How far out the slowing reaches, in hole radii from the centre
+    SLOW_QUEUE_GAP: 24,            // World units of clear floor two things in one current keep between them when the front one slows
+    SLOW_QUEUE_EASE: 44,           // Further units over which the one behind eases down to the pace of the one in front
+    SLOW_RECOVER: 5,               // How quickly pace comes back, per second. Slowing down is never delayed
+
     // Boss (The Behemoth)
     BOSS_START_RADIUS: 82,         // Starts larger than Tier 4 hole until worn down
     BOSS_WEAKENED_RADIUS: 54,      // Final radius after all 6 anchors are eaten (fits Tier 4!)
@@ -1336,6 +1343,49 @@
   const buildLevel = (level, timerEnabled) => level === 'deep' ? buildDeep(timerEnabled) : buildReef(timerEnabled);
 
   // =========================================================================
+  // SLOW TIME NEAR THE HOLE. Whatever drifts (carried by a current, or circling the boss) loses pace as it comes close,
+  // as if time ran slower there. Only its own advance round its loop is slowed, so it is still drawn exactly where it is.
+  // The hole itself is never touched, and neither is anything that is already falling in.
+  // =========================================================================
+  // 1 far away, easing down to SLOW_AT_RIM at the hole's rim and inside it
+  function slowAt(p, x, y) {
+    const k = Math.max(0, Math.min(1, (Math.hypot(x - p.x, y - p.y) / p.radius - 1) / (TUNING.SLOW_REACH_RADII - 1)));
+    return 1 - (1 - TUNING.SLOW_AT_RIM) * (1 - k * k * (3 - 2 * k));
+  }
+
+  // Gives every drifting thing its pace for this step (o.pace), and counts the time it has lost so far (o.lag).
+  // The members of one loop never overtake, so a slowed one would be run into from behind: the one behind eases down to
+  // its pace instead, and they queue with clear floor between them.
+  function paceDrifters(s, dt) {
+    const p = s.player, lanes = new Map(), back = 1 - Math.exp(-TUNING.SLOW_RECOVER * dt), ringOn = s.boss.state !== 'eaten';
+    for (const o of s.objects) {
+      if (o.state !== 'idle') continue;
+      if (!(o.stream || o.isBossVesicle && ringOn)) { o.lag = (o.lag || 0) + (1 - slowAt(p, o.x, o.y)) * dt; continue; } // stays where it is: only its swaying slows
+      const key = o.stream || o.orbitDist, round = Math.PI * 2 * o.orbitDist; // one current, or the ring round the boss
+      if (!lanes.has(key)) lanes.set(key, { length: o.stream ? o.stream.length : round, of: [] });
+      o.laneAt = o.stream ? o.along : (o.orbitAngle * o.orbitDist % round + round) % round;
+      lanes.get(key).of.push(o);
+    }
+    for (const { length, of } of lanes.values()) {
+      of.sort((a, b) => a.laneAt - b.laneAt);
+      for (let i = of.length - 1; i >= 0; i--) { // roughly front to back, so a queue slows together
+        const o = of[i], q = of[(i + 1) % of.length], was = o.pace === undefined ? 1 : o.pace;
+        let want = slowAt(p, o.x, o.y);
+        if (q !== o) {
+          const room = ((q.laneAt - o.laneAt) % length + length) % length - o.radius - q.radius - TUNING.SLOW_QUEUE_GAP;
+          const k = Math.max(0, Math.min(1, room / TUNING.SLOW_QUEUE_EASE)), lead = q.pace === undefined ? 1 : q.pace;
+          want = Math.min(want, 1 - (1 - lead) * (1 - k * k * (3 - 2 * k)));
+        }
+        o.pace = want - was < 1e-3 ? want : was + (want - was) * back; // slows at once, picks up gently
+        o.lag = (o.lag || 0) + (1 - o.pace) * dt;
+      }
+    }
+  }
+
+  // A drifting thing's own share of a time step
+  const ownDt = (o, dt) => dt * (o.pace === undefined ? 1 : o.pace);
+
+  // =========================================================================
   // FROM THE REEF TO THE DEEP SEA: one steady pull-out, no cut. A click skips it.
   // =========================================================================
   const TRAVEL_SECONDS = 4.6;
@@ -1598,6 +1648,7 @@
     // Update objects (orbiting vesicles, wobble, tipping, swallowing)
     const pullRad = p.radius * TUNING.PULL_RIM_MULTIPLIER;
     const swallowRad = p.radius * TUNING.SWALLOW_CORE_MULTIPLIER;
+    paceDrifters(s, dt); // slow time near the hole
 
     for (const o of s.objects) {
       if (o.state === 'eaten') continue;
@@ -1605,14 +1656,14 @@
       if (o.state === 'idle') {
         // Calm orbit for boss daughter vesicles
         if (o.isBossVesicle && s.boss.state !== 'eaten') {
-          o.orbitAngle += TUNING.BOSS_ORBIT_SPEED * dt;
+          o.orbitAngle += TUNING.BOSS_ORBIT_SPEED * ownDt(o, dt);
           o.x = s.boss.x + Math.cos(o.orbitAngle) * o.orbitDist;
           o.y = s.boss.y + Math.sin(o.orbitAngle) * o.orbitDist;
         }
 
         // Currents carry their food; they never touch the player
         if (o.stream) {
-          o.along = (o.along + o.stream.speed * dt) % o.stream.length;
+          o.along = (o.along + o.stream.speed * ownDt(o, dt)) % o.stream.length;
           const q = streamAt(o.stream, o.along);
           o.x = q.x;
           o.y = q.y;
@@ -1922,8 +1973,8 @@ vec2 unlens(vec2 p){vec2 o=p-hp.xz;float d=max(length(o),.001);return hp.xz+o*(l
         g.setIndex(new V.BufferAttribute(raw(a.i, Uint16Array), 1)); return g;
       };
       const look = move => new V.ShaderMaterial({ uniforms: { ...U, move: { value: move } }, vertexShader: WARP + STAND + `
-attribute vec4 ink,fx;attribute vec2 cue;uniform float move;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS;
-void main(){vec3 q=position;mat4 m=modelMatrix*instanceMatrix;float s=(fx.z*2.-1.)*move,a=T*2.6+fx.w*6.283+m[3].x*.02+m[3].z*.013;
+attribute vec4 ink,fx;attribute vec2 cue;attribute float lag;uniform float move;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS;
+void main(){vec3 q=position;mat4 m=modelMatrix*instanceMatrix;float s=(fx.z*2.-1.)*move,a=(T-lag)*2.6+fx.w*6.283+m[3].x*.02+m[3].z*.013;
 q.x+=sin(a)*s*.13;q.z+=cos(a*.9)*s*.13;q.y+=max(sin(a*1.3),0.)*abs(s)*.08;
 vI=ink;vF=fx.xy;vC=cue.x;vS=m[3].x*.031+m[3].z*.02;vN=normalize(mat3(m)*normal);vec4 w=m*vec4(q,1.);vec3 bent=stand(w.xyz);
 if(cue.y>0.){ // falling: drawn out into a thread that ends at the core
@@ -1948,6 +1999,16 @@ c*=clamp(1.15+vP.y/(hr*3.),.4,1.);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` }
         const g = geo(k), m = new V.InstancedMesh(g, look(MOVE[k] || 0), MAX);
         m.renderOrder = 4; m.material.transparent = true; m.cue = new V.InstancedBufferAttribute(new Float32Array(MAX * 2), 2); g.setAttribute('cue', m.cue); m.frustumCulled = false; m.count = 0; scene.add(m); meshes[k] = m;
       }
+      // SLOW TIME NEAR THE HOLE, as it is drawn. Nothing here moves anything: a slowed creature only sways in slow motion too
+      // (each drawn copy carries the time it has lost), and a current's streaks lose pace beside the hole like the food they carry.
+      const SLOW = { beat: { value: 0 }, cyc: { value: 1 } }; Object.assign(U, SLOW); let slowT = 0, slowOf = null;
+      for (const k in meshes) { const m = meshes[k]; m.lag = new V.InstancedBufferAttribute(new Float32Array(MAX), 1); m.geometry.setAttribute('lag', m.lag); }
+      const slowFrame = (s, r) => { // once per picture, before anything is put in it; r is the hole's radius
+        const dt = s === slowOf ? Math.max(0, Math.min(.1, s.timeElapsed - slowT)) : 0; slowT = s.timeElapsed; slowOf = s; // (on the trip out two places take turns)
+        SLOW.cyc.value = 2.2 * r / 52; SLOW.beat.value = (SLOW.beat.value + dt / SLOW.cyc.value) % 1; // the streaks' two layers swap sooner round a small hole, where the slowing is steeper
+        for (const k in meshes) { const m = meshes[k]; m.lag.array.fill(0); m.lag.needsUpdate = true; }
+      };
+      const slowCue = (m, o) => { if (o.lag && m.count < MAX) m.lag.setX(m.count, o.lag); }; // for the copy that put() draws next
       // Which model stands for which of the level's objects, and its half-width against the object's radius.
       const PICK = { platelet: [['vesicle', .72]], lipid: [['atp', .95]], ribosome: [['swim', 1.3]], vesicle: [['lyso', .85], ['mite', 1.15]], tendon: [['mito', 1], ['mite2', 1.2]],
         strut: [['anemone', .95], ['arch', 1.05]], villus: [['pod', .95], ['cilia', .85]], gland: [['gate', 1]], marrow: [['husk', .85]], bile: [['virus', 1.15]], anchor: [['bundle', 1]], bossVesicle: [['isopod', 1.15]],
@@ -2013,13 +2074,16 @@ float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-sm
         const uv = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= 8; j++) uv.push(i / n * st.length, j / 4 - 1); g.setAttribute('uv', new V.Float32BufferAttribute(uv, 2));
         const m = add(g, new V.ShaderMaterial({ ...glow, uniforms: uni({ flow, len: { value: st.length }, speed: { value: st.speed } }), vertexShader: WARP + LENS + `
 varying vec2 q;varying float n;void main(){q=uv;n=distance(position.xz,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(warp(lens(position)),1.);}`, fragmentShader: `
-uniform float flow,len,speed;varying vec2 q;varying float n;
+uniform float flow,len,speed,beat,cyc;varying vec2 q;varying float n;
 float h1(float x){return fract(sin(x*91.7)*437.5);}
-// streaks repeat a whole number of times round the loop, so there is no seam
-float streak(float lanes,float size,float seed){float c=floor((q.y*.5+.5)*lanes),k=floor(len/size+.5),x=(q.x-flow*speed)/len*k+h1(c+seed)*9.,id=mod(floor(x),k),f=fract(x),y=fract((q.y*.5+.5)*lanes)*2.-1.;
+// streaks repeat a whole number of times round the loop, so there is no seam; back holds them that far behind their usual place
+float streak(float lanes,float size,float seed,float back){float c=floor((q.y*.5+.5)*lanes),k=floor(len/size+.5),x=(q.x+back-flow*speed)/len*k+h1(c+seed)*9.,id=mod(floor(x),k),f=fract(x),y=fract((q.y*.5+.5)*lanes)*2.-1.;
 return step(.45,h1(id*3.1+c*7.7+seed))*smoothstep(0.,.75,f)*(1.-smoothstep(.75,1.,f))*(1.-y*y);}
+float streaks(float back){return streak(7.,95.,1.,back)*.42+streak(11.,60.,5.,back)*.26;}
 void main(){float e=abs(q.y),body=1.-smoothstep(.55,1.,e),rim=smoothstep(.62,.86,e)*(1.-smoothstep(.86,1.,e));
-float a=body*.20+rim*.20+(streak(7.,95.,1.)*.42+streak(11.,60.,5.)*.26)*(1.-smoothstep(.75,1.,e));a*=smoothstep(.8,1.5,n);
+// slow time: beside the hole the streaks fall behind, at the pace of the food there. Two layers take turns, so the lost ground never piles up
+float k=clamp((n*.884-1.)/${(TUNING.SLOW_REACH_RADII - 1).toFixed(3)},0.,1.),lost=${(1 - TUNING.SLOW_AT_RIM).toFixed(3)}*(1.-k*k*(3.-2.*k))*speed*cyc,s=streaks(lost*beat);if(lost>.01)s=mix(s,streaks(lost*fract(beat+.5)),abs(beat*2.-1.));
+float a=body*.20+rim*.20+s*(1.-smoothstep(.75,1.,e));a*=smoothstep(.8,1.5,n);
 gl_FragColor=vec4(vec3(.42,.93,.88)*a,a*.55);}` }), 1.5);
         bands.set(st.key, m); return m;
       };
@@ -2079,6 +2143,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           dir.set(Math.cos(orbit.tilt) * Math.sin(orbit.turn), Math.sin(orbit.tilt), Math.cos(orbit.tilt) * Math.cos(orbit.turn)); U.turn.value = orbit.turn - HOME.turn;
           cam.position.set(v.cx, 0, v.cy).addScaledVector(dir, 2000); cam.lookAt(v.cx, 0, v.cy);
           for (const k in meshes) meshes[k].count = 0;
+          slowFrame(s, v.r);
           const now = performance.now(), gap = now - last; last = now; if (gap < 200) { seen++; if (gap > 26) slow++; if (seen >= 90) { if (slow > 55 && ratio > 1) { ratio = Math.max(1, ratio * .75); this.size(); } seen = slow = 0; } }
           const hr = U.hr.value, th = TUNING.TIER_MASS_THRESHOLDS, i0 = p.tier - 1, du = disk.material.uniforms;
           bh.position.set(v.x, -hr * .12, v.y); bh.scale.setScalar(hr); halo.quaternion.copy(cam.quaternion);
@@ -2098,8 +2163,8 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           if (input.targetWorld && s.status === 'playing') mark(input.targetWorld.x, input.targetWorld.y, 14 * (1 + Math.sin(s.waypointPulse) * .14), '#ffd166', .8, 2.4);
           for (const o of s.objects) {
             if (o.state === 'eaten' || (hideReef && o.kind === 'reef')) continue;
-            const L = PICK[o.kind], [k, w, face] = L[o.id % L.length];
-            const yaw = o.kind === 'reef' ? 0 : face !== undefined && (o.stream || o.isBossVesicle) ? face - (o.stream ? o.heading : o.orbitAngle + Math.PI / 2) : o.stream && !o.isBossAnchor ? o.phase + s.timeElapsed * .25 : o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : deep && o.isBossAnchor ? Math.atan2(o.x - b.x, o.y - b.y) : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
+            const L = PICK[o.kind], [k, w, face] = L[o.id % L.length]; slowCue(meshes[k], o);
+            const yaw = o.kind === 'reef' ? 0 : face !== undefined && (o.stream || o.isBossVesicle) ? face - (o.stream ? o.heading : o.orbitAngle + Math.PI / 2) : o.stream && !o.isBossAnchor ? o.phase + (s.timeElapsed - (o.lag || 0)) * .25 : o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : deep && o.isBossAnchor ? Math.atan2(o.x - b.x, o.y - b.y) : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
             if (o.state === 'riding' || o.state === 'tumbling') { // up on its host, leaning with it, or turning over once on the way down
               let x = o.x, y = o.y, z = o.z, tx = o.tipDirX, ty = o.tipDirY, tip = o.tipAngle;
               if (o.host) { const h = o.host; [tx, ty, tip] = leanOf(h); SEAT.set(o.x - h.x, o.z, o.y - h.y); if (tip && (tx || ty)) SEAT.applyAxisAngle(AX.set(ty, 0, -tx).normalize(), tip); x = h.x + SEAT.x; z = SEAT.y; y = h.y + SEAT.z; }
