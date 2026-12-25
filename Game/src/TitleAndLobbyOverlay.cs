@@ -77,6 +77,8 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
     private Label _modeStatusLabel = null!;
     private Label _lobbyControlsStrip = null!;
 
+    private PanelContainer _summaryPanel = null!;
+    private readonly Label[] _summaryMetricValues = new Label[6];
     private Label _summaryOutcomeLabel = null!;
     private Label _summarySubtitleLabel = null!;
     private Label _summaryStatsLabel = null!;
@@ -188,9 +190,11 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         };
 
         _summaryOutcomeLabel.Text = outcomeHeader;
-        _summaryOutcomeLabel.AddThemeColorOverride("font_color", playerWon
+        Color outcomeAccent = playerWon
             ? new Color(0.36f, 0.96f, 0.72f)
-            : new Color(1.00f, 0.42f, 0.38f));
+            : new Color(1.00f, 0.42f, 0.38f);
+        _summaryOutcomeLabel.AddThemeColorOverride("font_color", outcomeAccent);
+        _summaryPanel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(outcomeAccent));
 
         int clampedTier = Mathf.Clamp(s.TierIndex, 1, ScaleTiers.MaxTier);
         float sec = host.Tick / 60f;
@@ -228,10 +232,14 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
             var w = host.Singularities[host.WinnerId];
             sb.Append($"Winner: {winnerLabel} ({Defs.Archetypes[(int)w.Archetype].Name}) \u2014 Tier {w.TierIndex}\n");
         }
-        sb.Append($"Reached: {areaLabel}   |   Run Time: {mins:00}:{remSec:00.0}\n");
-        sb.Append($"Archetype: {Defs.Archetypes[(int)s.Archetype].Name}   |   Level: {s.Level}\n");
-        sb.Append($"Matter Devoured: {s.ConsumedCount}   |   Mutations: {s.MutationCount} (Synergies: {synergies})   |   Exotic Cores: {coreCount}/3");
+        sb.Append($"Reached: {areaLabel}   |   Archetype: {Defs.Archetypes[(int)s.Archetype].Name}");
         _summaryStatsLabel.Text = sb.ToString();
+        _summaryMetricValues[0].Text = $"{mins:00}:{remSec:00.0}";
+        _summaryMetricValues[1].Text = s.ConsumedCount.ToString();
+        _summaryMetricValues[2].Text = s.Level.ToString();
+        _summaryMetricValues[3].Text = s.MutationCount.ToString();
+        _summaryMetricValues[4].Text = synergies.ToString();
+        _summaryMetricValues[5].Text = $"{coreCount}/3";
 
         _summaryNextStepLabel.Text = playerWon
             ? "Next Step: Select Play Again (Lobby) to try another Archetype or World Seed."
@@ -287,21 +295,58 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         var container = new ColorRect
         {
             Name = "TitleView",
-            Color = new Color(0.010f, 0.016f, 0.038f, 0.42f),
+            Color = new Color(0.010f, 0.016f, 0.038f, 0.10f),
         };
         container.SetAnchorsPreset(Control.LayoutPreset.FullRect);
 
-        var center = new CenterContainer();
-        center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
-        container.AddChild(center);
+        // Keep the real Area 1 attract-mode camera and black hole visible. A left-to-right scrim
+        // protects the menu typography without hiding the living arena under a full-screen panel.
+        var scrim = new TextureRect
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Texture = new GradientTexture2D
+            {
+                Width = 256, Height = 1,
+                FillFrom = new Vector2(0f, 0.5f), FillTo = new Vector2(1f, 0.5f),
+                Gradient = new Gradient
+                {
+                    Offsets = new[] { 0f, 0.35f, 0.70f, 1f },
+                    Colors = new[] { new Color(0.012f, 0.020f, 0.038f, 0.86f),
+                        new Color(0.012f, 0.020f, 0.038f, 0.66f),
+                        new Color(0.012f, 0.020f, 0.038f, 0.10f),
+                        new Color(0.012f, 0.020f, 0.038f, 0.24f) }
+                }
+            }
+        };
+        scrim.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        container.AddChild(scrim);
 
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(620f, 520f) };
+        var stage = new MarginContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        stage.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        stage.AddThemeConstantOverride("margin_left", 44);
+        stage.AddThemeConstantOverride("margin_right", 44);
+        stage.AddThemeConstantOverride("margin_top", 24);
+        stage.AddThemeConstantOverride("margin_bottom", 24);
+        container.AddChild(stage);
+        var row = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        stage.AddChild(row);
+        var center = new CenterContainer
+        {
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin,
+            SizeFlagsVertical = Control.SizeFlags.ExpandFill
+        };
+        row.AddChild(center);
+        row.AddChild(new Control { MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill });
+        var panel = new PanelContainer { CustomMinimumSize = new Vector2(574f, 0f) };
         panel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(new Color(0.24f, 0.84f, 0.94f, 0.72f)));
         center.AddChild(panel);
 
         var margin = new MarginContainer();
-        margin.AddThemeConstantOverride("margin_left", 40);
-        margin.AddThemeConstantOverride("margin_right", 40);
+        margin.AddThemeConstantOverride("margin_left", 32);
+        margin.AddThemeConstantOverride("margin_right", 32);
         margin.AddThemeConstantOverride("margin_top", 28);
         margin.AddThemeConstantOverride("margin_bottom", 28);
         panel.AddChild(margin);
@@ -315,9 +360,9 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         emblemRow.AddThemeConstantOverride("separation", 16);
         vbox.AddChild(emblemRow);
 
-        emblemRow.AddChild(new EventHorizonCrest { CustomMinimumSize = new Vector2(56f, 56f) });
+        emblemRow.AddChild(new EventHorizonCrest { CustomMinimumSize = new Vector2(70f, 70f) });
 
-        var title = MakeLabel("ACCRETION", HeroFontSize);
+        var title = MakeLabel("ACCRETION", 66);
         title.AddThemeColorOverride("font_color", new Color(0.88f, 0.97f, 1.00f));
         emblemRow.AddChild(title);
 
@@ -326,12 +371,12 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         subtitle.AddThemeColorOverride("font_color", new Color(1.00f, 0.80f, 0.36f));
         vbox.AddChild(subtitle);
 
-        _titleContinueBtn = MakeButton("Continue", 500f, primary: true);
+        _titleContinueBtn = MakeButton("Continue", 480f, primary: true);
         _titleContinueBtn.Visible = false;
         _titleContinueBtn.Pressed += () => ContinueCampaignRequested?.Invoke();
         vbox.AddChild(_titleContinueBtn);
 
-        _titleCampaignBtn = MakeButton("Single-Player Campaign", 500f, primary: true);
+        _titleCampaignBtn = MakeButton("Single-Player Campaign", 480f, primary: true);
         _titleCampaignBtn.Pressed += () =>
         {
             IsP2PMode = false;
@@ -340,7 +385,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         };
         vbox.AddChild(_titleCampaignBtn);
 
-        var classicBtn = MakeButton("Classic 5-Tier Rival Arena", 500f);
+        var classicBtn = MakeButton("Classic 5-Tier Rival Arena", 480f);
         classicBtn.Pressed += () =>
         {
             IsP2PMode = false;
@@ -349,7 +394,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         };
         vbox.AddChild(classicBtn);
 
-        var demoBtn = MakeButton("Tutorial / Demo", 500f);
+        var demoBtn = MakeButton("Tutorial / Demo", 480f);
         demoBtn.Pressed += () =>
         {
             IsP2PMode = false;
@@ -358,7 +403,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         };
         vbox.AddChild(demoBtn);
 
-        var mpBtn = MakeButton("Multiplayer Lobby (P2P Preview)", 500f);
+        var mpBtn = MakeButton("Multiplayer Lobby (P2P Preview)", 480f);
         mpBtn.Pressed += () =>
         {
             IsP2PMode = true;
@@ -371,11 +416,11 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         bottomRow.AddThemeConstantOverride("separation", 16);
         vbox.AddChild(bottomRow);
 
-        var codexBtn = MakeButton("Cosmic Codex", 242f);
+        var codexBtn = MakeButton("Cosmic Codex", 232f);
         codexBtn.Pressed += () => OpenCodexRequested?.Invoke();
         bottomRow.AddChild(codexBtn);
 
-        var quitBtn = MakeButton("Quit", 242f);
+        var quitBtn = MakeButton("Quit", 232f);
         quitBtn.Pressed += () => QuitRequested?.Invoke();
         bottomRow.AddChild(quitBtn);
 
@@ -493,9 +538,11 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         outerMargin.AddThemeConstantOverride("margin_bottom", 24);
         container.AddChild(outerMargin);
 
-        var mainPanel = new PanelContainer { SizeFlagsVertical = Control.SizeFlags.ShrinkCenter };
+        var lobbyCenter = new CenterContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        outerMargin.AddChild(lobbyCenter);
+        var mainPanel = new PanelContainer { CustomMinimumSize = new Vector2(1140f, 0f) };
         mainPanel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(new Color(0.24f, 0.84f, 0.94f, 0.65f)));
-        outerMargin.AddChild(mainPanel);
+        lobbyCenter.AddChild(mainPanel);
 
         var innerMargin = new MarginContainer();
         innerMargin.AddThemeConstantOverride("margin_left", 28);
@@ -509,7 +556,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         innerMargin.AddChild(vbox);
 
         // Header
-        var headerTitle = MakeLabel("SINGULARITY SEEDING  \u2022  CHOOSE YOUR CORE", TitleFontSize);
+        var headerTitle = MakeLabel("SINGULARITY SEEDING  \u2022  CHOOSE YOUR CORE", 30);
         headerTitle.AddThemeColorOverride("font_color", new Color(0.45f, 0.96f, 0.98f));
         vbox.AddChild(headerTitle);
 
@@ -694,7 +741,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         var container = new ColorRect
         {
             Name = "MatchSummaryView",
-            Color = new Color(0.012f, 0.018f, 0.044f, 0.86f),
+            Color = new Color(0.012f, 0.018f, 0.044f, 0.65f),
             Visible = false,
         };
         container.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -703,22 +750,22 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         container.AddChild(center);
 
-        var panel = new PanelContainer { CustomMinimumSize = new Vector2(780f, 460f) };
-        panel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(new Color(0.92f, 0.36f, 0.44f, 0.80f)));
-        center.AddChild(panel);
+        _summaryPanel = new PanelContainer { CustomMinimumSize = new Vector2(1040f, 0f) };
+        _summaryPanel.AddThemeStyleboxOverride("panel", BuildGlassPanelStyle(new Color(0.92f, 0.36f, 0.44f, 0.80f)));
+        center.AddChild(_summaryPanel);
 
         var margin = new MarginContainer();
         margin.AddThemeConstantOverride("margin_left", 36);
         margin.AddThemeConstantOverride("margin_right", 36);
         margin.AddThemeConstantOverride("margin_top", 28);
         margin.AddThemeConstantOverride("margin_bottom", 28);
-        panel.AddChild(margin);
+        _summaryPanel.AddChild(margin);
 
         var vbox = new VBoxContainer();
-        vbox.AddThemeConstantOverride("separation", 18);
+        vbox.AddThemeConstantOverride("separation", 14);
         margin.AddChild(vbox);
 
-        _summaryOutcomeLabel = MakeLabel("RUN COMPLETE", 30);
+        _summaryOutcomeLabel = MakeLabel("RUN COMPLETE", 34);
         _summaryOutcomeLabel.HorizontalAlignment = HorizontalAlignment.Center;
         vbox.AddChild(_summaryOutcomeLabel);
 
@@ -728,21 +775,39 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         _summarySubtitleLabel.AddThemeColorOverride("font_color", new Color(1.00f, 0.80f, 0.36f));
         vbox.AddChild(_summarySubtitleLabel);
 
-        var statsCard = new PanelContainer();
-        statsCard.AddThemeStyleboxOverride("panel", BuildArchetypeCardStyle(selected: false));
-        vbox.AddChild(statsCard);
-
-        var statsPad = new MarginContainer();
-        statsPad.AddThemeConstantOverride("margin_left", 20);
-        statsPad.AddThemeConstantOverride("margin_right", 20);
-        statsPad.AddThemeConstantOverride("margin_top", 16);
-        statsPad.AddThemeConstantOverride("margin_bottom", 16);
-        statsCard.AddChild(statsPad);
-
-        _summaryStatsLabel = MakeLabel("", 19);
+        _summaryStatsLabel = MakeLabel("", 18);
         _summaryStatsLabel.HorizontalAlignment = HorizontalAlignment.Center;
         _summaryStatsLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
-        statsPad.AddChild(_summaryStatsLabel);
+        _summaryStatsLabel.AddThemeColorOverride("font_color", new Color(0.78f, 0.88f, 0.97f));
+        vbox.AddChild(_summaryStatsLabel);
+
+        var metrics = new GridContainer { Columns = 3 };
+        metrics.AddThemeConstantOverride("h_separation", 12);
+        metrics.AddThemeConstantOverride("v_separation", 12);
+        vbox.AddChild(metrics);
+        string[] names = { "RUN TIME", "MATTER DEVOURED", "LEVEL", "MUTATIONS", "SYNERGIES", "EXOTIC CORES" };
+        for (int i = 0; i < names.Length; i++)
+        {
+            var metric = new PanelContainer
+            {
+                SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+                CustomMinimumSize = new Vector2(0f, 96f)
+            };
+            metric.AddThemeStyleboxOverride("panel", BuildArchetypeCardStyle(selected: false));
+            metrics.AddChild(metric);
+            var column = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+            column.AddThemeConstantOverride("separation", 4);
+            metric.AddChild(column);
+            var value = MakeLabel("—", 34);
+            value.HorizontalAlignment = HorizontalAlignment.Center;
+            value.AddThemeColorOverride("font_color", new Color(0.88f, 0.98f, 1.00f));
+            column.AddChild(value);
+            _summaryMetricValues[i] = value;
+            var caption = MakeLabel(names[i], 15);
+            caption.HorizontalAlignment = HorizontalAlignment.Center;
+            caption.AddThemeColorOverride("font_color", new Color(0.62f, 0.83f, 0.91f));
+            column.AddChild(caption);
+        }
 
         _summaryNextStepLabel = MakeLabel("", 16);
         _summaryNextStepLabel.HorizontalAlignment = HorizontalAlignment.Center;
@@ -837,7 +902,7 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         var l = new Label { Text = text };
         l.AddThemeFontSizeOverride("font_size", size);
         l.AddThemeColorOverride("font_outline_color", Colors.Black);
-        l.AddThemeConstantOverride("outline_size", 4);
+        l.AddThemeConstantOverride("outline_size", 2);
         return l;
     }
 
@@ -859,7 +924,11 @@ public partial class TitleAndLobbyOverlay : CanvasLayer
         b.AddThemeStyleboxOverride("normal", BuildGlassButtonStyle(bgNorm, brdNorm));
         b.AddThemeStyleboxOverride("hover", BuildGlassButtonStyle(bgHov, new Color(0.45f, 0.94f, 1.00f, 0.94f)));
         b.AddThemeStyleboxOverride("pressed", BuildGlassButtonStyle(new Color(0.16f, 0.42f, 0.48f, 1.0f), brdFocus));
-        b.AddThemeStyleboxOverride("focus", BuildGlassButtonStyle(bgHov, brdFocus));
+        b.AddThemeStyleboxOverride("hover_pressed", BuildGlassButtonStyle(new Color(0.16f, 0.42f, 0.48f, 1.0f), brdFocus));
+        var focus = BuildGlassButtonStyle(Colors.Transparent, brdFocus);
+        focus.SetBorderWidthAll(3);
+        b.AddThemeStyleboxOverride("focus", focus);
+        b.AddThemeStyleboxOverride("disabled", BuildGlassButtonStyle(new Color(0.04f, 0.06f, 0.09f, 0.80f), new Color(0.26f, 0.36f, 0.43f, 0.55f)));
         b.AddThemeColorOverride("font_color", new Color(0.95f, 0.98f, 1.00f));
         b.MouseEntered += () => { if (Visible) ResolveAudio()?.PlayUiHover(); };
         b.FocusEntered += () => { if (Visible) ResolveAudio()?.PlayUiHover(); };
