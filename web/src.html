@@ -465,6 +465,17 @@
     CAM_ZOOM_EASE: 2.2,            // Smooth zoom-out rate as hole grows
     CAM_ZOOM_BY_TIER: [1.18, 1.00, 0.85, 0.72], // Size 1 -> Size 4
 
+    // Looking around (right-drag, wheel, Q/E; R or Home goes back). Angles in degrees.
+    VIEW_TURN: 45,                 // The normal view: turn, tilt above the ground, and zoom on top of the automatic one
+    VIEW_TILT: 30,
+    VIEW_TILT_LIMITS: [20, 70],
+    VIEW_ZOOM_LIMITS: [0.75, 1.6],
+    VIEW_DRAG: 0.35,               // Degrees per pixel dragged
+    VIEW_KEY_TURN: 100,            // Degrees per second while Q or E is held
+    VIEW_WHEEL: 0.0012,            // Zoom per wheel pixel
+    VIEW_EASE: 11,                 // How quickly the picture catches up with the hand
+    LABEL_SCALE: 1.18,             // Labels stay this size on screen at every zoom
+
     // Hole growth & 4 discrete size tiers (total mass thresholds)
     TIER_NAMES: ['Micro', 'Cellular', 'Vascular', 'Organ'],
     TIER_NEXT_HINTS: [
@@ -540,6 +551,64 @@
     return {
       x: 0.5 * (a + b),
       y: 0.5 * (b - a)
+    };
+  }
+
+  // =========================================================================
+  // THE VIEW: which way the camera looks at the hole. It belongs to the picture, not the rules: nothing here moves anything.
+  // =========================================================================
+  const RAD = Math.PI / 180, ISO_SCALE = ISO_X * Math.SQRT2;
+  const HOME = { turn: TUNING.VIEW_TURN * RAD, tilt: TUNING.VIEW_TILT * RAD, zoom: 1 };
+  const orbit = { ...HOME, to: { ...HOME }, home: null, keys: new Set(), drag: null, menuAt: -1e9 };
+  const clamp = (x, [lo, hi]) => Math.max(lo, Math.min(hi, x));
+
+  // The camera only turns when there is a 3D picture, and not once the reef is won or during the trip
+  const canLook = () => Boolean(gfx && state && !travel && !(state.status === 'won' && state.level === 'reef'));
+
+  function lookBy(turn, tilt, zoom) {
+    if (!canLook()) return;
+    orbit.home = null;
+    orbit.to.turn += turn;
+    orbit.to.tilt = clamp(orbit.to.tilt + tilt, TUNING.VIEW_TILT_LIMITS.map(d => d * RAD));
+    orbit.to.zoom = clamp(orbit.to.zoom * zoom, TUNING.VIEW_ZOOM_LIMITS);
+  }
+
+  // Glides back to the normal view the short way round; the further it is, the longer it takes
+  function lookHome() {
+    if (orbit.home) return;
+    const lap = Math.PI * 2, off = orbit.turn - HOME.turn, turns = Math.round(off / lap) * lap;
+    orbit.turn -= turns;
+    const from = { turn: orbit.turn, tilt: orbit.tilt, zoom: orbit.zoom }, far = Math.abs(from.turn - HOME.turn) + Math.abs(from.tilt - HOME.tilt) + Math.abs(Math.log(from.zoom));
+    if (far < 1e-6) snapHome(); else orbit.home = { t: 0, from, seconds: 0.35 + 0.3 * Math.min(3.5, far) };
+  }
+
+  function snapHome() {
+    Object.assign(orbit, HOME, { to: { ...HOME }, home: null, drag: null });
+  }
+
+  function stepView(dt) {
+    if (orbit.home) {
+      const h = orbit.home;
+      h.t += dt / h.seconds;
+      if (h.t >= 1) { snapHome(); return; }
+      const k = h.t * h.t * (3 - 2 * h.t);
+      for (const q in HOME) orbit[q] = orbit.to[q] = h.from[q] + (HOME[q] - h.from[q]) * k;
+      return;
+    }
+    const spin = (orbit.keys.has('KeyE') ? 1 : 0) - (orbit.keys.has('KeyQ') ? 1 : 0);
+    if (spin) lookBy(spin * TUNING.VIEW_KEY_TURN * RAD * dt, 0, 1);
+    const k = 1 - Math.exp(-TUNING.VIEW_EASE * dt);
+    for (const q in HOME) orbit[q] += (orbit.to[q] - orbit[q]) * k;
+  }
+
+  const viewZoom = () => state.camera.zoom * orbit.zoom;
+
+  // World to screen pixels. z is height in the old flat drawing's units, so labels sit where they always have.
+  function project(x, y, z = 0) {
+    const c = state.camera, k = viewZoom(), dx = x - c.x, dy = y - c.y, sn = Math.sin(orbit.turn), cs = Math.cos(orbit.turn);
+    return {
+      x: canvasW * 0.5 + (dx * cs - dy * sn) * ISO_SCALE * k,
+      y: canvasH * 0.52 + ((dx * sn + dy * cs) * ISO_SCALE * Math.sin(orbit.tilt) - z * Math.cos(orbit.tilt) / Math.cos(HOME.tilt)) * k
     };
   }
 
@@ -754,8 +823,18 @@
     pointerDown: false,
     pointerId: null,
     targetWorld: null,
-    keys: new Set()
+    keys: new Set(),
+    keyDir: null // where the held keys point, in the world
   };
+
+  // Worked out when the set of held keys changes, and kept while the camera turns
+  function aimKeys() {
+    const held = (...codes) => codes.some(c => input.keys.has(c)) ? 1 : 0;
+    const right = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft'), down = held('KeyS', 'ArrowDown') - held('KeyW', 'ArrowUp');
+    if (!right && !down) { input.keyDir = null; return; }
+    const sn = Math.sin(orbit.turn), cs = Math.cos(orbit.turn), x = right * cs + down * sn, y = down * cs - right * sn, len = Math.hypot(x, y);
+    input.keyDir = { x: x / len, y: y / len };
+  }
 
   function showToast(msg) {
     toastEl.textContent = msg;
@@ -1034,8 +1113,6 @@
 
     const totalEdible = objects.filter(o => !o.isBile).length + 1; // +1 for boss
 
-    const startIso = worldToIso(220, 220);
-
     return {
       level: 'reef',
       streams: [],
@@ -1057,8 +1134,8 @@
         inMucus: false
       },
       camera: {
-        isoX: startIso.x,
-        isoY: startIso.y,
+        x: 220, // the spot on the ground it looks at
+        y: 220,
         zoom: TUNING.CAM_ZOOM_BY_TIER[0]
       },
       boss: {
@@ -1195,11 +1272,11 @@
         mass: t === 1 ? 2.2 : 4.2, x: bossPos.x + Math.cos(orbitAngle) * 222, y: bossPos.y + Math.sin(orbitAngle) * 222, phase: rng() * 6.28 });
     }
 
-    const iso = worldToIso(start.x, start.y), r0 = TUNING.HOLE_RADIUS_BY_TIER[0];
+    const r0 = TUNING.HOLE_RADIUS_BY_TIER[0];
     return {
       level: 'deep', streams, bossHome: bossPos, timeElapsed: 0, timerEnabled, timeRemaining: TUNING.LEVEL_TIMER_SECONDS, status: 'playing',
       player: { x: start.x, y: start.y, vx: 0, vy: 0, mass: 0, tier: 1, radius: r0, targetRadius: r0, rimPulse: 0, inMucus: false },
-      camera: { isoX: iso.x, isoY: iso.y, zoom: TUNING.CAM_ZOOM_BY_TIER[0] },
+      camera: { x: start.x, y: start.y, zoom: TUNING.CAM_ZOOM_BY_TIER[0] },
       boss: {
         x: bossPos.x, y: bossPos.y, z: 0, radius: L.bossStart, targetRadius: L.bossStart, height: L.bossTall, anchorsRemaining: TUNING.BOSS_ANCHOR_COUNT, vesiclesRemaining: TUNING.BOSS_VESICLE_COUNT,
         state: 'anchored', tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0, startX: bossPos.x, startY: bossPos.y, pulsePhase: 0
@@ -1218,6 +1295,8 @@
   function startTravel(from) {
     for (const o of from.objects) if (o.state === 'tipping') o.state = 'eaten';
     from.ripples.length = from.particles.length = 0;
+    snapHome();
+    orbit.keys.clear();
     restartGame(true, 'deep');
     if (!gfx) return;
     travel = { t: 0, from, to: state };
@@ -1231,6 +1310,7 @@
 
   function endTravel() {
     travel = null;
+    snapHome();
     showPlace(state.level);
     showToast('Deep Sea');
   }
@@ -1244,11 +1324,11 @@
     // the middle of the reef, seen from the hole: it starts where it is, slides clear, and ends one step upstream
     const dx = speck.x - q.x, dy = speck.y - q.y, d = Math.hypot(dx, dy), out = mix(half * 1.5 + r * 1.4, d / K, e), k = smooth(.04, .62, t);
     const ox = mix(-p.x, dx / d * out, k), oy = mix(-p.y, dy / d * out, k);
-    const lag = worldToIso(p.x, p.y), gap = worldToIso(ox, oy); // look between the two when they would not both fit
+    const lag = worldToIso(p.x, p.y), eye = worldToIso(from.camera.x, from.camera.y), gap = worldToIso(ox, oy); // look between the two when they would not both fit
     const wide = Math.max(1, Math.hypot(gap.x, gap.y) * zoom), room = Math.max(0, canvasW * .5 - 85); // the hole itself stays on screen
     const lean = Math.max(0, Math.min(.5, room / wide, 1 - .38 * canvasW / wide)) * (1 - smooth(.8, 1, t));
-    const lx = (from.camera.isoX - lag.x) * (1 - e) + gap.x * lean, ly = (from.camera.isoY - lag.y) * (1 - e) + gap.y * lean;
-    const view = (x, y, r, zoom, lx, ly, far) => { const c = worldToIso(x, y); return { x, y, r, zoom, isoX: c.x + lx, isoY: c.y + ly, far }; };
+    const lx = (eye.x - lag.x) * (1 - e) + gap.x * lean, ly = (eye.y - lag.y) * (1 - e) + gap.y * lean;
+    const view = (x, y, r, zoom, lx, ly, far) => { const c = worldToIso(x, y), at = isoToWorld(c.x + lx, c.y + ly); return { x, y, r, zoom, cx: at.x, cy: at.y, far }; };
     return {
       fade: smooth(.12, .72, t), k: e,
       reef: view(-ox, -oy, r, zoom, lx, ly, Math.max(2600, Math.hypot(ox, oy) + 1200)),
@@ -1308,10 +1388,12 @@
   // =========================================================================
   function update(dt) {
     const s = state;
+    stepView(dt);
     if (travel) { stepTravel(dt); return; }
-    if (s && s.status === 'won' && s.level === 'reef') { // let the last ripples play, then pull out
+    if (s && s.status === 'won' && s.level === 'reef') { // let the last ripples play and the view come back, then pull out
       stepEffects(s, dt);
-      if ((s.wonFor = (s.wonFor || 0) + dt) > 0.65) startTravel(s);
+      if (!s.wonFor) lookHome();
+      if ((s.wonFor = (s.wonFor || 0) + dt) > 0.65 && !orbit.home) startTravel(s);
       return;
     }
     if (!s || s.status !== 'playing') return;
@@ -1348,17 +1430,10 @@
     let desiredVx = 0;
     let desiredVy = 0;
 
-    let kx = 0, ky = 0;
-    if (input.keys.has('KeyW') || input.keys.has('ArrowUp')) { kx -= 1; ky -= 1; }
-    if (input.keys.has('KeyS') || input.keys.has('ArrowDown')) { kx += 1; ky += 1; }
-    if (input.keys.has('KeyA') || input.keys.has('ArrowLeft')) { kx -= 1; ky += 1; }
-    if (input.keys.has('KeyD') || input.keys.has('ArrowRight')) { kx += 1; ky -= 1; }
-
-    if (kx !== 0 || ky !== 0) {
+    if (input.keyDir) {
       input.targetWorld = null;
-      const len = Math.hypot(kx, ky);
-      desiredVx = (kx / len) * baseSpeed;
-      desiredVy = (ky / len) * baseSpeed;
+      desiredVx = input.keyDir.x * baseSpeed;
+      desiredVy = input.keyDir.y * baseSpeed;
     } else if (input.targetWorld) {
       const dx = input.targetWorld.x - p.x;
       const dy = input.targetWorld.y - p.y;
@@ -1393,10 +1468,9 @@
     p.rimPulse = Math.max(0, p.rimPulse - dt * 1.4);
 
     // Update camera smoothly (follow + dynamic zoom-out)
-    const pIso = worldToIso(p.x, p.y);
     const cAlpha = 1 - Math.exp(-TUNING.CAM_FOLLOW_EASE * dt);
-    s.camera.isoX += (pIso.x - s.camera.isoX) * cAlpha;
-    s.camera.isoY += (pIso.y - s.camera.isoY) * cAlpha;
+    s.camera.x += (p.x - s.camera.x) * cAlpha;
+    s.camera.y += (p.y - s.camera.y) * cAlpha;
 
     const targetZoom = TUNING.CAM_ZOOM_BY_TIER[Math.min(3, p.tier - 1)];
     const zAlpha = 1 - Math.exp(-TUNING.CAM_ZOOM_EASE * dt);
@@ -1670,7 +1744,7 @@
   }
 
   // =========================================================================
-  // ACCRETION'S OWN MODELS, drawn in 3D over the board with the same 2:1 camera.
+  // ACCRETION'S OWN MODELS, drawn in 3D over the board by the camera that THE VIEW describes.
   // Only the looks live here: every position, size and rule comes from the game above.
   // =========================================================================
   /*ART*/
@@ -1680,8 +1754,8 @@
     try {
       const V = THREE, ren = new V.WebGLRenderer({ canvas: document.getElementById('glCanvas'), alpha: true, antialias: true, premultipliedAlpha: true });
       ren.setClearColor(0, 0);
-      const scene = new V.Scene(), cam = new V.OrthographicCamera(-1, 1, 1, -1, 1, 5000), dir = new V.Vector3(0.6123724, 0.5, 0.6123724);
-      const U = { T: { value: 0 }, hp: { value: new V.Vector3() }, hr: { value: 1 }, edgeAt: { value: TUNING.WORLD_HALF_SIZE } };
+      const scene = new V.Scene(), cam = new V.OrthographicCamera(-1, 1, 1, -1, 1, 5000), dir = new V.Vector3();
+      const U = { T: { value: 0 }, hp: { value: new V.Vector3() }, hr: { value: 1 }, edgeAt: { value: TUNING.WORLD_HALF_SIZE }, eye: { value: dir }, turn: { value: 0 } }; // eye: toward the camera; turn: how far round from the normal view
       // THE WARP. One bend shared by the floor, its markings and every object, so space itself seems to sag and twist
       // toward the singularity. It is only drawn: the game's own positions stay flat.
       const WARP = `uniform float T,hr,edgeAt;uniform vec3 hp;
@@ -1706,8 +1780,8 @@ if(cue.y>0.){ // falling: drawn out into a thread that ends at the core
 vec3 c0=warp((m*vec4(0.,0.,0.,1.)).xyz),core=vec3(hp.x,-hr*.12,hp.z),along=normalize(core-c0+vec3(.001)),rel=w.xyz-m[3].xyz;float t=cue.y,k=dot(rel,along);
 bent=mix(c0,core,t*t)+(rel-along*k)*(1.-.85*t)+along*k*(1.+1.5*t*(1.-t)*2.-.6*t*t);}
 w.xyz=bent;vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`, fragmentShader: `
-uniform float T,hr;uniform vec3 hp;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS;
-void main(){vec3 v=vec3(.6123724,.5,.6123724);
+uniform float T,hr;uniform vec3 hp,eye;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS;
+void main(){vec3 v=eye;
 vec3 n=normalize(vN),K=normalize(vec3(-.30,.80,.52)),b=pow(vI.rgb,vec3(2.2));
 float key=clamp(dot(n,K)*.62+.38,0.,1.);key*=key;vec3 light=vec3(1.4,1.32,1.22)*key+mix(vec3(.34,.13,.24),vec3(.42,.40,.52),n.y*.5+.5);
 vec3 d=hp-vP;float near=1.-clamp((length(d)-hr)/150.,0.,1.);light+=vec3(1.3,.62,.22)*near*near*(.2+1.1*max(dot(n,normalize(d+vec3(0.,.1,0.))),0.));
@@ -1759,12 +1833,12 @@ vec2 q=g/18.,l=abs(fract(q-.5)-.5)/fwidth(q);float line=(1.-min(min(l.x,l.y)/1.3
 c+=line*mix(vec3(.45,.62,.95),vec3(1.,.72,.34),1.-smoothstep(.9,2.4,d))*.62*(.8+.2*sin(d*4.+T*2.));
 c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)*.55;c*=smoothstep(.22,.8,d);
 c+=mix(vec3(.55,.36,.42),vec3(.34,.52,.58),deep)*(1.-smoothstep(1.,4.,edge))*.6;gl_FragColor=vec4(c,1.);}` }), 0); }
-      // the two sides of the slab you can see, their top edge bending with the floor
-      { const f = [], ix = []; for (const s of [0, 1]) for (let i = 0; i <= 160; i++) { const t = -HS + i / 160 * HS * 2, o = f.length / 3; const P0 = s ? [HS, t] : [t, HS]; f.push(P0[0], 0, P0[1], P0[0], -150, P0[1]); if (i < 160) ix.push(o, o + 1, o + 2, o + 2, o + 1, o + 3); }
+      // the four sides of the slab, their top edge bending with the floor
+      { const f = [], ix = []; for (const s of [0, 1, 2, 3]) for (let i = 0; i <= 160; i++) { const t = -HS + i / 160 * HS * 2, o = f.length / 3; const P0 = [[t, HS], [HS, t], [t, -HS], [-HS, t]][s]; f.push(P0[0], 0, P0[1], P0[0], -150, P0[1]); if (i < 160) ix.push(o, o + 1, o + 2, o + 2, o + 1, o + 3); }
         const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix);
         add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, uniforms: uni(G), vertexShader: WARP + `
 varying vec3 v;void main(){v=position;vec3 w=warp(vec3(position.x,0.,position.z));w.y+=position.y;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
-uniform sampler2D map;varying vec3 v;void main(){float k=clamp(1.+v.y/150.,0.,1.);vec3 c=texture2D(map,vec2((v.x-v.z)/635.,v.y/420.)).rgb*(v.x>659.?.42:.62);gl_FragColor=vec4(c*k,k*k);}` }), 1); }
+uniform sampler2D map;varying vec3 v;void main(){float k=clamp(1.+v.y/150.,0.,1.);vec3 c=texture2D(map,vec2((v.x-v.z)/635.,v.y/420.)).rgb*(abs(v.x)>659.?.42:.62);gl_FragColor=vec4(c*k,k*k);}` }), 1); }
       // shadows, "fits now" rings, mucus, ripples and the click marker, all lying on the bent floor
       const DM = 700, dg = new V.PlaneGeometry(2, 2, 10, 10); dg.rotateX(-Math.PI / 2); const dc = new V.InstancedBufferAttribute(new Float32Array(DM * 4), 4), ds = new V.InstancedBufferAttribute(new Float32Array(DM * 3), 3); dg.setAttribute('col', dc); dg.setAttribute('sty', ds);
       const dm = new V.InstancedMesh(dg, new V.ShaderMaterial({ transparent: true, depthTest: false, depthWrite: false, uniforms: uni({}), vertexShader: WARP + `
@@ -1816,11 +1890,11 @@ uniform vec3 ink;uniform float T;varying vec2 q;varying float n;void main(){floa
 vec3 heat(float x){return mix(mix(vec3(.75,.16,.05),vec3(1.,.52,.14),smoothstep(0.,.5,x)),vec3(1.,.95,.80),smoothstep(.45,1.,x));}`;
       const blend = { transparent: true, depthWrite: false, side: V.DoubleSide, blending: V.CustomBlending, blendSrc: V.OneFactor, blendDst: V.OneMinusSrcAlphaFactor };
       const disk = new V.Mesh(new V.RingGeometry(.5, 1.5, 80, 1), new V.ShaderMaterial({ ...blend, uniforms: uni({ frac: { value: 0 }, prog: { value: new V.Color() }, pulse: { value: 0 } }), vertexShader: `varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: FIRE + `
-uniform float T,frac,pulse;uniform vec3 prog;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x);
+uniform float T,frac,pulse,turn;uniform vec3 prog;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x);
 // two turning layers that cross-fade, so the streaks never wind up
 float s=0.;for(int i=0;i<2;i++){float ph=fract(T*.16+float(i)*.5),w=1.-abs(ph*2.-1.),A=a+(ph-.5)*5.5/(r*r+.25);s+=w*(n2(vec2(cos(A),sin(A))*3.2+r*9.)*.55+n2(vec2(cos(A),sin(A))*1.4+vec2(r*24.,3.))*.45);}
-float body=smoothstep(.52,.66,r)*(1.-smoothstep(.86,1.22,r)),beam=1.+.45*cos(a-2.6);vec3 c=heat(clamp((1.25-r)*1.25*(.35+s)*beam,0.,1.))*body*(.35+1.05*s)*beam*(1.+pulse*.7);float al=clamp(body*(.25+s)*1.1,0.,1.);
-float ring=1.-smoothstep(.016,.032,abs(r-1.34)),on=step(fract((-a)/6.2831853+.625),frac);vec3 rc=mix(vec3(1.)*.22,prog,on);float ra=ring*mix(.28,1.,on);
+float body=smoothstep(.52,.66,r)*(1.-smoothstep(.86,1.22,r)),beam=1.+.45*cos(a-turn-2.6);vec3 c=heat(clamp((1.25-r)*1.25*(.35+s)*beam,0.,1.))*body*(.35+1.05*s)*beam*(1.+pulse*.7);float al=clamp(body*(.25+s)*1.1,0.,1.);
+float ring=1.-smoothstep(.016,.032,abs(r-1.34)),on=step(fract((turn-a)/6.2831853+.375),frac);vec3 rc=mix(vec3(1.)*.22,prog,on);float ra=ring*mix(.28,1.,on);
 gl_FragColor=vec4(c+rc*ra,max(al,ra));}` })); disk.rotation.x = -Math.PI / 2; disk.renderOrder = 5; bh.add(disk);
       const halo = new V.Mesh(new V.PlaneGeometry(3, 3), new V.ShaderMaterial({ ...blend, uniforms: uni({ pulse: disk.material.uniforms.pulse }), vertexShader: `varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: FIRE + `
 uniform float T,pulse;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x),up=smoothstep(-.25,.75,q.y/max(r,.01));
@@ -1831,7 +1905,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       const armOut = Array(TUNING.BOSS_ANCHOR_COUNT).fill(1); let lastT = 0;
       return {
         size() { ratio = ratio ? Math.min(ratio, dpr) : dpr; ren.setPixelRatio(ratio); ren.setSize(canvasW, canvasH, false); },
-        draw(s) { ren.autoClear = true; bh.visible = true; this.pass(s, { x: s.player.x, y: s.player.y, r: s.player.radius, isoX: s.camera.isoX, isoY: s.camera.isoY, zoom: s.camera.zoom, far: 2600 }); },
+        draw(s) { ren.autoClear = true; bh.visible = true; this.pass(s, { x: s.player.x, y: s.player.y, r: s.player.radius, cx: s.camera.x, cy: s.camera.y, zoom: viewZoom(), far: 2600 }); },
         // The trip out: both places drawn at their true sizes in one shrinking view, the deep sea fading in underneath.
         // The hole keeps its place on the screen while the reef falls away beneath it and ends up as its first bite.
         travel(tr) {
@@ -1843,9 +1917,10 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           const deep = s.level === 'deep', p = s.player, b = s.boss, dt = Math.max(0, Math.min(.1, s.timeElapsed - lastT)); lastT = s.timeElapsed; if (s.timeElapsed < .05) armOut.fill(1);
           U.T.value = performance.now() / 1000; U.hp.value.set(v.x, 0, v.y); U.hr.value = v.r * .884; // the hole as it is drawn on the board
           G.map.value = floorTex[s.level]; G.deep.value = deep ? 1 : 0; G.boss.value.set(s.bossHome.x, s.bossHome.y); G.far.value = v.far;
-          const c = isoToWorld(v.isoX, v.isoY), u = v.zoom * 1.2247449;
+          const u = v.zoom * ISO_SCALE;
           cam.left = -canvasW / 2 / u; cam.right = canvasW / 2 / u; cam.top = canvasH * .52 / u; cam.bottom = -canvasH * .48 / u; cam.updateProjectionMatrix();
-          cam.position.set(c.x, 0, c.y).addScaledVector(dir, 2000); cam.lookAt(c.x, 0, c.y);
+          dir.set(Math.cos(orbit.tilt) * Math.sin(orbit.turn), Math.sin(orbit.tilt), Math.cos(orbit.tilt) * Math.cos(orbit.turn)); U.turn.value = orbit.turn - HOME.turn;
+          cam.position.set(v.cx, 0, v.cy).addScaledVector(dir, 2000); cam.lookAt(v.cx, 0, v.cy);
           for (const k in meshes) meshes[k].count = 0;
           const now = performance.now(), gap = now - last; last = now; if (gap < 200) { seen++; if (gap > 26) slow++; if (seen >= 90) { if (slow > 55 && ratio > 1) { ratio = Math.max(1, ratio * .75); this.size(); } seen = slow = 0; } }
           const hr = U.hr.value, th = TUNING.TIER_MASS_THRESHOLDS, i0 = p.tier - 1, du = disk.material.uniforms;
@@ -1890,17 +1965,20 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     } catch (e) { console.warn('3D art is off:', e.message); return null; }
   })();
 
-  // Size badges and the boss's label stay above the models.
+  // Size badges and the boss's label stay above the models, at one readable size however far out the view is.
   function drawTopLabels(s) {
-    const p = s.player, c = tctx; c.textAlign = 'center'; c.textBaseline = 'middle';
+    const p = s.player, c = tctx, k = TUNING.LABEL_SCALE; c.textAlign = 'center'; c.textBaseline = 'middle';
+    // Seen from higher up a model is flatter but its far side reaches further up the screen, so the label moves with it
+    const at = (o, height, gap) => { const q = project(o.x, o.y, height); return { x: q.x, y: q.y - Math.max(0, Math.sin(orbit.tilt) - Math.sin(HOME.tilt)) * o.radius * ISO_SCALE * viewZoom() - gap * k }; };
     for (const o of s.objects) {
       if (o.state !== 'idle' || o.isBile || o.tier <= p.tier || Math.hypot(p.x - o.x, p.y - o.y) >= p.radius + o.radius + 95) continue;
-      const q = worldToIso(o.x, o.y), y = q.y - o.height - 14; c.fillStyle = 'rgba(20, 8, 16, 0.85)'; c.beginPath(); c.arc(q.x, y, 11, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = 'rgba(255, 190, 205, 0.55)'; c.lineWidth = 1.5; c.stroke(); c.fillStyle = '#fdf2f4'; c.font = '700 11px sans-serif'; c.fillText(`S${o.tier}`, q.x, y + .5);
+      const { x, y } = at(o, o.height, 14); c.fillStyle = 'rgba(20, 8, 16, 0.85)'; c.beginPath(); c.arc(x, y, 11 * k, 0, Math.PI * 2); c.fill();
+      c.strokeStyle = 'rgba(255, 190, 205, 0.55)'; c.lineWidth = 1.5 * k; c.stroke(); c.fillStyle = '#fdf2f4'; c.font = `700 ${11 * k}px sans-serif`; c.fillText(`S${o.tier}`, x, y + .5 * k);
     }
     const b = s.boss; if (b.state === 'eaten' || b.state === 'tipping') return;
-    const q = worldToIso(b.x, b.y), ready = b.state === 'vulnerable' && p.tier >= 4; c.fillStyle = ready ? '#ffd166' : '#f5d0fe'; c.strokeStyle = 'rgba(20,8,16,.8)'; c.lineWidth = 4; c.font = '700 14px sans-serif';
-    const tx = ready ? 'SWALLOW NOW!' : `${LEVELS[s.level].boss.toUpperCase()} (${b.anchorsRemaining} Anchors)`; const ty = q.y - (s.level === 'deep' ? b.radius * 2.2 : b.height + 26); c.strokeText(tx, q.x, ty); c.fillText(tx, q.x, ty);
+    const ready = b.state === 'vulnerable' && p.tier >= 4, { x, y } = s.level === 'deep' ? at(b, b.radius * 2.2, 0) : at(b, b.height, 26);
+    c.fillStyle = ready ? '#ffd166' : '#f5d0fe'; c.strokeStyle = 'rgba(20,8,16,.8)'; c.lineWidth = 4 * k; c.font = `700 ${14 * k}px sans-serif`;
+    const tx = ready ? 'SWALLOW NOW!' : `${LEVELS[s.level].boss.toUpperCase()} (${b.anchorsRemaining} Anchors)`; c.strokeText(tx, x, y); c.fillText(tx, x, y);
   }
 
   // =========================================================================
@@ -1927,12 +2005,13 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       ctx.globalAlpha = 1;
     }
 
-    // Camera transform: center screen, zoom, translate to camera iso position
+    if (!gfx) {
+    // The flat drawing, used when there is no 3D: center screen, zoom, translate to camera iso position
+    const eye = worldToIso(s.camera.x, s.camera.y);
     ctx.translate(canvasW * 0.5, canvasH * 0.52);
     ctx.scale(s.camera.zoom, s.camera.zoom);
-    ctx.translate(-s.camera.isoX, -s.camera.isoY);
+    ctx.translate(-eye.x, -eye.y);
 
-    if (!gfx) {
     // 1. Living-tissue isometric platform (slab + membrane grid + vessels)
     drawMembraneBoard(s);
 
@@ -1984,6 +2063,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
         drawBoss(s, entry.item);
       }
     }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
     let top = ctx;
@@ -1999,18 +2079,18 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       top = tctx;
       top.setTransform(1, 0, 0, 1, 0, 0);
       top.clearRect(0, 0, topCanvas.width, topCanvas.height);
-      top.setTransform(ctx.getTransform());
+      top.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawTopLabels(s);
     }
 
     // 7. Bioluminescent particles on top
     for (const pt of s.particles) {
-      const pos = worldToIso(pt.x, pt.y, Math.max(0, pt.z));
+      const pos = project(pt.x, pt.y, Math.max(0, pt.z));
       top.save();
       top.globalAlpha = Math.max(0, pt.life / pt.maxLife);
       top.fillStyle = pt.color;
       top.beginPath();
-      top.arc(pos.x, pos.y, pt.size, 0, Math.PI * 2);
+      top.arc(pos.x, pos.y, pt.size * viewZoom(), 0, Math.PI * 2);
       top.fill();
       top.restore();
     }
@@ -2453,50 +2533,101 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
   // =========================================================================
   // POINTER (DESKTOP CLICK/HOLD + MOBILE TOUCH DRAG) & KEYBOARD INPUT
   // =========================================================================
+  // The spot on the ground under a place on the screen: project() backwards
   function screenToWorld(clientX, clientY) {
-    const rect = canvas.getBoundingClientRect();
-    const sx = clientX - rect.left;
-    const sy = clientY - rect.top;
-    const isoX = (sx - canvasW * 0.5) / state.camera.zoom + state.camera.isoX;
-    const isoY = (sy - canvasH * 0.52) / state.camera.zoom + state.camera.isoY;
-    return isoToWorld(isoX, isoY);
+    const rect = canvas.getBoundingClientRect(), c = state.camera, k = viewZoom() * ISO_SCALE;
+    const right = (clientX - rect.left - canvasW * 0.5) / k, down = (clientY - rect.top - canvasH * 0.52) / (k * Math.sin(orbit.tilt));
+    const sn = Math.sin(orbit.turn), cs = Math.cos(orbit.turn);
+    return { x: c.x + right * cs + down * sn, y: c.y + down * cs - right * sn };
+  }
+
+  const capture = (e) => { try { canvas.setPointerCapture(e.pointerId); } catch (_) {} };
+
+  function startSteering(e) {
+    if (state.status !== 'playing') return;
+    if (input.pointerDown && e.pointerId !== input.pointerId) return; // a second finger leaves the first one steering
+    capture(e);
+    input.pointerDown = true;
+    input.pointerId = e.pointerId;
+    input.targetWorld = screenToWorld(e.clientX, e.clientY);
+  }
+
+  function startLooking(e) {
+    orbit.menuAt = e.timeStamp;
+    if (!canLook()) return;
+    capture(e);
+    orbit.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
   }
 
   canvas.addEventListener('pointerdown', (e) => {
     sound.unlock();
+    if (e.button === 2) startLooking(e);
+    if (e.button !== 0) return;
     if (travel) { endTravel(); return; } // a click skips the trip
-    if (state.status !== 'playing') return;
-    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-    input.pointerDown = true;
-    input.pointerId = e.pointerId;
-    input.targetWorld = screenToWorld(e.clientX, e.clientY);
+    startSteering(e);
   });
 
   canvas.addEventListener('pointermove', (e) => {
+    // A mouse reports a second button going down or up as a move, not as pointerdown or pointerup
+    if (e.pointerType === 'mouse' && e.button >= 0) {
+      if (e.button === 0) { if (e.buttons & 1) startSteering(e); else releaseSteering(e); }
+      if (e.button === 2) { if (e.buttons & 2) startLooking(e); else releaseLooking(e); }
+      return;
+    }
+    const d = orbit.drag;
+    if (d && e.pointerId === d.id) { // while the right button is down the mouse belongs to the camera; a held left button keeps its spot
+      lookBy((d.x - e.clientX) * TUNING.VIEW_DRAG * RAD, (e.clientY - d.y) * TUNING.VIEW_DRAG * RAD, 1);
+      d.x = e.clientX;
+      d.y = e.clientY;
+      return;
+    }
     if (!input.pointerDown || e.pointerId !== input.pointerId) return;
     if (state.status !== 'playing') return;
     input.targetWorld = screenToWorld(e.clientX, e.clientY);
   });
 
-  function releasePointer(e) {
+  function releaseSteering(e) {
     if (e.pointerId === input.pointerId) {
       input.pointerDown = false;
       input.pointerId = null;
       // Note: we intentionally keep input.targetWorld set so a single click glides smoothly to the clicked spot!
     }
   }
-  canvas.addEventListener('pointerup', releasePointer);
-  canvas.addEventListener('pointercancel', releasePointer);
+  function releaseLooking(e) {
+    if (orbit.drag && e.pointerId === orbit.drag.id) orbit.drag = null;
+    orbit.menuAt = e.timeStamp;
+  }
+  function releasePointer(e) {
+    if (orbit.drag && e.pointerId === orbit.drag.id) releaseLooking(e);
+    releaseSteering(e);
+  }
+  for (const what of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(what, releasePointer);
+
+  // No right-click menu on the board, nor where a drag that began on it ends
+  window.addEventListener('contextmenu', (e) => { if (e.target === canvas || orbit.drag || e.timeStamp - orbit.menuAt < 300) e.preventDefault(); });
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    lookBy(0, 0, Math.exp(-e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1) * TUNING.VIEW_WHEEL));
+  }, { passive: false });
 
   window.addEventListener('keydown', (e) => {
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
       sound.unlock();
-      input.keys.add(e.code);
+      if (!input.keys.has(e.code)) {
+        input.keys.add(e.code);
+        aimKeys();
+      }
+    } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (e.code === 'KeyQ' || e.code === 'KeyE') orbit.keys.add(e.code);
+      if ((e.code === 'KeyR' || e.code === 'Home') && canLook()) lookHome();
     }
   });
   window.addEventListener('keyup', (e) => {
-    input.keys.delete(e.code);
+    orbit.keys.delete(e.code);
+    if (input.keys.delete(e.code)) aimKeys();
   });
+  window.addEventListener('blur', () => { orbit.keys.clear(); orbit.drag = null; });
 
   // =========================================================================
   // UI BUTTON HANDLERS
@@ -2515,7 +2646,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     btnDeep.classList.toggle('active-mode', key === 'deep');
     bossTitleEl.textContent = L.boss;
     legendZoneEl.textContent = L.zone;
-    hintPillEl.textContent = L.tip;
+    hintPillEl.textContent = L.tip + (gfx && matchMedia('(any-hover: hover)').matches ? ' · Right-drag to look around' : ''); // the camera needs a mouse or keys
     sound.setPlace(L);
   }
 

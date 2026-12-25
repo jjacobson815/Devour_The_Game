@@ -23,7 +23,7 @@ const SCRIPT = [
 (async () => {
   const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('Hook not found, update movement.cjs: ' + a.slice(0, 50)); return s.replace(a, () => b); };
   let html = fs.readFileSync(file, 'utf8');
-  html = swap(html, '  // Boot\n  resize();', `  window.N = { get s() { return state }, drawn: Boolean(gfx), input, update, restartGame, T: TUNING, canvas, orbit: typeof orbit === 'undefined' ? null : orbit };\n  // Boot\n  resize();`);
+  html = swap(html, '  // Boot\n  resize();', `  window.N = { get s() { return state }, drawn: Boolean(gfx), input, update, restartGame, T: TUNING, canvas, orbit: typeof orbit === 'undefined' ? null : orbit, project: typeof project === 'undefined' ? null : project, get travel() { return travel } };\n  // Boot\n  resize();`);
   html = swap(html, 'requestAnimationFrame(loop);\n})();', '})();');
   const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] }), problems = [];
   const open = async drawing => {
@@ -79,7 +79,65 @@ const SCRIPT = [
       if (!ok) problems.push(`${k}, ${how}: moved by ${d}`);
     }
   }
+  if (!save) {
+    const check = (what, ok, got = '') => { console.log(`${ok ? 'ok  ' : 'BAD '}  ${what}${got === '' ? '' : ': ' + got}`); if (!ok) problems.push(`${what}: ${got}`); };
+    // 1) Turning, tilting and zooming must not change where the hole goes, whatever is steering it
+    await drawn.evaluate(() => {
+      window.LOOKS = {
+        keys: () => i => { if (i === 10) key('keydown', 'KeyQ'); if (i === 110) key('keyup', 'KeyQ'); if (i > 20 && i < 40) N.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 90, cancelable: true })); },
+        // with the left button held, the right one goes down and up as a pointermove
+        drag: held => i => {
+          if (i === 10) held ? point('pointermove', 1, 1000, 250, { button: 2, buttons: 3 }) : point('pointerdown', 1, 1000, 250, { button: 2, buttons: 2 });
+          if (i > 10 && i < 100) point('pointermove', 1, 1000 - 5 * (i - 10), 250 + 2 * (i - 10), { buttons: held ? 3 : 2 });
+          if (i === 100) held ? point('pointermove', 1, 555, 428, { button: 2, buttons: 1 }) : point('pointerup', 1, 555, 428, { button: 2, buttons: 0 });
+        }
+      };
+      window.home = () => { key('keydown', 'Home'); for (let i = 0; i < 200; i++) N.update(1 / 60); };
+    });
+    const CASES = {
+      'a click-glide': [[5, 'tap', 1, 1000, 250]], 'a held button': [[5, 'down', 1, 1000, 250], [200, 'up', 1, 1000, 250]],
+      'a held key': [[5, 'press', 'KeyD'], [200, 'release', 'KeyD']], 'two held keys': [[5, 'press', 'KeyD'], [6, 'press', 'KeyS'], [200, 'release', 'KeyS'], [200, 'release', 'KeyD']]
+    };
+    for (const what in CASES) for (const look of ['keys', 'drag']) {
+      const [still, turned, by] = await drawn.evaluate(([script, look, held]) => {
+        empty('reef', 2); home(); const a = replay(script, 200);
+        act.release('KeyD'); act.release('KeyS'); act.up(1, 0, 0); empty('reef', 2); home(); const b = replay(script, 200, LOOKS[look](held)), by = Math.abs(N.orbit.turn - Math.PI / 4) / Math.PI * 180;
+        act.release('KeyD'); act.release('KeyS'); act.up(1, 0, 0); return [a, b, by];
+      }, [CASES[what], look, what === 'a held button']);
+      const d = worst(still, turned), far = Math.hypot(still.at(-2) - still[0], still.at(-1) - still[1]);
+      check(`${what}, camera turned ${by.toFixed(0)} degrees by ${look}: same path`, d <= TOLERANCE && by > 45 && far > 100, `largest difference ${d.toExponential(1)} over ${far.toFixed(0)} units`);
+    }
+    // 2) What the controls do, at an odd angle
+    const got = await drawn.evaluate(() => {
+      const run = n => { for (let i = 0; i < n; i++) N.update(1 / 60); }, p = () => N.s.player, out = {}, dir = f => { const x = p().x, y = p().y; f(); run(40); const a = N.project(x, y), b = N.project(p().x, p().y), h = Math.hypot(b.x - a.x, b.y - a.y); return [(b.x - a.x) / h, (b.y - a.y) / h]; };
+      const drag = (dx, dy) => { point('pointerdown', 1, 600, 300, { button: 2, buttons: 2 }); point('pointermove', 1, 600 + dx, 300 + dy, { buttons: 2 }); point('pointerup', 1, 600 + dx, 300 + dy, { button: 2, buttons: 0 }); run(120); }, deg = x => x * 180 / Math.PI;
+      empty('reef', 2); home(); drag(-400, 60); out.turned = [deg(N.orbit.turn), deg(N.orbit.tilt)]; out.rightClickSteers = N.input.targetWorld;
+      const goal = { x: -60, y: 90 }, q = N.project(goal.x, goal.y); act.tap(1, q.x, q.y); out.clickOff = Math.hypot(N.input.targetWorld.x - goal.x, N.input.targetWorld.y - goal.y); run(400); out.clickMissedBy = Math.hypot(p().x - goal.x, p().y - goal.y);
+      out.right = dir(() => act.press('KeyD')); act.release('KeyD'); run(60); out.up = dir(() => act.press('ArrowUp')); act.release('ArrowUp'); run(60);
+      act.touch(7, 700, 300); const t = JSON.stringify(N.input.targetWorld); act.touch(8, 200, 600); act.move(8, 250, 500); act.up(8, 250, 500); out.secondFinger = t === JSON.stringify(N.input.targetWorld) && N.input.pointerDown; act.up(7, 700, 300);
+      drag(0, 2000); out.high = deg(N.orbit.tilt); drag(0, -2000); out.low = deg(N.orbit.tilt);
+      const wheel = d => { for (let i = 0; i < 40; i++) N.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: d, cancelable: true })); run(120); }; wheel(100); out.far = N.orbit.zoom; wheel(-100); out.near = N.orbit.zoom;
+      drag(-3000, 0); home(); out.home = [deg(N.orbit.turn), deg(N.orbit.tilt), N.orbit.zoom];
+      // the trip out: the view must be normal before it starts, ignore the camera on the way, and be normal if skipped
+      drag(-500, 100); N.s.status = 'won'; let n = 0; while (!N.travel && n++ < 600) N.update(1 / 60); const normal = () => Math.abs(N.orbit.turn - Math.PI / 4) + Math.abs(N.orbit.tilt - Math.PI / 6) + Math.abs(N.orbit.zoom - 1) < 1e-12;
+      out.tripWait = n / 60; out.tripStart = normal(); drag(200, 50); key('keydown', 'KeyE'); run(5); out.tripStays = normal() && Boolean(N.travel); key('keyup', 'KeyE'); act.tap(1, 600, 300); out.skipped = !N.travel && normal() && N.s.level === 'deep';
+      return out;
+    });
+    const near = (a, b, e = 1e-3) => Math.abs(a - b) < e, list = a => a.map(x => x.toFixed(3)).join(', ');
+    check('right-drag turns and tilts', near(got.turned[0], 185, .1) && near(got.turned[1], 51, .1), list(got.turned));
+    check('a right click does not steer', got.rightClickSteers === null);
+    check('a click in a turned, tilted view sends the hole there', got.clickOff < 1e-9 && got.clickMissedBy < 8, `aimed ${got.clickOff.toExponential(1)} off, came to rest ${got.clickMissedBy.toFixed(1)} units away (it has always glided a little past)`);
+    check('D goes right on screen', near(got.right[0], 1) && near(got.right[1], 0, .01), list(got.right));
+    check('Up goes up on screen', near(got.up[1], -1) && near(got.up[0], 0, .01), list(got.up));
+    check('a second finger does not disturb steering', got.secondFinger);
+    check('tilt stops at 20 and 70 degrees', near(got.low, 20) && near(got.high, 70), list([got.low, got.high]));
+    check('zoom stops at 0.75 and 1.6', near(got.far, .75) && near(got.near, 1.6), list([got.far, got.near]));
+    check('Home goes back to the normal view', got.home[0] === 45 && near(got.home[1], 30, 1e-9) && got.home[2] === 1, list(got.home));
+    check('the trip waits for the normal view, keeps it, and has it when skipped', got.tripStart && got.tripStays && got.skipped, `started after ${got.tripWait.toFixed(2)} s`);
+    const fixed = await plain.evaluate(() => { N.restartGame(false, 'reef'); point('pointerdown', 1, 600, 300, { button: 2, buttons: 2 }); point('pointermove', 1, 200, 500, { buttons: 2 }); point('pointerup', 1, 200, 500, { button: 2, buttons: 0 }); key('keydown', 'KeyQ'); N.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 500, cancelable: true })); for (let i = 0; i < 60; i++) N.update(1 / 60); return N.orbit.turn === Math.PI / 4 && N.orbit.zoom === 1 && N.input.targetWorld === null; });
+    check('without WebGL the camera stays fixed', fixed);
+  }
   await browser.close();
   if (problems.length) { console.error('Failed', problems); process.exit(1); }
-  if (!save) console.log('Steering is unchanged.');
+  if (!save) console.log('Steering is unchanged, and the camera leaves it alone.');
 })();
