@@ -499,7 +499,7 @@
     EMBER_RIM: 0.95,               // Where they lift off, in hole radii
     EMBER_RISE: 1.5,               // How far up one drifts in its life, in hole radii
     EMBER_DRIFT: 0.42,             // ...and how far outward
-    EMBER_SIZE: 2.8,               // Radius of its bright core on screen at size 1, in pixels at the normal zoom; grows by the square root of the hole's radius
+    EMBER_SIZE: 2.8,               // Radius of its bright core on screen at size 1, in pixels at the normal zoom; grows a little with the hole
     EMBER_COLOR: ['#fff0dc', '#ff7a2e'], // Core and glow: the hot orange of the disk they come from, clear of edible gold and virus red
 
     // Swallowing & tipping physics
@@ -531,7 +531,7 @@
     SHRED_BELOW: 40,               // Hole radius up to which things are torn completely (Sizes 1 and 2)
     WHOLE_ABOVE: 64,               // Hole radius from which they go in whole (Size 4)
     SHRED_STRIPS: 5,               // Most strips; fewer in between
-    SHRED_SECONDS: 1.05,           // How long the strips are seen. The food itself counts as soon as ever
+    SHRED_SECONDS: 0.9,            // How long the strips are seen. The food itself counts as soon as ever
     SHRED_SWIRL: 5.2,              // Radians a strip winds round the hole on its way in
 
     // Timer settings (target 2 to 4 minutes per level)
@@ -1977,7 +1977,7 @@ vec3 sink(vec3 w,float k){return vec3(w.x,w.y-rut*${(TUNING.TRAIL_DEPTH / TUNING
       // before the warp, so the funnel keeps its shape. lensOut turns hole radii from the centre, where a spot of ground really
       // is, into where it is drawn; lensIn is its exact opposite. Closer in than the ring the ground shows once more, turned over
       // (below 0), as it does round a real one. The groove is not bent: it is a dip in the floor and not a picture on it.
-      const F4 = n => n.toFixed(4), BEND_E2 = F4(TUNING.BEND_STRENGTH ** 2), BEND_R2 = F4(TUNING.BEND_REACH ** 2);
+      const F4 = n => n.toFixed(4), TILT = .25, BEND_E2 = F4(TUNING.BEND_STRENGTH ** 2), BEND_R2 = F4(TUNING.BEND_REACH ** 2);
       const LENS = `
 float lensOut(float x){float t=1.-x*x/${BEND_R2};if(t<=0.)return x;float s=x/sqrt(t),S=.5*(s+sqrt(s*s+4.*${BEND_E2}));return S/sqrt(1.+S*S/${BEND_R2});}
 float lensIn(float x){float t=1.-x*x/${BEND_R2};if(t<=0.)return x;float S=x/sqrt(t),s=max(S-${BEND_E2}/max(S,.0001),-3.);return s/sqrt(1.+s*s/${BEND_R2});}
@@ -2000,19 +2000,28 @@ vec2 unlens(vec2 p){vec2 o=p-hp.xz;float d=max(length(o),.001);return hp.xz+o*(l
 vec3 strip(vec3 w,vec3 p,mat4 m,inout vec3 n){vec2 side=(mat3(m)*vec3(rip.x,0.,rip.y)).xz,in_=normalize(hp.xz-m[3].xz+.001);float wide=length(side),half_=(rip.w-rip.z)*.5,off=dot(p.xz,rip.xy)-(rip.z+rip.w)*.5;
 vCut=off/max(half_,.0001);float t=min(1.,rap.x*(1.+rap.z*clamp(.5+dot(w.xz-m[3].xz,in_)/(2.*wide),0.,1.)));vHot=t;
 float A=rap.y*t*t*(1.5-.5*t),r=(1.-t*t*t)*(1.+.55*sin(3.1416*min(1.,t*1.25))),ground=stand(vec3(m[3].x,0.,m[3].z)).y;mat2 R=mat2(cos(A),sin(A),-sin(A),cos(A));n.xz=R*n.xz;
-vec2 o=R*((w.xz-side*off*.55*t)-hp.xz)*r;return vec3(hp.x+o.x,mix(ground,hr*.10,smoothstep(0.,.12,t))+w.y*(1.-.6*t)*(1.-t*t*t),hp.z+o.y);}
+vec2 o=R*((w.xz-side*off*(.45*smoothstep(0.,.25,t)+.25*t))-hp.xz)*r;return vec3(hp.x+o.x,mix(ground,hr*.10,smoothstep(0.,.12,t))+w.y*(1.-.6*t)*(1.-t*t*t),hp.z+o.y);}
 `;
+      const sagAt = (x, y) => { // the same letting-down as in stand(), for riders, who have to stay on their hosts
+        const hr = U.hr.value, d = Math.max(Math.hypot(x - U.hp.value.x, y - U.hp.value.z), .001), fade = e => { const t = Math.max(0, Math.min(1, (e / hr - 2.2) / 3.3)); return 1 - t * t * (3 - 2 * t); }; let e = d, q;
+        for (let i = 0; i < 3; i++) { q = hr / Math.max(e, hr * .3); e = d + Math.min(.34 * hr * q * q * fade(e), e * .55); }
+        return -hr * 1.05 * Math.min(hr / Math.max(e, hr * .3), 1.75) ** 1.45 * fade(e);
+      };
       const look = move => new V.ShaderMaterial({ uniforms: { ...U, move: { value: move } }, vertexShader: WARP + STAND + SHRED + `
 attribute vec4 ink,fx;attribute vec2 cue;attribute float lag;uniform float move;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS;
 void main(){vec3 q=position;mat4 m=modelMatrix*instanceMatrix;float s=(fx.z*2.-1.)*move,a=(T-lag)*2.6+fx.w*6.283+m[3].x*.02+m[3].z*.013;
 q.x+=sin(a)*s*.13;q.z+=cos(a*.9)*s*.13;q.y+=max(sin(a*1.3),0.)*abs(s)*.08;
 vI=ink;vF=fx.xy;vC=cue.x;vS=m[3].x*.031+m[3].z*.02;vN=normalize(mat3(m)*normal);vec4 w=m*vec4(q,1.);vec3 bent=stand(w.xyz);
+// it rides down into the funnel as one piece and only tilts a little: let down point by point it would be drawn out into a spike
+float down=stand(vec3(m[3].x,0.,m[3].z)).y,most=length(m[0].xyz)*${F4(TILT)};bent.y=w.y+down+clamp(bent.y-w.y-down,-most,most);
 vCut=vHot=0.;if(cue.y<0.)bent=strip(w.xyz,position,m,vN);
 if(cue.y>0.){ // falling in whole: it keeps its shape and sinks away into the core
 vec3 c0=stand(m[3].xyz),core=vec3(hp.x,-hr*.12,hp.z);float t=cue.y;vec3 at=mix(c0,core,t*t);at.y=mix(c0.y,core.y,smoothstep(0.,.6,t));bent=at+mix(bent-c0,w.xyz-m[3].xyz,smoothstep(0.,.35,t))*(1.-.96*t*t*t);}
 w.xyz=bent;vP=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`, fragmentShader: `
 uniform float T,hr;uniform vec3 hp,eye;varying vec4 vI;varying vec2 vF;varying vec3 vN,vP;varying float vC,vS,vCut,vHot;
 void main(){if(abs(vCut)>1.)discard;vec3 v=eye;
+if(vHot>0.){vec3 e=vP-vec3(hp.x,-hr*.12,hp.z);if(length(e-v*dot(e,v))<hr*.57)discard;} // strips never cross the black core
+
 vec3 n=normalize(vN),K=normalize(vec3(-.30,.80,.52)),b=pow(vI.rgb,vec3(2.2));
 float key=clamp(dot(n,K)*.62+.38,0.,1.);key*=key;vec3 light=vec3(1.4,1.32,1.22)*key+mix(vec3(.34,.13,.24),vec3(.42,.40,.52),n.y*.5+.5);
 vec3 d=hp-vP;float near=1.-clamp((length(d)-hr)/150.,0.,1.);light+=vec3(1.3,.62,.22)*near*near*(.2+1.1*max(dot(n,normalize(d+vec3(0.,.1,0.))),0.));
@@ -2021,7 +2030,7 @@ vec3 c=b*light+rim*vec3(.6,.8,.95)*.3*(.35+b*1.3)+sp*.8;c+=(.5+.5*cos(6.283*(vec
 vec3 j=b*(.38+1.4*rim)+b*pow(nv,9.)*1.2+vec3(1.,.86,.42)*pow(nv,40.)*.9+sp*1.1;c=mix(c,j,vF.y*.8);
 c+=b*vI.a*1.3*(.86+.14*sin(T*2.3+vS));
 if(vC>1.5)c+=vec3(1.,.10,.08)*(smoothstep(.3,.95,1.-nv)*.9+.05);else if(vC>.5)c+=vec3(1.,.74,.30)*smoothstep(.45,.95,1.-nv)*.55;else c=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.7)*.5;
-c*=clamp(1.15+vP.y/(hr*3.),.4,1.);c=mix(c,mix(b,vec3(1.,.30,.04),.78)*(1.+.5*nv),smoothstep(.12,.75,vHot)*.85); // a strip heats up on its way in
+c*=clamp(1.15+vP.y/(hr*3.),.4,1.);c=mix(c,mix(b,vec3(1.,.27,.03),.86)*(1.1+.7*nv),smoothstep(.02,.3,vHot)*.92); // a strip heats up on its way in
 gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
       const MAX = 220, meshes = {}, full = new Set(); // room for more than either place holds; says so if it ever isn't
       const overflow = what => { if (!full.has(what)) { full.add(what); console.warn('Drawing limit reached, some are not shown:', what); } };
@@ -2217,7 +2226,8 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
             const yaw = o.kind === 'reef' ? 0 : face !== undefined && (o.stream || o.isBossVesicle) ? face - (o.stream ? o.heading : o.orbitAngle + Math.PI / 2) : o.stream && !o.isBossAnchor ? o.phase + (s.timeElapsed - (o.lag || 0)) * .25 : o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : deep && o.isBossAnchor ? Math.atan2(o.x - b.x, o.y - b.y) : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
             if (o.state === 'riding' || o.state === 'tumbling') { // up on its host, leaning with it, or turning over once on the way down
               let x = o.x, y = o.y, z = o.z, tx = o.tipDirX, ty = o.tipDirY, tip = o.tipAngle;
-              if (o.host) { const h = o.host; [tx, ty, tip] = leanOf(h); SEAT.set(o.x - h.x, o.z, o.y - h.y); if (tip && (tx || ty)) SEAT.applyAxisAngle(AX.set(ty, 0, -tx).normalize(), tip); x = h.x + SEAT.x; z = SEAT.y; y = h.y + SEAT.z; }
+              if (o.host) { const h = o.host; [tx, ty, tip] = leanOf(h); SEAT.set(o.x - h.x, o.z, o.y - h.y); if (tip && (tx || ty)) SEAT.applyAxisAngle(AX.set(ty, 0, -tx).normalize(), tip); x = h.x + SEAT.x; z = SEAT.y; y = h.y + SEAT.z;
+                const L = PICK[h.kind], most = h.radius * L[h.id % L.length][1] * TILT, down = sagAt(h.x, h.y), own = sagAt(x, y); z += down + Math.max(-most, Math.min(most, own - down)) - own; }
               else mark(x, y, o.radius * 1.15, '#000000', 0, .1, 0, .5);
               highMarks.mark(x, y, o.radius + 3, '#ffe082', .8 + Math.sin(s.timeElapsed * 3 + o.phase) * .16, 2.6, 0, 0, z + 1);
               put(k, x, y, z, yaw, o.radius * w, 1, tx, ty, tip); continue;
@@ -2322,7 +2332,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     const e = s.embers;
     if (!e || !e.list.length || s.status !== 'playing') return;
     emberSprite = emberSprite || emberLook();
-    const p = s.player, k = viewZoom(), hr = p.radius * .884, px = Math.max(1.2, TUNING.EMBER_SIZE * Math.sqrt(p.radius / TUNING.HOLE_RADIUS_BY_TIER[0]) * orbit.zoom) * 7;
+    const p = s.player, k = viewZoom(), hr = p.radius * .884, px = Math.max(1.2, TUNING.EMBER_SIZE * Math.pow(p.radius / TUNING.HOLE_RADIUS_BY_TIER[0], .3) * orbit.zoom) * 7;
     // never over the dark middle of the hole, which stays dark: the black core in 3D, the pit in the flat drawing
     const dark = gfx ? { ...project(p.x, p.y, -hr * .12 * EMBER_UP), rx: hr * .56 * ISO_SCALE * k, ry: hr * .56 * ISO_SCALE * k } : { ...project(p.x, p.y), rx: p.radius * ISO_X * 1.25 * k, ry: p.radius * ISO_Y * 1.25 * k };
     c.save();

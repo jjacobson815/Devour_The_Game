@@ -147,7 +147,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
   const away = (h, from) => Math.min(Math.abs(h - from), 360 - Math.abs(h - from));
   check('the glow is orange, clear of gold, cyan and red', look.glow.hue >= 16 && look.glow.hue <= 30, `hue ${look.glow.hue.toFixed(0)} degrees`);
   check('the core is nearly white, tinted the same way', look.core.lo >= 200 && look.core.r >= look.core.g && look.core.g >= look.core.b, `rgb ${look.core.r}, ${look.core.g}, ${look.core.b}`);
-  const biggest = T.EMBER_SIZE * Math.sqrt((T.HOLE_RADIUS_BY_TIER[3] + T.HOLE_EXTRA_RADIUS_IN_TIER) / T.HOLE_RADIUS_BY_TIER[0]);
+  const biggest = T.EMBER_SIZE * Math.pow((T.HOLE_RADIUS_BY_TIER[3] + T.HOLE_EXTRA_RADIUS_IN_TIER) / T.HOLE_RADIUS_BY_TIER[0], .3);
   check('even at the biggest hole an ember is smaller than the smallest food', look.foodPx >= 1.4 * biggest, `its core is at most ${biggest.toFixed(1)} px from the middle to the edge; the smallest food is ${look.foodPx.toFixed(1)} px at the widest view`);
 
   // 6) What reaches the screen: on an empty board the layer above the 3D picture holds nothing but embers
