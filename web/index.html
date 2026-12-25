@@ -409,7 +409,7 @@
   <div class="legend-pill">
     <span><span class="dot" style="background:#ffd166;box-shadow:0 0 6px #ffd166"></span>Edible now</span>
     <span><span class="dot" id="legendZoneDot" style="background:#e2f4ea"></span><span id="legendZone">Mucus (slows creatures)</span></span>
-    <span><span class="dot" style="background:#ff4646"></span><span id="legendVirus">Virus (go slow to melt it)</span></span>
+    <span><span class="dot" style="background:#ff4646"></span><span id="legendVirus">Virus (pause beside it to melt it)</span></span>
   </div>
 </div>
 
@@ -1597,12 +1597,14 @@
     const touching = dist < p.radius * T.SWALLOW_CORE_MULTIPLIER + o.body * 0.15, hit = touching && speed >= fast; // where it would be swallowed
     if (hit && !T.VIRUS_BUMP_IS_FREE) return false;
     if (hit && !o.touching) bumpVirus(s, o, dx, dy);
+    if (o.touching && !touching && T.VIRUS_MELTS && s.bumps <= 2) showToast('Pause beside a virus to melt it'); // it was run over and left behind
     o.touching = touching && (hit || o.touching); // one bump for each time it is run over
 
     if (T.VIRUS_MELTS) {
-      const near = dist < p.radius * 1.3 + o.body + T.VIRUS_MELT_REACH, rate = near ? Math.max(0, Math.min(1, (fast - speed) / (fast - slow))) : 0;
+      const near = dist < p.radius * 1.3 + o.body + T.VIRUS_MELT_REACH, rate = near && o.shiver <= 0 ? Math.max(0, Math.min(1, (fast - speed) / (fast - slow))) : 0;
       o.melt = Math.max(0, Math.min(1, o.melt + (rate > 0 ? rate * dt / T.VIRUS_MELT_SEC : near ? 0 : -dt / T.VIRUS_COOL_SEC)));
       if (o.melt >= 1) { meltIntoFood(s, o); return false; }
+      if (near && o.melt > 0) s.melting = true;
     }
 
     // from here on only how it looks: it shivers when hit, and trembles while it melts
@@ -1623,13 +1625,12 @@
     s.wobble = { t: 0, x: x / d, y: y / d }; // the disk dips toward what it hit
     s.bumps = (s.bumps || 0) + 1;
     sound.playBileSquelch();
-    if (TUNING.VIRUS_MELTS && s.bumps <= 2) showToast('Slow down beside a virus to melt it');
   }
 
   // From now on it is ordinary small food
   function meltIntoFood(s, o) {
     const T = TUNING;
-    Object.assign(o, { melt: 1, isBile: false, tier: 1, mass: T.VIRUS_FOOD_MASS, radius: T.VIRUS_FOOD_RADIUS, height: 12, highlight: '#ffe9b0', shiver: 0, tipAngle: 0 });
+    Object.assign(o, { melt: 1, melted: s.timeElapsed, isBile: false, tier: 1, mass: T.VIRUS_FOOD_MASS, radius: T.VIRUS_FOOD_RADIUS, height: 12, highlight: '#ffe9b0', shiver: 0, tipAngle: 0 });
     s.totalEdible++;
     s.melted = (s.melted || 0) + 1;
     if (s.melted === 1) showToast('Melted! Now it is food');
@@ -1744,6 +1745,7 @@
     const pullRad = p.radius * TUNING.PULL_RIM_MULTIPLIER;
     const swallowRad = p.radius * TUNING.SWALLOW_CORE_MULTIPLIER;
     paceDrifters(s, dt); // slow time near the hole
+    s.melting = false; // whether a virus is melting at the hole right now
 
     for (const o of s.objects) {
       if (o.state === 'eaten') continue;
@@ -2199,7 +2201,7 @@ vec2 q=g/18.,l=abs(fract(q-.5)-.5)/max(fwidth(q),.0005);float line=(1.-min(min(l
 c+=line*mix(vec3(.45,.62,.95),vec3(1.,.72,.34),1.-smoothstep(.9,2.4,d))*.62*(.8+.2*sin(d*4.+T*2.));
 c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)*.55;c*=smoothstep(.22,.8,d);
 // the fade: dim first, then gone, the bright veins last. Close round a hole that is on the board the ground stays whole
-float gone=smoothstep(${FADE.from},mix(${FADE.to},${FADE.roundTo},trip.x),off-(lum-.35)*${FADE.veins}),whole=(1.-smoothstep(2.,5.,d))*(1.-smoothstep(0.,60.,past(hp.xz)));
+float gone=smoothstep(${FADE.from},mix(${FADE.to},${FADE.roundTo},trip.x),off-(lum-.35)*${FADE.veins}),whole=(1.-smoothstep(2.,5.,d))*(1.-smoothstep(0.,450.,past(hp.xz)));
 c=mix(c,c*${FADE.dim}+mix(vec3(.050,.020,.036),vec3(.030,.085,.110),deep),smoothstep(${FADE.dimFrom},${FADE.dimTo},off)*(1.-trip.x));gl_FragColor=vec4(c,(1.-gone*(1.-whole))*(1.-trip.y));}` }), 0); }
       // shadows, "fits now" rings, mucus, ripples and the click marker, all lying on the bent floor
       // (the second, small set lies round food that is up on a host or in the air, and is hidden by what is in front of it)
@@ -2311,17 +2313,21 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           for (const m of s.mucusPatches) mark(m.x, m.y, m.radius * (1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * .025), LEVELS.reef.zoneColor, .5, 3, .20);
           for (const o of [...s.objects, b]) {
             const boss = o === b; if (speck < 1 && o.kind === 'reef') continue; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
-            mark(o.x, o.y, o.radius * 1.15, '#000000', 0, .1, 0, .62);
+            mark(o.x, o.y, o.radius * 1.15, '#000000', 0, .1, 0, .62, o.kind === 'bile' ? .01 : 0);
             if (boss) { if (o.state === 'vulnerable' && p.tier >= 4) mark(o.x, o.y, o.radius + 8, '#ffd166', .6 + Math.sin(s.timeElapsed * 5) * .3, 4.5); }
             else if (o.isBile) {
               const R = (o.body || o.radius) + 4, clear = o.melt === undefined ? 1 : Math.max(0, Math.min(1, (Math.hypot(o.x - p.x, o.y - p.y) - p.radius * .7) / 14));
-              mark(o.x, o.y, R, '#ff4646', (.7 + Math.sin(s.timeElapsed * 4 + o.phase) * .25) * clear, 3);
-              if (o.melt > 0) mark(o.x, o.y, R + .6, '#ffd166', clear, 4.4, 0, -o.melt); // how far it has melted
+              mark(o.x, o.y, R, '#ff4646', (.7 + Math.sin(s.timeElapsed * 4 + o.phase) * .25) * clear, 3, 0, 0, .01); // (.01: level with its feet, also across the groove)
+              if (o.melt > 0) mark(o.x, o.y, R + .6, '#ffd166', clear, 4.4, 0, -o.melt, .01); // how far it has melted
+              if (o.melt > 0 && clear < 1) mark(p.x, p.y, p.radius * 1.62, '#ffd166', 1 - clear, 4.4, 0, -o.melt, .01); // the hole is right on top of it: the same sign goes round the hole
+            } else if (o.melted !== undefined && o.tier <= p.tier) { // just melted: its ring draws in to the size of food
+              const k = Math.max(0, 1 - (s.timeElapsed - o.melted) / .35), e = k * k * (3 - 2 * k);
+              mark(o.x, o.y, o.radius + 3 + (o.body + 1.6 - o.radius) * e, '#ffe082', Math.min(1, .55 + .45 * e + Math.sin(s.timeElapsed * 3 + o.phase) * .16), 2.6 + 1.8 * e, 0, 0, .01);
             }
             else if (o.tier <= p.tier) mark(o.x, o.y, o.radius + 3, '#ffe082', Math.min(1, .55 + (o.isBossAnchor ? .35 : 0) + Math.sin(s.timeElapsed * 3 + o.phase) * .16), o.isBossAnchor ? 3.6 : 2.6);
           }
           for (const q of s.ripples) mark(q.x, q.y, q.radius, q.color, q.alpha * .8, 3);
-          if (input.targetWorld && s.status === 'playing') mark(input.targetWorld.x, input.targetWorld.y, 14 * (1 + Math.sin(s.waypointPulse) * .14), '#ffd166', .8, 2.4);
+          const wp = clickMark(s); if (wp) mark(wp.x, wp.y, 14 * (1 + Math.sin(s.waypointPulse) * .14), '#ffd166', .8, 2.4);
           for (const o of s.objects) {
             if (o.state === 'eaten' || (!speck && o.kind === 'reef')) continue;
             const L = PICK[o.kind], [k, w, face] = L[o.id % L.length], size = (o.body || o.radius) * w; slowCue(meshes[k], o); // a melting virus keeps its scale and changes shape instead
@@ -2390,7 +2396,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     e.x = p.x;
     e.y = p.y;
     // a swallow, its ripple and its burst come first, so there is only ever one passing signal at the hole
-    const quiet = still && s.status === 'playing' && !s.ripples.length && !s.particles.length && s.boss.state !== 'tipping' && !s.objects.some(o => o.state === 'tipping');
+    const quiet = still && s.status === 'playing' && !s.melting && !s.ripples.length && !s.particles.length && s.boss.state !== 'tipping' && !s.objects.some(o => o.state === 'tipping');
     e.rest = quiet ? e.rest + dt : 0;
     for (let i = e.list.length - 1; i >= 0; i--) {
       const m = e.list[i];
@@ -2428,6 +2434,15 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     c.fillStyle = g;
     c.fillRect(0, 0, n, n);
     return cv;
+  }
+
+  // Where the click marker is shown. A click past the playable area steers as it always has, but its marker stays on the board,
+  // at the place the hole can get to, and goes when the hole is there.
+  function clickMark(s) {
+    const t = input.targetWorld, p = s.player, most = TUNING.WORLD_HALF_SIZE - p.radius * 0.6;
+    if (!t || s.status !== 'playing') return null;
+    const x = Math.max(-most, Math.min(most, t.x)), y = Math.max(-most, Math.min(most, t.y));
+    return (x !== t.x || y !== t.y) && Math.hypot(x - p.x, y - p.y) < p.radius ? null : { x, y };
   }
 
   function drawEmbers(s, c) {
@@ -2499,8 +2514,9 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     }
 
     // 3. Click waypoint ring (if moving to clicked point)
-    if (input.targetWorld && s.status === 'playing') {
-      const wp = worldToIso(input.targetWorld.x, input.targetWorld.y);
+    const goal = clickMark(s);
+    if (goal) {
+      const wp = worldToIso(goal.x, goal.y);
       const pulse = 1 + Math.sin(s.waypointPulse) * 0.14;
       ctx.save();
       ctx.strokeStyle = 'rgba(255, 209, 102, 0.55)';
@@ -3095,7 +3111,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     bossTitleEl.textContent = L.boss;
     legendZoneEl.textContent = L.zone;
     document.getElementById('legendZoneDot').style.background = L.zoneColor;
-    document.getElementById('legendVirus').textContent = TUNING.VIRUS_MELTS ? 'Virus (go slow to melt it)' : TUNING.VIRUS_BUMP_IS_FREE ? 'Virus (harmless)' : 'Virus (shrinks you)';
+    document.getElementById('legendVirus').textContent = TUNING.VIRUS_MELTS ? 'Virus (pause beside it to melt it)' : TUNING.VIRUS_BUMP_IS_FREE ? 'Virus (harmless)' : 'Virus (shrinks you)';
     hintPillEl.textContent = L.tip + (gfx && matchMedia('(any-hover: hover)').matches ? ' · Right-drag to look around' : ''); // the camera needs a mouse or keys
     sound.setPlace(L);
   }
