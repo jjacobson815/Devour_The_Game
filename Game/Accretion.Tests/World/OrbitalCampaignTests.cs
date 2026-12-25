@@ -259,49 +259,102 @@ public class OrbitalCampaignTests
         Assert.Equal((ushort)Area3Tuning.EmpParalysisTicks, paralysisAfterEmp);
     }
 
+    private static (SimHost Host, CampaignPilot Pilot) ReachArea3(ulong seed, Archetype archetype)
+    {
+        var host = new SimHost(seed, TierSpawner.DefaultCount, ArenaRuleset.CampaignStadium, finalCampaignArea: 3)
+        {
+            Mode = IntegratorMode.Sequential,
+        };
+        var player = host.AddSingularity(archetype, rival: false);
+        var pilot = new CampaignPilot(seed);
+        while (host.Outcome == MatchOutcome.Ongoing && player.TierIndex < 3 && host.Tick < 25 * 3600)
+        {
+            var (arena, index) = host.SlotOf(player.Id);
+            StepWith(host, pilot.Think(arena, index, player, host.Tick));
+        }
+        Assert.Equal(MatchOutcome.Ongoing, host.Outcome);
+        Assert.Equal(3, player.TierIndex);
+        Assert.True(player.Level > 0 && player.MutationCount > 0);
+        Assert.Contains(player.CoreSockets, core => core >= 0);
+        Assert.Equal(ScaleTiers.FloorLog10Mass(3), player.Log10Mass, 6);
+        return (host, pilot);
+    }
+
     [Fact]
     public void Scripted_Player_Wins_Area3_On_At_Least_8_Of_10_Fixed_Seeds()
     {
-        int wins = 0;
-        const int maxTicks = 60 * 60 * 8; // 8 minutes cap per seed
-
-        foreach (ulong seed in FixedSeeds)
+        // No injected profile or mass: all ten players legally clear Areas 1 and 2.
+        // Measure only the time spent in Area 3, from the genuine crossing.
+        var results = new (bool Won, uint Ticks, string Trace)[FixedSeeds.Length];
+        System.Threading.Tasks.Parallel.For(0, FixedSeeds.Length,
+            new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 }, n =>
         {
-            var host = CreateArea3Host(seed, Archetype.SchwarzschildMaw);
-            var pilot = new CampaignPilot(seed);
-            var a3 = host.GetArena(3);
+            ulong seed = FixedSeeds[n];
+            var (host, pilot) = ReachArea3(seed, Archetype.SchwarzschildMaw);
             var p = host.Singularities[0];
-
-            for (int step = 0; step < maxTicks && host.Outcome == MatchOutcome.Ongoing; step++)
+            uint arrival = host.Tick;
+            int level = p.Level;
+            uint mutations = p.MutationMask;
+            var a3 = host.GetArena(3);
+            while (host.Outcome == MatchOutcome.Ongoing && host.Tick - arrival < 10 * 3600)
             {
-                var cmd = pilot.Think(a3, 0, p, host.Tick);
-                StepWith(host, cmd);
+                var (arena, index) = host.SlotOf(p.Id);
+                StepWith(host, pilot.Think(arena, index, p, host.Tick));
             }
-
-            if (host.Outcome == MatchOutcome.VictoryAreaCleared && host.ClearedArea == 3)
-                wins++;
-        }
-
-        Assert.True(wins >= 8, $"Expected scripted player to win Area 3 on at least 8 of 10 fixed seeds, won {wins}/10.");
+            bool won = host.Outcome == MatchOutcome.VictoryAreaCleared && host.ClearedArea == 3;
+            uint elapsed = host.Tick - arrival;
+            results[n] = (won, elapsed, $"seed {seed}: arrival level {level}, mutations {mutations:X}, {host.Outcome} after {elapsed / 3600.0:F3} min, stage {a3.OrbitalStage}, progress {p.Progress:F3}");
+        });
+        string trace = string.Join(Environment.NewLine, Array.ConvertAll(results, result => result.Trace));
+        Console.WriteLine(trace);
+        int onTarget = Array.FindAll(results, result => result.Won && result.Ticks >= 6 * 3600 && result.Ticks <= 10 * 3600).Length;
+        Assert.True(onTarget >= 8, $"Expected at least 8/10 wins in 6–10 minutes, got {onTarget}/10.\n{trace}");
     }
 
     [Fact]
     public void Reckless_Player_Loses_In_Area3_Sudden_Death()
     {
-        var host = CreateArea3Host(303UL, Archetype.KerrVortex);
+        var (host, _) = ReachArea3(303UL, Archetype.KerrVortex);
         var pilot = new CampaignPilot(303UL) { Reckless = true };
-        var a3 = host.GetArena(3);
         var p = host.Singularities[0];
-
-        const int maxTicks = 60 * 90; // 90 seconds
-        for (int step = 0; step < maxTicks && host.Outcome == MatchOutcome.Ongoing; step++)
+        uint arrival = host.Tick;
+        for (int step = 0; step < 10 * 3600 && host.Outcome == MatchOutcome.Ongoing; step++)
         {
-            var cmd = pilot.Think(a3, 0, p, host.Tick);
-            StepWith(host, cmd);
+            var (arena, index) = host.SlotOf(p.Id);
+            StepWith(host, pilot.Think(arena, index, p, host.Tick));
         }
-
-        Assert.Equal(MatchOutcome.DefeatCollapsed, host.Outcome);
+        Assert.True(host.Outcome == MatchOutcome.DefeatCollapsed,
+            $"Reckless carried-over player should collapse; got {host.Outcome} after {host.Tick - arrival} ticks, progress {p.Progress:F3}.");
         Assert.False(p.Alive);
+    }
+
+    [Fact]
+    public void Broken_Reactor_Stops_Emp_And_Can_Be_Devoured()
+    {
+        var host = CreateArea3Host(202UL);
+        var a3 = host.GetArena(3);
+        var orbital = a3.Orbital!;
+        var player = host.Singularities[0];
+        player.Log10Mass = ScaleTiers.FloorLog10Mass(3) + 0.45 * ScaleTiers.DecadesPerTier;
+        a3.World.Attractors[0].Log10Mass = player.Log10Mass;
+        StepWith(host, new InputCmd { Tick = host.Tick, PlayerId = 0 });
+        orbital.BossIntegrity = 0f;
+        StepWith(host, new InputCmd { Tick = host.Tick, PlayerId = 0 });
+        Assert.Equal(Area3Stage.DestroyReactor, a3.OrbitalStage);
+        orbital.BossIntegrity = 0f;
+        orbital.ReactorAgeTicks = Area3Tuning.EmpPeriodTicks - 1;
+        a3.World.Attractors[0].Position = new Vector2(140f, 0f);
+        a3.World.Attractors[0].Velocity = Vector2.Zero;
+        StepWith(host, new InputCmd { Tick = host.Tick, PlayerId = 0 });
+        Assert.Equal(-1, orbital.NextEmpTicksRemaining);
+        Assert.False(orbital.EmpWarningActive);
+        for (int e = 0; e < a3.World.EventCount; e++)
+            Assert.NotEqual(PhysEventKind.BossPulse, a3.World.Events[e].Kind);
+        // Real consumption, not a test-side deletion or integrity-only victory.
+        for (int step = 0; step < 180 && host.Outcome == MatchOutcome.Ongoing; step++)
+            StepWith(host, new InputCmd { Tick = host.Tick, PlayerId = 0 });
+        Assert.Equal(MatchOutcome.VictoryAreaCleared, host.Outcome);
+        Assert.Equal(3, host.ClearedArea);
     }
 
     [Fact]
