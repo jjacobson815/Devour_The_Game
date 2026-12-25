@@ -222,6 +222,11 @@ public partial class GameRoot : Node3D
             _fsm.TransitionTo<InRunState>();
             _ = RunAreaCaptureSuiteAsync(_captureAreaIndex);
         }
+        else if (System.Array.IndexOf(userArgs, "--d70-capture") >= 0)
+        {
+            _fsm.TransitionTo<InRunState>();
+            _ = D70CaptureAsync();
+        }
         else if (TryRunControlsCommandLine() || TryRunPlaythroughCommandLine(userArgs) || TryRunArea2CommandLine(userArgs))
         {
         }

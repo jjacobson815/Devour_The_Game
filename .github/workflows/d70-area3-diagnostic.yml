@@ -1,0 +1,85 @@
+name: D70 Area3 diagnostic capture (never merge)
+on:
+  push:
+    branches: [dot/d70-area3-capture]
+permissions:
+  contents: read
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+jobs:
+  capture:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Record source
+        run: |
+          mkdir -p "$RUNNER_TEMP/capture-evidence"
+          git rev-parse HEAD | tee "$RUNNER_TEMP/capture-evidence/source.txt"
+      - uses: actions/setup-dotnet@d4c94342e560b34958eacfc5d055d21461ed1c5d # v5.0.0
+        with:
+          global-json-file: Game/global.json
+
+      - name: Build solution
+        run: dotnet build Game/Accretion.sln --nologo -v q
+
+      - name: Install software display dependencies if needed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v xvfb-run || ! compgen -G '/usr/share/vulkan/icd.d/lvp_icd*.json' >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb mesa-vulkan-drivers
+          fi
+          command -v xvfb-run
+          icd="$(find /usr/share/vulkan/icd.d -maxdepth 1 -name 'lvp_icd*.json' -print -quit)"
+          test -n "$icd"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+          echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
+
+      - name: Download pinned Godot Mono Linux 4.7.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          file=Godot_v4.7.2-stable_mono_linux_x86_64.zip
+          curl -fsSL --retry 3 -O "https://github.com/godotengine/godot/releases/download/4.7.2-stable/$file"
+          printf '%s  %s\n' '1855960b27ee3ef5e66e5e228cced69d55637b24334a7411162687dcd077d8f9f645348cdb8eae984bec8135d49ed855a1e3a16476786b8bce60774fd8402d13' "$file" | sha512sum --check --strict
+          unzip -q "$file"
+          echo "GODOT=$RUNNER_TEMP/Godot_v4.7.2-stable_mono_linux_x86_64/Godot_v4.7.2-stable_mono_linux.x86_64" >> "$GITHUB_ENV"
+
+      - name: Import fresh resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          "$GODOT" --path Game --headless --editor --import 2>&1 | tee "$RUNNER_TEMP/capture-evidence/import.log"
+
+      - name: Capture live Area 3 screens
+        shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/capture-evidence"
+          timeout 360 xvfb-run -a -s "-screen 0 1440x900x24" "$GODOT" --path Game --rendering-method forward_plus --rendering-driver vulkan --audio-driver Dummy --resolution 1280x720 --fixed-fps 60 -- --d70-capture --capture-out "$out" 2>&1 | tee "$out/capture.log"
+          grep -Ei 'llvmpipe|lavapipe' "$out/capture.log"
+          grep -F 'D70 CAPTURE OK' "$out/capture.log"
+          python3 - "$out" <<'PY2'
+          import sys, struct, hashlib
+          from pathlib import Path
+          root=Path(sys.argv[1]); files=sorted(root.glob("*.png")); assert len(files)==4
+          for f in files:
+              data=f.read_bytes(); assert data[:8]==b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", data[16:24])==(1280,720) and len(data)>20000
+              print(f.name,hashlib.sha256(data).hexdigest(),len(data))
+          PY2
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: d70-area3-1280x720
+          path: ${{ runner.temp }}/capture-evidence
+          retention-days: 7

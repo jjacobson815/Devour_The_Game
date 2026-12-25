@@ -75,12 +75,14 @@ public partial class Area3DangerTelegraphOverlay : CanvasLayer
 
         bool show = allowVisible
             && host != null
+            && host.IsCampaign
             && cam != null
             && playerId >= 0
             && playerId < host.Singularities.Count
             && host.Singularities[playerId].Alive
             && host.Singularities[playerId].TierIndex == 3
-            && host.Outcome == MatchOutcome.Ongoing;
+            && host.Outcome == MatchOutcome.Ongoing
+            && host.GetArena(3).Orbital != null;
 
         Visible = show;
         if (show) _canvas.QueueRedraw();

@@ -2249,7 +2249,30 @@ public sealed class GravityWorld : IDisposable
         campaign.NextPulseTicksRemaining = -1;
         bool broken = campaign.BossIntegrity <= 0f;
         boss.MassResistance = broken ? Area3Tuning.BrokenResistance : Area3Tuning.SealedResistance;
-        if (broken) boss.ArmorPlates = 0;
+        if (broken)
+        {
+            boss.ArmorPlates = 0;
+            campaign.NextEmpTicksRemaining = -1;
+            // The broken reactor can be devoured: stop the scripted orbit and let the nearest
+            // active singularity draw it in. No live tractor or EMP remains after its integrity reaches zero.
+            int nearest = -1;
+            float best = Area3Tuning.TractorRadius * Area3Tuning.TractorRadius;
+            for (int a = 0; a < AttractorCount; a++)
+            {
+                if (Attractors[a].Active == 0) continue;
+                float dSq = Vector2.DistanceSquared(boss.Position, Attractors[a].Position);
+                if (dSq >= best) continue;
+                best = dSq;
+                nearest = a;
+            }
+            Vector2 delta = nearest < 0 ? Vector2.Zero : Attractors[nearest].Position - boss.Position;
+            float distance = delta.Length();
+            boss.Velocity = distance > 1e-4f
+                ? delta / distance * MathF.Min(Area3Tuning.BrokenReactorPullSpeed, distance / Dt)
+                : Vector2.Zero;
+            boss.Position += boss.Velocity * Dt;
+            return;
+        }
 
         float phase = (Tick + 1) * (0.65f * Dt);
         Vector2 targetPos = new Vector2(DetMath.Cos(phase), DetMath.Sin(phase)) * 90f;
