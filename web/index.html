@@ -504,6 +504,12 @@
     TUMBLE_HOP: 34,                // How high it hops on the way
     HOST_LEAN: 0.24,               // Radians the host leans away while you brush it
 
+    // The groove the moving hole leaves in the reef's floor (drawn only)
+    TRAIL_SECONDS: 1.9,            // Until it has closed again
+    TRAIL_WIDTH: 1.05,             // Half-width and depth, against the hole as drawn
+    TRAIL_DEPTH: 0.55,
+    TRAIL_FULL_SPEED: 140,         // World units/sec for a full groove; slower leaves less, still leaves nothing
+
     // Timer settings (target 2 to 4 minutes per level)
     DEFAULT_TIMER_ENABLED: false,  // False = Relaxed (No Timer); player can toggle anytime
     LEVEL_TIMER_SECONDS: 210,      // 3:30 countdown when Timer mode is active
@@ -1197,6 +1203,7 @@
       vessels,
       ripples: [],
       particles: [],
+      trail: [], // where the hole has just been, newest first
       shaken: 0, // riders the player has shaken loose
       eatenCount: 0,
       totalEdible,
@@ -1318,7 +1325,7 @@
         x: bossPos.x, y: bossPos.y, z: 0, radius: L.bossStart, targetRadius: L.bossStart, height: L.bossTall, anchorsRemaining: TUNING.BOSS_ANCHOR_COUNT, vesiclesRemaining: TUNING.BOSS_VESICLE_COUNT,
         state: 'anchored', tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0, startX: bossPos.x, startY: bossPos.y, pulsePhase: 0
       },
-      objects, mucusPatches: [], vessels: [], ripples: [], particles: [], eatenCount: 0, totalEdible: objects.filter(o => !o.isBile).length + 1, waypointPulse: 0
+      objects, mucusPatches: [], vessels: [], ripples: [], particles: [], trail: [], eatenCount: 0, totalEdible: objects.filter(o => !o.isBile).length + 1, waypointPulse: 0
     };
   }
 
@@ -1342,6 +1349,7 @@
 
   function stepTravel(dt) {
     travel.t += dt / TRAVEL_SECONDS;
+    for (const q of travel.from.trail) q.age += dt;
     if (travel.t >= 1) endTravel();
   }
 
@@ -1478,6 +1486,15 @@
     }
   }
 
+  // A short list of recent places, for the groove in the floor. The first follows the hole; the rest stay put and grow old.
+  const TRAIL_POINTS = 24, TRAIL_STEP = TUNING.TRAIL_SECONDS / (TRAIL_POINTS - 2);
+
+  function leaveTrail(s, speed) {
+    const p = s.player, t = s.trail, at = { x: p.x, y: p.y, w: Math.min(1, speed / TUNING.TRAIL_FULL_SPEED), age: 0 };
+    if (t.length < 2 || t[1].age >= TRAIL_STEP) t.unshift(at); else t[0] = at;
+    if (t.length > TRAIL_POINTS) t.length = TRAIL_POINTS;
+  }
+
   // =========================================================================
   // MAIN SIMULATION UPDATE
   // =========================================================================
@@ -1557,7 +1574,8 @@
     const bound = TUNING.WORLD_HALF_SIZE - p.radius * 0.6;
     p.x = Math.max(-bound, Math.min(bound, p.x));
     p.y = Math.max(-bound, Math.min(bound, p.y));
-    const moving = Math.hypot(p.x - wasX, p.y - wasY) > TUNING.SHAKE_MIN_SPEED * dt;
+    const speed = dt > 0 ? Math.hypot(p.x - wasX, p.y - wasY) / dt : 0, moving = speed > TUNING.SHAKE_MIN_SPEED;
+    if (s.level === 'reef') leaveTrail(s, speed);
 
     // Smooth hole visual radius & rim pulse decay
     const rAlpha = 1 - Math.exp(-TUNING.HOLE_RADIUS_EASE * dt);
@@ -1707,8 +1725,9 @@
     updateHud(s);
   }
 
-  // Ripples, particles and food in the air
+  // The trail, food in the air, ripples and particles
   function stepEffects(s, dt) {
+    for (const q of s.trail) q.age += dt;
     stepTumbling(s, dt);
     for (let i = s.ripples.length - 1; i >= 0; i--) {
       const rp = s.ripples[i];
@@ -1862,6 +1881,13 @@
 vec3 warp(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001),q=hr/max(d,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,d);
 float pull=min(.34*hr*q*q*f*(1.+clamp(w.y/hr,0.,2.)*.55),d*.55),a=.62*pow(q,1.6)*f*smoothstep(0.,hr*.5,d);vec2 n=o*((d-pull)/d);n=mat2(cos(a),sin(a),-sin(a),cos(a))*n;
 return vec3(hp.x+n.x,w.y-hr*1.05*pow(min(q,1.75),1.45)*f,hp.z+n.y);}`;
+      // THE GROOVE, worked out per floor point from where the hole has just been: x is the depth (0 flat, 1 the bottom), y how fresh it is there.
+      // It is added after the warp, so the bend round the hole stays as it is.
+      const GROOVE = { trail: { value: Array.from({ length: TRAIL_POINTS }, () => new V.Vector3()) }, rut: { value: 0 } }; // x, z, strength; half-width
+      const DENT = `uniform vec3 trail[${TRAIL_POINTS}];uniform float rut;
+vec2 dent(vec2 w){vec2 best=vec2(0.);if(rut>0.)for(int i=0;i<${TRAIL_POINTS - 1};i++){vec3 a=trail[i],b=trail[i+1];if(a.z+b.z>0.){vec2 d=b.xy-a.xy,o=w-a.xy;float t=clamp(dot(o,d)/max(dot(d,d),.001),0.,1.);o-=d*t;float m=mix(a.z,b.z,t),k=m*exp(-dot(o,o)/(rut*rut));if(k>best.x)best=vec2(k,m);}}return best;}
+vec3 sink(vec3 w,float k){return vec3(w.x,w.y-rut*${(TUNING.TRAIL_DEPTH / TUNING.TRAIL_WIDTH).toFixed(4)}*k,w.z);}
+`;
       const raw = (b, A) => new A(Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer);
       // Each vertex carries colour + glow, then gloss, clearness, sway and phase, as in the game's own shader.
       const geo = k => {
@@ -1915,20 +1941,22 @@ c*=clamp(1.15+vP.y/(hr*3.),.4,1.);gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` }
       const floorTex = {}; for (const [k, src] of [['reef', FLOOR], ['deep', FLOOR_DEEP]]) { const t = floorTex[k] = new V.TextureLoader().load(src); t.wrapS = t.wrapT = V.RepeatWrapping; t.anisotropy = 4; }
       const G = { map: { value: floorTex.reef }, boss: { value: new V.Vector2() }, deep: { value: 0 }, far: { value: 2600 } }; // what the ground looks like in the place being drawn
       const add = (g, m, order) => { const q = new V.Mesh(g, m); q.frustumCulled = false; q.renderOrder = order; scene.add(q); return q; };
-      const uni = more => ({ ...U, ...more }), HS = TUNING.WORLD_HALF_SIZE, der = { derivatives: true };
+      const uni = more => ({ ...U, ...more }), HS = TUNING.WORLD_HALF_SIZE, der = { derivatives: true }; Object.assign(U, GROOVE);
       // the floor: rings centred on the hole, fine where the bend is steep
       { const R = 72, A = 96, f = [], ix = []; for (let i = 0; i <= R; i++) for (let j = 0; j <= A; j++) f.push(i / R, 0, j / A * Math.PI * 2);
         for (let i = 0; i < R; i++) for (let j = 0; j < A; j++) { const a = i * (A + 1) + j, b = a + A + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); }
         const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix);
-        const m = add(g, new V.ShaderMaterial({ side: V.DoubleSide, extensions: der, uniforms: uni(G), vertexShader: WARP + `
-uniform float far;varying vec2 g;varying float vY;void main(){float r=hr*.12*pow(far/(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);g=w.xz;w=warp(w);vY=w.y;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
-uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss;uniform sampler2D map;varying vec2 g;varying float vY;
+        const m = add(g, new V.ShaderMaterial({ side: V.DoubleSide, extensions: der, uniforms: uni(G), vertexShader: WARP + DENT + `
+uniform float far;varying vec2 g,vG;varying float vY;void main(){float r=hr*.12*pow(far/(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);g=w.xz;vG=dent(g);w=warp(w);vY=w.y;w=sink(w,vG.x);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
+uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss;uniform sampler2D map;varying vec2 g,vG;varying float vY;
 void main(){vec2 e=abs(g);float edge=edgeAt-max(e.x,e.y);if(edge<0.)discard;float d=distance(g,hp.xz)/hr;
 vec3 c=texture2D(map,g/mix(635.,430.,deep)).rgb;
 if(deep>.5){ // sand ripples over broad light and dark patches
 vec3 big=texture2D(map,g.yx/1900.+.31).rgb;float bend=big.g*26.+texture2D(map,g/800.).g*14.,rp=sin(dot(g,vec2(.19,.11))+bend);c=c*(.74+big.g*.75)+vec3(.030,.044,.046)*rp;}
 c=mix(c,c*mix(vec3(.85,.6,1.05),vec3(.95,.80,1.18),deep),.5*(1.-smoothstep(mix(120.,170.,deep),mix(185.,270.,deep),distance(g,boss))));
 c*=mix(1.,.16,smoothstep(.05,1.5,-vY/hr))*mix(1.,.62,(1.-smoothstep(1.4,5.,d)));
+// the groove: a dark bed between two soft lit shoulders, giving way to the bend near the hole
+float out_=smoothstep(1.1,2.,d);float in_=vG.x/max(vG.y,.02);c*=1.-.72*smoothstep(.25,.85,in_)*vG.y*out_;c+=c*vec3(.95,.80,.80)*smoothstep(.03,.16,in_)*(1.-smoothstep(.18,.46,in_))*vG.y*out_;
 // the grid of space, showing only where it is being bent
 vec2 q=g/18.,l=abs(fract(q-.5)-.5)/fwidth(q);float line=(1.-min(min(l.x,l.y)/1.3,1.))*(1.-smoothstep(1.6,5.,d));
 c+=line*mix(vec3(.45,.62,.95),vec3(1.,.72,.34),1.-smoothstep(.9,2.4,d))*.62*(.8+.2*sin(d*4.+T*2.));
@@ -1937,14 +1965,14 @@ c+=mix(vec3(.55,.36,.42),vec3(.34,.52,.58),deep)*(1.-smoothstep(1.,4.,edge))*.6;
       // the four sides of the slab, their top edge bending with the floor
       { const f = [], ix = []; for (const s of [0, 1, 2, 3]) for (let i = 0; i <= 160; i++) { const t = -HS + i / 160 * HS * 2, o = f.length / 3; const P0 = [[t, HS], [HS, t], [t, -HS], [-HS, t]][s]; f.push(P0[0], 0, P0[1], P0[0], -150, P0[1]); if (i < 160) ix.push(o, o + 1, o + 2, o + 2, o + 1, o + 3); }
         const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix);
-        add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, uniforms: uni(G), vertexShader: WARP + `
-varying vec3 v;void main(){v=position;vec3 w=warp(vec3(position.x,0.,position.z));w.y+=position.y;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
+        add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, uniforms: uni(G), vertexShader: WARP + DENT + `
+varying vec3 v;void main(){v=position;vec3 w=sink(warp(vec3(position.x,0.,position.z)),dent(position.xz).x);w.y+=position.y;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
 uniform sampler2D map;varying vec3 v;void main(){float k=clamp(1.+v.y/150.,0.,1.);vec3 c=texture2D(map,vec2((v.x-v.z)/635.,v.y/420.)).rgb*(abs(v.x)>659.?.42:.62);gl_FragColor=vec4(c*k,k*k);}` }), 1); }
       // shadows, "fits now" rings, mucus, ripples and the click marker, all lying on the bent floor
       // (the second, small set lies round food that is up on a host or in the air, and is hidden by what is in front of it)
       const markSet = (DM, order, depthTest) => { const dg = new V.PlaneGeometry(2, 2, 10, 10); dg.rotateX(-Math.PI / 2); const dc = new V.InstancedBufferAttribute(new Float32Array(DM * 4), 4), ds = new V.InstancedBufferAttribute(new Float32Array(DM * 3), 3); dg.setAttribute('col', dc); dg.setAttribute('sty', ds);
-      const dm = new V.InstancedMesh(dg, new V.ShaderMaterial({ transparent: true, depthTest, depthWrite: false, uniforms: uni({}), vertexShader: WARP + `
-attribute vec4 col;attribute vec3 sty;varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){c=col;s=sty;q=position.xz;vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);n=distance(w.xz,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(warp(w.xyz),1.);}`, fragmentShader: `
+      const dm = new V.InstancedMesh(dg, new V.ShaderMaterial({ transparent: true, depthTest, depthWrite: false, uniforms: uni({}), vertexShader: WARP + DENT + `
+attribute vec4 col;attribute vec3 sty;varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){c=col;s=sty;q=position.xz;vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);n=distance(w.xz,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(sink(warp(w.xyz),w.y>0.?0.:dent(w.xz).x),1.);}`, fragmentShader: `
 varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){float r=length(q),w=s.x; // s: line width, fill, shadow
 float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-smoothstep(.25,1.,r))*s.z;float o=smoothstep(.75,1.15,n);a*=o;h*=o;if(max(a,h)<.004)discard;gl_FragColor=vec4(c.rgb*step(.004,a),max(a,h));}` }), DM); dm.frustumCulled = false; dm.renderOrder = order; scene.add(dm);
         const mark = (x, y, r, col, alpha, line, fill = 0, shade = 0, up = 0) => { if (dm.count >= DM) return overflow('floor marks'); M4.makeScale(r, 1, r); M4.setPosition(x, up, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
@@ -2030,6 +2058,8 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           const hr = U.hr.value, th = TUNING.TIER_MASS_THRESHOLDS, i0 = p.tier - 1, du = disk.material.uniforms;
           bh.position.set(v.x, -hr * .12, v.y); bh.scale.setScalar(hr); halo.quaternion.copy(cam.quaternion);
           du.frac.value = Math.max(0, Math.min(1, (p.mass - th[i0]) / (th[i0 + 1] - th[i0]))); du.prog.value.set(p.tier >= 4 ? '#ffd166' : '#ff9eb5'); du.pulse.value = p.rimPulse;
+          GROOVE.rut.value = !deep && s.trail.some(q => q.w > 0 && q.age < TUNING.TRAIL_SECONDS) ? p.radius * .884 * TUNING.TRAIL_WIDTH : 0;
+          GROOVE.trail.value.forEach((v, i) => { const q = s.trail[Math.min(i, s.trail.length - 1)]; if (!q) { v.set(0, 0, 0); return; } const a = Math.max(0, Math.min(1, (q.age / TUNING.TRAIL_SECONDS - .3) / .7)); v.set(q.x, q.y, q.w * (1 - a * a * (3 - 2 * a))); });
           floorMarks.clear(); highMarks.clear(); drawRibbons(s);
           for (const m of s.mucusPatches) mark(m.x, m.y, m.radius * (1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * .025), '#87f5e4', .5, 3, .22);
           for (const o of [...s.objects, b]) {
