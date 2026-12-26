@@ -15,5 +15,5 @@ c=mix(mix(c,vec3(g)*vec3(.55,.62,1.25),.55),c,clamp(heat+smoothstep(.1,.5,r)*.3,
     const g = new V.BufferGeometry(); g.setAttribute('position', new V.BufferAttribute(P, 3)); g.setAttribute('color', new V.BufferAttribute(C, 3));
     EG.scene.add(this.stars = new V.Points(g, new V.PointsMaterial({ size: 2, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false, blending: V.AdditiveBlending })));
   },
-  draw(S) { const R = 34 * S.mu; this.dome.scale.setScalar(EG.cam.far * .8); this.disc.scale.setScalar(R); this.stars.scale.setScalar(R); this.stars.rotation.y = S.time * .004; this.U.T.value = S.time; this.U.mu.value = S.mu; this.U.heat.value = S.heat; this.U.left.value = S.left === undefined ? 1 : S.left; }
+  draw(S) { const R = 34 * S.mu; this.dome.scale.setScalar(EG.cam.far * .8); const left = S.left === undefined ? 1 : S.left, in_ = R * (.35 + .65 * left); this.disc.scale.setScalar(in_); this.disc.rotation.y = (1 - left) * 2.2; this.stars.scale.setScalar(in_); this.stars.rotation.y = S.time * .004 + (1 - left) * 2.2; this.stars.material.opacity = left; this.dome.material.color.setRGB(.53, .56, .69).multiplyScalar(.45 + .55 * left); this.U.T.value = S.time; this.U.mu.value = S.mu; this.U.heat.value = S.heat; this.U.left.value = S.left === undefined ? 1 : S.left; }
 });
