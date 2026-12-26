@@ -31,8 +31,12 @@ swap('} else if ((o.cover > 0 || o.shut) && o.tier <= p.tier) { // a locked', '}
 swap("if (o.tier > p.tier && !o.guard && !o.isBile && o.state === 'idle') {", "if (o.tier > bite(p) && !o.guard && !o.isBile && o.state === 'idle') {");
 swap('      let last = 0, slow = 0, seen = 0, ratio = 0;', read(at('remnants-3d.js')) + '      let last = 0, slow = 0, seen = 0, ratio = 0;');
 swap('          const under = lockUnder(s);\n', '          drawRemnants(s, v); const under = lockUnder(s);\n');
-swap("\n    ctx.restore();\n  }\n\n  // The flat drawing's ground", "\n    if (drawPairSigns(s, top)) topUsed = true;\n    ctx.restore();\n  }\n\n  // The flat drawing's ground");
+swap("\n    ctx.restore();\n  }\n\n  // The flat drawing's ground", "\n    if (drawPairSigns(s, top)) topUsed = true;\n    if (drawNews(s, top)) topUsed = true;\n    ctx.restore();\n  }\n\n  // The flat drawing's ground");
 swap("    if (p.tier < 4) {\n      say(nextLabelEl,", "    if (s.power) say(nextLabelEl, 'innerHTML', `<strong>${POWERS[s.power.key].on}</strong> · ${Math.ceil(s.power.left)} s`);\n    else if (p.tier < 4) {\n      say(nextLabelEl,");
+
+swap("      topUsed = drawTopLabels(s) ||", "      drawPairLight(s, top);\n      topUsed = drawTopLabels(s) ||");
+swap('<div id="toast"></div>', '<div id="powerGlow"></div>\n<div id="toast"></div>');
+swap('  /* Toast Banner */', '  #powerGlow { position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: 0; transition: opacity 0.3s; box-shadow: inset 0 0 0 5px currentColor, inset 0 0 70px currentColor; }\n  #powerGlow.on { opacity: 0.75; }\n\n  /* Toast Banner */');
 
 // The reef only: winning ends the test instead of leading on to the deep sea
 swap("if (s && s.status === 'won' && s.level === 'reef') {", 'if (false) {');

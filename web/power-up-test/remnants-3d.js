@@ -21,10 +21,11 @@ uniform float T;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x)+T*1
         for (const r of s.pair || []) {
           const g = remnant[r.key], color = POWERS[r.key].color, end = r.state === 'taken' ? .42 : REMNANT.COLLAPSE_SEC, t = r.state === 'waiting' ? 0 : r.t / end; if (t >= 1) continue;
           const grow = r.state === 'waiting' ? soft01(r.t / .35) : 1, k = r.state === 'taken' ? t * t : 0, x = r.x + (v.x - r.x) * k, y = r.y + (v.y - r.y) * k;
-          g.visible = true; g.position.set(x, (28 + Math.sin(s.timeElapsed * 2) * 3) * (1 - k * 1.2), y); g.scale.setScalar(Math.max(.01, REMNANT.RADIUS * grow * (1 - t * t)));
+          g.visible = true; g.position.set(x, (36 + Math.sin(s.timeElapsed * 2) * 3) * (1 - k * 1.2), y); g.scale.setScalar(Math.max(.01, REMNANT.LOOKS * grow * (1 - t * t)));
           g.rotation.set(0, s.timeElapsed * .8, r.state === 'collapsing' ? t * 2 : Math.sin(s.timeElapsed * 1.3) * .12);
-          if (r.state === 'waiting') { mark(r.x, r.y, REMNANT.RADIUS * 1.7, color, .8 * grow, 3.4, 0, .5); mark(r.x, r.y, REMNANT.RADIUS * (1.7 + .9 * (s.timeElapsed * .6 % 1)), color, .5 * grow * (1 - s.timeElapsed * .6 % 1), 2); }
+          if (r.state === 'waiting') { mark(r.x, r.y, REMNANT.LOOKS * 1.4, color, .95 * grow, 5, 0, .5); mark(r.x, r.y, REMNANT.LOOKS * (1.4 + 1.4 * (s.timeElapsed * .6 % 1)), color, .5 * grow * (1 - s.timeElapsed * .6 % 1), 4); }
         }
         if (p.dilates > 0) mark(p.x, p.y, p.radius * REMNANT.SLOW_REACH_RADII * .97, '#7fdcff', .5 * p.dilates, 3, .05 * p.dilates); // as far as time is slow
-        if (s.power) mark(p.x, p.y, p.radius * 1.85, POWERS[s.power.key].color, .95, 5, 0, -Math.max(.001, s.power.left / REMNANT.SECONDS)); // how much of it is left
+        if (p.dilates > 0) for (const o of s.objects) if (o.alive && o.state === 'idle' && !o.guard && slowAt(p, o.x, o.y, 1) < .75) mark(o.x, o.y, o.radius + 5, '#7fdcff', p.dilates, 3.4); // held by it
+        if (s.power) mark(p.x, p.y, p.radius * 1.85, POWERS[s.power.key].color, 1, 9, 0, -Math.max(.001, s.power.left / REMNANT.SECONDS)); // how much of it is left
       };
