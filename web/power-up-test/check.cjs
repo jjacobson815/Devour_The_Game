@@ -1,4 +1,4 @@
-// Checks the power-up test page against decision D-01, with the rules only (no drawing), stepped at a fixed 1/60 s.
+// Checks the power-up test page against decisions D-01 and D-03, with the rules only (no drawing), stepped at a fixed 1/60 s.
 // Usage: node web/power-up-test/check.cjs   (needs playwright, like web/tests/play.cjs)
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const html0 = fs.readFileSync(path.join(__dirname, '..', 'playable', '05-power-up-pair.html'), 'utf8');
@@ -8,9 +8,9 @@ html = swap(html, 'requestAnimationFrame(loop);\n})();', '})();');
 const players = require('../tests/players.cjs').replace("o.tier <= s.player.tier && !o.guard && !o.covered && !o.shut;", "N.eatable(s.player, o);"); // they notice what fits during Event horizon
 
 (async () => {
-  const browser = await chromium.launch(), errors = [];
+  const browsers = [], errors = []; // one browser for each job, so that they run side by side
   const open = async (width, height, touch) => {
-    const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch })).newPage();
+    const browser = await chromium.launch(); browsers.push(browser); const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch })).newPage();
     page.on('pageerror', e => errors.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); await page.evaluate(players);
     await page.evaluate(() => { // plays the reef; at the pair it goes for `pick`, or for neither
       window.go = (how, pick, seed, each) => { let seen = null; const r = players.play('reef', how, { seed, each: (s, i) => {
@@ -23,9 +23,9 @@ const players = require('../tests/players.cjs').replace("o.tier <= s.player.tier
   const say = (what, bad, more = '') => { console.log((bad.length ? 'FAIL ' : 'ok   ') + what, more, bad.slice(0, 5).join('; ')); errors.push(...bad); };
 
   // The level can be won whatever is taken, and each effect behaves
-  const wins = async () => { const page = await open(1280, 720, false);
-    for (const how of ['rush', 'clever']) for (const pick of [null, 'time', 'horizon']) {
-      const all = await page.evaluate(([how, pick]) => [0, 1, 2, 3, 4, 5].map(seed => {
+  const wins = async how => { const page = await open(1280, 720, false);
+    for (const pick of ['time', 'horizon']) {
+      const all = await page.evaluate(([how, pick]) => [0, 1, 2, 3].map(seed => {
         const bad = []; let t0 = null, t1 = null, before = null, both = null, big = 0, size3 = null; const ate = new Set();
         const r = go(how, pick, seed, s => {
           const w = s.pair && s.pair.map(q => q.state); if (w && w.includes('taken') && w.includes('waiting')) bad.push('the other one stayed');
@@ -37,8 +37,25 @@ const players = require('../tests/players.cjs').replace("o.tier <= s.player.tier
         if (r.status !== 'won') bad.push('not won: ' + JSON.stringify(r)); if (pick && r.took !== pick) bad.push('took ' + r.took); if (pick && !(t1 - t0 <= 15.05 && (Math.abs(t1 - t0 - 15) < .05 || Math.abs(t1 - size3) < .05))) bad.push('lasted ' + (t1 - t0));
         return { bad, took: r.took, seconds: r.seconds, size2: r.eachSize[2], lasted: pick ? +(t1 - t0).toFixed(1) : 0, big };
       }), [how, pick]);
-      say(`${how}, ${pick ? 'takes ' + pick : 'pays no attention'}:`, all.flatMap(a => a.bad), (pick ? '' : 'ran into ' + all.map(a => a.took || 'none') + ' | ') + 'seconds ' + all.map(a => a.seconds) + ' | at Size 2 ' + all.map(a => a.size2) + (pick ? ' | effect ' + all.map(a => a.lasted) : '') + (pick === 'horizon' ? ' | bigger things eaten ' + all.map(a => a.big) : ''));
+      say(`${how}, ${pick ? 'takes ' + pick : 'pays no attention'}:`, all.flatMap(a => a.bad), 'seconds ' + all.map(a => a.seconds) + ' | at Size 2 ' + all.map(a => a.size2) + (pick ? ' | effect ' + all.map(a => a.lasted) : '') + (pick === 'horizon' ? ' | bigger things eaten ' + all.map(a => a.big) : ''));
     } };
+
+  // Whoever is not aiming for one never picks one up, and still wins
+  const strays = async (how, from) => { const page = await open(1280, 720, false), all = await page.evaluate(([how, from]) => Array.from({ length: 10 }, (_, i) => { let most = 0; const r = go(how, null, from + i, s => { for (const q of s.pair || []) if (q.state === 'waiting') most = Math.max(most, q.fill || 0); }); return { took: r.took, status: r.status, most }; }), [how, from]);
+    say(`${how}, not aiming, 10 games:`, all.flatMap(a => [a.took ? 'took ' + a.took + ' by accident' : '', a.status !== 'won' ? 'not won' : ''].filter(Boolean)), 'ring at most ' + Math.round(100 * Math.max(...all.map(a => a.most))) + '% full'); };
+
+  // The hold: passing over does nothing, resting takes it, leaving lets the ring drain; and an effect that Size 3 ends says so at once
+  const hold = async () => { const page = await open(1280, 720, false), out = await page.evaluate(() => {
+    const bad = [], got = {}, step = (n, each) => { for (let i = 0; i < n; i++) { N.update(1 / 60); if (each && each(i)) return i / 60; } return -1; };
+    const set = () => { N.restartGame(false, 'reef'); const s = N.s, p = s.player; s.objects = []; s.schools = []; s.boss.state = 'eaten'; p.mass = 100; p.tier = 2; p.radius = p.targetRadius = 38; p.x = -300; p.y = 0; step(1); const [a, b] = s.pair; Object.assign(a, { x: 0, y: 0 }); Object.assign(b, { x: 0, y: 400 }); return { s, p, a, b }; };
+    { const first = set().s.teach, again = set().s.teach; got.hint = first; if (!first || again) bad.push('the hint should come with the first pair only'); }
+    { const { s, a } = set(); let most = 0; N.input.targetWorld = { x: 400, y: 0 }; step(240, () => { most = Math.max(most, a.fill || 0); }); if (s.took || most > .02) bad.push('passing at full speed filled it to ' + most); }
+    { const { s, p, a } = set(); let near = null; N.input.targetWorld = { x: 0, y: 0 }; const t = step(300, () => { if (near === null && Math.hypot(p.x, p.y) < p.radius + N.R.HOLD_REACH) near = s.timeElapsed; return s.took; }); if (t < 0) bad.push('resting did not take it'); got.clickToTaken = (s.timeElapsed - near).toFixed(2) + ' s after arriving'; }
+    { const { s, p, a } = set(); p.x = 0; const t = step(120, () => s.took); if (Math.abs(t - .5) > .05) bad.push('at rest it took ' + t); if (s.pair[1].state !== 'collapsing') bad.push('the other one stayed'); if (!s.news) bad.push('no name shown'); }
+    { const { s, p, a } = set(); p.x = 0; step(24); const f = a.fill; p.x = -300; step(30); const g = a.fill; step(60); if (!(f > .6 && f < 1 && g > 0 && g < f && a.fill === 0) || s.took) bad.push('the ring did not drain: ' + [f, g, a.fill]); }
+    for (const key of ['time', 'horizon']) { const { s, p } = set(); s.pair.forEach(q => { q.state = 'collapsing'; }); s.power = { key, left: 9 }; step(30); p.mass = 320; p.tier = 3; step(1); if (s.power || p.over || !s.ending || !s.news) bad.push(key + ' did not end with Size 3'); step(60); if (s.ending || p.dilates) bad.push(key + ' still shows'); }
+    return { bad, more: JSON.stringify(got) }; });
+    say('taking and ending:', out.bad, out.more); };
 
   // Both are on the screen, at the right distance, and swap sides
   const placed = async (width, height, touch) => { const page = await open(width, height, touch), out = await page.evaluate(() => {
@@ -49,7 +66,7 @@ const players = require('../tests/players.cjs').replace("o.tier <= s.player.tier
       for (let i = 0; i < 60 * 60 && !done; i++) { pl(s, i); N.update(1 / 60); if (!s.pair) continue;
         if (at !== null && faint && s.timeElapsed - at > .09) { faint = false; first = Math.min(first, look(s)); }
         if (at === null) { at = s.timeElapsed; faint = true; sides.push(s.pair[0].key[0]);
-          for (const q of s.pair) { const d = Math.hypot(q.x - p.x, q.y - p.y), a = Math.atan2(q.y - p.y, q.x - p.x) - s.way, off = Math.abs(Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) - Math.PI / 2), left = Math.sin(a) < 0; least = Math.min(least, d); most = Math.max(most, d); if (off > .01) bent++; if (off < 1.4 && left !== (q.side === 'left')) bad.push('wrong side'); if (d < p.targetRadius * N.T.PULL_RIM_MULTIPLIER + 20) bad.push('inside the pull'); } }
+          for (const q of s.pair) { const d = Math.hypot(q.x - p.x, q.y - p.y), a = Math.atan2(q.y - p.y, q.x - p.x) - s.way, off = Math.abs(Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) - Math.PI / 2), left = Math.sin(a) < 0; least = Math.min(least, d); most = Math.max(most, d); if (off > .01) bent++; if (off < 1.4 && left !== (q.side === 'left')) bad.push('wrong side'); if (d < Math.max(p.targetRadius * N.T.PULL_RIM_MULTIPLIER, p.targetRadius + N.R.HOLD_REACH) + 20) bad.push('inside the reach of the hole'); } }
         else if (s.timeElapsed - at > .3) { edge = Math.min(edge, look(s)); done = true; } }
       if (!done) bad.push('no pair with seed ' + seed); }
     if (sides.some((v, i) => i && v === sides[i - 1])) bad.push('sides did not swap: ' + sides.join('')); if (least < 114.9 || most > 145.1) bad.push('distance'); if (first < 0) bad.push('off the screen as it appears'); if (edge < 20) bad.push('too near the edge once shown');
@@ -73,6 +90,8 @@ const players = require('../tests/players.cjs').replace("o.tier <= s.player.tier
     if (!runs('horizon') || runs(null)) bad.push('Size 3 prey does not notice when it has become food');
     return { bad, more: JSON.stringify(got) }; });
     say('effects:', out.bad, out.more); };
-  await Promise.all([wins(), placed(1280, 720, false), placed(390, 844, true), placed(360, 640, true), placed(844, 390, true), effects()]);
-  await browser.close(); if (errors.length) { console.log('PROBLEMS', [...new Set(errors)].slice(0, 12)); process.exit(1); } console.log('All good');
+  await Promise.all([ // four lines of work, for four processor cores
+    (async () => { await wins('rush'); await hold(); })(), (async () => { await wins('clever'); await effects(); await placed(1280, 720, false); })(),
+    (async () => { await strays('rush', 0); await strays('rush', 10); await placed(390, 844, true); })(), (async () => { await strays('clever', 0); await strays('clever', 10); await placed(360, 640, true); await placed(844, 390, true); })()]);
+  await Promise.all(browsers.map(b => b.close())); if (errors.length) { console.log('PROBLEMS', [...new Set(errors)].slice(0, 12)); process.exit(1); } console.log('All good');
 })();

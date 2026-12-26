@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Accretion: power-up test</title>
-<meta name="claude:search" content="A playable test level of the browser game Accretion. You glide a black hole across an isometric pink reef by mouse, touch or keys and swallow what fits. At Size 2 two power-ups appear, one on each side: Time dilation, a blue hourglass that slows prey, and Event horizon, a black ball in a burning ring that lets you swallow things one size up. Steer into one and the other collapses.">
+<meta name="claude:search" content="A playable test level of the browser game Accretion. You glide a black hole across an isometric pink reef by mouse, touch or keys and swallow what fits. At Size 2 two power-ups appear, one on each side: Time dilation, a blue hourglass that slows prey, and Event horizon, a black ball in a gold ring that lets you swallow things one size up. Stay over one until the ring fills, and the other collapses.">
 <style>
   :root {
     --bg: #170b12;
@@ -1825,35 +1825,60 @@
   }
 
   // =========================================================================
-  // THE POWER-UP TEST (think tank decision D-01). At Size 2 one pair of remnants appears, left and right of the hole's way.
-  // Swallowing one gives its effect and the other collapses. Nothing here moves the hole or changes how it steers.
+  // THE POWER-UP TEST (think tank decisions D-01 and D-03). At Size 2 one pair of remnants appears, left and right of the hole's way.
+  // Staying over one until the ring fills gives its effect, and the other collapses. Nothing here moves the hole or changes how it steers.
   // =========================================================================
   const REMNANT = {
     SECONDS: 15,            // An effect lasts this long, or until Size 3
     AWAY: [115, 145],       // World units from the hole: the nearest of these that fits, clear of the boss
-    RADIUS: 18,             // For taking it
-    LOOKS: 30,              // As it is drawn
-    SHOW_SEC: 2.4,          // As the pair appears everything else goes dim for this long. The game runs on
+    LOOKS: 36,              // Radius as it is drawn: larger than the prey around it
+    HOLD_SEC: 0.5,          // Taking one: stay over it this long, while the ring fills
+    HOLD_REACH: 14,         // How far off its middle still counts, beyond the hole's own radius
+    HOLD_SPEEDS: [160, 205],// World units/sec: up to the first the ring fills at full rate, from the second on not at all (a Size 2 hole's full speed is 229)
+    HOLD_DRAIN_SEC: 1.2,    // Leave early, and a full ring takes this long to empty
+    WAVES_SEC: 2.4,         // How long space ripples from the two spots
     SLOW_REACH_RADII: 7,    // Time dilation: SLOW_REACH_RADII and SLOW_AT_RIM while it is on, and it holds fleeing prey too
     SLOW_AT_RIM: 0.15,
     FADE_SEC: 0.3,          // ...it comes and goes over this long, inside its 15 seconds
-    COLLAPSE_SEC: 0.5
+    COLLAPSE_SEC: 0.5,
+    END_SEC: 0.7            // The look of an effect fades over this long once it is over (the effect itself is gone at once)
   };
   const POWERS = {
     time: { name: 'Time dilation', does: 'Prey near you slows', on: 'Time dilation: prey near you is slow', color: '#7fdcff', rgb: [70, 190, 255] },
-    horizon: { name: 'Event horizon', does: 'Swallow one size up', on: 'Event horizon: Size 3 things fit', color: '#ff8a3c', rgb: [255, 110, 30] }
+    horizon: { name: 'Event horizon', does: 'Swallow one size up', on: 'Event horizon: Size 3 things fit', color: '#ffc62e', rgb: [255, 180, 20] }
   };
 
   // Which one is on the left swaps every time a pair appears, also after the page was closed
   let timeOnLeft = true;
   try { timeOnLeft = localStorage.getItem('accretion-pair-left') !== 'horizon'; } catch (e) { /* then it only swaps while the page is open */ }
 
+  let firstPair = true;
+  try { firstPair = !localStorage.getItem('accretion-pair-seen'); } catch (e) { /* then it is the first after every visit */ }
+
+  // A few soft notes, one after the other
+  function chime(notes, apart, type, long) {
+    if (sound.muted || !sound.ctx) return;
+    const c = sound.ctx;
+    notes.forEach((f, i) => {
+      const osc = c.createOscillator(), gain = c.createGain(), t = c.currentTime + i * apart;
+      osc.type = type;
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(TUNING.SOUND_MASTER_VOLUME * 0.6, t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + long);
+      osc.connect(gain);
+      gain.connect(sound.out);
+      osc.start(t);
+      osc.stop(t + long + 0.05);
+    });
+  }
+
   // Each goes straight out to its side. Where the board ends or the boss is, it swings round toward the hole's back just far enough
   function pairSpot(s, heading, side) {
     const p = s.player, b = s.boss, most = TUNING.WORLD_HALF_SIZE - 40;
     for (let i = 0; i <= 36; i++) for (let d = REMNANT.AWAY[0]; d <= REMNANT.AWAY[1]; d += 6) {
       const a = heading + side * (Math.PI / 2 + i * Math.PI / 72), x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d;
-      if (Math.max(Math.abs(x), Math.abs(y)) < most && Math.hypot(x - b.x, y - b.y) > b.radius + REMNANT.RADIUS + 12) return { x, y };
+      if (Math.max(Math.abs(x), Math.abs(y)) < most && Math.hypot(x - b.x, y - b.y) > b.radius + 30) return { x, y };
     }
     return { x: p.x + Math.cos(heading + side * Math.PI / 2) * REMNANT.AWAY[0], y: p.y + Math.sin(heading + side * Math.PI / 2) * REMNANT.AWAY[0] };
   }
@@ -1864,8 +1889,13 @@
     s.pairAt = s.timeElapsed;
     timeOnLeft = !timeOnLeft;
     try { localStorage.setItem('accretion-pair-left', timeOnLeft ? 'time' : 'horizon'); } catch (e) { /* see above */ }
-    announce(s, 'Pick a power-up', 'Steer into one of the two', '#ffe9b0', 3.2);
-    sound.playTierUp();
+    s.wavesAt = s.timeElapsed;
+    s.teach = firstPair; // the hint, only the first time ever, until one is taken or both are gone
+    firstPair = false;
+    try { localStorage.setItem('accretion-pair-seen', '1'); } catch (e) { /* see above */ }
+    if (s.teach && TOUCH) hintPillEl.classList.add('faded');
+    toastEl.classList.remove('show');
+    chime([196, 293.66, 392, 587.33], .11, 'sine', .9);
   }
 
   // Large words in the middle of the picture, below the hole. Nothing stops for them
@@ -1878,10 +1908,10 @@
   function collapse(s, r) {
     r.state = 'collapsing';
     r.t = 0;
-    addRipple(s, r.x, r.y, REMNANT.RADIUS, POWERS[r.key].color);
+    addRipple(s, r.x, r.y, REMNANT.LOOKS * .6, POWERS[r.key].color);
   }
 
-  function stepRemnants(s, dt) {
+  function stepRemnants(s, speed, dt) {
     const p = s.player;
     if (Math.hypot(p.vx, p.vy) > 20) s.way = Math.atan2(p.vy, p.vx);
     if (!s.pair && p.tier === 2) showPair(s);
@@ -1890,13 +1920,18 @@
       r.t += dt;
       if (r.state === 'waiting') {
         if (p.tier > 2) collapse(s, r); // too late: the test is about Size 2 only
-        else if (Math.hypot(r.x - p.x, r.y - p.y) < p.radius * TUNING.SWALLOW_CORE_MULTIPLIER + REMNANT.RADIUS * 0.15) {
+        else {
+          const [slow, fast] = REMNANT.HOLD_SPEEDS, over = Math.hypot(r.x - p.x, r.y - p.y) < p.radius + REMNANT.HOLD_REACH, rate = over ? Math.max(0, Math.min(1, (fast - speed) / (fast - slow))) : 0;
+          r.fill = Math.max(0, Math.min(1, (r.fill || 0) + (rate > 0 ? rate * dt / REMNANT.HOLD_SEC : over ? 0 : -dt / REMNANT.HOLD_DRAIN_SEC)));
+        }
+        if (r.state === 'waiting' && r.fill >= 1) {
           r.state = 'taken';
           r.t = 0;
           s.power = { key: r.key, left: REMNANT.SECONDS };
           s.took = r.key;
+          s.wavesAt = s.timeElapsed;
           for (const q of s.pair) if (q !== r) collapse(s, q);
-          addBurst(s, p.x, p.y, POWERS[r.key].color, 16);
+          addBurst(s, p.x, p.y, POWERS[r.key].color, 34);
           addRipple(s, p.x, p.y, p.radius * 1.3, POWERS[r.key].color);
           sound.playTierUp();
           announce(s, POWERS[r.key].name + '!', POWERS[r.key].does + ' for ' + REMNANT.SECONDS + ' seconds', POWERS[r.key].color, 2.8);
@@ -1904,12 +1939,26 @@
       }
     }
     const power = s.power;
-    if (power && ((power.left -= dt) <= 0 || p.tier > 2)) { s.power = null; announce(s, POWERS[power.key].name + ' is over', '', POWERS[power.key].color, 1.8); }
+    if (power && ((power.left -= dt) <= 0 || p.tier > 2)) { // over, by the clock or because Size 3 came first: either way it is seen and heard now
+      s.power = null;
+      s.ending = { key: power.key, from: Math.max(0, power.left) / REMNANT.SECONDS, t: 0 };
+      announce(s, POWERS[power.key].name + ' is over', p.tier > 2 ? 'You reached Size 3' : '', POWERS[power.key].color, 1.8);
+      chime([440, 329.63, 220], .13, 'triangle', .5);
+    }
+    if (s.ending && (s.ending.t += dt / REMNANT.END_SEC) >= 1) s.ending = null;
+    s.teach = s.teach && s.pair.some(r => r.state === 'waiting');
     if (s.news && (s.news.left -= dt) <= 0) s.news = null;
     const on = s.power ? s.power.key : '';
     p.over = on === 'horizon' ? 1 : 0;
     const want = on === 'time' && s.power.left > REMNANT.FADE_SEC ? 1 : 0, step = dt / REMNANT.FADE_SEC;
     p.dilates = Math.max(0, Math.min(1, (p.dilates || 0) + Math.max(-step, Math.min(step, want - (p.dilates || 0)))));
+  }
+
+  // How strongly an effect is seen, 0 to 1, and how full its ring is
+  function lookOf(s, key) {
+    if (s.power && s.power.key === key) return { k: soft01((REMNANT.SECONDS - s.power.left) / .35), ring: s.power.left / REMNANT.SECONDS };
+    const e = s.ending;
+    return e && e.key === key ? { k: 1 - soft01(e.t), ring: e.from * (1 - soft01(e.t / .8)) } : { k: 0, ring: 0 };
   }
 
   // The size the hole swallows at, which is not always its own
@@ -1923,25 +1972,32 @@
     return Math.max(.5, zoom);
   }
 
-  // While the pair is new the rest of the picture goes dim. Drawn first, so everything else on this canvas stays bright
+  // A column of light above each remnant for as long as it waits, and at first dots that run to it from the hole
   function drawPairLight(s, c) {
     const list = s.pair ? s.pair.filter(r => r.state === 'waiting') : []; if (!list.length) return;
-    const t = s.timeElapsed - s.pairAt, k = viewZoom(), dim = .62 * soft01(t / .2) * (1 - soft01((t - REMNANT.SHOW_SEC + .7) / .7)), hole = project(s.player.x, s.player.y);
+    const t = s.timeElapsed - s.pairAt, k = viewZoom(), hole = project(s.player.x, s.player.y);
     c.save();
-    if (dim > .01) {
-      c.fillStyle = `rgba(8, 3, 10, ${dim})`; c.fillRect(0, 0, canvasW, canvasH); c.globalCompositeOperation = 'destination-out';
-      for (const [q, r] of [[hole, s.player.radius * 2.6 * k], ...list.map(r => [project(r.x, r.y, 26), 95 * k])]) { const g = c.createRadialGradient(q.x, q.y, r * .45, q.x, q.y, r); g.addColorStop(0, '#000'); g.addColorStop(1, 'rgba(0, 0, 0, 0)'); c.fillStyle = g; c.beginPath(); c.arc(q.x, q.y, r, 0, 7); c.fill(); }
-    }
     c.globalCompositeOperation = 'lighter';
-    for (const r of list) { // a column of light above each, for as long as it waits
-      const q = project(r.x, r.y), foot = project(r.x, r.y, 66).y, w = REMNANT.LOOKS * .8 * k, h = 330 * k * soft01(r.t / .4), g = c.createLinearGradient(0, foot, 0, foot - h), a = .5 + .14 * Math.sin(s.timeElapsed * 4), [R, G, B] = POWERS[r.key].rgb;
+    for (const r of list) {
+      const q = project(r.x, r.y), foot = project(r.x, r.y, 80).y, w = REMNANT.LOOKS * .6 * k, h = 330 * k * soft01(r.t / .4), g = c.createLinearGradient(0, foot, 0, foot - h), a = .5 + .14 * Math.sin(s.timeElapsed * 4), [R, G, B] = POWERS[r.key].rgb;
       g.addColorStop(0, `rgba(${R}, ${G}, ${B}, ${a})`); g.addColorStop(1, `rgba(${R}, ${G}, ${B}, 0)`); c.fillStyle = g; c.fillRect(q.x - w, foot - h, w * 2, h); c.fillRect(q.x - w * .45, foot - h, w * .9, h);
-      if (t < REMNANT.SHOW_SEC + .8) { // dots running from the hole to it
+      if (t < 3.2) { // dots running from the hole to it
         const from = s.player.radius * 1.7 * k, dx = q.x - hole.x, dy = q.y - hole.y, d = Math.hypot(dx, dy) || 1; c.fillStyle = POWERS[r.key].color;
         for (let i = 0; i < 5; i++) { const u = (i / 5 + t * .9) % 1, at = from + (d - from) * u; if (d > from) { c.globalAlpha = Math.sin(u * Math.PI); c.beginPath(); c.arc(hole.x + dx / d * at, hole.y + dy / d * at, 4.5, 0, 7); c.fill(); } } c.globalAlpha = 1;
       }
     }
     c.restore();
+  }
+
+  // Where the hint stands; the cards keep above it
+  const hintLine = () => canvasH < 480 ? canvasH - 44 : Math.min(canvasH - 104, canvasH * .8);
+
+  // Taking one: the ring that fills runs round the hole's rim, on top of everything, so that neither the hole nor the remnant hides it
+  function drawHold(s, c) {
+    const r = s.pair && s.pair.find(r => r.state === 'waiting' && r.fill > 0); if (!r) return false;
+    const q = project(s.player.x, s.player.y), rx = s.player.radius * 1.62 * ISO_SCALE * viewZoom(), ry = rx * Math.sin(orbit.tilt), ring = (part, color, width) => { c.strokeStyle = color; c.lineWidth = width; c.beginPath(); c.ellipse(q.x, q.y, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * part); c.stroke(); };
+    c.save(); ring(1, 'rgba(20, 8, 16, 0.85)', 15); ring(1, 'rgba(255, 255, 255, 0.28)', 7); ring(r.fill, POWERS[r.key].color, 9); c.restore();
+    return true;
   }
 
   // What has just happened, in large words, and a clock that goes along under the hole while an effect is on
@@ -1954,8 +2010,9 @@
       c.fillStyle = 'rgba(20, 8, 16, 0.9)'; c.fillRect(x - W / 2, y - 17, W, 34); c.fillStyle = P.color; c.fillRect(x - W / 2, y + 12, W * s.power.left / REMNANT.SECONDS, 5);
       c.font = '700 15px sans-serif'; c.fillText(`${P.name} · ${Math.ceil(s.power.left)} s`, x, y - 3);
     }
-    if (s.news) {
-      const n = s.news, t = n.of - n.left, low = canvasH < 480, big = Math.min(40, canvasW * .078, canvasH * .07), pop = 1 + .25 * (1 - soft01(t / .22)), y = low ? canvasH - 44 : Math.min(canvasH - 90, Math.max(canvasH * .72, hole.y + p.radius * 1.4 * viewZoom() + 76)); any = true;
+    const line = s.news || (s.teach ? { title: 'Choose one.', more: 'Stay over it until the ring fills.', color: '#ffe9b0', of: s.timeElapsed - s.pairAt + 9, left: 9 } : null);
+    if (line) {
+      const n = line, t = n.of - n.left, low = canvasH < 480, big = Math.min(40, canvasW * .078, canvasH * .07), pop = 1 + .25 * (1 - soft01(t / .22)), y = !s.news ? hintLine() : low ? canvasH - 44 : Math.min(canvasH - 90, Math.max(canvasH * .72, hole.y + p.radius * 1.4 * viewZoom() + 76)); any = true;
       c.globalAlpha = Math.min(1, t / .12, n.left / .4); c.translate(canvasW / 2, y); c.scale(pop, pop); c.strokeStyle = 'rgba(16, 5, 12, 0.92)';
       c.font = `800 ${big}px sans-serif`; c.lineWidth = 8; c.strokeText(n.title, 0, 0); c.fillStyle = n.color; c.fillText(n.title, 0, 0);
       c.font = `600 ${Math.max(15, big * .5)}px sans-serif`; c.lineWidth = 6; c.strokeText(n.more, 0, big * .85); c.fillStyle = '#fff'; c.fillText(n.more, 0, big * .85);
@@ -1978,9 +2035,13 @@
     }
     const W = canvasW < 600 ? 156 : 186, H = canvasW < 600 ? 50 : 58, signs = list.map(r => {
       const q = project(r.x, r.y, 26), off = q.x < 0 || q.x > canvasW || q.y < hudLow || q.y > canvasH;
-      const over = q.y - 66 * viewZoom() - H / 2, y = !off && over < hudLow + 10 + H / 2 ? q.y + 46 * viewZoom() + H / 2 : over; // under it where the panels leave no room above
-      return { r, q, off, x: Math.max(8 + W / 2, Math.min(canvasW - 8 - W / 2, q.x)), y: Math.max(hudLow + 10 + H / 2, Math.min(canvasH - 58 - H / 2, y)) };
+      const over = q.y - 78 * viewZoom() - H / 2, y = !off && over < hudLow + 10 + H / 2 ? q.y + 54 * viewZoom() + H / 2 : over; // under it where the panels leave no room above
+      return { r, q, off, x: Math.max(8 + W / 2, Math.min(canvasW - 8 - W / 2, q.x)), y: Math.max(hudLow + 10 + H / 2, Math.min((s.teach ? hintLine() - 30 : canvasH - 58) - H / 2, y)) };
     });
+    if (list.some(r => r.fill > 0)) { // clear of the ring that fills round the hole
+      const h = project(s.player.x, s.player.y), rx = s.player.radius * 1.62 * ISO_SCALE * viewZoom() + 8, ry = rx * Math.sin(orbit.tilt) + 4;
+      for (const n of signs) if (Math.abs(n.x - h.x) < rx + W / 2 && Math.abs(n.y - h.y) < ry + H / 2) { const above = h.y - ry - H / 2; n.y = n.y < h.y && above > hudLow + 10 + H / 2 ? above : h.y + ry + H / 2; }
+    }
     if (signs.length === 2) { const [a, b] = signs; if (Math.abs(a.x - b.x) < W + 6 && Math.abs(a.y - b.y) < H + 8) { const up = a.q.y <= b.q.y ? a : b, low = up === a ? b : a, gap = H + 8 - (low.y - up.y); if (up.y - gap > hudLow + 10 + H / 2) up.y -= gap; else low.y += gap; } }
     c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
     for (const { r, q, off, x, y } of signs) {
@@ -1988,7 +2049,7 @@
       if (off) { // an arrow on the side of the sign that faces it
         const a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a))));
         c.save(); c.translate(x + Math.cos(a) * k, y + Math.sin(a) * k); c.rotate(a); c.fillStyle = P.color; c.beginPath(); c.moveTo(10, 0); c.lineTo(-4, -9); c.lineTo(-4, 9); c.fill(); c.restore();
-      } else if (!gfx) { c.fillStyle = r.key === 'time' ? P.color : '#000'; c.strokeStyle = P.color; c.lineWidth = 5; c.beginPath(); c.arc(q.x, q.y, REMNANT.RADIUS * viewZoom(), 0, 7); c.fill(); c.stroke(); }
+      } else if (!gfx) { c.fillStyle = r.key === 'time' ? P.color : '#000'; c.strokeStyle = P.color; c.lineWidth = 5; c.beginPath(); c.arc(q.x, q.y, REMNANT.LOOKS * .6 * viewZoom(), 0, 7); c.fill(); c.stroke(); }
       const L = x - W / 2, T = y - H / 2, R = 11; c.beginPath(); c.moveTo(L + R, T); c.arcTo(L + W, T, L + W, T + H, R); c.arcTo(L + W, T + H, L, T + H, R); c.arcTo(L, T + H, L, T, R); c.arcTo(L, T, L + W, T, R); c.closePath();
       c.fillStyle = 'rgba(20, 8, 16, 0.9)'; c.fill(); c.strokeStyle = P.color; c.lineWidth = 3; c.stroke();
       c.fillStyle = P.color; c.font = `700 ${W > 160 ? 20 : 17}px sans-serif`; c.fillText(P.name, x, y - H * .19); c.fillStyle = '#fdf2f4'; c.font = `${W > 160 ? 15.5 : 13.5}px sans-serif`; c.fillText(P.does, x, y + H * .24);
@@ -2373,7 +2434,7 @@
     // Update objects (orbiting vesicles, wobble, tipping, swallowing)
     const pullRad = p.radius * TUNING.PULL_RIM_MULTIPLIER;
     const swallowRad = p.radius * TUNING.SWALLOW_CORE_MULTIPLIER;
-    if (s.level === 'reef') stepRemnants(s, dt);
+    if (s.level === 'reef') stepRemnants(s, speed, dt);
     paceDrifters(s, dt); // slow time near the hole
     stepPrey(s, dt);
     s.melting = false; // whether a virus is melting at the hole right now
@@ -2671,21 +2732,24 @@
       const V = THREE, ren = new V.WebGLRenderer({ canvas: document.getElementById('glCanvas'), alpha: true, antialias: !(TOUCH && window.devicePixelRatio >= 2), premultipliedAlpha: true });
       ren.setClearColor(0, 0);
       const scene = new V.Scene(), cam = new V.OrthographicCamera(-1, 1, 1, -1, 1, 5000), dir = new V.Vector3();
-      const U = { T: { value: 0 }, hp: { value: new V.Vector3() }, hr: { value: 1 }, edgeAt: { value: TUNING.WORLD_HALF_SIZE }, eye: { value: dir }, turn: { value: 0 } }; // eye: toward the camera; turn: how far round from the normal view
+      const U = { T: { value: 0 }, hp: { value: new V.Vector3() }, hr: { value: 1 }, edgeAt: { value: TUNING.WORLD_HALF_SIZE }, eye: { value: dir }, turn: { value: 0 }, waves: { value: new V.Vector4() }, wavesT: { value: 9 }, waveA: { value: new V.Color() }, waveB: { value: new V.Color() } }; // eye: toward the camera; turn: how far round from the normal view
       // THE WARP. One bend shared by the floor, its markings and every object, so space itself seems to sag and twist
       // toward the singularity. It is only drawn: the game's own positions stay flat.
       const WARP = `uniform float T,hr,edgeAt;uniform vec3 hp;
+uniform vec4 waves;uniform float wavesT;
+float wave(vec2 p,vec2 c){if(wavesT>${REMNANT.WAVES_SEC.toFixed(2)})return 0.;float d=distance(p,c),s=0.;for(int i=0;i<3;i++){float t=wavesT-float(i)*.38;if(t>0.){float e=(d-t*165.)/17.;s+=exp(-e*e)*(1.-smoothstep(.7,1.6,t));}}return s;}
+float swell(vec2 p){return 15.*(wave(p,waves.xy)+wave(p,waves.zw));}
 vec3 warp(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001),q=hr/max(d,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,d);
 float pull=min(.34*hr*q*q*f*(1.+clamp(w.y/hr,0.,2.)*.55),d*.55),a=.62*pow(q,1.6)*f*smoothstep(0.,hr*.5,d);vec2 n=o*((d-pull)/d);n=mat2(cos(a),sin(a),-sin(a),cos(a))*n;
-return vec3(hp.x+n.x,w.y-hr*1.05*pow(min(q,1.75),1.45)*f,hp.z+n.y);}`;
+return vec3(hp.x+n.x,w.y-hr*1.05*pow(min(q,1.75),1.45)*f+swell(w.xz),hp.z+n.y);}`;
       // STANDING ON IT. Creatures, their rings and their shadows are never moved sideways by the warp or by the light bending:
       // they are drawn over the exact spot where the game has them, let down to where the bent floor is there, and only their
       // tops lean toward the hole. under(p) is the spot of ground that the warp has drawn at p.
       const STAND = `
 vec2 under(vec2 p){vec2 o=p-hp.xz;float d=max(length(o),.001),e=d,a=0.;for(int i=0;i<3;i++){float q=hr/max(e,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,e);e=d+min(.34*hr*q*q*f,e*.55);a=.62*pow(q,1.6)*f*smoothstep(0.,hr*.5,e);}
 o*=e/d;return hp.xz+mat2(cos(a),-sin(a),sin(a),cos(a))*o;}
-vec3 stand(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001);if(d>=hr*5.5)return w;float e=max(distance(under(w.xz),hp.xz),.001),q=hr/max(e,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,e);
-return vec3(w.xz-o/d*min(.25*hr*q*q*f*clamp(w.y/hr,0.,2.),d*.5),w.y-hr*1.05*pow(min(q,1.75),1.45)*f).xzy;}`;
+vec3 stand(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001);if(d>=hr*5.5)return w+vec3(0.,swell(w.xz),0.);float e=max(distance(under(w.xz),hp.xz),.001),q=hr/max(e,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,e);
+return vec3(w.xz-o/d*min(.25*hr*q*q*f*clamp(w.y/hr,0.,2.),d*.5),w.y-hr*1.05*pow(min(q,1.75),1.45)*f+swell(w.xz)).xzy;}`;
       // THE GROOVE, worked out per floor point from where the hole has just been: x is the depth (0 flat, 1 the bottom), y how fresh it is there.
       // It is added after the warp, so the bend round the hole stays as it is.
       const GROOVE = { trail: { value: Array.from({ length: TRAIL_POINTS }, () => new V.Vector3()) }, rut: { value: 0 } }; // x, z, strength; half-width
@@ -2846,6 +2910,9 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         const m = add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, extensions: der, uniforms: uni(G), vertexShader: WARP + DENT + LENS + `
 uniform float far;varying vec2 g,vG;varying float vY,d,over;void main(){float r=hr*.12*pow(far/(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);d=r/hr;over=lensIn(d);g=unlens(w.xz);vG=dent(w.xz);w=warp(w);vY=w.y;w=sink(w,vG.x);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
 uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss,trip;uniform sampler2D map;varying vec2 g,vG;varying float vY,d,over; // g: the spot of ground seen here; d: hole radii from the centre as drawn
+uniform vec4 waves;uniform float wavesT;
+float wave(vec2 p,vec2 c){if(wavesT>${REMNANT.WAVES_SEC.toFixed(2)})return 0.;float d=distance(p,c),s=0.;for(int i=0;i<3;i++){float t=wavesT-float(i)*.38;if(t>0.){float e=(d-t*165.)/17.;s+=exp(-e*e)*(1.-smoothstep(.7,1.6,t));}}return s;}
+uniform vec3 waveA,waveB;
 float past(vec2 p){vec2 e=abs(p)-edgeAt;return length(max(e,0.))+min(max(e.x,e.y),0.);} // how far outside the playable area (below 0: inside)
 void main(){vec3 c=texture2D(map,g/mix(635.,430.,deep)).rgb;
 float off=mix(past(g),length(g)-${FADE.round},trip.x),lum=dot(c,vec3(.3,.5,.2)),rough=sin(g.x*.0131+2.*sin(g.y*.0073+1.))+sin(g.y*.0157+1.7*sin(g.x*.0091)); // rough: -2 to 2, broad and uneven, so the fade follows no line
@@ -2859,7 +2926,7 @@ float out_=smoothstep(1.1,2.,d);float in_=vG.x/max(vG.y,.02);c*=1.-.72*smoothste
 // the grid of space, showing only where it is being bent
 vec2 q=g/18.,l=abs(fract(q-.5)-.5)/max(fwidth(q),.0005);float line=(1.-min(min(l.x,l.y)/1.3,1.))*(1.-smoothstep(1.6,5.,d));
 c+=line*mix(vec3(.45,.62,.95),vec3(1.,.72,.34),1.-smoothstep(.9,2.4,d))*.62*(.8+.2*sin(d*4.+T*2.));
-c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)*.55;c*=smoothstep(.22,.8,d);
+c+=(line*.9+.38)*(waveA*wave(g,waves.xy)+waveB*wave(g,waves.zw));c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)*.55;c*=smoothstep(.22,.8,d);
 // the fade: dim first, then gone, the bright veins last. Close round a hole that is on the board the ground stays whole
 float gone=smoothstep(${FADE.from},mix(${FADE.to},${FADE.roundTo},trip.x),off-(lum-.35)*${FADE.veins}),whole=(1.-smoothstep(2.,5.,d))*(1.-smoothstep(0.,450.,past(hp.xz)));
 c=mix(c,c*${FADE.dim}+mix(vec3(.050,.020,.036),vec3(.030,.085,.110),deep),smoothstep(${FADE.dimFrom},${FADE.dimTo},off)*(1.-trip.x));gl_FragColor=vec4(c,(1.-gone*(1.-whole))*(1.-trip.y));}` }), 0); }
@@ -2922,11 +2989,11 @@ float a=(1.-q.y*q.y)*(.50+.42*pow(.5+.5*sin(q.x*.05-T*3.),6.)+.4*g)*smoothstep(.
       const FIRE = `float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec4 h=fract(sin(vec4(dot(i,vec2(127.1,311.7)),dot(i+vec2(1.,0.),vec2(127.1,311.7)),dot(i+vec2(0.,1.),vec2(127.1,311.7)),dot(i+1.,vec2(127.1,311.7))))*437.5);return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);}
 vec3 heat(float x){return mix(mix(vec3(.75,.16,.05),vec3(1.,.52,.14),smoothstep(0.,.5,x)),vec3(1.,.95,.80),smoothstep(.45,1.,x));}`;
       const blend = { transparent: true, depthWrite: false, side: V.DoubleSide, blending: V.CustomBlending, blendSrc: V.OneFactor, blendDst: V.OneMinusSrcAlphaFactor };
-      const disk = new V.Mesh(new V.RingGeometry(.5, 1.5, 80, 1), new V.ShaderMaterial({ ...blend, uniforms: uni({ frac: { value: 0 }, prog: { value: new V.Color() }, pulse: { value: 0 } }), vertexShader: `varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: FIRE + `
-uniform float T,frac,pulse,turn;uniform vec3 prog;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x);
+      const disk = new V.Mesh(new V.RingGeometry(.5, 1.5, 80, 1), new V.ShaderMaterial({ ...blend, uniforms: uni({ frac: { value: 0 }, prog: { value: new V.Color() }, pulse: { value: 0 }, gold: { value: 0 } }), vertexShader: `varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: FIRE + `
+uniform float T,frac,pulse,turn,gold;uniform vec3 prog;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x);
 // two turning layers that cross-fade, so the streaks never wind up
 float s=0.;for(int i=0;i<2;i++){float ph=fract(T*.16+float(i)*.5),w=1.-abs(ph*2.-1.),A=a+(ph-.5)*5.5/(r*r+.25);s+=w*(n2(vec2(cos(A),sin(A))*3.2+r*9.)*.55+n2(vec2(cos(A),sin(A))*1.4+vec2(r*24.,3.))*.45);}
-float body=smoothstep(.52,.66,r)*(1.-smoothstep(.86,1.22,r)),beam=1.+.45*cos(a-turn-2.6);vec3 c=heat(clamp((1.25-r)*1.25*(.35+s)*beam,0.,1.))*body*(.35+1.05*s)*beam*(1.+pulse*.7);float al=clamp(body*(.25+s)*1.1,0.,1.);
+float body=smoothstep(.52,.66,r)*(1.-smoothstep(.86,1.22,r)),beam=1.+.45*cos(a-turn-2.6);vec3 c=heat(clamp((1.25-r)*1.25*(.35+s)*beam,0.,1.))*body*(.35+1.05*s)*beam*(1.+pulse*.7);c=mix(c,vec3(1.,.74,.14)*dot(c,vec3(.55)),gold*.85);float al=clamp(body*(.25+s)*1.1,0.,1.);
 float ring=1.-smoothstep(.016,.032,abs(r-1.34)),on=step(fract((turn-a)/6.2831853+.375),frac);vec3 rc=mix(vec3(1.)*.22,prog,on);float ra=ring*mix(.28,1.,on);
 gl_FragColor=vec4(c+rc*ra,max(al,ra));}` })); disk.rotation.x = -Math.PI / 2; disk.renderOrder = 5; bh.add(disk);
       const halo = new V.Mesh(new V.PlaneGeometry(3, 3), new V.ShaderMaterial({ ...blend, uniforms: uni({ pulse: disk.material.uniforms.pulse }), vertexShader: `varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: FIRE + `
@@ -2940,7 +3007,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
         const a = TUNING.WOBBLE_TILT * (1 - w.t) * Math.min(1, w.t * 8); tilt1.setFromAxisAngle(AX.set(w.y, 0, -w.x), a * Math.sin(w.t * Math.PI * 4)); tilt2.setFromAxisAngle(AX.set(w.x, 0, w.y), a * .45 * Math.sin(w.t * Math.PI * 3));
         disk.quaternion.premultiply(tilt1).premultiply(tilt2); halo.rotateZ(a * .7 * Math.sin(w.t * Math.PI * 4) * ((w.x * Math.cos(orbit.turn) - w.y * Math.sin(orbit.turn)) < 0 ? 1 : -1)); // the bright arc over the top leans with it
       };
-      // The two remnants: a pale blue hourglass, and a black ball in a tilted, ragged burning ring
+      // The two remnants: a pale blue hourglass, and a black ball in a tilted gold ring that keeps widening
       const remnant = {};
       {
         const lit = (color, base) => new V.ShaderMaterial({ uniforms: uni({ tint: { value: new V.Color(color) }, base: { value: base } }), vertexShader: 'varying vec3 n;void main(){n=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -2952,9 +3019,11 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
         for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3; part(time, new V.CylinderGeometry(.055, .055, 2, 8), frame).position.set(Math.cos(a) * .74, 0, Math.sin(a) * .74); }
         const hot = remnant.horizon = new V.Group();
         part(hot, new V.SphereGeometry(.72, 32, 22), new V.MeshBasicMaterial({ color: 0x050205, transparent: true }));
-        const ring = part(hot, new V.RingGeometry(.86, 1.75, 72, 1), new V.ShaderMaterial({ ...blend, uniforms: uni({}), vertexShader: 'varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: FIRE + `
-uniform float T;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x)+T*1.1-r*1.6,s=n2(vec2(cos(a),sin(a))*5.),edge=1.2+.5*s,al=smoothstep(.86,.92,r)*(1.-smoothstep(edge-.12,edge,r));gl_FragColor=vec4(heat(clamp(1.75-r+.35*s,0.,1.))*al,al);}` }));
-        ring.rotation.x = -Math.PI / 2 + .5;
+        const gold = part(hot, new V.RingGeometry(.8, 1.9, 72, 1), new V.ShaderMaterial({ ...blend, uniforms: uni({}), vertexShader: 'varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `
+uniform float T;varying vec2 q;void main(){float r=length(q),s=0.; // one ring that stays, and two that widen from it and fade
+for(int i=0;i<2;i++){float u=fract(T*.55+float(i)*.5);s+=(1.-smoothstep(.0,.09,abs(r-(.95+.85*u))))*(1.-u);}
+float a=clamp((1.-smoothstep(.07,.12,abs(r-.95)))+s,0.,1.);gl_FragColor=vec4(vec3(1.,.76,.16)*a+vec3(.0,.2,.5)*pow(a,6.)*.4,a);}` }));
+        gold.rotation.x = -Math.PI / 2 + .5;
         for (const k in remnant) { remnant[k].visible = false; scene.add(remnant[k]); }
       }
       const drawRemnants = (s, v) => {
@@ -2963,13 +3032,19 @@ uniform float T;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x)+T*1
         for (const r of s.pair || []) {
           const g = remnant[r.key], color = POWERS[r.key].color, end = r.state === 'taken' ? .42 : REMNANT.COLLAPSE_SEC, t = r.state === 'waiting' ? 0 : r.t / end; if (t >= 1) continue;
           const grow = r.state === 'waiting' ? soft01(r.t / .35) : 1, k = r.state === 'taken' ? t * t : 0, x = r.x + (v.x - r.x) * k, y = r.y + (v.y - r.y) * k;
-          g.visible = true; g.position.set(x, (36 + Math.sin(s.timeElapsed * 2) * 3) * (1 - k * 1.2), y); g.scale.setScalar(Math.max(.01, REMNANT.LOOKS * grow * (1 - t * t)));
-          g.rotation.set(0, s.timeElapsed * .8, r.state === 'collapsing' ? t * 2 : Math.sin(s.timeElapsed * 1.3) * .12);
+          g.visible = true; g.position.set(x, (42 + Math.sin(s.timeElapsed * 2) * 3) * (1 - k * 1.2), y); g.scale.setScalar(Math.max(.01, REMNANT.LOOKS * grow * (1 - t * t) * (1 - .4 * (r.state === 'waiting' ? r.fill || 0 : 0))));
+          g.rotation.set(0, r.key === 'time' ? s.timeElapsed * .8 : orbit.turn, // (its ring always leans toward the camera)
+             r.state === 'collapsing' ? t * 2 : Math.sin(s.timeElapsed * 1.3) * .12 + Math.sin(s.timeElapsed * 34) * .1 * (r.fill || 0)); // it trembles while the ring fills
           if (r.state === 'waiting') { mark(r.x, r.y, REMNANT.LOOKS * 1.4, color, .95 * grow, 5, 0, .5); mark(r.x, r.y, REMNANT.LOOKS * (1.4 + 1.4 * (s.timeElapsed * .6 % 1)), color, .5 * grow * (1 - s.timeElapsed * .6 % 1), 4); }
         }
-        if (p.dilates > 0) mark(p.x, p.y, p.radius * REMNANT.SLOW_REACH_RADII * .97, '#7fdcff', .5 * p.dilates, 3, .05 * p.dilates); // as far as time is slow
+        const time = lookOf(s, 'time'), wide = lookOf(s, 'horizon');
+        if (time.k > 0) mark(p.x, p.y, p.radius * REMNANT.SLOW_REACH_RADII * .97, '#4fb8ff', .65 * time.k, 4, .17 * time.k); // as far as time is slow
         if (p.dilates > 0) for (const o of s.objects) if (o.alive && o.state === 'idle' && !o.guard && slowAt(p, o.x, o.y, 1) < .75) mark(o.x, o.y, o.radius + 5, '#7fdcff', p.dilates, 3.4); // held by it
-        if (s.power) mark(p.x, p.y, p.radius * 1.85, POWERS[s.power.key].color, 1, 9, 0, -Math.max(.001, s.power.left / REMNANT.SECONDS)); // how much of it is left
+        if (p.over) for (const o of s.objects) if (o.state === 'idle' && o.tier > p.tier && eatable(p, o)) { const u = (s.timeElapsed * .9 + o.id * .37) % 1; mark(o.x, o.y, o.radius * (1.1 + .5 * u), '#ffb02e', 1 - u, 4); } // all that has just become food
+        disk.scale.setScalar(1 + .3 * wide.k); disk.material.uniforms.gold.value = wide.k; // a wider rim, and gold. It only looks wider: the hole's reach is what it was
+        for (const [key, look] of [['time', time], ['horizon', wide]]) if (look.k > 0) { mark(p.x, p.y, p.radius * 1.9, POWERS[key].color, .22 * look.k, 9); if (look.ring > .002) mark(p.x, p.y, p.radius * 1.9, POWERS[key].color, look.k, 9, 0, -look.ring); } // how much of it is left
+        const w = s.wavesAt === undefined ? 9 : s.timeElapsed - s.wavesAt; U.wavesT.value = w < REMNANT.WAVES_SEC ? w : 9;
+        if (s.pair) { const [a, b] = s.pair; U.waves.value.set(a.x, a.y, b.x, b.y); U.waveA.value.set(POWERS[a.key].color); U.waveB.value.set(POWERS[b.key].color); }
       };
       let last = 0, slow = 0, seen = 0, ratio = 0; // eases the picture's sharpness down if the device can't keep up
       // On a phone it does so sooner, and takes it back for good if that made no difference: then something else sets the pace, such as a phone saving power
@@ -3314,6 +3389,7 @@ uniform float T;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x)+T*1
     }
 
     if (drawPairSigns(s, top)) topUsed = true;
+    if (drawHold(s, top)) topUsed = true;
     if (drawNews(s, top)) topUsed = true;
     ctx.restore();
   }
