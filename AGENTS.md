@@ -22,6 +22,14 @@ C:\Godot\godot_console.exe --path Game --headless -- --smoke
 ```
 *Gate 4 must print `SMOKE OK`. Always run `dotnet build` before launching Godot CLI or `godot` MCP `run_project`.*
 
+## Manual Test Cases (required in every change a player can notice)
+Jerry tests the game by hand from `docs/test-cases.csv`. It covers the web version (`web/`, the current game) and the Godot version.
+- A change that adds, alters or removes something a player can see, hear or do updates `docs/test-cases.csv` **in the same pull request**, or in the same commit where work goes straight to a branch. Set `Changed` to that day.
+- New cases get the next free ID. Never reuse or renumber an ID. Delete the row of a feature that is gone.
+- One thing per case, plain words, exact button names, and only results you have confirmed on the build. Say known faults in the case.
+- If nothing needs updating, say so in the pull request.
+- After the merge, whoever has Google Drive access copies the changed rows by ID into the sheet "Accretion test cases" (Drive folder "Test cases"), columns A to H only. Result, Tested on and Notes are Jerry's: never overwrite them.
+
 ## Layer 4 & 5: Artifacts & Subagents (`.agents/agents/`)
 Archive plans/audits/walkthroughs under `.agents/artifacts/`.
 - `accretion-core-auditor`: Read-only static invariant & zero-alloc audit (`Game/Accretion.Core/`, `Game/src/`).

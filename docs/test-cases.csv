@@ -1,0 +1,152 @@
+ID,Area,Priority,Where,Test,Steps,What you should see,Changed
+ACC-01,Web: start,Must,"Web version, computer",The game opens,"1. Open the Accretion link from the Start here tab.
+2. Wait until the picture appears.
+3. Look over the whole screen before touching anything.","A pink reef with detailed 3D creatures and a black hole with a glowing orange disk in the middle. The panels say ""Size 1 · Micro"", ""0 / 200 eaten"", ""Behemoth 6/6 Anchors"", ""Relaxed"", ""Timer: Off"" and ""Sound: On"". A hint is at the bottom left and a colour key at the bottom right.",2026-12-26
+ACC-02,Web: moving,Must,"Web version, computer",Click to move,"1. Click an empty spot on the floor and let go.
+2. Watch until the hole stops.
+3. Click a second spot while it is still moving.",The hole glides to where you clicked and eases to a stop without a jolt. The second click changes its course smoothly. The camera follows without jumping.,2026-12-26
+ACC-03,Web: moving,Must,"Web version, computer",Hold and drag to steer,"1. Hold the left mouse button on the floor.
+2. Move the mouse around slowly, then quickly, and let go.",The hole keeps following the mouse while you hold. After you let go it finishes the way to the last spot and stops there.,2026-12-26
+ACC-04,Web: moving,Should,"Web version, computer",Move with the keyboard,"1. Click the game once so it listens to the keyboard.
+2. Hold W, A, S and D one at a time, then W and D together.
+3. Do the same with the arrow keys.","W is up the screen, S down, A left, D right, and two keys together go diagonally. The arrow keys do the same. The hole eases to a stop when you let go.",2026-12-26
+ACC-05,Web: moving,Should,"Web version, computer",Edge of the reef,"1. Glide in one direction until the hole stops.
+2. Slide along the edge, then go into a corner.","The hole stops softly, with no bounce. The ground fades away past the edge, with no hard straight line. You can glide away again at once.",2026-12-26
+ACC-06,Web: camera,Must,"Web version, computer",Turn and tilt the view,"1. Hold the right mouse button on the floor and drag left and right.
+2. Drag up and down.
+3. Click somewhere with the left button.","Left and right turns the view, up and down tilts it, and neither moves the hole. No browser menu pops up. After turning, a click still sends the hole to exactly the spot you clicked.",2026-12-26
+ACC-07,Web: camera,Should,"Web version, computer",Zoom with the wheel,"1. Scroll the wheel up as far as it goes.
+2. Scroll it down as far as it goes.",The view zooms in and out smoothly and stops at a nearest and a farthest point. The page itself does not scroll or change size.,2026-12-26
+ACC-08,Web: camera,Should,"Web version, computer","Turn with Q and E, go back with R","1. Hold E for a second, then Q for a second.
+2. Zoom in a little.
+3. Press R. Turn the view again and press Home.","Q and E turn the view in opposite directions. R and Home both glide back to the normal view, zoom included.",2026-12-26
+ACC-09,Web: eating and growing,Must,"Web version, computer",Eat small food,"1. Press Restart.
+2. Glide over the small things with a gold ring near the start.","Each one leans toward the hole, tips in and disappears with a soft sound and a small burst. ""eaten"" goes up by one each time and the growth bar fills.",2026-12-26
+ACC-10,Web: eating and growing,Must,"Web version, computer",Things too big to eat,"1. At Size 1, go close to something bigger that shows a badge such as ""S2"" or ""S3"".
+2. Glide right across it.","The badge names the size you need. The thing only shivers and stays. The hole passes over it without being pushed, slowed or hurt.",2026-12-26
+ACC-11,Web: eating and growing,Must,"Web version, computer",Grow to Size 2,1. Keep eating until the bar is full.,"A gold message says ""Size 2 · Cellular Unlocked!"" with a rising chime. The hole gets bigger, the camera pulls out a little, the bar starts again, and things that had an ""S2"" badge can be eaten.",2026-12-26
+ACC-12,Web: eating and growing,Should,"Web version, computer",Food riding on big creatures,"1. Press Restart. Just up and to the right of the start is a plant with food sitting on it and an ""S3"" badge.
+2. Stop right beside it and wait 3 seconds.
+3. Now brush back and forth past it.","Nothing falls off while you sit still. When you brush past, the plant leans away and the food hops off one piece at a time, lands on the floor and can then be eaten.",2026-12-26
+ACC-13,Web: eating and growing,Must,"Web version, computer",Small prey runs from a rush,"1. At Size 1, find a school: a group of 8 small creatures swimming together.
+2. Rush straight at it from a distance.
+3. Find another school and come in slowly with short clicks, or cut across in front of it.","The rushed school parts and slips away, and you catch only a few. Coming in short hops or cutting it off catches clearly more.",2026-12-26
+ACC-14,Web: eating and growing,Should,"Web version, computer",Bigger prey bolts and gets tired,"1. Reach Size 2 and find the crawling creatures that keep in twos and threes.
+2. Rush at one and keep chasing it.
+3. Try another, but come in slowly.","The rushed one tenses for a moment, then runs. It tires after a few seconds and you catch it. The slow approach is quicker. None of them jitter, leave the reef or get stuck.",2026-12-26
+ACC-15,Web: viruses and mucus,Must,"Web version, computer",Melt a virus,"1. Find a spiky thing with a red ring. There is one up and to the left of the start and one up and to the right.
+2. Stop right beside it for a second or two.
+3. Glide over what is left.","The virus trembles and melts. The first time, a message says ""Melted! Now it is food"". What is left has a gold ring and can be eaten.",2026-12-26
+ACC-16,Web: viruses and mucus,Must,"Web version, computer",Run into a virus,"1. Press Restart.
+2. Glide across a virus at full speed without slowing down.","The disk of the hole wobbles for a moment, with a low sound. The growth bar does not drop, the hole keeps its course and the virus stays. A message says ""Pause beside a virus to melt it"".",2026-12-26
+ACC-17,Web: viruses and mucus,Should,"Web version, computer",Leave a virus half melted,"1. Stop beside a virus for about half a second, then glide well away.
+2. Wait 5 seconds and look at it again.",It stands up again and still has its red ring. It has not become food.,2026-12-26
+ACC-18,Web: viruses and mucus,Extra,"Web version, computer","Mucus slows creatures, not you","1. Glide across one of the pale round patches.
+2. Watch the purple creatures around the Behemoth when they cross a patch near it.",Your speed does not change in the patch. The creatures get slower inside it and pick up their pace again outside.,2026-12-26
+ACC-19,Web: the Behemoth,Must,"Web version, computer",Its company guards the anchors,"1. Reach Size 2 and go straight up from the start until you see the Behemoth. Its glowing anchors stand around it.
+2. Come close from one side, wait there 4 seconds and try to eat an anchor without a badge.
+3. Circle quickly round to the other side and eat an anchor without a badge there.","The small purple creatures gather on your side, and an anchor beside them has a purple ring and cannot be eaten. Drawing them away opens it. Eating an anchor plays its own sound, says ""Anchor severed! 5 left on the Behemoth"", and the panel shows ""5/6 Anchors"". The Behemoth never attacks you.",2026-12-26
+ACC-20,Web: the Behemoth,Must,"Web version, computer",Eat all six anchors,"1. Grow to Size 4 and eat every anchor.
+2. Read the boss panel after each one.","The Behemoth gets smaller with each anchor. After the last one a message says ""Behemoth weakened! Swallow it whole!"", the panel says ""READY — Glide under it to swallow!"" and ""SWALLOW NOW!"" stands above it.",2026-12-26
+ACC-21,Web: the Behemoth,Must,"Web version, computer",Swallow it and travel to the deep sea,"1. With the panel on READY, glide under the Behemoth.
+2. Do not click anything until the picture has settled.","The Behemoth falls in with a win sound. The view pulls out until the whole reef is a speck, and the deep sea fades in around it with no cut or loading screen, in about 5 seconds. You are ""Size 1 · Speck"" with ""0 / 223 eaten"".",2026-12-26
+ACC-22,Web: the Behemoth,Should,"Web version, computer",Skip the trip,"1. Swallow the Behemoth again on another run.
+2. When the hint says ""Click or tap to skip"", click once.","You are in the deep sea at once, at Size 1, with nothing missing or frozen.",2026-12-26
+ACC-23,Web: deep sea,Must,"Web version, computer",First bite and the currents,"1. Press ""Deep sea"".
+2. Do nothing for 6 seconds and watch.
+3. Then glide into a glowing current and stop there.","The picture turns blue-green. The tiny reef drifts to you and is swallowed, and a message says ""That was the whole reef."" The currents carry food round in loops but never carry you. Food slows down as it comes near the hole and nothing piles up.",2026-12-26
+ACC-24,Web: deep sea,Must,"Web version, computer",Open an anchor by its thread,"1. Reach Size 2. Purple threads run from the Siphonophore (straight up from the start) to its six anchors.
+2. Go straight to an anchor that fits your size and wait on it.
+3. Now glide along its thread toward the anchor until the ring round the anchor is full gold, then eat it.","Waiting on a closed anchor does nothing. Following the thread fills a gold ring and opens the anchor for about 6 seconds. Eating it says ""Anchor severed!"" and the number in the panel drops.",2026-12-26
+ACC-25,Web: deep sea,Should,"Web version, computer",Leave a thread half way,"1. Follow a thread for a moment, then leave it for 6 seconds.",The gold fades again and the anchor stays closed. You can start over at any time.,2026-12-26
+ACC-26,Web: deep sea,Must,"Web version, computer",Win the game,"1. Eat all six anchors, reach Size 4 and glide under the Siphonophore.","A panel says ""Deep Sea Swallowed"" with your time, the share eaten and the mode. It has the buttons ""Play Again"" and ""Back to the Reef"".",2026-12-26
+ACC-27,Web: deep sea,Should,"Web version, computer",Buttons after winning,"1. Press ""Play Again"" and check where you are.
+2. Win again another time and press ""Back to the Reef"".","""Play Again"" starts the deep sea over. ""Back to the Reef"" starts the reef over. Both begin at Size 1 with nothing eaten.",2026-12-26
+ACC-28,Web: buttons,Should,"Web version, computer",Switch place and restart,"1. Eat a few things in the reef.
+2. Press ""Deep sea"", then ""Reef"", then eat something and press ""Restart"".","Each press starts that place fresh at Size 1. The button of the place you are in is gold. Restart says ""Capillary Reef reset"". None of them asks first, so what you had eaten is gone. That is how it works today.",2026-12-26
+ACC-29,Web: buttons,Should,"Web version, computer",Timer runs out,"1. Press ""Timer: Off"" so it says ""Timer: On"".
+2. Play until the countdown ends (3 and a half minutes).
+3. Press ""Continue Without Timer"".","The clock starts at 3:30 and turns red for the last 30 seconds. ""Timer Finished"" appears with your numbers. After ""Continue Without Timer"" you go on where you were, with the timer off. Known small fault: behind that panel the clock can still show 0:01.",2026-12-26
+ACC-30,Web: buttons,Extra,"Web version, computer",Timer switched off and on,"1. Turn the timer on, wait 10 seconds and turn it off.
+2. Wait 5 seconds and turn it on again.
+3. Press Restart.","Off shows ""Relaxed"". On again carries on from the time that was left. After Restart the timer is still on and back at 3:30.",2026-12-26
+ACC-31,Web: buttons,Must,"Web version, computer",Sound on and off,"1. Turn your speakers up and eat a few things.
+2. Press ""Sound: On"" so it says ""Sound: Off"" and eat again.
+3. Turn it back on, go to the deep sea and eat there.","Every bite has a gentle sound, nothing crackles or is too loud. Off is fully silent. The deep sea sounds lower, with a soft echo. Nobody has listened to these sounds yet, so please note anything unpleasant.",2026-12-26
+ACC-32,Web: buttons,Extra,"Web version, computer",Leave the tab and come back,"1. Turn the timer on and note the time.
+2. Switch to another browser tab for 20 seconds and come back.",The game waited: the clock has hardly moved and the picture is complete. The hole does not leap away.,2026-12-26
+ACC-33,Web: buttons,Extra,"Web version, computer",Reload the page,"1. Eat a few things, then reload the page.",The game starts over in the reef at Size 1 with sound on and timer off. Known: the web version does not save anything yet.,2026-12-26
+ACC-34,Web: looks and speed,Should,"Web version, computer",The black hole looks right,"1. Look at the hole while it moves across the floor.
+2. Stop for 3 seconds and look at its rim.
+3. Compare how food goes in at Size 1 and at Size 4.","The ground bends round the hole wherever it goes, and in the reef it leaves a groove that closes behind it. At rest a few orange sparks rise and stop when it moves. A small hole tears food into glowing strips, a big one swallows it whole.",2026-12-26
+ACC-35,Web: looks and speed,Must,"Web version, computer",It runs smoothly,"1. Play for two minutes at Size 3 or 4, where the most is on screen.
+2. Turn the view while you move.","No stutter you would notice, no freezing and no missing creatures. If it stutters, write down how many displays are connected and what else was running.",2026-12-26
+ACC-36,Web: looks and speed,Extra,"Web version, computer",Change the window size,"1. Make the browser window narrow, then wide, then full screen while you play.","The picture always fills the window, panels stay readable and do not cover each other, and clicks still land where you point.",2026-12-26
+ACC-37,Web: phone,Must,"Web version, phone",Opens and fits the screen,"1. Open the same link on your phone, signed in to your Claude account.
+2. Hold the phone upright and look at the whole screen.","All panels and buttons are at the top and fully visible, clear of the camera notch. The rest of the screen is free for playing. The hint fades after about 16 seconds.",2026-12-26
+ACC-38,Web: phone,Must,"Web version, phone",Steer with one finger,"1. Tap a spot, then drag a finger around.
+2. Eat until you reach Size 2.","A tap sends the hole there, a drag leads it. The page does not scroll, zoom or select text. It feels as smooth as on the computer.",2026-12-26
+ACC-39,Web: phone,Must,"Web version, phone",Two fingers move the camera,"1. Pinch out and in.
+2. Lift, then twist two fingers.
+3. Lift, then slide both fingers up and down together.","Pinching zooms, twisting turns, sliding tilts, one at a time. The hole does not run to your fingers while you do it.",2026-12-26
+ACC-40,Web: phone,Should,"Web version, phone",Double tap with two fingers,"1. Turn and zoom the view.
+2. Tap twice quickly with two fingers.",The view glides back to normal.,2026-12-26
+ACC-41,Web: phone,Should,"Web version, phone",One finger stays down,"1. Steer with one finger.
+2. Put a second finger down, pinch, then lift only one of them.
+3. Move the finger that is left.","The hole keeps its course while you pinch. The finger that is left takes over gently, with no jump.",2026-12-26
+ACC-42,Web: phone,Should,"Web version, phone",Phone on its side,"1. Turn the phone on its side during play.
+2. Turn it back.",The picture and panels rearrange and nothing overlaps or is cut off. Your size and what you have eaten are kept.,2026-12-26
+ACC-43,Web: phone,Must,"Web version, phone",Sound on the phone,"1. Turn the phone volume up with silent mode off.
+2. Tap the floor and eat something.
+3. Press ""Sound: On"" to switch it off.",Sound starts with your first taps and stops when switched off.,2026-12-26
+ACC-44,Web: phone,Should,"Web version, phone",Speed and heat,"1. Play for 5 minutes, including the deep sea.",It stays smooth from start to end and the phone gets warm at most. Write down which phone it is.,2026-12-26
+ACC-45,Web: phone,Extra,"Web version, phone",Switch to another app and back,"1. During play open another app for 30 seconds.
+2. Come back to the game.","The game is where you left it with a complete picture. If the phone reloaded the page, note that: progress is not saved.",2026-12-26
+ACC-46,Godot: start and menus,Should,"Godot version, PC",The game starts,"1. In Desktop\user_test, right-click the Accretion script and choose ""Run with PowerShell"".
+2. Wait while it fetches and builds the newest version.","The title screen ""ACCRETION"" opens with ""Single-Player Campaign"", ""Classic 5-Tier Rival Arena"", ""Tutorial / Demo"", ""Multiplayer Lobby (P2P Preview)"", ""Cosmic Codex"" and ""Quit"". If you have a save, ""Continue — Area 1"" or ""Continue — Area 2"" is also there.",2026-12-26
+ACC-47,Godot: start and menus,Extra,"Godot version, PC",Tutorial / Demo,"1. Press ""Tutorial / Demo"".
+2. Press Space or click at each of the 7 stops.
+3. Start it again and press Esc in the middle.",The game plays itself and stops 7 times to explain something. A stop also goes on by itself after a few seconds. Esc returns to the title.,2026-12-26
+ACC-48,Godot: start and menus,Should,"Godot version, PC",Choose a character and launch,"1. Press ""Single-Player Campaign"".
+2. Select ""Kerr Vortex"", then ""Quasar Engine"", then ""Schwarzschild Maw"".
+3. Press ""Launch Singularity"". If you are asked ""Start over?"", know that ""Start over"" replaces your Area 2 save.","The chosen character is marked ""Selected"". The run starts in Area 1 with a short guide at the upper left.",2026-12-26
+ACC-49,Godot: start and menus,Extra,"Godot version, PC",Codex,"1. Press ""Cosmic Codex"" on the title.
+2. Look at every tab and press ""Close (Esc)"".
+3. During a run press Tab.","The logs, mutations and cores can all be read, with no cut-off text. During a run the game waits while the codex is open.",2026-12-26
+ACC-50,Godot: Area 1,Should,"Godot version, PC",Move and attack with the mouse,"1. Click the ground, then hold the button and move the mouse.
+2. Click an enemy, then hold on it.
+3. Hold Shift and click.","The first click walks there, and holding follows the cursor. Clicking an enemy walks up and lashes it, and holding repeats. With Shift you attack without walking.",2026-12-26
+ACC-51,Godot: Area 1,Should,"Godot version, PC",All skills,"1. Use right click, Space, Q, E and R during a fight.","Rail Hurl, Blink, Implosion Pulse, Gravitational Lash and Quasar Lance each do something different, make a sound and show their waiting time on the skill bar.",2026-12-26
+ACC-52,Godot: Area 1,Should,"Godot version, PC",First-Minute Guide,"1. Follow the 5 steps of the guide in a new campaign run.
+2. In another run press F1.",Each step moves on when you have done it. F1 closes the guide.,2026-12-26
+ACC-53,Godot: Area 1,Should,"Godot version, PC",Choose an upgrade,"1. Gain a level.
+2. Pick one of the three cards with 1, 2 or 3. Next time click a card.","Three cards appear while the game goes on. Both ways take the card you meant, and the cards go away.",2026-12-26
+ACC-54,Godot: Area 1,Should,"Godot version, PC",Win Area 1,"1. Break the three Bio-Anchors (gold diamonds on the map at the top right).
+2. Defeat the Mitotic Leviathan.
+3. Enter the East Rift.","The goal at the top counts 1/3, 2/3, 3/3, then sends you to the Leviathan, then to the rift. The fall into ""AREA 2 — ABYSSAL BIOSPHERE"" plays. Space skips it.",2026-12-26
+ACC-55,Godot: Area 1,Extra,"Godot version, PC",Die and come back,"1. Let enemies wear your mass down until you collapse.
+2. Do it a second time in the same run.","The first time you come back and are told it is your last life. The second time the run ends with ""SINGULARITY COLLAPSED"", the cause and your numbers.",2026-12-26
+ACC-56,Godot: Area 2 and saving,Should,"Godot version, PC",Win Area 2,"1. Feed until the goal says to break the Abyssal Behemoth.
+2. Break it, then destroy the Containment Drone that follows.","At first the Behemoth shrugs off attacks and the goal shows how ready you are in percent. After the drone the screen says ""CAMPAIGN VICTORY — ABYSSAL BIOSPHERE CLEARED"" with your numbers. The campaign ends here: Areas 3 to 5 are not built yet.",2026-12-26
+ACC-57,Godot: Area 2 and saving,Should,"Godot version, PC",Continue from a save,"1. Reach Area 2, press Esc and choose ""Return to Title"", then ""Leave Run"".
+2. Close the game and start it again.
+3. Press ""Continue — Area 2"".","You start at the beginning of Area 2 with your level and upgrades. The game saves only at the start of each area, so progress inside an area is lost. The question before leaving says so.",2026-12-26
+ACC-58,Godot: Area 2 and saving,Extra,"Godot version, PC",Starting over asks first,"1. With a save at Area 2, press ""Single-Player Campaign"" and then ""Launch Singularity"".
+2. Press ""Cancel"".","""Start over?"" warns that this replaces your Area 2 save. Cancel keeps it, and ""Continue — Area 2"" is still there.",2026-12-26
+ACC-59,Godot: menu and options,Should,"Godot version, PC",Escape menu,"1. Press Esc during a run and wait 5 seconds.
+2. Press ""Restart Run"", then ""Cancel"". Do the same with ""Return to Title"" and ""Exit Game"".
+3. Press Esc again.","The game stands still behind the menu. Each of the three asks ""ARE YOU SURE?"" first, and Cancel returns to the menu. Esc goes back to the game.",2026-12-26
+ACC-60,Godot: menu and options,Should,"Godot version, PC",Sound and display options,"1. Press Esc, then ""Options"".
+2. Move ""Volume"", then switch ""Mute"", ""Fullscreen"" and ""V-Sync"" on and off.
+3. Close the game and start it again.","Each change works at once, and your choices are still there after the restart.",2026-12-26
+ACC-61,Godot: menu and options,Should,"Godot version, PC",Change keys and skills,"1. In Options, give a skill another key. Try a key that is already in use.
+2. During a run, click a slot of the skill bar and pick another skill.
+3. In Options press ""Mouse: click to move and attack"" to get the normal keys back.",The new key works at once. Two skills trade keys when you pick a used one. The slot shows its new skill. The last button brings back the normal layout.,2026-12-26
+ACC-62,Godot: menu and options,Extra,"Godot version, PC",Keyboard layout,"1. In Options press ""Keyboard: WASD to move, click to attack"".
+2. Play for a minute, then switch back.","W, A, S and D move and left click always attacks and no longer walks.",2026-12-26
+ACC-63,Godot: menu and options,Extra,"Godot version, PC",Gamepad,"1. Connect a gamepad and play Area 1 with it.
+2. Press Start for the menu.","Left stick moves, right stick aims, RT lashes, LT hurls, RB blinks, LB implodes, Y fires the lance and the D-pad picks upgrades. Every menu works without the mouse.",2026-12-26
+ACC-64,Godot: other modes,Extra,"Godot version, PC",Classic Arena,"1. Press ""Classic 5-Tier Rival Arena"", choose 2 AI rivals and launch.
+2. Play with left click, Q, W, E and R until you go up a tier or lose.","Two rivals move around and compete. This mode has its own keys: Q blinks, W implodes, E hurls, R fires the lance. At the end a summary says who won.",2026-12-26
+ACC-65,Godot: other modes,Extra,"Godot version, PC",Multiplayer preview,"1. Press ""Multiplayer Lobby (P2P Preview)"".
+2. Launch, then return to the title.",It says it is a preview and starts a match on this PC only. Known: playing with another person over the internet does not work yet.,2026-12-26
