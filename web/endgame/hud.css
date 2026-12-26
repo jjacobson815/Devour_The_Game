@@ -1,0 +1,7 @@
+#hud{position:fixed;inset:0;pointer-events:none;color:#f3e9dc;font:500 15px/1.4 system-ui,sans-serif;text-shadow:0 1px 6px #000}
+#hud .top{position:absolute;left:20px;top:16px;display:grid;gap:4px}#hud .top b{font-size:18px}#hud .top span{opacity:.75}
+#hud .bar{display:block;width:180px;height:6px;border-radius:3px;background:#ffffff26;overflow:hidden}#hBar{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff7a5c,#ffd166)}
+#hTag{position:absolute;left:0;top:0;white-space:nowrap;padding:3px 9px;border-radius:8px;background:#0008}
+#hHint{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);width:min(90vw,460px);text-align:center;transition:opacity .8s}#hHint.off{opacity:0}
+#hEnd{position:absolute;inset:0;display:none;place-content:center;text-align:center}#hEnd.on{display:grid}#hEnd h1{font-weight:600;font-size:clamp(28px,5vw,52px);margin:0 0 14px}
+#hEnd button{pointer-events:auto;justify-self:center;font:inherit;color:#1a0f14;background:#ffd166;border:0;border-radius:10px;padding:10px 26px;cursor:pointer}
