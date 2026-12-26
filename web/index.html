@@ -657,6 +657,8 @@
     GUARD_SPEED: 0.95,             // Radians/sec round the ring (the hole passes outside it at about 1.1 to 1.4)
     GUARD_SPACING: 0.42,           // Radians between them once gathered
     GUARD_COVERS: 0.3,             // An anchor this close to one of them, in radians, is covered and cannot be swallowed
+    GUARD_HINT_SEC: 1.0,           // Held against a covered anchor for this long, you are told how to open it
+    GUARD_HINT_STAYS: 8,           // ...and the boss's panel goes on saying it for this long after you move off
     // The Siphonophore: an anchor stays shut until you have glided along its thread for a while. The threads drift
     THREAD_FOLLOW: 340,            // World units along it, or 60% of a short one
     THREAD_WIDTH: 14,              // How far from it still counts, beyond 0.8 hole radii
@@ -1778,6 +1780,16 @@
     }
   }
 
+  // Resting against an anchor that its company covers gets nowhere, so after a moment the game says what does. Words only, no rule reads this
+  function stepGuardHint(s, dt) {
+    const T = TUNING, p = s.player, at = s.objects.some(o => o.isBossAnchor && o.covered && o.state === 'idle' && o.tier <= p.tier && Math.hypot(o.x - p.x, o.y - p.y) < p.radius + o.radius);
+    s.stuck = at ? (s.stuck || 0) + dt : 0;
+    s.lure = s.boss.anchorsRemaining > 0 ? Math.max(0, (s.lure || 0) - dt) : 0;
+    if (s.stuck < T.GUARD_HINT_SEC) return;
+    if (!s.lure) showToast('Guarded! Lure them to the far side');
+    s.lure = T.GUARD_HINT_STAYS;
+  }
+
   // Where a thread runs: t is 0 at the boss and 1 at its anchor. The picture bends it by the same rule.
   const threadBow = (s, i) => (i % 2 ? 1 : -1) * .09 + (s.threads ? TUNING.THREAD_DRIFT * Math.sin(s.timeElapsed * .35 + i * 1.9) : 0);
   function threadSpot(s, th, t) {
@@ -1810,7 +1822,7 @@
 
   function stepPrey(s, dt) {
     if (!s.schools) return;
-    if (s.threads) stepThreads(s, dt); else stepGuards(s, dt);
+    if (s.threads) stepThreads(s, dt); else { stepGuards(s, dt); stepGuardHint(s, dt); }
     for (const c of s.schools) stepSchool(s, c, dt);
     for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt);
   }
@@ -2431,7 +2443,7 @@
         : '<span class="boss-ready">Weakened! Reach Size 4 to swallow!</span>');
     } else {
       say(bossAnchorTextEl, 'textContent', `${b.anchorsRemaining}/${TUNING.BOSS_ANCHOR_COUNT} Anchors`);
-      say(bossHintEl, 'textContent', (s.schools ? L.lively : L).bossTip);
+      say(bossHintEl, 'textContent', s.lure ? 'Guarded: lure them to the far side, then cut back' : (s.schools ? L.lively : L).bossTip);
     }
 
     timerDisplayEl.classList.toggle('idle', !s.timerEnabled); // phones hide it when there is no countdown
