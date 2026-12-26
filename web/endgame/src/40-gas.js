@@ -7,6 +7,7 @@ EG.part('gas', {
     this.row = new Int8Array(N).fill(-1); this.pos = new Float32Array(N); this.next = 0; this.rows = Array.from({ length: R }, () => ({ on: false, lo: 0, hi: 0 }));
     this.sum = new Float32Array(B * R * 4); this.line = new Float32Array(B * R * 4); // middle of the stream: x, y, z, distance to the next point
     this.lineTex = new V.DataTexture(this.line, B, R, V.RGBAFormat, V.FloatType); this.lineTex.magFilter = this.lineTex.minFilter = V.NearestFilter;
+    const tex = EG.tex['gas-puffs']; tex.anisotropy = 1; tex.minFilter = V.LinearMipmapNearestFilter; tex.needsUpdate = true; // thousands of wisps read it: keep that cheap
     const g = new V.InstancedBufferGeometry(), q = new V.PlaneGeometry(2, 2, 7, 1); g.index = q.index; g.setAttribute('position', q.attributes.position);
     this.A = ['at', 'how', 'ink4', 'off'].map(k => { const a = new V.InstancedBufferAttribute(new Float32Array(cap * 4), 4); a.setUsage(V.DynamicDrawUsage); g.setAttribute(k, a); return a; });
     const mesh = this.mesh = new V.Mesh(g, new V.ShaderMaterial({ transparent: true, depthWrite: false, side: V.DoubleSide, blending: V.CustomBlending, blendSrc: V.OneFactor, blendDst: V.OneMinusSrcAlphaFactor, blendSrcAlpha: V.OneFactor, blendDstAlpha: V.OneMinusSrcAlphaFactor,
@@ -24,16 +25,16 @@ void main(){m=ink4;float s=position.x;vec4 c=see(P(s)),d=see(P(s+(s>0.?-.12:.12)
 c.xy+=vec2(-w.y,w.x)*position.y*off.w;u=vec2(s,position.y);k=vec4(at.w,(-c.z-far)/mu,c.xy*far/(-c.z)/mu);gl_Position=projectionMatrix*c;}`,
       fragmentShader: EG.GLSL + `uniform sampler2D puff;uniform float bend;varying vec2 u;varying vec4 m;varying vec4 k;
 void main(){float hide=bend>0.?mix(1.,smoothstep(2.6*bend,2.6*bend+.12,length(k.zw)),smoothstep(-.2,.5,k.y)):1.;if(hide<.01)discard;
-float e=1.-u.x*u.x,h=m.x,a;vec2 c=(u*.5+.5)*.8+.1;float i=floor(m.z*3.999);c=(c+vec2(mod(i,2.),floor(i/2.)))*.5;float p=texture2D(puff,c).r;
+float e=1.-u.x*u.x,h=m.x,a;vec2 c=(u*.5+.5)*.8+.1;float i=floor(m.z*3.999),p=0.,thread=k.x<2.5?step(.28,fract(m.z*7.31)):0.;c=(c+vec2(mod(i,2.),floor(i/2.)))*.5;if(k.x<3.5&&thread<.5)p=texture2D(puff,c).r;
 if(k.x>3.5)a=e*e*exp(-u.y*u.y*5.);
 else if(k.x>2.5){a=p*p*1.5*smoothstep(1.,.5,length(u));}
-else{float f=vn(vec2(u.x*2.6+m.z*91.,u.y*3.2+m.z*37.)+u.yx*.7);float t=exp(-pow(u.y*2.2+(f-.5)*2.6,2.)*3.);a=mix(p*1.3,t,step(.42,fract(m.z*7.31)))*e*(1.-u.y*u.y);h+=a*.10;}
+else{a=p*1.3;if(thread>.5){float f=vn(vec2(u.x*2.6+m.z*91.,u.y*3.2+m.z*37.)+u.yx*.7),t=u.y*2.2+(f-.5)*2.6;a=exp(-t*t*3.);}a*=e*(1.-u.y*u.y);h+=a*.10;}if(a<.012)discard;
 vec3 own=m.y<.5?vec3(1.,.50,.09):m.y<1.5?vec3(1.,.15,.07):m.y<2.5?vec3(.16,.40,1.):m.y<3.5?vec3(.10,.80,.58):vec3(.85,.42,.26);
-vec3 gold=mix(vec3(1.,.66,.22),own,m.y<.5?.0:.45),white=mix(vec3(1.,.93,.76),own,m.y<.5?0.:.10);
-vec3 col=mix(mix(own*.62,gold,smoothstep(.36,.66,h)),white*1.35,smoothstep(.68,1.08,h));
-float s=abs(m.w)*a*hide;if(m.w<0.){col*=.10;}
+vec3 gold=mix(vec3(1.,.66,.22),own,m.y<.5?.0:m.y>1.5&&m.y<3.5?.8:.45),white=mix(vec3(1.,.93,.76),own,m.y<.5?0.:m.y>1.5&&m.y<3.5?.45:.15);
+vec3 col=mix(mix(own*.5,gold,smoothstep(.36,.66,h)),white*2.,smoothstep(.68,1.08,h));
+float s=abs(m.w)*a*hide;if(m.w<0.){col*=.06;}else{float f=fract(m.z*17.3);col=mix(col,vec3(max(col.r,col.b))*(m.y>1.5&&m.y<2.5?vec3(.72,.86,1.):m.y>2.5&&m.y<3.5?vec3(.66,1.,.86):vec3(1.,.86,.60))*mix(vec3(1.),own+.35,.35),k.x<2.5?f*f*f*.8:0.);col*=.28+2.6*f*f*f;}
 float cover=k.x>3.5?.1:k.x>2.5?.45:.62;gl_FragColor=vec4(col*s,min(s*cover,1.));}` }));
-    mesh.frustumCulled = false; mesh.renderOrder = 6; EG.scene.add(mesh);
+    mesh.frustumCulled = false; mesh.renderOrder = 6; mesh.layers.set(1); EG.scene.add(mesh); // layer 1: drawn after the hole has bent the picture, see 30-hole.js
     EG.on('tear', ({ b }) => this.lay(S, b)); this.order = new Uint32Array(N); this.keys = new Float32Array(N);
   },
   // A new stream. How tightly each bit of gas is bound never changes as it falls, so sorting by that once gives its place along the stream for good
@@ -64,14 +65,15 @@ float cover=k.x>3.5?.1:k.x>2.5?.45:.62;gl_FragColor=vec4(col*s,min(s*cover,1.));
       const kind = G.kind[i]; if (!kind) continue; const j = n * 4, x = G.x[i], y = G.y[i], z = G.z[i], s = G.seed[i], age = G.age[i], r = Math.hypot(x, z) / m, s2 = s * 13.7 % 1; at[j] = x; at[j + 1] = y; at[j + 2] = z; at[j + 3] = kind; ink[j] = G.heat[i]; ink[j + 1] = G.tint[i]; ink[j + 2] = s; n++;
       if (kind === 1 && this.row[i] >= 0) {
         const t = this.pos[i], row = this.row[i], W = this.rows[row], f = Math.floor(t), a = (row * B + f) * 4, c = (row * B + Math.min(B - 1, f + 1)) * 4, h = t - f, p0 = (row * B + Math.max(0, f - 1)) * 4, p1 = (row * B + Math.min(B - 1, f + 2)) * 4;
-        let tx = L[p1] - L[p0], tz = L[p1 + 2] - L[p0 + 2]; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; const dx = x - L[a] - (L[c] - L[a]) * h, dz = z - L[a + 2] - (L[c + 2] - L[a + 2]) * h, gap = Math.max(1e-4, L[a + 3]), side = dz * tx - dx * tz, along = dx * tx + dz * tz;
+        let tx = L[p1] - L[p0], tz = L[p1 + 2] - L[p0 + 2]; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l; const dx = x - L[a] - (L[c] - L[a]) * h, dz = z - L[a + 2] - (L[c + 2] - L[a + 2]) * h, gap = Math.max(1e-4, L[a + 3]), side = dz * tx - dx * tz, along = dx * tx + dz * tz, lost = Math.abs(side) > m * 1.1 || Math.abs(along) > m * 1.4;
+        if (lost) { at[j + 3] = 2; how[j + 3] = .35 / r; off[j + 3] = m * .16; ink[j + 3] = .22 * crowd; continue; } // strayed from its stream: a short tuft of its own
         const want = m * (.34 + .5 * s2) + gap * 2.2, reach = Math.min(9, want / gap), room = Math.min(reach, Math.max(.6, Math.min(t - W.lo, W.hi - t) + 1.5)); // strands reach well past their neighbours, wherever those are
         how[j] = t; how[j + 1] = row; how[j + 2] = room; how[j + 3] = Math.max(0, want - reach * gap); off[j] = side; off[j + 1] = y - L[a + 1]; off[j + 2] = along * .8;
         const thin = clamp(gap / m * 5), core = clamp(1 - Math.abs(side) / (m * .5)), lump = .5 + .5 * Math.sin(t * .55 + side / m * 7 + row) * Math.sin(t * .21 + row * 2.1);
-        off[j + 3] = m * (.10 + .20 * s2 * s2 + .10 * thin * s); ink[j] += .16 * core * clamp(1 - age / 4) - .06;
-        const dark = s < .22 && s2 < .8; ink[j + 3] = (dark ? -.75 : (.10 + .34 * lump * lump)) * mix3(1.25, .9, thin) * clamp(1.6 - r / 34) * Math.min(1, .35 + age * 2) * crowd * 1.2;
+        off[j + 3] = m * (.07 + .22 * s2 * s2 * s2 + .08 * thin * s); const young = clamp(1.3 - age); ink[j] += .16 * core * clamp(1 - age / 4) - .06 - young * (.24 - .50 * core * lump * lump * s2);
+        const dark = s < .22 + .08 * young && s2 < .8; ink[j + 3] = (dark ? -.75 : (.10 + .34 * lump * lump)) * mix3(1.25, .9, thin) * clamp(1.6 - r / 34) * clamp(2.3 - gap / m * 1.3) * Math.min(1, .35 + age * 2) * crowd * 1.2;
       } else if (kind === 3) {
-        const life = clamp(1 - age / 5.2), v = Math.hypot(G.vx[i], G.vy[i], G.vz[i]) || 1, ux = G.vx[i] / v, uy = G.vy[i] / v, uz = G.vz[i] / v, big = m * (.7 + .9 * s2 + age * .55); how[j] = ux; how[j + 1] = uy; how[j + 2] = uz; how[j + 3] = big * 1.35; off[j + 3] = big; ink[j] = .30 + .55 * life * life; ink[j + 3] = .34 * life * life * Math.min(1, age * 5) * crowd;
+        const life = clamp(1 - age / 5.2), v = Math.hypot(G.vx[i], G.vy[i], G.vz[i]) || 1, ux = G.vx[i] / v, uy = G.vy[i] / v, uz = G.vz[i] / v, big = m * (.7 + .9 * s2 + age * .55); how[j] = ux; how[j + 1] = uy; how[j + 2] = uz; how[j + 3] = big * (1.2 + s); off[j + 3] = big * .68; ink[j] = .22 + .80 * life * life * life - .25 * s2; ink[j + 3] = (s2 > .82 ? -.4 : .36) * life * life * Math.min(1, age * 5) * crowd;
         for (let q = 1; q < 4 && n < this.cap; q++, n++) { const e = n * 4, h1 = (s * 57.3 * q) % 1, h2 = (s * 131.7 * q) % 1, h3 = (s * 211.1 * q) % 1, w = m * (.3 + age * .8); // fine sparks among the smoke, thrown a little further
           at[e] = x + ux * w * h1 * 1.6 + (h2 - .5) * w; at[e + 1] = y + (h3 - .5) * w; at[e + 2] = z + uz * w * h1 * 1.6 + (h1 - .5) * w; at[e + 3] = 4; how[e] = ux; how[e + 1] = uy; how[e + 2] = uz; how[e + 3] = m * (.05 + .16 * h2 + v * .3); off[e + 3] = m * (.014 + .016 * h3); ink[e] = .55 + .5 * life; ink[e + 1] = G.tint[i]; ink[e + 2] = h1; ink[e + 3] = 1.5 * life * Math.min(1, age * 6) * (.3 + h2); }
       } else if (kind === 2) { // the ring: short thick tufts at first, long smooth arcs later
