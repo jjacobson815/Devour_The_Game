@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Accretion</title>
 <meta name="claude:search" content="A small playable browser game: glide a black hole across an isometric board by mouse, touch or keys, swallow small things, grow through four sizes and swallow the giant whole. Two places: a living-tissue reef, then a deep sea so big that the whole reef is a crumb in it. A calm eat-and-grow hole game with an optional timer, detailed 3D creatures and gentle sounds.">
 <style>
@@ -30,8 +30,11 @@
     -webkit-tap-highlight-color: transparent;
     user-select: none;
     -webkit-user-select: none;
+    -webkit-touch-callout: none;
   }
   html, body {
+    touch-action: none;
+    overscroll-behavior: none;
     margin: 0;
     padding: 0;
     width: 100%;
@@ -363,6 +366,55 @@
     .timer-pill.idle { display: none; }
     #toast { top: 222px; font-size: 13px; }
   }
+
+  /* Phones and tablets. A computer never gets here. Everything sits at the top, clear of notches and of the thumbs; only the
+     buttons catch a finger, so steering can start anywhere else. No blur behind the panels: it is worked out anew for every frame. */
+  @media (pointer: coarse) {
+    :root { --panel: rgba(28, 13, 22, 0.9); --safe-t: max(8px, env(safe-area-inset-top)); --safe-l: max(8px, env(safe-area-inset-left)); --safe-r: max(8px, env(safe-area-inset-right)); --safe-b: max(8px, env(safe-area-inset-bottom)); }
+    body.deep { --panel: rgba(8, 28, 40, 0.9); }
+    .hud-card, .hint-pill, .overlay { backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .hud-top { top: var(--safe-t); left: var(--safe-l); right: var(--safe-r); gap: 6px; }
+    .hud-card { padding: 8px 10px; border-radius: 12px; pointer-events: none; }
+    .controls-card { gap: 4px; padding: 6px; pointer-events: auto; }
+    .controls-card .btn { font-size: 13px; padding: 6px 8px; min-height: 44px; min-width: 44px; }
+    .timer-pill.idle, .hud-bottom { display: none; }
+    .swallow-count, .next-label, .boss-title, .boss-status, .stat-lbl { font-size: 12.5px; }
+    .hint-pill { flex: 0 1 460px; padding: 7px 11px; border-radius: 12px; font-size: 12.5px; line-height: 1.35; transition: opacity 0.6s; }
+    .hint-pill.faded { opacity: 0; }
+    .overlay { background: rgba(16, 6, 12, 0.84); padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l); overflow-y: auto; touch-action: pan-y; }
+    body.deep .overlay { background: rgba(4, 16, 24, 0.84); }
+    .modal { margin: auto; }
+    .modal .btn { min-height: 44px; }
+  }
+  @media (pointer: coarse) and (max-width: 640px) {
+    .growth-card, .boss-card, .hint-pill { flex: 1 1 100%; max-width: none; }
+    .controls-card { flex: 1 1 100%; }
+    .controls-card .places { flex: 2.2 1 auto; }
+    .controls-card .btn { flex: 1 1 auto; font-size: 12.5px; padding: 6px 5px; }
+    #toast { top: calc(var(--safe-t) + 290px); }
+    .timer-pill { position: absolute; top: 5px; left: 50%; transform: translateX(-50%); padding: 3px 8px; min-width: 56px; } /* in the free middle of the growth panel */
+  }
+  @media (pointer: coarse) and (max-width: 380px) {
+    .controls-card .btn { font-size: 12px; padding: 6px 2px; }
+  }
+  @media (pointer: coarse) and (max-width: 640px) and (max-height: 740px) and (orientation: portrait) {
+    .hint-pill { position: fixed; bottom: var(--safe-b); left: 50%; transform: translateX(-50%); width: max-content; max-width: 78vw; text-align: center; }
+    #toast { top: auto; bottom: calc(var(--safe-b) + 106px); }
+  }
+  @media (pointer: coarse) and (orientation: landscape) and (max-height: 560px) {
+    .hud-top { display: grid; grid-template: auto 1fr / minmax(0, max-content) max-content; justify-content: space-between; align-items: start; }
+    .growth-card { grid-area: 1 / 1; min-width: 0; max-width: none; }
+    .controls-card { grid-area: 2 / 1; justify-self: start; }
+    .timer-pill { position: absolute; top: 5px; left: 150px; transform: none; padding: 3px 8px; min-width: 56px; }
+    .hint-pill { position: fixed; bottom: var(--safe-b); left: 50%; transform: translateX(-50%); width: max-content; max-width: 400px; text-align: center; } /* between the thumbs */
+    .boss-card { grid-area: 1 / 2 / 3 / 3; width: 236px; min-width: 0; }
+    #toast { top: auto; bottom: calc(var(--safe-b) + 72px); }
+    .modal { padding: 16px 22px; }
+    .modal h1 { font-size: 22px; }
+    .modal p { margin-bottom: 12px; }
+    .stats-grid { margin-bottom: 14px; }
+  }
+  @media (pointer: coarse) and (orientation: landscape) and (max-width: 620px) { .boss-card { width: 184px; } .controls-card .btn { font-size: 12.5px; padding: 6px 5px; } }
 </style>
 </head>
 <body>
@@ -477,6 +529,11 @@
     VIEW_KEY_TURN: 100,            // Degrees per second while Q or E is held
     VIEW_WHEEL: 0.0012,            // Zoom per wheel pixel
     VIEW_EASE: 11,                 // How quickly the picture catches up with the hand
+    // ...and with two fingers: pinch zooms, twist turns, sliding both up or down tilts (at VIEW_DRAG). One of the three until a finger lifts
+    TOUCH_SETTLE: 9,               // Pixels each finger moves before it is decided which
+    TOUCH_LANDING_SEC: 0.25,       // Two fingers never land at quite the same time: a second one within this takes back where the first one sent the hole
+    TOUCH_REJOIN: 140,             // The finger left over takes up steering again gradually, over this many pixels of its way
+    TOUCH_TAP_MS: 350,             // Both down and up again within this is a tap; two of them go back to the normal view
     LABEL_SCALE: 1.18,             // Labels stay this size on screen at every zoom
 
     // Hole growth & 4 discrete size tiers (total mass thresholds)
@@ -665,6 +722,11 @@
   const orbit = { ...HOME, to: { ...HOME }, home: null, keys: new Set(), drag: null, menuAt: -1e9 };
   const clamp = (x, [lo, hi]) => Math.max(lo, Math.min(hi, x));
 
+  // Fingers on the board: at most two count, and a third does nothing.
+  // pair: what two of them are doing; rest: one of them was lifted and the other has not taken up steering again
+  const hands = { at: new Map(), pair: null, rest: null, before: null, lifted: null, tapped: -1e9 };
+  const handsOff = () => { hands.at.clear(); hands.pair = hands.rest = hands.before = hands.lifted = null; };
+
   // The camera only turns when there is a 3D picture, and not once the reef is won or during the trip
   const canLook = () => Boolean(gfx && state && !travel && !(state.status === 'won' && state.level === 'reef'));
 
@@ -689,7 +751,25 @@
     Object.assign(orbit, HOME, { to: { ...HOME }, home: null, drag: null });
   }
 
+  // Once a frame and not once an event: the two fingers report one after the other, and half a movement looks like a different one
+  function stepFingers() {
+    const g = hands.pair;
+    if (!g) return;
+    const [a, b] = [...hands.at.values()], was = g.last, now = { far: Math.max(24, Math.hypot(b.x - a.x, b.y - a.y)), angle: Math.atan2(b.y - a.y, b.x - a.x), y: (a.y + b.y) / 2 };
+    if (!was) { g.last = now; return; }
+    if (!g.does) { // how far each finger has gone toward each of the three; the clear winner has it
+      const ya = a.y - a.fromY, yb = b.y - b.fromY;
+      const [first, second] = [['zoom', Math.abs(now.far - was.far) / 2], ['turn', Math.abs(turnTo(now.angle - was.angle)) * was.far / 2], ['tilt', ya * yb > 0 ? Math.min(Math.abs(ya), Math.abs(yb)) : 0]].sort((p, q) => q[1] - p[1]);
+      if (first[1] < TUNING.TOUCH_SETTLE || first[1] < second[1] * 1.4 && first[1] < TUNING.TOUCH_SETTLE * 3) return;
+      g.does = first[0];
+    } else if (g.does === 'zoom') lookBy(0, 0, now.far / was.far);
+    else if (g.does === 'turn') lookBy(turnTo(now.angle - was.angle), 0, 1);
+    else lookBy(0, (now.y - was.y) * TUNING.VIEW_DRAG * RAD, 1);
+    g.last = now;
+  }
+
   function stepView(dt) {
+    stepFingers();
     if (orbit.home) {
       const h = orbit.home;
       h.t += dt / h.seconds;
@@ -899,6 +979,18 @@
   const bossTitleEl = document.getElementById('bossTitle');
   const legendZoneEl = document.getElementById('legendZone');
   const hintPillEl = document.getElementById('hintPill');
+
+  // A phone or tablet: the finger is the main way to point. A computer with a mouse stays as it is, touch screen or not
+  const TOUCH = matchMedia('(pointer: coarse)').matches;
+  if (TOUCH) document.querySelector('.hud-top').append(hintPillEl); // the bottom of the screen is where the thumbs are
+  let hintTimeout = null;
+  function showHint(text) {
+    hintPillEl.textContent = text;
+    if (!TOUCH) return;
+    hintPillEl.classList.remove('faded');
+    clearTimeout(hintTimeout);
+    hintTimeout = setTimeout(() => hintPillEl.classList.add('faded'), 16000);
+  }
 
   // =========================================================================
   // DETERMINISTIC SEEDED RNG (Consistent, well-crafted level layout)
@@ -1517,11 +1609,20 @@
     return { d, x: (x - at.x) / (d || 1), y: (y - at.y) / (d || 1) };
   }
 
+  // False only if a spot is certainly further than `most` from a current: a look at every eighth point rules out most of them
+  function nearStream(st, x, y, most) {
+    const n = st.pts.length;
+    if (!st.stride) { st.stride = 0; for (let i = 0; i < n; i++) { const a = st.pts[i], b = st.pts[(i + 1) % n]; st.stride = Math.max(st.stride, 8 * Math.hypot(b.x - a.x, b.y - a.y)); } }
+    const far = (most + st.stride) ** 2;
+    for (let i = 0; i < n; i += 8) { const q = st.pts[i]; if ((x - q.x) ** 2 + (y - q.y) ** 2 < far) return true; }
+    return false;
+  }
+
   // Everything that bars a creature's way within `reach`: how much room is left, and the way out
   function barriers(s, o, reach) {
     const out = [], far = TUNING.PREY_REACH, r = o.radius * .8, put = (room, x, y) => { if (room < reach) out.push({ room, x, y }); };
     put(far - o.x, -1, 0); put(far + o.x, 1, 0); put(far - o.y, 0, -1); put(far + o.y, 0, 1);
-    for (const st of s.streams) { const q = offStream(st, o.x, o.y); put(q.d - STREAM_HALF - r, q.x, q.y); }
+    for (const st of s.streams) if (nearStream(st, o.x, o.y, reach + STREAM_HALF + r)) { const q = offStream(st, o.x, o.y); put(q.d - STREAM_HALF - r, q.x, q.y); }
     const round = (q, size) => { const dx = o.x - q.x, dy = o.y - q.y; if (Math.abs(dx) > 220 || Math.abs(dy) > 220) return; const d = Math.hypot(dx, dy) || 1; put(d - size - r, dx / d, dy / d); };
     for (const q of s.objects) if (q !== o && q.state === 'idle' && q.tier >= 2 && !q.stream && !q.isBossVesicle && !(o.school && q.shy)) round(q, q.radius * (q.tier > o.tier ? .8 : .4)); // it squeezes past what is no bigger than itself
     if (s.boss.state === 'anchored' || s.boss.state === 'vulnerable') round(s.boss, s.boss.radius);
@@ -1780,7 +1881,7 @@
     restartGame(true, 'deep');
     if (!gfx) return;
     travel = { t: 0, from, to: state };
-    hintPillEl.textContent = 'Click or tap to skip';
+    showHint('Click or tap to skip');
   }
 
   function stepTravel(dt) {
@@ -2292,6 +2393,13 @@
   // =========================================================================
   // HUD UPDATES & MODALS
   // =========================================================================
+  const shown = new Map(); // what each part of the panels says now: they are asked every frame, and touching the page costs time even when nothing changes
+  function say(where, what, text) {
+    if (shown.get(where) === text) return;
+    shown.set(where, text);
+    where[what] = text;
+  }
+
   function updateHud(s) {
     const p = s.player, L = LEVELS[s.level];
     const tIdx = p.tier - 1;
@@ -2300,38 +2408,38 @@
     const maxM = th[tIdx + 1];
     const pct = Math.max(0, Math.min(100, Math.round(((p.mass - minM) / (maxM - minM)) * 100)));
 
-    tierBadgeEl.textContent = `Size ${p.tier} · ${L.tierNames[tIdx]}`;
-    swallowCountEl.textContent = `${s.eatenCount} / ${s.totalEdible} eaten`;
-    growthBarEl.style.width = `${p.tier === 4 && pct >= 100 ? 100 : pct}%`;
+    say(tierBadgeEl, 'textContent', `Size ${p.tier} · ${L.tierNames[tIdx]}`);
+    say(swallowCountEl, 'textContent', `${s.eatenCount} / ${s.totalEdible} eaten`);
+    say(growthBarEl.style, 'width', `${p.tier === 4 && pct >= 100 ? 100 : pct}%`);
 
     if (p.tier < 4) {
-      nextLabelEl.innerHTML = `Next: <strong>Size ${p.tier + 1} (${L.hints[tIdx]})</strong> — ${pct}%`;
+      say(nextLabelEl, 'innerHTML', `Next: <strong>Size ${p.tier + 1} (${L.hints[tIdx]})</strong> — ${pct}%`);
     } else {
-      nextLabelEl.innerHTML = `<strong>Max Size Reached!</strong> ${s.boss.anchorsRemaining > 0 ? 'Sever remaining anchors' : `Swallow the ${L.boss}!`}`;
+      say(nextLabelEl, 'innerHTML', `<strong>Max Size Reached!</strong> ${s.boss.anchorsRemaining > 0 ? 'Sever remaining anchors' : `Swallow the ${L.boss}!`}`);
     }
 
     const b = s.boss;
     const integrityPct = Math.round((b.anchorsRemaining / TUNING.BOSS_ANCHOR_COUNT) * 100);
-    bossBarEl.style.width = `${b.state === 'eaten' ? 0 : Math.max(8, integrityPct)}%`;
+    say(bossBarEl.style, 'width', `${b.state === 'eaten' ? 0 : Math.max(8, integrityPct)}%`);
     if (b.state === 'eaten') {
-      bossAnchorTextEl.textContent = 'Swallowed!';
-      bossHintEl.innerHTML = '<span class="boss-ready">Swallowed whole!</span>';
+      say(bossAnchorTextEl, 'textContent', 'Swallowed!');
+      say(bossHintEl, 'innerHTML', '<span class="boss-ready">Swallowed whole!</span>');
     } else if (b.anchorsRemaining === 0) {
-      bossAnchorTextEl.textContent = '0/6 Anchors';
-      bossHintEl.innerHTML = p.tier >= 4
+      say(bossAnchorTextEl, 'textContent', '0/6 Anchors');
+      say(bossHintEl, 'innerHTML', p.tier >= 4
         ? '<span class="boss-ready">READY — Glide under it to swallow!</span>'
-        : '<span class="boss-ready">Weakened! Reach Size 4 to swallow!</span>';
+        : '<span class="boss-ready">Weakened! Reach Size 4 to swallow!</span>');
     } else {
-      bossAnchorTextEl.textContent = `${b.anchorsRemaining}/${TUNING.BOSS_ANCHOR_COUNT} Anchors`;
-      bossHintEl.textContent = (s.schools ? L.lively : L).bossTip;
+      say(bossAnchorTextEl, 'textContent', `${b.anchorsRemaining}/${TUNING.BOSS_ANCHOR_COUNT} Anchors`);
+      say(bossHintEl, 'textContent', (s.schools ? L.lively : L).bossTip);
     }
 
     timerDisplayEl.classList.toggle('idle', !s.timerEnabled); // phones hide it when there is no countdown
     if (s.timerEnabled) {
-      timerDisplayEl.textContent = formatClock(s.timeRemaining);
+      say(timerDisplayEl, 'textContent', formatClock(s.timeRemaining));
       timerDisplayEl.classList.toggle('low', s.timeRemaining <= 30);
     } else {
-      timerDisplayEl.textContent = 'Relaxed';
+      say(timerDisplayEl, 'textContent', 'Relaxed');
       timerDisplayEl.classList.remove('low');
     }
   }
@@ -2365,7 +2473,8 @@
   const gfx = (() => {
     if (!window.THREE) return null;
     try {
-      const V = THREE, ren = new V.WebGLRenderer({ canvas: document.getElementById('glCanvas'), alpha: true, antialias: true, premultipliedAlpha: true });
+      // Smoothing the edges takes over a third of the graphics card's time, and on a phone's fine screen it can hardly be seen
+      const V = THREE, ren = new V.WebGLRenderer({ canvas: document.getElementById('glCanvas'), alpha: true, antialias: !(TOUCH && window.devicePixelRatio >= 2), premultipliedAlpha: true });
       ren.setClearColor(0, 0);
       const scene = new V.Scene(), cam = new V.OrthographicCamera(-1, 1, 1, -1, 1, 5000), dir = new V.Vector3();
       const U = { T: { value: 0 }, hp: { value: new V.Vector3() }, hr: { value: 1 }, edgeAt: { value: TUNING.WORLD_HALF_SIZE }, eye: { value: dir }, turn: { value: 0 } }; // eye: toward the camera; turn: how far round from the normal view
@@ -2381,7 +2490,7 @@ return vec3(hp.x+n.x,w.y-hr*1.05*pow(min(q,1.75),1.45)*f,hp.z+n.y);}`;
       const STAND = `
 vec2 under(vec2 p){vec2 o=p-hp.xz;float d=max(length(o),.001),e=d,a=0.;for(int i=0;i<3;i++){float q=hr/max(e,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,e);e=d+min(.34*hr*q*q*f,e*.55);a=.62*pow(q,1.6)*f*smoothstep(0.,hr*.5,e);}
 o*=e/d;return hp.xz+mat2(cos(a),-sin(a),sin(a),cos(a))*o;}
-vec3 stand(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001),e=max(distance(under(w.xz),hp.xz),.001),q=hr/max(e,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,e);
+vec3 stand(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001);if(d>=hr*5.5)return w;float e=max(distance(under(w.xz),hp.xz),.001),q=hr/max(e,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,e);
 return vec3(w.xz-o/d*min(.25*hr*q*q*f*clamp(w.y/hr,0.,2.),d*.5),w.y-hr*1.05*pow(min(q,1.75),1.45)*f).xzy;}`;
       // THE GROOVE, worked out per floor point from where the hole has just been: x is the depth (0 flat, 1 the bottom), y how fresh it is there.
       // It is added after the warp, so the bend round the hole stays as it is.
@@ -2409,7 +2518,9 @@ vec2 unlens(vec2 p){vec2 o=p-hp.xz;float d=max(length(o),.001);return hp.xz+o*(l
         for (let i = 0; i < p.length; i++) f[i] = p[i] / 32767 * a.m;
         g.setAttribute('position', new V.BufferAttribute(f, 3)); g.setAttribute('normal', new V.BufferAttribute(raw(a.n, Int8Array), 3, true));
         g.setAttribute('ink', new V.BufferAttribute(raw(a.k, Uint8Array), 4, true)); g.setAttribute('fx', new V.BufferAttribute(raw(a.u, Uint8Array), 4, true));
-        g.setIndex(new V.BufferAttribute(raw(a.i, Uint16Array), 1)); return g;
+        g.setIndex(new V.BufferAttribute(raw(a.i, Uint16Array), 1));
+        let far = 0; for (let i = 0; i < f.length; i += 3) far = Math.max(far, Math.hypot(f[i], f[i + 1], f[i + 2])); g.reach = far + .5; // from its foot to its furthest point, with room to sway
+        return g;
       };
       // SHREDDING. A torn thing is drawn as a few copies of its own model, each showing one slice of it (cue.y below 0):
       //   rip = which way the cuts lie side by side in the model (x, z), then where this slice starts and ends that way
@@ -2459,6 +2570,7 @@ else if(vC<-.5)c=mix(c,vec3(.58,.30,1.)*(.25+1.5*dot(c,vec3(.3,.5,.2))),.72)+vec
 else c=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.7)*.5;
 c*=clamp(1.15+vP.y/(hr*3.),.4,1.);c=mix(c,mix(b,vec3(1.,.27,.03),.86)*(1.1+.7*nv),smoothstep(.02,.3,vHot)*.92); // a strip heats up on its way in
 gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
+      const send = (n, ...lists) => { for (const a of lists) { a.updateRange.count = n * a.itemSize; a.needsUpdate = true; } }; // only the part in use goes to the graphics card
       const MAX = 220, meshes = {}, full = new Set(); // room for more than either place holds; says so if it ever isn't
       const overflow = what => { if (!full.has(what)) { full.add(what); console.warn('Drawing limit reached, some are not shown:', what); } };
       const MOVE = { swim: 1.4, lyso: .3, mite: 1.1, mite2: 1.1, mito: .3, anemone: 1, pod: .6, cilia: 1, gate: .5, virus: 1, isopod: 1.4, boss: .25, arm: .45, krill1: 1.6, krill2: 1.6, krill3: 1.6, coral1: .5, coral2: .5, coral3: .5, crinoid: .8, siphon: .5 };
@@ -2474,9 +2586,9 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
       const slowFrame = (s, r) => { // once per picture, before anything is put in it; r is the hole's radius
         const dt = s === slowOf ? Math.max(0, Math.min(.1, s.timeElapsed - slowT)) : 0; slowT = s.timeElapsed; slowOf = s; // (on the trip out two places take turns)
         SLOW.cyc.value = 2.2 * r / 52; SLOW.beat.value = (SLOW.beat.value + dt / SLOW.cyc.value) % 1; // the streaks' two layers swap sooner round a small hole, where the slowing is steeper
-        for (const k in meshes) { const m = meshes[k]; m.lag.array.fill(0); m.lag.needsUpdate = true; }
+        for (const k in meshes) { const m = meshes[k]; if (m.lagged) { m.lag.array.fill(0); m.lag.needsUpdate = true; m.lagged = false; } }
       };
-      const slowCue = (m, o) => { if (o.lag && m.count < MAX) m.lag.setX(m.count, o.lag); if (m.melt && m.count < MAX) { m.melt.setX(m.count, o.melt || 0); m.melt.needsUpdate = true; } }; // for the copy that put() draws next
+      const slowCue = (m, o) => { if (o.lag && m.count < MAX) { m.lag.setX(m.count, o.lag); m.lag.needsUpdate = m.lagged = true; } if (m.melt && m.count < MAX) { m.melt.setX(m.count, o.melt || 0); m.melt.needsUpdate = true; } }; // for the copy that put() draws next
       // Which model stands for which of the level's objects, and its half-width against the object's radius.
       const PICK = { platelet: [['vesicle', .72]], lipid: [['atp', .95]], ribosome: [['swim', 1.3]], vesicle: [['lyso', .85], ['mite', 1.15]], tendon: [['mito', 1], ['mite2', 1.2]],
         strut: [['anemone', .95], ['arch', 1.05]], villus: [['pod', .95], ['cilia', .85]], gland: [['gate', 1]], marrow: [['husk', .85]], bile: [['virus', 1.15]], anchor: [['bundle', 1]], bossVesicle: [['isopod', 1.15]],
@@ -2487,10 +2599,19 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         reef: [['reef', 1]], krill: [['krill1', 2, 1.571], ['krill2', 2, 1.571], ['krill3', 2, 1.571]], crumb: [['gate', .95], ['husk', .95], ['pod', 1], ['arch', 1.1]],
         grazer: [['isopod', 1.25, 0], ['ammonite', 1.05], ['pyrite', .85]], coral: [['coral1', 1.1], ['coral2', 1.1], ['barnacle', 1], ['coral3', 1.1]],
         giant: [['whale', 1.15], ['crinoid', .95], ['smoker', .92], ['probe', 1]], nerve: [['siphon', 1.25]], minion: [['krill1', 2, 1.571], ['isopod', 1.2, 0]] };
+      // OFF THE SCREEN. Most of the board is, above all on a phone, and what is out there is not handed to the graphics card at all.
+      // SEEN is the picture's frame in world units; shows() is generous by as much as the bend round the hole can shift a thing.
+      const SEEN = { x: 0, y: 0, cs: 1, sn: 0, up: 1, flat: 1, wide: 1, top: 1, low: 1, hx: 0, hy: 0, hr: 1 };
+      const shows = (x, y, z, reach, bend) => {
+        const v = SEEN, q = v.hr / Math.max(.001, Math.hypot(x - v.hx, y - v.hy)); if (q >= 1) return true;
+        const r = reach + v.hr * (bend || 1.6 * q), dx = x - v.x, dy = y - v.y, up = z * v.up - (dx * v.sn + dy * v.cs) * v.flat;
+        return Math.abs(dx * v.cs - dy * v.sn) < v.wide + r && up < v.top + r && up > -v.low - r;
+      };
       const M4 = new V.Matrix4(), P = new V.Vector3(), Q = new V.Quaternion(), Y = new V.Quaternion(), S = new V.Vector3(), AX = new V.Vector3(), UP = new V.Vector3(0, 1, 0);
       let tripFit = null; // on the trip out: what stands past the closing outline of the reef shrinks away with the ground under it
       const put = (k, x, y, z, yaw, scale, cue, dx = 0, dy = 0, tip = 0, fall = 0) => {
-        const m = meshes[k]; if (tripFit) { scale *= tripFit(x, y); if (scale < .5) return; } if (m.count >= MAX) return overflow(k);
+        const m = meshes[k]; if (tripFit) { scale *= tripFit(x, y); if (scale < .5) return; } if (!fall && !shows(x, y, z, m.geometry.reach * scale)) { m.lag.array[m.count] = 0; return; } // (the next copy must not take over its slow motion)
+         if (m.count >= MAX) return overflow(k);
         Y.setFromAxisAngle(UP, yaw); Q.identity(); if (tip && (dx || dy)) Q.setFromAxisAngle(AX.set(dy, 0, -dx).normalize(), tip);
         M4.compose(P.set(x, z, y), Q.multiply(Y), S.setScalar(scale)); m.setMatrixAt(m.count, M4); m.cue.setXY(m.count++, cue, fall);
       };
@@ -2557,8 +2678,8 @@ bool zone=sty.y>0.;vec3 l=lens(w.xyz),at=zone?warp(l):stand(w.xyz);gl_Position=p
 uniform float turn;varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){float r=length(q),w=s.x; // s: line width, fill, shadow; a shadow below 0 is how much of the ring is drawn, from the far side round
 if(s.z<0.&&fract((atan(q.x,q.y)-turn)/6.2831853+.375)>-s.z)discard;
 float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-smoothstep(.25,1.,r))*max(s.z,0.);float o=smoothstep(.75,1.15,n);a*=o;h*=o;if(max(a,h)<.004)discard;gl_FragColor=vec4(c.rgb*step(.004,a),max(a,h));}` }), DM); dm.frustumCulled = false; dm.renderOrder = order; scene.add(dm);
-        const mark = (x, y, r, col, alpha, line, fill = 0, shade = 0, up = 0) => { if (tripFit) { const k = tripFit(x, y); if (k < .02) return; alpha *= k; fill *= k; shade *= k; } if (dm.count >= DM) return overflow('floor marks'); M4.makeScale(r, 1, r); M4.setPosition(x, up, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
-        return { mark, clear() { dm.count = 0; }, done() { dm.instanceMatrix.needsUpdate = dc.needsUpdate = ds.needsUpdate = true; } }; };
+        const mark = (x, y, r, col, alpha, line, fill = 0, shade = 0, up = 0) => { if (tripFit) { const k = tripFit(x, y); if (k < .02) return; alpha *= k; fill *= k; shade *= k; } if (!shows(x, y, up, r * 1.42, 4)) return; if (dm.count >= DM) return overflow('floor marks'); M4.makeScale(r, 1, r); M4.setPosition(x, up, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
+        return { mark, clear() { dm.count = 0; }, done() { if (dm.visible = dm.count > 0) send(dm.count, dm.instanceMatrix, dc, ds); } }; };
       const TC = new V.Color(), floorMarks = markSet(700, 2, false), highMarks = markSet(60, 4.5, true), mark = floorMarks.mark;
       // currents: one glowing band per loop, its streaks moving at the speed of the food
       const band = (n, m, fill) => { const f = [], ix = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { f.push(...fill(i, j / m * 2 - 1)); if (i < n && j < m) { const a = i * (m + 1) + j, b = a + m + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); } } const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix); return g; };
@@ -2626,9 +2747,23 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
         disk.quaternion.premultiply(tilt1).premultiply(tilt2); halo.rotateZ(a * .7 * Math.sin(w.t * Math.PI * 4) * ((w.x * Math.cos(orbit.turn) - w.y * Math.sin(orbit.turn)) < 0 ? 1 : -1)); // the bright arc over the top leans with it
       };
       let last = 0, slow = 0, seen = 0, ratio = 0; // eases the picture's sharpness down if the device can't keep up
+      // On a phone it does so sooner, and takes it back for good if that made no difference: then something else sets the pace, such as a phone saving power
+      let spent = 0, tried = null, settled = false;
+      const keepUp = gap => {
+        if (gap >= 200 || settled) return;
+        seen++; spent += gap; if (gap > 26) slow++;
+        if (seen < 90) return;
+        const usual = spent / seen, sharp = ratio;
+        if (tried && usual > tried.usual * .92) { ratio = tried.ratio; settled = true; }
+        else if (slow > 30 && ratio > 1) { tried = { usual, ratio }; ratio = Math.max(1, ratio * .75); }
+        else tried = null;
+        seen = slow = spent = 0;
+        if (ratio !== sharp) gfxSize();
+      };
+      const gfxSize = () => { ratio = ratio ? Math.min(ratio, dpr) : dpr; ren.setPixelRatio(ratio); ren.setSize(canvasW, canvasH, false); };
       const armOut = Array(TUNING.BOSS_ANCHOR_COUNT).fill(1); let lastT = 0;
       return {
-        size() { ratio = ratio ? Math.min(ratio, dpr) : dpr; ren.setPixelRatio(ratio); ren.setSize(canvasW, canvasH, false); },
+        size: gfxSize, get ratio() { return ratio; },
         draw(s) { ren.autoClear = true; bh.visible = true; this.pass(s, { x: s.player.x, y: s.player.y, r: s.player.radius, cx: s.camera.x, cy: s.camera.y, zoom: viewZoom(), far: 2600 }); },
         // The trip out: both places drawn at their true sizes in one shrinking view, the deep sea fading in underneath.
         // The hole keeps its place on the screen while the reef falls away beneath it and ends up as its first bite.
@@ -2646,9 +2781,10 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           cam.left = -canvasW / 2 / u; cam.right = canvasW / 2 / u; cam.top = canvasH * .52 / u; cam.bottom = -canvasH * .48 / u; cam.updateProjectionMatrix();
           dir.set(Math.cos(orbit.tilt) * Math.sin(orbit.turn), Math.sin(orbit.tilt), Math.cos(orbit.tilt) * Math.cos(orbit.turn)); U.turn.value = orbit.turn - HOME.turn;
           cam.position.set(v.cx, 0, v.cy).addScaledVector(dir, 2000); cam.lookAt(v.cx, 0, v.cy);
+          Object.assign(SEEN, { x: v.cx, y: v.cy, cs: Math.cos(orbit.turn), sn: Math.sin(orbit.turn), up: Math.cos(orbit.tilt), flat: Math.sin(orbit.tilt), wide: cam.right, top: cam.top, low: -cam.bottom, hx: v.x, hy: v.y, hr: v.r * .884 });
           for (const k in meshes) meshes[k].count = 0;
           slowFrame(s, v.r);
-          const now = performance.now(), gap = now - last; last = now; if (gap < 200) { seen++; if (gap > 26) slow++; if (seen >= 90) { if (slow > 55 && ratio > 1) { ratio = Math.max(1, ratio * .75); this.size(); } seen = slow = 0; } }
+          const now = performance.now(), gap = now - last; last = now; if (TOUCH) keepUp(gap); else if (gap < 200) { seen++; if (gap > 26) slow++; if (seen >= 90) { if (slow > 55 && ratio > 1) { ratio = Math.max(1, ratio * .75); this.size(); } seen = slow = 0; } }
           const hr = U.hr.value, th = s.steps, i0 = p.tier - 1, du = disk.material.uniforms;
           bh.position.set(v.x, -hr * .12, v.y); bh.scale.setScalar(hr); halo.quaternion.copy(cam.quaternion);
           du.frac.value = Math.max(0, Math.min(1, (p.mass - th[i0]) / (th[i0 + 1] - th[i0]))); du.prog.value.set(p.tier >= 4 ? '#ffd166' : '#ff9eb5'); du.pulse.value = p.rimPulse;
@@ -2715,7 +2851,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
               if (armOut[i] > .02) put('arm', bx, by, 0, -((i / TUNING.BOSS_ANCHOR_COUNT) * Math.PI * 2 + .35) + .27, z * (.35 + .65 * armOut[i]), .6);
             });
           }
-          for (const k in meshes) { const m = meshes[k]; if (m.visible = m.count > 0) m.instanceMatrix.needsUpdate = m.cue.needsUpdate = true; }
+          for (const k in meshes) { const m = meshes[k]; if (m.visible = m.count > 0) send(m.count, m.instanceMatrix, m.cue); }
           ren.render(scene, cam);
         }
       };
@@ -2724,18 +2860,20 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
 
   // Size badges and the boss's label stay above the models, at one readable size however far out the view is.
   function drawTopLabels(s) {
-    const p = s.player, c = tctx, k = TUNING.LABEL_SCALE; c.textAlign = 'center'; c.textBaseline = 'middle';
+    const p = s.player, c = tctx, k = TUNING.LABEL_SCALE; let any = false; c.textAlign = 'center'; c.textBaseline = 'middle';
     // Seen from higher up a model is flatter but its far side reaches further up the screen, so the label moves with it
     const at = (o, height, gap) => { const q = project(o.x, o.y, height); return { x: q.x, y: q.y - Math.max(0, Math.sin(orbit.tilt) - Math.sin(HOME.tilt)) * o.radius * ISO_SCALE * viewZoom() - gap * k }; };
     for (const o of s.objects) {
       if (o.state !== 'idle' || o.isBile || o.guard || o.tier <= p.tier || Math.hypot(p.x - o.x, p.y - o.y) >= p.radius + o.radius + 95) continue;
-      const { x, y } = at(o, o.height, 14); c.fillStyle = 'rgba(20, 8, 16, 0.85)'; c.beginPath(); c.arc(x, y, 11 * k, 0, Math.PI * 2); c.fill();
+      const { x, y } = at(o, o.height, 14); any = true; c.fillStyle = 'rgba(20, 8, 16, 0.85)'; c.beginPath(); c.arc(x, y, 11 * k, 0, Math.PI * 2); c.fill();
       c.strokeStyle = 'rgba(255, 190, 205, 0.55)'; c.lineWidth = 1.5 * k; c.stroke(); c.fillStyle = '#fdf2f4'; c.font = `700 ${11 * k}px sans-serif`; c.fillText(`S${o.tier}`, x, y + .5 * k);
     }
-    const b = s.boss; if (b.state === 'eaten' || b.state === 'tipping') return;
+    const b = s.boss; if (b.state === 'eaten' || b.state === 'tipping') return any;
     const ready = b.state === 'vulnerable' && p.tier >= 4, { x, y } = s.level === 'deep' ? at(b, b.radius * 2.2, 0) : at(b, b.height, 26);
+    if (x < -220 || x > canvasW + 220 || y < -40 || y > canvasH + 40) return any; // it is out of the picture
     c.fillStyle = ready ? '#ffd166' : '#f5d0fe'; c.strokeStyle = 'rgba(20,8,16,.8)'; c.lineWidth = 4 * k; c.font = `700 ${14 * k}px sans-serif`;
     const tx = ready ? 'SWALLOW NOW!' : `${LEVELS[s.level].boss.toUpperCase()} (${b.anchorsRemaining} Anchors)`; c.strokeText(tx, x, y); c.fillText(tx, x, y);
+    return true;
   }
 
   // =========================================================================
@@ -2828,6 +2966,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
   // =========================================================================
   // RENDERING (Lush Isometric Living-Tissue World + Masked Falling Physics)
   // =========================================================================
+  let backdrop = '', topUsed = true; // what is painted under the 3D picture, and whether anything is on the layer over it
   function render() {
     const s = state;
     if (!s) return;
@@ -2835,6 +2974,8 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    const behind = gfx && !travel ? `${s.level} ${canvas.width} ${canvas.height}` : ''; // under the 3D picture it is the same from one frame to the next
+    if (!behind || behind !== backdrop) {
     // Background deep biological void
     const bgGrad = ctx.createRadialGradient(canvasW * 0.5, canvasH * 0.45, 40, canvasW * 0.5, canvasH * 0.5, Math.max(canvasW, canvasH) * 0.75);
     const sky = LEVELS[travel ? travel.from.level : s.level].sky;
@@ -2848,6 +2989,8 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       ctx.fillRect(0, 0, canvasW, canvasH);
       ctx.globalAlpha = 1;
     }
+    }
+    backdrop = behind;
 
     if (!gfx) {
     // The flat drawing, used when there is no 3D: center screen, zoom, translate to camera iso position
@@ -2916,16 +3059,19 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       if (gfx) gfx.travel(travel);
       tctx.setTransform(1, 0, 0, 1, 0, 0);
       tctx.clearRect(0, 0, topCanvas.width, topCanvas.height);
+      topUsed = true;
       ctx.restore();
       return;
     }
     if (gfx) {
       gfx.draw(s);
       top = tctx;
-      top.setTransform(1, 0, 0, 1, 0, 0);
-      top.clearRect(0, 0, topCanvas.width, topCanvas.height);
+      if (topUsed) {
+        top.setTransform(1, 0, 0, 1, 0, 0);
+        top.clearRect(0, 0, topCanvas.width, topCanvas.height);
+      }
       top.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawTopLabels(s);
+      topUsed = drawTopLabels(s) || s.particles.length > 0 || Boolean(s.embers && s.embers.list.length);
     }
 
     drawEmbers(s, top); // under the particles, so a swallow burst is never hidden
@@ -3386,11 +3532,80 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     orbit.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
   }
 
+  // TWO FINGERS. The first one steers, as ever. When a second lands, the hole keeps the course it had and both belong to the camera
+  // until one lifts. The one left over changes nothing by lying there; once it moves, its steering starts from the course the hole
+  // is on and draws in to the finger. True if this finger is to steer.
+  function fingerDown(e) {
+    const h = hands;
+    if (e.isPrimary && h.at.size) { if (h.at.has(input.pointerId)) input.pointerDown = false; handsOff(); } // the browser says no other finger is down: one was lost on the way
+    if (h.pair) return false;
+    h.at.set(e.pointerId, { x: e.clientX, y: e.clientY, fromX: e.clientX, fromY: e.clientY });
+    if (h.at.size === 1) { h.rest = h.lifted = null; h.before = { goal: input.targetWorld, at: state.timeElapsed, stamp: e.timeStamp }; return true; }
+    capture(e);
+    const b = h.before;
+    if (b && input.pointerDown && h.at.has(input.pointerId) && state.timeElapsed - b.at < TUNING.TOUCH_LANDING_SEC) { // it was never meant to steer
+      input.targetWorld = b.goal;
+      input.pointerDown = false;
+      input.pointerId = null;
+    }
+    for (const f of h.at.values()) { f.fromX = f.x; f.fromY = f.y; }
+    h.pair = { does: null, last: null, since: b ? b.stamp : -1e9 };
+    h.rest = h.before = null;
+    return false;
+  }
+
+  // True if this movement is dealt with here
+  function fingerMoved(e) {
+    const h = hands, f = h.at.get(e.pointerId), r = h.rest;
+    if (!f) return false;
+    const step = Math.hypot(e.clientX - f.x, e.clientY - f.y);
+    f.x = e.clientX;
+    f.y = e.clientY;
+    if (h.pair) return true;
+    if (!r || state.status !== 'playing') return false;
+    const box = canvas.getBoundingClientRect();
+    if (!r.off) {
+      if (Math.hypot(f.x - f.fromX, f.y - f.fromY) < TUNING.TOUCH_SETTLE) return true;
+      const goal = input.targetWorld || state.player, q = project(goal.x, goal.y);
+      r.off = { x: q.x + box.left - f.x, y: q.y + box.top - f.y };
+      h.lifted = null;
+      input.pointerDown = true;
+      input.pointerId = e.pointerId;
+    } else r.gone += step;
+    const k = 1 - soft01(r.gone / TUNING.TOUCH_REJOIN);
+    input.targetWorld = screenToWorld(f.x + r.off.x * k, f.y + r.off.y * k);
+    if (k <= 0) h.rest = null;
+    return true;
+  }
+
+  function fingerUp(e) {
+    const h = hands, f = h.at.get(e.pointerId), g = h.pair;
+    if (!f) return;
+    h.at.delete(e.pointerId);
+    const still = Math.hypot(e.clientX - f.fromX, e.clientY - f.fromY) < TUNING.TOUCH_SETTLE * 1.5;
+    if (g) {
+      const [id, left] = [...h.at][0];
+      if (input.pointerDown && input.pointerId === e.pointerId) input.pointerId = id;
+      left.fromX = left.x;
+      left.fromY = left.y;
+      h.pair = null;
+      h.rest = { off: null, gone: 0 };
+      h.lifted = !g.does && still && e.type === 'pointerup' ? g : null;
+      return;
+    }
+    h.rest = h.before = null;
+    if (h.lifted && still && e.type === 'pointerup' && e.timeStamp - h.lifted.since < TUNING.TOUCH_TAP_MS) { // both were only set down for a moment
+      if (e.timeStamp - h.tapped < TUNING.TOUCH_TAP_MS * 1.6) { h.tapped = -1e9; if (canLook()) lookHome(); } else h.tapped = e.timeStamp;
+    }
+    h.lifted = null;
+  }
+
   canvas.addEventListener('pointerdown', (e) => {
     sound.unlock();
     if (e.button === 2) startLooking(e);
     if (e.button !== 0) return;
     if (travel) { endTravel(); return; } // a click skips the trip
+    if (e.pointerType === 'touch' && !fingerDown(e)) return;
     startSteering(e);
   });
 
@@ -3401,6 +3616,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       if (e.button === 2) { if (e.buttons & 2) startLooking(e); else releaseLooking(e); }
       return;
     }
+    if (fingerMoved(e)) return;
     const d = orbit.drag;
     if (d && e.pointerId === d.id) { // while the right button is down the mouse belongs to the camera; a held left button keeps its spot
       lookBy((d.x - e.clientX) * TUNING.VIEW_DRAG * RAD, (e.clientY - d.y) * TUNING.VIEW_DRAG * RAD, 1);
@@ -3425,10 +3641,17 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     orbit.menuAt = e.timeStamp;
   }
   function releasePointer(e) {
+    if (e.type === 'pointerup' && e.pointerType === 'touch') sound.unlock(); // phones allow sound only once a finger has lifted
+    fingerUp(e);
     if (orbit.drag && e.pointerId === orbit.drag.id) releaseLooking(e);
     releaseSteering(e);
   }
   for (const what of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(what, releasePointer);
+
+  // The page itself stays put on a phone: no pinching it larger, no pulling it about, no magnifying glass. (The end panel may scroll.)
+  canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.cancelable && !(e.touches.length === 1 && endOverlay.contains(e.target))) e.preventDefault(); }, { passive: false });
+  for (const what of ['gesturestart', 'gesturechange']) document.addEventListener(what, (e) => e.preventDefault());
 
   // No right-click menu on the board, nor where a drag that began on it ends
   window.addEventListener('contextmenu', (e) => { if (e.target === canvas || orbit.drag || e.timeStamp - orbit.menuAt < 300) e.preventDefault(); });
@@ -3475,7 +3698,8 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     legendZoneEl.textContent = L.zone;
     document.getElementById('legendZoneDot').style.background = L.zoneColor;
     document.getElementById('legendVirus').textContent = TUNING.VIRUS_MELTS ? 'Virus (pause beside it to melt it)' : TUNING.VIRUS_BUMP_IS_FREE ? 'Virus (harmless)' : 'Virus (shrinks you)';
-    hintPillEl.textContent = (TUNING.CHALLENGE === 'normal' ? L.lively : L).tip + (gfx && matchMedia('(any-hover: hover)').matches ? ' · Right-drag to look around' : ''); // the camera needs a mouse or keys
+    const look = !gfx ? '' : TOUCH ? ' · Two fingers: pinch, twist or slide to look around, double-tap to go back' : matchMedia('(any-hover: hover)').matches ? ' · Right-drag to look around' : '';
+    showHint((TUNING.CHALLENGE === 'normal' ? L.lively : L).tip + look);
     sound.setPlace(L);
   }
 
@@ -3483,6 +3707,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     const useTimer = keepTimerMode && state ? state.timerEnabled : TUNING.DEFAULT_TIMER_ENABLED;
     input.pointerDown = false;
     input.targetWorld = null;
+    handsOff();
     endOverlay.classList.remove('visible');
     travel = null;
     state = buildLevel(level, useTimer);
@@ -3548,9 +3773,13 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     canvas.height = Math.floor(canvasH * dpr);
     topCanvas.width = canvas.width;
     topCanvas.height = canvas.height;
+    backdrop = ''; // a canvas is wiped when its size is set
     if (gfx) gfx.size();
   }
   window.addEventListener('resize', resize);
+  // a phone may throw a canvas away while the page is in the background
+  canvas.addEventListener('contextrestored', () => { backdrop = ''; });
+  document.addEventListener('visibilitychange', () => { backdrop = ''; });
 
   let lastTime = 0;
   function loop(ts) {
