@@ -1,0 +1,9 @@
+        // Boat (a): the test boat, made in the game's own code, with a full red underside
+        make('boatA', 0, () => {
+          // a ring of the hull between two heights; every ring follows the same curves, so that they meet without a gap
+          const wide = y => { const t = (y + .42) / .94; return .42 + .61 * Math.pow(Math.max(0, t), .55); }, hull = (y0, y1, more = 0) => { const g = new V.CylinderGeometry(1, 1, 1, 28, 3), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = y0 + (y1 - y0) * (P.getY(i) + .5), z = P.getZ(i), k = wide(y) + more, bow = Math.max(0, x), up = bow * bow * Math.max(0, y + .42) / .94; P.setXYZ(i, x * 1.35 * k + up * .18, y + up * .16, z * .62 * k * (1 - .38 * bow * bow)); } return g.toNonIndexed(); };
+          const box = (x, y, z, a, b, c) => new V.BoxGeometry(a, b, c).toNonIndexed().translate(x, y, z), rod = (x, y, z, r, h, n = 16) => new V.CylinderGeometry(r, r, h, n).toNonIndexed().translate(x, y, z);
+          return [[hull(-.42, .05), '#e5301f', .12, .8], [hull(.05, .13), '#f4ae2c', .15, .8], [hull(.13, .44), '#fff4e2', .15, .8], [hull(.42, .52, .04), '#e5301f', .15, .8], [hull(.50, .53, -.08), '#c98a55', .05, .4],
+            [box(-.30, .80, 0, .82, .58, .66), '#fff4e2', .22, .7], [box(-.27, 1.13, 0, 1.02, .10, .82), '#2f8f9d', .15, .75], [box(.12, .88, 0, .03, .22, .46), '#ffd27a', 1, .9], ...[-.52, -.12].flatMap(x => [-.335, .335].map(z => [box(x, .88, z, .22, .2, .03), '#ffd27a', 1, .9])),
+            [rod(-.48, 1.42, 0, .15, .5), '#f4ae2c', .2, .8], [rod(-.48, 1.62, 0, .158, .12), '#2e3440', 0, .6], [rod(.62, 1.0, 0, .032, 1.05, 8), '#2e3440', .05, .5], [new V.SphereGeometry(.085, 12, 8).toNonIndexed().translate(.62, 1.56, 0), '#ffd27a', 1, .9],
+            [box(.55, .62, .20, .26, .24, .26), '#f4ae2c', .1, .4], [box(.42, .60, -.20, .22, .18, .24), '#2f8f9d', .1, .4]]; });
