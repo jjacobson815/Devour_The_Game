@@ -1,4 +1,4 @@
-// Builds web/playable/09-last-tide.html: level 3, The Last Tide (think tank decision D-10), whole, with simple stand-ins for its art.
+// Builds web/playable/09-last-tide.html: level 3, The Last Tide (think tank decision D-10), whole. Its boats and buildings are snapped together from the Blender parts in kit/ (kit/parts.py makes them).
 // It is patched together from web/index.html, so that the hole, its controls, its power-ups and its looks are the game's own. The main game is not changed.
 // The art is all in models.js, one entry for each kind of thing: replace an entry, and the level uses the new model.
 // Usage: python3 web/pack.py && node web/last-tide-level/build.cjs
@@ -10,8 +10,8 @@ const swap = (a, b, times = 1) => { const n = html.split(a).length - 1; if (n !=
 swap('  function buildLevel(level, timerEnabled) {\n', read(at('tide.js')) + "  function buildLevel(level, timerEnabled) {\n    if (level === 'tide') return buildTide(timerEnabled);\n");
 swap('    stepLife(s, dt);\n', "    if (s.level === 'tide') stepTide(s, dt); else stepLife(s, dt);\n");
 swap('    const targetZoom = TUNING.CAM_ZOOM_BY_TIER[Math.min(3, p.tier - 1)];', "    const targetZoom = s.level === 'tide' ? TIDE.ZOOM[Math.min(3, p.tier - 1)] : TUNING.CAM_ZOOM_BY_TIER[Math.min(3, p.tier - 1)];");
-swap("    deep: {\n      name: 'Deep Sea'", "    tide: { name: 'The Last Tide', boss: 'Artificial Moon', tierNames: ['Eddy', 'Tide', 'Surge', 'Flood'], hints: ['Boats, Rafts & Yachts', 'Ports & Cargo Ships', 'Cities, Wrecks & the Sea Wall', 'Swallow the Moon!'], bossStart: 58, bossWeak: 58, bossTall: 60, zone: '', zoneColor: '#fff', tip: 'The sea follows gravity · Whatever floats comes to you', lively: { tip: 'The sea follows gravity · Whatever floats comes to you', bossTip: '' }, sky: ['#0d2136', '#050b14'], pitch: .84, echo: .15, board: ['#2a4452', '#31505f', '#243c49', '#1b303b', '#14252e'] },\n    deep: {\n      name: 'Deep Sea'");
-swap("build: 'main, The Host', level: s.level,", "build: 'last tide 1', level: s.level,");
+swap("    deep: {\n      name: 'Deep Sea'", "    tide: { name: 'The Last Tide', boss: 'Artificial Moon', tierNames: ['Eddy', 'Tide', 'Surge', 'Flood'], hints: ['Boats, Rafts & Yachts', 'Ports & Cargo Ships', 'Cities, Wrecks & the Sea Wall', 'Swallow the Moon!'], bossStart: 58, bossWeak: 58, bossTall: 60, zone: '', zoneColor: '#fff', tip: 'The sea follows gravity · Whatever floats comes to you', lively: { tip: 'The sea follows gravity · Whatever floats comes to you', bossTip: '' }, sky: ['#a986ac', '#5b4a7c'], pitch: .84, echo: .15, board: ['#2a4452', '#31505f', '#243c49', '#1b303b', '#14252e'] },\n    deep: {\n      name: 'Deep Sea'");
+swap("build: 'main, The Host', level: s.level,", "build: 'last tide 2', level: s.level,");
 swap("'accretion-plays'", "'accretion-last-tide-plays'", 2);
 swap("restartGame(false, 'reef');\n  requestAnimationFrame", "restartGame(false, 'tide');\n  requestAnimationFrame");
 swap("    showToast('Switched to Relaxed Mode — take your time');\n", '');
@@ -25,18 +25,21 @@ swap('    playSwallow(tier) {', `    tide(k) {
     playSwallow(tier) {`);
 
 // The picture (models.js, tide-draw.js)
-swap("        // The creature this all is inside of:", read(at('models.js')) + "        // The creature this all is inside of:");
+swap("        // The creature this all is inside of:", read(at('models.js')).replace('/*KIT*/{}', () => read(at('kit', 'parts.json'))) + "        // The creature this all is inside of:");
 swap("        const m = add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, extensions: der, uniforms: uni(G)", "        ground = add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, extensions: der, uniforms: uni(G)");
 swap("      { const R = 72, A = 96, f = [], ix = [];", "      let ground; { const R = 110, A = 144, f = [], ix = [];");
 swap("      // shadows, \"fits now\" rings, mucus, ripples and the click marker, all lying on the bent floor\n", read(at('tide-draw.js')) + "      // shadows, \"fits now\" rings, mucus, ripples and the click marker, all lying on the bent floor\n");
 swap("shade = 0, up = 0) => { if (tripFit)", "shade = 0, up = 0) => { if (state.level === 'tide') up += tideTop(state, x, y); if (tripFit)");
 swap("lookFor(deep); G.map.value = floorTex[s.level];", "drawShore(s); lookFor(deep); G.map.value = floorTex[s.level] || floorTex.reef;");
-swap("wall: [['rind', 1]],", "wall: [['rind', 1]], boat: [['boat', .95]], barrel: [['barrel', 1.05]], rock: [['rock', 1]], dinghy: [['dinghy', 1]], raft: [['raft', 1]], yacht: [['yacht', .95, 0]], ship: [['ship', .98, 0]], wreck: [['wreck', .98]], port: [['port', 1.02]], city: [['city', 1]], seawall: [['seawall', 1]], fish: [['fish', 1.2, 0]], trench: [['trench', 1]],");
+swap("wall: [['rind', 1]],", "wall: [['rind', 1]], boat: [['boat', .84], ['boat2', .84], ['boat3', .84]], barrel: [['barrel', 1], ['buoy', 1], ['buoy2', 1]], rock: [['rock', 1]], dinghy: [['dinghy', 1], ['dinghy2', 1], ['dinghy3', 1]], raft: [['raft', 1]], yacht: [['yacht', 1, 0], ['yacht2', 1, 0]], ship: [['ship', .98, 0], ['ship2', .98, 0]], wreck: [['wreck', .74]], port: [['port', .84]], city: [['city', 1], ['city2', 1], ['city3', 1]], seawall: [['seawall', 1]], cottage: [['cottage', 1.9], ['cottage2', 1.9], ['cottage3', 1.9]], fish: [['fish', 1.2, 0]], trench: [['trench', 1]],");
 swap("o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0", "s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0");
 // a stranded boat lies on its side; what cannot be had is not drawn grey here, only without the gold rim
-swap("const SEAT = new V.Vector3(), leanOf = o => { const wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14;", "const SEAT = new V.Vector3(), leanOf = o => { const wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14; if (o.floats && !(o.tipAngle > .02)) { const k = o.heel * TIDE.TILT * (o.tier < 3 ? 1 : o.tier === 3 ? .4 : .25) + (1 - o.heel) * .05 * Math.sin(state.timeElapsed * 1.4 + o.phase) + wob, a = o.phase; return [Math.sin(a), Math.cos(a), k]; }");
+swap("const SEAT = new V.Vector3(), leanOf = o => { const wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14;", "const SEAT = new V.Vector3(), leanOf = o => { const wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14; if (o.floats && !(o.tipAngle > .02)) { const k = o.heel * TIDE.TILT * (o.tier < 3 ? 1 : o.tier === 3 ? .4 : .25) + (1 - o.heel) * .05 * Math.sin(state.timeElapsed * 1.4 + o.phase) + wob, side = Math.sin(o.phase) + Math.cos(o.phase) > 0 ? -1 : 1, a = o.phase + (o.tier < 3 && o.heel > .02 ? o.id % 2 ? .5 : -.4 : 0); return [side * Math.sin(a), side * Math.cos(a), k]; }");
 swap("eatable(p, o) ? 1 : o.kind === 'pearl'", "eatable(p, o) ? 1 : s.level === 'tide' ? .45 : o.kind === 'pearl'");
 swap("else if(vC<-.5)c=mix", "else if(vC>.2){} else if(vC<-.5)c=mix");
+
+// A bright dusk: warm light from the side, lilac shade
+swap("vec3 light=vec3(1.4,1.32,1.22)*key+mix(vec3(.34,.13,.24),vec3(.42,.40,.52),n.y*.5+.5);", "vec3 light=vec3(1.52,1.24,.98)*key+mix(vec3(.42,.26,.34),vec3(.50,.43,.62),n.y*.5+.5);");
 
 // The level itself: the board is larger than the other places' (this file holds only this level)
 swap('WORLD_HALF_SIZE: 660,', 'WORLD_HALF_SIZE: 860,'); swap('PREY_REACH: 598, ', 'PREY_REACH: 800, ');

@@ -13,7 +13,7 @@
     SPREAD: 6, STEP_UP: 3,         // How quickly it takes the next dry square. A higher STEP_UP makes its front slower
     SEEP: 5,                       // World units/sec that a pool cut off from the sea sinks away
     DRIFT: 125,                    // World units/sec at which floating things come to the hole where it pulls strongly
-    TILT: 0.3,                     // Radians a stranded boat leans over
+    TILT: 0.72,                    // Radians a stranded boat leans over
     LIFE: 1,                       // How much of the heights is drawn
     ZOOM: [1.02, .88, .76, .64],
     CLIMB: [0, 80, 320, 700, 1260],// Growth needed for each size. The last one is a full bar, and only then does the moon fit
@@ -71,7 +71,7 @@
     scatter('barrel', 34, anySea, h => h < -8, { ...FLOAT, tier: 1, radius: 14, height: 14, mass: 1.6, draught: 2, color: '#e0a24a', highlight: '#ffe0a0' });
     scatter('dinghy', 27, () => [-104 + rng() * 62, (rng() - .5) * 1640], h => h > 2.4 && h < 7.6, { ...FLOAT, tier: 1, radius: 17, height: 14, mass: 3.4, draught: 2.4, color: '#f3c14b', highlight: '#fff0b8' });
     // Size 2: a stranded fleet behind each sandbar, and rafts at sea
-    COAST.lagoons.forEach((q, i) => scatter('boat', 6, () => [q.at[0] + (rng() - .3) * q.wide * 1.1, q.at[1] + (rng() - .5) * q.long * 1.5], h => h < 4.5, { ...FLOAT, tier: 2, radius: 30, height: 38, mass: 10, draught: 5, fleet: i, color: '#e2574c', highlight: '#ffd9b0' }));
+    COAST.lagoons.forEach((q, i) => scatter('boat', 6, () => [q.at[0] + (rng() - .3) * q.wide * 1.1, q.at[1] + (rng() - .5) * q.long * 1.5], h => h < 4.5, { ...FLOAT, tier: 2, radius: 30, height: 38, mass: 10, draught: 5, fleet: i, phase: Math.PI / 4 + (rng() - .5) * 1.1 + (rng() < .5 ? Math.PI : 0), color: '#e2574c', highlight: '#ffd9b0' }));
     scatter('raft', 9, anySea, h => h < -14, { ...FLOAT, tier: 2, radius: 24, height: 16, mass: 5, draught: 3, color: '#c58a4e', highlight: '#ffe0b0' });
     // Size 3: floating ports, aground at the far end of each inlet
     COAST.inlets.forEach((path, i) => { const [a, b] = path[path.length - 1], [c, e] = path[path.length - 2]; for (const [u, w] of [[0, 0], [.32, 0], [.62, 0]]) place('port', a + (c - a) * u, b + (e - b) * u + w, { ...FLOAT, tier: 3, radius: 40, height: 44, mass: 38, draught: 6, inlet: i, color: '#5f86a8', highlight: '#cfe8ff', phase: pointing(c - a, e - b) }); });
@@ -80,6 +80,8 @@
     for (const q of COAST.seas) for (const k of q[1] ? [.2, .47] : [.36]) place('wreck', COAST.middle[0] + (q[0] - COAST.middle[0]) * k, COAST.middle[1] + (q[1] - COAST.middle[1]) * k, { ...FLOAT, tier: 4, radius: 46, height: 50, mass: 34, draught: 6, color: '#a34a3c', highlight: '#ffd0b0', phase: pointing(q[0] - COAST.middle[0], q[1] - COAST.middle[1]) });
     const wall = Array.from({ length: 10 }, (_, i) => place('seawall', 455, -200 + i * 45, { tier: 4, radius: 25, height: 34, mass: 5, wall: i, color: '#d9d2c4', highlight: '#ffffff', phase: Math.PI / 4 }));
     for (const [d, v, r] of [[190, -300, 34], [215, 170, 30], [250, 60, 26], [120, 150, 24], [255, 560, 36], [215, 830, 28], [330, -170, 30], [255, -690, 34], [340, 190, 26], [60, 480, 26], [40, -560, 28]]) if (free(d, v, r)) place('rock', d, v, { tier: 9, radius: r, height: r, mass: 0, color: '#6c6480', highlight: '#ffffff', shut: true, quiet: true, treat: true, scenery: true });
+
+    for (const [d, v, k] of [[335, -330, 4], [330, 130, 5], [300, 620, 4], [300, -760, 4]]) for (let i = 0, tries = 0; i < k && tries < 80; tries++) { const a = d + (rng() - .5) * 70, c = v + (rng() - .5) * 190; if (ground(a, c) > 18 && free(a, c, 17)) { place('cottage', a, c, { tier: 9, radius: 15, height: 18, mass: 0, color: '#f0d8b8', highlight: '#ffffff', shut: true, quiet: true, treat: true, scenery: true, phase: Math.PI / 4 + (rng() - .5) * .5 }); i++; } }
 
     // What swims and sails by itself, and slips away from a rush (the same rules as in the other places)
     const T = TUNING, schools = [];
