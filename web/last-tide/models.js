@@ -1,0 +1,11 @@
+        // --- THE LAST TIDE: a toy boat, looking along +x and floating at y = 0, a barrel, and a rock
+        make('boat', 0, () => {
+          const hull = (y0, y1, w0, w1) => { const g = new V.CylinderGeometry(1, 1, 1, 28, 1), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i) + .5, z = P.getZ(i), k = w0 + (w1 - w0) * y, bow = Math.max(0, x); P.setXYZ(i, x * 1.35 * k + bow * bow * .18 * y, y0 + (y1 - y0) * y + bow * bow * .16 * y, z * .62 * k * (1 - .38 * bow * bow)); } return g.toNonIndexed(); };
+          const box = (x, y, z, a, b, c) => new V.BoxGeometry(a, b, c).toNonIndexed().translate(x, y, z);
+          return [[hull(-.22, .16, .72, .92), '#a8322f', .1, .7], [hull(.16, .46, .92, 1.03), '#e8604f', .15, .8], [hull(.40, .52, 1.06, 1.08), '#fff1d8', .25, .6], [hull(.50, .53, .94, .94), '#c98d5c', .1, .4],
+            [box(-.22, .80, 0, .95, .58, .66), '#fff6e6', .3, .6], [box(-.22, 1.13, 0, 1.12, .10, .80), '#3f8fb0', .2, .7], [box(.27, .88, 0, .04, .22, .46), '#ffd57a', 1, .9], ...[-.5, -.05].flatMap(x => [-.34, .34].map(z => [box(x, .88, z, .26, .22, .03), '#ffd57a', 1, .9])),
+            [new V.CylinderGeometry(.15, .17, .55, 16), '#f2b33d', .25, .7, 0, 0, put3(-.42, 1.42, 0)], [new V.CylinderGeometry(.155, .155, .13, 16), '#2f3440', 0, .5, 0, 0, put3(-.42, 1.68, 0)],
+            [new V.CylinderGeometry(.03, .04, 1.05, 8), '#7a5236', .1, .4, 0, 0, put3(.72, 1.02, 0)], [box(.60, 1.42, 0, .26, .17, .02), '#ff8a5c', .5, .5]]; });
+        make('barrel', 0, () => { const g = new V.CylinderGeometry(.62, .62, 1.5, 20, 6), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const y = P.getY(i), k = 1 + .2 * (1 - (y / .75) ** 2); P.setXYZ(i, P.getX(i) * k, y, P.getZ(i) * k); }
+          return [[g, '#d8893b', .16, .5, 0, 0, put3(0, .3, 0, 1, 1, 1, .4, 0, Math.PI / 2)], ...[-.42, .42].map(z => [new V.TorusGeometry(.72, .055, 8, 26), '#ffe3a1', .4, .8, 0, 0, put3(Math.sin(.4) * z, .3, Math.cos(.4) * z, 1, 1, 1, .4)])]; });
+        make('rock', 0, () => [[lumpy(16, .16, 3).toNonIndexed(), '#847a96', .03, .3, 0, 0, put3(0, .25, 0, .95, .72, .85)], [lumpy(12, .16, 8).toNonIndexed(), '#6f6684', .03, .3, 0, 0, put3(.55, .12, .5, .45, .4, .42)]]);
