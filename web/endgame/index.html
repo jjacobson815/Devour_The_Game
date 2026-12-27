@@ -224,6 +224,7 @@ vec2 way=vec2(-p.z,p.x)/q;float g=1./(1.+.46/sqrt(q)*dot(way,normalize(v).xz)),b
 float edge=smoothstep(1.35,2.05,q),fall=edge*pow(clamp(1.-(q-1.35)/(big-1.35),0.,1.),mix(1.25,.85,flare)),t=1.18-(q-1.4)*mix(.42,.20,clamp(heat+flare*.3,0.,1.))+(s-.5)*.62+(g-1.)*.4+(heat-.75)*.38,hot=0.;
 for(int i=0;i<3;i++){vec4 k=spot[i];float d=a-k.x-turn(q)*k.z;d=abs(mod(d+3.14159,6.28318)-3.14159);hot+=k.w*exp(-d*d*(3./(1.+k.z)))*exp(-pow((q-k.y)*.6,2.))*edge*step(q,7.9);}t+=min(hot,.8)*.5;
 vec3 c=mix(vec3(.42,.10,.36),vec3(.86,.13,.32),smoothstep(-.15,.15,t));c=mix(c,vec3(1.,.30,.16),smoothstep(.12,.42,t));c=mix(c,vec3(1.,.62,.26),smoothstep(.4,.7,t));c=mix(c,vec3(1.,.87,.62),smoothstep(.68,1.05,t));
+{float o=flare*smoothstep(3.2,5.4,q+(s-.5)*2.),k=smoothstep(4.8,7.2,q+(texture2D(silk,vec2(a*.4775+T*.03,q*.13)).r-.5)*4.);c=mix(c,mix(vec3(1.,.40,.27),vec3(.86,.27,.56),k),o)*(1.+.15*o);} // the quasar's outer disc: dusty coral, with magenta patches that take over toward the rim
 c=mix(c,vec3(1.,.42,.13),(1.-smoothstep(0.,.35,heat))*.8);c*=mix(vec3(1.08,.93,.82),vec3(.97,1.,1.10),smoothstep(.75,1.35,g)); // coming: bluer, going: redder
 float lit=.05+heat*(.5+1.7*heat)+flare*1.6,thread=.05+2.6*s*s*s;
 float e=lit*fall*thread*(.75+(1.9+2.6*flare)*exp(-(q-1.7)*1.1))*beam;e+=hot*(.15+1.5*s*s);
