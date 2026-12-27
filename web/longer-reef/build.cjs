@@ -16,7 +16,7 @@ swap("!q.isBossVesicle && !(o.school && q.shy)) round(", "!q.isBossVesicle && !q
 // Power-ups: the last of the three waits for Size 3, so that every size but the last has one. They count only food that is loose
 swap("!done('surge') ? { key: 'surge' } : null;\n", "!done('surge') && p.tier >= 3 && into > .3 ? { key: 'surge' } : null;\n");
 swap("o.state === 'idle' && !o.isBile && !o.isBossAnchor && !o.isBossVesicle && good(o))", "o.state === 'idle' && !o.isBile && !o.isBossAnchor && !o.isBossVesicle && !o.shut && good(o))");
-swap("build: 'D-06, can be missed'", "build: 'D-05, longer reef'");
+swap("build: 'D-08'", "build: 'D-05, longer reef, D-08'");
 swap("touch: Boolean(TOUCH), powers:", "touch: Boolean(TOUCH), pearls: s.pods ? s.pods.filter(q => q.pearl.state === 'eaten').length : 0, moles: s.moles ? s.moles.filter(o => o.state === 'eaten').length : 0, links: s.chain ? REEF.LINKS - s.chain.links.length : 0, garden: Boolean(s.garden && s.garden.open), powers:");
 
 // The boss fits once the bar is full at Size 4
