@@ -497,7 +497,6 @@
     </div>
     <p id="sizeTimes"></p>
     <div class="modal-actions">
-      <button class="btn primary" id="btnOnward" type="button" style="display:none">On to The Last Tide</button>
       <button class="btn primary" id="btnPlayAgain" type="button">Play Again</button>
       <button class="btn" id="btnContinueRelaxed" type="button" style="display:none">Continue Without Timer</button>
       <button class="btn" id="btnBackToReef" type="button" style="display:none">Back to The Host</button>
@@ -701,7 +700,7 @@
       sky: ['#14203f', '#060914'], pitch: 1, echo: 0,
       board: ['#2c1f4a', '#37265a', '#231a3d', '#1a1430', '#120e24']
     },
-    tide: { name: 'The Last Tide', boss: 'Artificial Moon', tierNames: ['Eddy', 'Tide', 'Surge', 'Flood'], hints: ['Boats, Rafts & Yachts', 'Ports & Cargo Ships', 'Cities, Wrecks & the Sea Wall', 'Swallow the Moon!'], bossStart: 58, bossWeak: 58, bossTall: 60, zone: '', zoneColor: '#fff', tip: 'The sea follows gravity · Whatever floats comes to you', lively: { tip: 'The sea follows gravity · Whatever floats comes to you', bossTip: '' }, sky: ['#a986ac', '#5b4a7c'], pitch: .84, echo: .15, board: ['#2a4452', '#31505f', '#243c49', '#1b303b', '#14252e'] },
+    tide: { name: 'The Last Tide', boss: 'Artificial Moon', tierNames: ['Eddy', 'Tide', 'Surge', 'Flood'], hints: ['Boats, Rafts & Yachts', 'Ports & Cargo Ships', 'Cities, Wrecks & the Sea Wall', 'Swallow the Moon!'], bossStart: 58, bossWeak: 58, bossTall: 60, zone: '', zoneColor: '#fff', tip: 'The sea follows gravity · Whatever floats comes to you', lively: { tip: 'The sea follows gravity · Whatever floats comes to you', bossTip: '' }, sky: ['#a986ac', '#5b4a7c'], out: '#123357', pitch: .84, echo: .15, board: ['#2a4452', '#31505f', '#243c49', '#1b303b', '#14252e'] },
     deep: {
       name: 'Deep Sea', boss: 'Siphonophore', tierNames: ['Speck', 'Drifter', 'Hunter', 'Giant'],
       hints: ['Isopods, Ammonites & Pyrite', 'Corals, Barnacles & Anchors', 'Whale Bones & Vents', 'Swallow the Siphonophore!'],
@@ -752,8 +751,8 @@
   try { mouseStick = (localStorage.getItem('accretion-mouse') || (mouseStick ? 'stick' : 'click')) === 'stick'; } catch (e) { /* not allowed here */ }
   const handsOff = () => { hands.at.clear(); hands.pair = hands.before = hands.lifted = stick.id = stick.to = null; };
 
-  // The camera only turns when there is a 3D picture, and not once the reef is won or during the trip
-  const canLook = () => Boolean(gfx && state && !travel && !(state.status === 'won' && state.level === 'reef'));
+  // The camera only turns when there is a 3D picture, and not once a place that leads on is won, or during the trip
+  const canLook = () => Boolean(gfx && state && !travel && !(state.status === 'won' && NEXT[state.level]));
 
   function lookBy(turn, tilt, zoom) {
     if (!canLook()) return;
@@ -1009,7 +1008,6 @@
   const btnReef = document.getElementById('btnReef');
   const btnDeep = document.getElementById('btnDeep');
   const btnTide = document.getElementById('btnTide');
-  const btnOnward = document.getElementById('btnOnward');
   const bossTitleEl = document.getElementById('bossTitle');
   const legendZoneEl = document.getElementById('legendZone');
   const hintPillEl = document.getElementById('hintPill');
@@ -1042,7 +1040,7 @@
   // GAME STATE
   // =========================================================================
   let state = null;
-  let travel = null; // { t, from, to } while the view pulls out from the reef to the deep sea
+  let travel = null; // { t, from, to } while the view pulls out from one place to the next
   let toastTimeout = null;
   let canvasW = 1280;
   let canvasH = 720;
@@ -1753,6 +1751,9 @@
     for (const q of COAST.lagoons) wild('sprat', -170, q.at[1], 7, 70, q.at);
     for (const path of COAST.inlets) wild('ray', -165, path[0][1], 3, 90, [150, (path[1][1] * 1 + path[2][1] * 2) / 3]);
 
+    for (const o of objects) { // whoever lies on dry ground lies on its side from the first picture on
+      if (o.floats) { const at = { n, cell }, deep = onMap(at, level, o.x, o.y) - onMap(at, land, o.x, o.y); o.afloat = deep > o.draught; o.heel = o.afloat ? 0 : 1; o.shut = o.quiet = !o.afloat; } else if (o.wild && !WILD[o.kind].mud) o.quiet = true;
+    }
     const r0 = TUNING.HOLE_RADIUS_BY_TIER[0];
     return {
       level: 'tide', streams: [], bossHome: { x: 5e4, y: 5e4 }, timeElapsed: 0, timerEnabled, timeRemaining: TUNING.LEVEL_TIMER_SECONDS, status: 'playing', schools, steps: TIDE.CLIMB,
@@ -2800,19 +2801,19 @@
   const ownDt = (o, dt) => dt * (o.pace === undefined ? 1 : o.pace);
 
   // =========================================================================
-  // FROM THE REEF TO THE DEEP SEA: one steady pull-out, no cut. A click skips it.
+  // FROM ONE PLACE OUT TO THE NEXT: one steady pull-out, no cut. A click skips it. The place you leave becomes a speck in the next one.
   // =========================================================================
-  const TRAVEL_SECONDS = 4.6;
+  const TRAVEL_SECONDS = 4.6, NEXT = { reef: 'deep', deep: 'tide' }, SPECK = { deep: 'reef', tide: 'trench' }; // SPECK: the thing in a place that is the whole place before it
 
   function startTravel(from) {
     for (const o of from.objects) if (o.state === 'tipping') o.state = 'eaten';
     from.ripples.length = from.particles.length = 0;
     snapHome();
     orbit.keys.clear();
-    restartGame(true, 'deep');
+    restartGame(true, NEXT[from.level]);
     if (!gfx) return;
     travel = { t: 0, from, to: state };
-    showHint(`You burst out of ${LEVELS.reef.name} in ${formatClock(from.played)} · Click or tap to skip`);
+    showHint(`You burst out of ${LEVELS[from.level].name} in ${formatClock(from.played)} · Click or tap to skip`);
   }
 
   function stepTravel(dt) {
@@ -2825,13 +2826,13 @@
     travel = null;
     snapHome();
     showPlace(state.level);
-    showToast('Deep Sea');
+    showToast(LEVELS[state.level].name);
   }
 
   // Where the hole and the camera are in each place's own coordinates, a fraction t of the way out
   function travelViews({ t, from, to }) {
     const mix = (a, b, k) => a + (b - a) * k, smooth = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
-    const e = smooth(0, 1, t), half = TUNING.WORLD_HALF_SIZE, speck = to.objects.find(o => o.kind === 'reef'), K = speck.radius / half; // K: one reef unit, in deep-sea units
+    const e = smooth(0, 1, t), half = WORLD_HALF, speck = to.objects.find(o => o.kind === SPECK[to.level]), K = speck.radius / half; // K: one unit of the place left behind, in the next one's
     const p = from.player, q = to.player, z0 = from.camera.zoom, z1 = to.camera.zoom * K, zoom = z0 * Math.pow(z1 / z0, e);
     const r = mix(p.radius * z0, q.radius * to.camera.zoom, e) / zoom; // the hole's size barely changes on screen
     // the middle of the reef, seen from the hole: it starts where it is, slides clear, and ends one step upstream
@@ -2844,8 +2845,8 @@
     const view = (x, y, r, zoom, lx, ly, far) => { const c = worldToIso(x, y), at = isoToWorld(c.x + lx, c.y + ly); return { x, y, r, zoom, cx: at.x, cy: at.y, far }; };
     return {
       fade: smooth(.12, .72, t), k: e, round: smooth(0, .3, t), swap: smooth(.66, .97, t),
-      reef: view(-ox, -oy, r, zoom, lx, ly, Math.max(2600, Math.hypot(ox, oy) + 1200)),
-      deep: view(speck.x - ox * K, speck.y - oy * K, r * K, zoom / K, lx * K, ly * K, 2600)
+      from: view(-ox, -oy, r, zoom, lx, ly, Math.max(2600, Math.hypot(ox, oy) + 1200)),
+      to: view(speck.x - ox * K, speck.y - oy * K, r * K, zoom / K, lx * K, ly * K, 2600)
     };
   }
 
@@ -3021,7 +3022,7 @@
     const s = state;
     stepView(dt);
     if (travel) { stepTravel(dt); return; }
-    if (s && s.status === 'won' && s.level === 'reef') { // let the last ripples play and the view come back, then pull out
+    if (s && s.status === 'won' && NEXT[s.level]) { // let the last ripples play and the view come back, then pull out
       stepEffects(s, dt);
       if (!s.wonFor) lookHome();
       if ((s.wonFor = (s.wonFor || 0) + dt) > 0.65 && !orbit.home) startTravel(s);
@@ -3252,9 +3253,9 @@
         addRipple(s, p.x, p.y, p.radius * 1.4, '#ffd166');
         addBurst(s, p.x, p.y, '#ffd166', 26);
         s.status = 'won';
-        if (s.level !== 'reef') setTimeout(() => { // the reef goes on to the deep sea instead
+        if (!NEXT[s.level]) setTimeout(() => { // the others go on to the next place instead
           if (state === s) openEndModal(true);
-        }, s.tide ? 2400 : 650);
+        }, 2400);
       }
     }
 
@@ -3326,6 +3327,7 @@
     } else {
       sound.playSwallow(o.tier);
       if (o.kind === 'reef') showToast('That was the creature you grew up in.');
+      if (o.kind === 'trench') showToast('That was the whole deep sea.');
     }
   }
 
@@ -3413,7 +3415,6 @@
       modalDesc.textContent = 'The countdown ended, but you can restart for a faster sweep or keep playing calmly without a timer.';
       btnContinueRelaxed.style.display = 'inline-flex';
     }
-    btnOnward.style.display = won && s.level === 'deep' ? 'inline-flex' : 'none'; btnPlayAgain.classList.toggle('primary', !(won && s.level === 'deep'));
     btnBackToReef.style.display = won && s.level !== 'reef' ? 'inline-flex' : 'none';
     endOverlay.classList.add('visible');
   }
@@ -3694,6 +3695,7 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         return Math.abs(dx * v.cs - dy * v.sn) < v.wide + r && up < v.top + r && up > -v.low - r;
       };
       const M4 = new V.Matrix4(), P = new V.Vector3(), Q = new V.Quaternion(), Y = new V.Quaternion(), S = new V.Vector3(), AX = new V.Vector3(), UP = new V.Vector3(0, 1, 0);
+      let shown = null; // the place being drawn: on a trip first the next one, then the one left behind
       let tripFit = null; // on the trip out: what stands past the closing outline of the reef shrinks away with the ground under it
       const put = (k, x, y, z, yaw, scale, cue, dx = 0, dy = 0, tip = 0, fall = 0) => {
         const m = meshes[k]; if (tripFit) { scale *= tripFit(x, y); if (scale < .5) return; } if (!fall && !shows(x, y, z, m.geometry.reach * scale)) { m.lag.array[m.count] = 0; return; } // (the next copy must not take over its slow motion)
@@ -3849,7 +3851,7 @@ bool zone=sty.y>0.;vec3 l=lens(w.xyz),at=zone?warp(l):stand(w.xyz);gl_Position=p
 uniform float turn;varying vec4 c;varying vec3 s;varying vec2 q;varying float n;void main(){float r=length(q),w=s.x; // s: line width, fill, shadow; a shadow below 0 is how much of the ring is drawn, from the far side round
 if(s.z<0.&&fract((atan(q.x,q.y)-turn)/6.2831853+.375)>-s.z)discard;
 float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-smoothstep(.25,1.,r))*max(s.z,0.);float o=smoothstep(.75,1.15,n);a*=o;h*=o;if(max(a,h)<.004)discard;gl_FragColor=vec4(c.rgb*step(.004,a),max(a,h));}` }), DM); dm.frustumCulled = false; dm.renderOrder = order; scene.add(dm);
-        const mark = (x, y, r, col, alpha, line, fill = 0, shade = 0, up = 0) => { if (state.level === 'tide') up += tideTop(state, x, y); if (tripFit) { const k = tripFit(x, y); if (k < .02) return; alpha *= k; fill *= k; shade *= k; } if (!shows(x, y, up, r * 1.42, 4)) return; if (dm.count >= DM) return overflow('floor marks'); M4.makeScale(r, 1, r); M4.setPosition(x, up, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
+        const mark = (x, y, r, col, alpha, line, fill = 0, shade = 0, up = 0) => { if (shown.tide) up += tideTop(shown, x, y); if (tripFit) { const k = tripFit(x, y); if (k < .02) return; alpha *= k; fill *= k; shade *= k; } if (!shows(x, y, up, r * 1.42, 4)) return; if (dm.count >= DM) return overflow('floor marks'); M4.makeScale(r, 1, r); M4.setPosition(x, up, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
         return { mark, clear() { dm.count = 0; }, done() { if (dm.visible = dm.count > 0) send(dm.count, dm.instanceMatrix, dc, ds); } }; };
       const TC = new V.Color(), floorMarks = markSet(700, 2, false), highMarks = markSet(60, 4.5, true), mark = floorMarks.mark;
       // currents: one glowing band per loop, its streaks moving at the speed of the food
@@ -4050,14 +4052,14 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
         // The hole keeps its place on the screen while the reef falls away beneath it and ends up as its first bite.
         travel(tr) {
           const v = travelViews(tr); ren.autoClear = false; ren.setClearColor(0, 0); ren.clear();
-          bh.visible = false; this.pass(tr.to, v.deep, v.swap); veil.material.uniforms.a.value = v.fade; ren.render(veilScene, cam); ren.clearDepth();
+          bh.visible = false; this.pass(tr.to, v.to, v.swap); veil.material.uniforms.a.value = v.fade; ren.render(veilScene, cam); ren.clearDepth();
           G.trip.value.set(v.round, v.swap); tripFit = (x, y) => { const k = Math.max(0, Math.min(1, (Math.hypot(x, y) - 470) / 130)); return (1 - v.round * k * k * (3 - 2 * k)) * (1 - v.swap); };
-          bh.visible = true; this.pass(tr.from, v.reef); G.trip.value.set(0, 0); tripFit = null;
+          bh.visible = true; this.pass(tr.from, v.from); G.trip.value.set(0, 0); tripFit = null;
         },
         pass(s, v, speck = 1) { // speck: how much of the tiny reef is shown; it comes up as the real one fades
           const deep = s.level === 'deep', p = s.player, b = s.boss, dt = Math.max(0, Math.min(.1, s.timeElapsed - lastT)); lastT = s.timeElapsed; if (s.timeElapsed < .05) armOut.fill(1);
           U.T.value = performance.now() / 1000; U.hp.value.set(v.x, 0, v.y); U.hr.value = v.r * .884; // the hole as it is drawn on the board
-          drawShore(s); U.edgeAt.value = TUNING.WORLD_HALF_SIZE; U.dusk.value = s.tide ? 1 : 0; lookFor(deep); G.map.value = floorTex[s.level] || floorTex.reef; G.deep.value = deep ? 1 : 0; G.boss.value.set(s.bossHome.x, s.bossHome.y); G.far.value = v.far;
+          drawShore(s); shown = s; U.edgeAt.value = s.tide ? TIDE.WORLD : WORLD_HALF; U.dusk.value = s.tide ? 1 : 0; lookFor(deep); G.map.value = floorTex[s.level] || floorTex.reef; G.deep.value = deep ? 1 : 0; G.boss.value.set(s.bossHome.x, s.bossHome.y); G.far.value = v.far;
           const u = v.zoom * ISO_SCALE;
           cam.left = -canvasW / 2 / u; cam.right = canvasW / 2 / u; cam.top = canvasH * .52 / u; cam.bottom = -canvasH * .48 / u; cam.updateProjectionMatrix();
           dir.set(Math.cos(orbit.tilt) * Math.sin(orbit.turn), Math.sin(orbit.tilt), Math.cos(orbit.tilt) * Math.cos(orbit.turn)); U.turn.value = orbit.turn - HOME.turn;
@@ -4076,7 +4078,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
           for (const m of s.mucusPatches) mark(m.x, m.y, m.radius * (1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * .025), LEVELS.reef.zoneColor, .5, 3, .20);
           drawReflection(s); drawRemnants(s, v); drawLife(s, v); drawCrowd(s); const under = lockUnder(s);
           for (const o of [...s.objects, ...(s.tide ? [] : [b]), ...(s.twin ? [s.twin] : [])]) {
-            const boss = o === b || o === s.twin; if (speck < 1 && o.kind === 'reef') continue; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
+            const boss = o === b || o === s.twin; if (speck < 1 && o.kind === SPECK[s.level]) continue; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
             if (o.up < .5 || o.kind === 'pearl') continue; // under the floor, or with a sign of its own
             mark(o.x, o.y, o.radius * 1.15, '#000000', 0, .1, 0, .62, o.kind === 'bile' ? .01 : 0);
             if (boss) { if (o.state === 'vulnerable' && ripe(s)) mark(o.x, o.y, o.radius + 8, '#ffd166', .6 + Math.sin(s.timeElapsed * 5) * .3, 4.5); }
@@ -4105,7 +4107,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
           for (const q of s.ripples) mark(q.x, q.y, q.radius, q.color, q.alpha * .8, 3);
           const wp = clickMark(s); if (wp) mark(wp.x, wp.y, 14 * (1 + Math.sin(s.waypointPulse) * .14), '#ffd166', .8, 2.4);
           for (const o of s.objects) {
-            if (o.state === 'eaten' || (!speck && o.kind === 'reef') || o.up < .04 || o.kind === 'pearl' && o.shut) continue;
+            if (o.state === 'eaten' || (!speck && o.kind === SPECK[s.level]) || o.up < .04 || o.kind === 'pearl' && o.shut) continue;
             const L = PICK[o.kind === 'shell' && o.state !== 'idle' ? 'clam' : o.kind], [k, w, face] = L[o.id % L.length], size = (o.body || o.radius) * w * (o.up === undefined ? 1 : .25 + .75 * o.up) * (o.open === undefined ? 1 : .72 + .28 * soft01(o.open)); slowCue(meshes[k], o); // a melting virus keeps its scale and changes shape instead
             const yaw = o.kind === 'reef' ? 0 : o.keeper ? -o.heading : face !== undefined && (o.stream || o.alive || o.isBossVesicle) ? face - (o.stream || o.alive ? o.heading : o.orbitAngle + Math.PI / 2) : o.stream && !o.isBossAnchor ? o.phase + (s.timeElapsed - (o.lag || 0)) * .25 : o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : deep && o.isBossAnchor ? Math.atan2(o.x - b.x, o.y - b.y) : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
             if (o.state === 'riding' || o.state === 'tumbling' || o.state === 'pulled') { // up on its host, leaning with it, or turning over once on the way down
@@ -4118,7 +4120,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
             }
             if (o.state === 'tipping' && tearFor(s, o, k, yaw, size, o.isBile ? 2 : 1)) continue; // torn: drawn below
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
-            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === 'reef' ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
+            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
               ...leanOf(o), fall);
           }
           drawTorn(s, v); floorMarks.done(); highMarks.done();
@@ -4272,7 +4274,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     ctx.fillRect(0, 0, canvasW, canvasH);
     if (travel) { // the water comes up behind the reef as it falls away
       ctx.globalAlpha = Math.min(1, travel.t * 2);
-      ctx.fillStyle = LEVELS[s.level].sky[0];
+      ctx.fillStyle = LEVELS[s.level].out || LEVELS[s.level].sky[0];
       ctx.fillRect(0, 0, canvasW, canvasH);
       ctx.globalAlpha = 1;
     }
@@ -5062,7 +5064,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     restartGame(true);
   });
 
-  for (const [btn, level] of [[btnReef, 'reef'], [btnDeep, 'deep'], [btnTide, 'tide'], [btnOnward, 'tide'], [btnBackToReef, 'reef']]) {
+  for (const [btn, level] of [[btnReef, 'reef'], [btnDeep, 'deep'], [btnTide, 'tide'], [btnBackToReef, 'reef']]) {
     btn.addEventListener('click', () => {
       sound.unlock();
       restartGame(true, level);

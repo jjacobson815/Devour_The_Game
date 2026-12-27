@@ -1,6 +1,6 @@
 // Plays the built page with scripted players and prints how long each level takes: on CHALLENGE 'normal' one that rushes at the nearest
 // food and one that approaches cleverly (players.cjs), on 'calm' the first, simple one, whose times must stay what they were before 'normal' existed.
-// It also checks that eating the reef's boss leads to the deep sea, and that the deep sea always has enough food.
+// It also checks that eating the reef's boss leads to the deep sea and the one there to the coast, and that the deep sea always has enough food.
 // Usage: node web/tests/play.cjs [page.html]   (needs: npm i playwright, npx playwright install chromium)
 // The page is stepped at a fixed 1/60 s, so two runs of the same page give the same answer.
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
@@ -33,6 +33,8 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
   }, level);
   // Swallowing the reef's boss must lead to a fresh deep sea (without drawing, the pull-out itself is skipped).
   const leadsOn = () => page.evaluate(() => { for (let i = 0; i < 60 * 8 && (N.s.level !== 'deep' || N.travel); i++) N.update(1 / 60); return N.s.level === 'deep' && N.s.status === 'playing' && N.s.player.mass === 0; });
+  // ...and the deep sea's boss, swallowed, to the coast
+  const leadsFurther = () => page.evaluate(() => { N.restartGame(false, 'deep'); N.update(1 / 60); N.s.boss.state = 'eaten'; N.s.status = 'won'; for (let i = 0; i < 60 * 8 && (N.s.level !== 'tide' || N.travel); i++) N.update(1 / 60); return N.s.level === 'tide' && N.s.status === 'playing' && N.s.player.mass === 0; });
   // Worst case: every virus is eaten at each size, and there must still be food left over to reach the next size.
   const food = () => page.evaluate(() => {
     N.restartGame(false, 'deep'); const s = N.s, th = N.T.TIER_MASS_THRESHOLDS, bad = [], viruses = s.objects.filter(o => o.isBile).length, spare = {};
@@ -129,6 +131,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
     if (JSON.parse(a).status !== 'won') errors.push(`${level} was not finished by the player that goes: ${how}`);
   }
   if (await page.evaluate(() => { players.play('reef', 'rush'); return true; }) && !await leadsOn()) errors.push('The reef did not lead on to the deep sea');
+  if (!await leadsFurther()) errors.push('The deep sea did not lead on to the coast');
   // There is always food left that fits and can be reached: even without the boss's company and its anchors, each size has clearly more than the next one needs
   const spare = await page.evaluate(() => { const bad = [], out = {}; for (const level of ['reef', 'deep']) { N.restartGame(false, level); const s = N.s; out[level] = {}; for (let k = 1; k < 4; k++) {
     const have = s.objects.reduce((m, o) => m + (o.tier <= k && !o.isBile && !o.isBossAnchor && !o.isBossVesicle ? o.mass : 0), 0), still = s.objects.reduce((m, o) => m + (o.tier <= k && !o.isBile && !o.alive && !o.isBossAnchor && !o.isBossVesicle ? o.mass : 0), 0);
