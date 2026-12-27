@@ -1,6 +1,7 @@
 // Builds web/playable/06-longer-reef.html: the power-up test (web/playable/05-power-up-pair.html) with a longer Capillary Reef.
 // A throwaway test (think tank decision D-05, points 2 to 4). The main game, web/src.html and web/index.html, is never changed.
 // Usage: node web/power-up-test/build.cjs && node web/longer-reef/build.cjs
+// HISTORY: this is now part of web/src.html. It builds only from the web/index.html of before that (commit 03db760).
 const fs = require('fs'), path = require('path'), at = (...p) => path.join(__dirname, ...p), read = f => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
 let html = read(at('..', 'playable', '05-power-up-pair.html'));
 const swap = (a, b, times = 1) => { const n = html.split(a).length - 1; if (n !== times) throw new Error(`Found ${n} times instead of ${times}, update build.cjs: ${a.slice(0, 70)}`); html = html.split(a).join(b); };

@@ -50,7 +50,7 @@
     const p = s.player, all = s.objects.filter(o => o.keeper && o.state === 'idle'), out = Math.hypot(p.x - s.bossHome.x, p.y - s.bossHome.y) - 165, lean = Math.max(-TISSUE.WHITE_LEAN, Math.min(TISSUE.WHITE_LEAN, out)); let n = 0;
     for (const o of all) {
       const d = Math.hypot(o.x - p.x, o.y - p.y) - p.radius - o.radius, want = o.guard && d < 90 ? lean : 0;
-      o.lean = (o.lean || 0) + (want - (o.lean || 0)) * (1 - Math.exp(-2.5 * dt)); o.orbitDist = 165 + o.lean; if (o.guard && d < 22) n++;
+      o.leanBy = (o.leanBy || 0) + ((want - (o.lean || 0)) * 14 - (o.leanBy || 0) * 7.5) * dt; o.lean = (o.lean || 0) + o.leanBy * dt; o.orbitDist = 165 + o.lean; if (o.guard && d < 22) n++;
     }
     s.crowd = (s.crowd || 0) + (Math.min(1, n / 2) - (s.crowd || 0)) * (1 - Math.exp(-6 * dt));
     if (s.crowd > .4) tell(s, 'crowd', 'White cells hold you back. They can\'t hurt you');

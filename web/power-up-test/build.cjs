@@ -1,6 +1,7 @@
 // Builds web/playable/05-power-up-pair.html: the current web/index.html plus three power-ups in the reef, taken one at a time.
 // A throwaway test (think tank decisions D-04, D-05 step 1 and D-06). The main game, web/src.html and web/index.html, is only read, never changed.
 // Usage: node web/power-up-test/build.cjs
+// HISTORY: this is now part of web/src.html. It builds only from the web/index.html of before that (commit 03db760).
 const fs = require('fs'), path = require('path'), at = (...p) => path.join(__dirname, ...p), read = f => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
 let html = read(at('..', 'index.html'));
 const swap = (a, b, times = 1) => { const n = html.split(a).length - 1; if (n !== times) throw new Error(`Found ${n} times instead of ${times}, update build.cjs: ${a.slice(0, 70)}`); html = html.split(a).join(b); };

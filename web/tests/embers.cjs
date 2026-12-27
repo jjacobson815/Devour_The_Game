@@ -25,7 +25,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
       // An empty board with the hole at one size, as in movement.cjs
       window.empty = (level, size) => {
         N.restartGame(false, level); const s = N.s, p = s.player;
-        s.objects.length = s.mucusPatches.length = 0; s.boss.state = 'eaten';
+        s.objects.length = s.mucusPatches.length = 0; s.boss.state = 'eaten'; s.schools = s.garden = null; // no power-ups without schools, and no garden wall that falls down
         p.mass = N.T.TIER_MASS_THRESHOLDS[size - 1]; p.tier = size; p.radius = p.targetRadius = N.T.HOLE_RADIUS_BY_TIER[size - 1];
         return s;
       };
@@ -118,7 +118,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
   // 4) A swallow comes first: the embers are out before its ripple and burst show, the burst is whole, and they return afterwards
   const sw = await plain.evaluate(() => {
     N.restartGame(false, 'reef'); const s = N.s, p = s.player, food = s.objects.find(o => o.tier === 1 && !o.isBile && o.state === 'idle');
-    s.objects = [food]; s.mucusPatches.length = 0; s.boss.state = 'eaten'; food.x = p.x + 400; food.y = p.y; step(60 * 4);
+    s.objects = [food]; s.mucusPatches.length = 0; s.boss.state = 'eaten'; s.schools = s.garden = null; food.x = p.x + 400; food.y = p.y; step(60 * 4);
     const flowing = count(), old = new Set(s.embers.list), mass = p.mass; food.x = p.x + p.radius * .5; food.y = p.y; // it drifts on to the rim
     let born = 0, atSwallow = null, burst = null, tipping = null, out = null, together = 0, back = null;
     for (let i = 1; i <= 60 * 6; i++) {

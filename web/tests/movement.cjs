@@ -45,7 +45,7 @@ const SCRIPT = [
       // An empty board at one size, with the zoom settled
       window.empty = (level, size) => {
         N.restartGame(false, level); const s = N.s, p = s.player;
-        s.objects.length = s.mucusPatches.length = 0; s.boss.state = 'eaten';
+        s.objects.length = s.mucusPatches.length = 0; s.boss.state = 'eaten'; s.schools = s.garden = null; // no power-ups without schools, and no garden wall that falls down
         p.mass = N.T.TIER_MASS_THRESHOLDS[size - 1]; p.tier = size; p.radius = p.targetRadius = N.T.HOLE_RADIUS_BY_TIER[size - 1];
         for (let i = 0; i < 300; i++) N.update(1 / 60);
         return s;

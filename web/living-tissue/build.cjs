@@ -2,6 +2,7 @@
 // creature, among its cells. Hunts, sizes and power-ups are the same; the looks, the names and the boss (a cell that splits in two) are new.
 // A test of its own. The main game, web/src.html and web/index.html, is never changed.
 // Usage: node web/longer-reef/build.cjs && node web/living-tissue/build.cjs
+// HISTORY: this is now part of web/src.html. It builds only from the web/index.html of before that (commit 03db760).
 const fs = require('fs'), path = require('path'), at = (...p) => path.join(__dirname, ...p), read = f => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
 let html = read(at('..', 'playable', '06-longer-reef.html'));
 const swap = (a, b, times = 1) => { const n = html.split(a).length - 1; if (n !== times) throw new Error(`Found ${n} times instead of ${times}, update build.cjs: ${a.slice(0, 70)}`); html = html.split(a).join(b); };
@@ -28,7 +29,7 @@ swap("      (p.inMucus ? TUNING.MUCUS_SLOW_MULTIPLIER : 1.0);", "      (p.inMucu
 swap("    stepLife(s, dt);\n    paceDrifters", "    stepLife(s, dt);\n    if (s.level === 'reef') stepCrowd(s, dt);\n    paceDrifters");
 swap("    if (!all.length) return;\n", "    if (!all.length) { for (const o of s.objects) if (o.isBossAnchor) { o.covered = false; o.cover = 0; } return; } // nobody is left to cover them\n");
 swap("        const go = Math.max(-1, Math.min(1, ((k -", "        if (p.tier >= TISSUE.WHITE_FOOD_AT) o.guard = false;\n        const go = Math.max(-1, Math.min(1, ((k -");
-swap("          if (!o.guard)\n", "          if (!o.guard && s.boss.anchorsRemaining <= 0)\n");
+swap("          if (!o.guard)\n", "          if (!o.guard && !(o.keeper && s.boss.anchorsRemaining > 0))\n");
 swap("showToast('Guarded! Lure them to the far side')", "showToast(p.tier >= TISSUE.WHITE_FOOD_AT ? 'Guarded! Swallow the white cells' : 'Guarded! Lure them to the far side')");
 swap("s.lure ? 'Guarded: lure them to the far side, then cut back'", "s.lure ? p.tier >= TISSUE.WHITE_FOOD_AT ? 'Guarded: the white cells fit now, swallow them' : 'Guarded: lure them to the far side, then cut back'");
 
@@ -88,7 +89,7 @@ swap("announce(s, 'The garden is open!', 'Chase the lanterns round the reef',", 
 swap("fillText('Walled garden', x", "fillText('Sealed cyst', x");
 swap("'Break into the walled garden'", "'Break into the sealed cyst'");
 swap("'That was the whole reef.'", "'That was the creature you grew up in.'");
-swap("build: 'D-05, longer reef'", "build: 'T05, living tissue'");
+swap("build: 'D-05, longer reef, D-08'", "build: 'T05, living tissue'");
 swap('<title>Accretion: longer reef test</title>', `<title>Accretion: ${PLACE} test</title>`);
 html = html.replace(/<meta name="claude:search" content="[^"]*">/, `<meta name="claude:search" content="A playable test level of the browser game Accretion: ${PLACE}, a first area among the cells and microbes inside a living deep-sea creature. You glide a black hole by mouse, touch or keys and swallow what fits, from molecules to whole cells: valves that open in turn, corkscrew bacteria that drill in, a chain of bacteria eaten from its tail, a sealed cyst, and a giant dividing cell that splits in two.">`);
 const left = html.split('\n').filter(l => l.length < 2000 && /^(?!\s*(\/\/|\*|<!--)).*['"`>][^'"`]*(Capillary|Behemoth|Centipede|Burrower|[Ii]sopods? )/.test(l) && !/\/\/.*(Behemoth|Capillary)/.test(l)); if (left.length) console.warn('Old names left:', left.map(l => l.trim().slice(0, 160)));

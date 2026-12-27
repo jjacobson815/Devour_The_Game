@@ -50,7 +50,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
     const bad = [], step = n => { for (let i = 0; i < n; i++) N.update(1 / 60); }, fresh = () => { N.restartGame(false, 'reef'); return N.s; };
     let s = fresh(); const th = N.T.TIER_MASS_THRESHOLDS, hosts = s.objects.filter(o => o.riders), riding = s.objects.filter(o => o.state === 'riding'), viruses = s.objects.filter(o => o.isBile).length;
     if (hosts.some(h => h.riders.length < 2 || h.riders.length > 3 || h.tier < 3) || riding.some(o => o.tier !== 1)) bad.push('wrong riders or hosts');
-    if (s.objects.length !== 158) bad.push('the reef should still hold 158 objects, not ' + s.objects.length);
+    if (s.objects.length !== 157) bad.push('The Host should hold 157 objects, not ' + s.objects.length);
     const have = s.objects.reduce((m, o) => m + (o.tier === 1 && o.state === 'idle' ? o.mass : 0), 0), need = th[1] * (1 + viruses * N.T.BILE_PROGRESS_PENALTY); if (have < need) bad.push('not enough loose food for size 2');
     // Put the hole beside, and right on top of, every host and leave it there
     for (let i = 0; i < hosts.length; i++) for (const off of [0, 40]) { s = fresh(); const h = s.objects.filter(o => o.riders)[i], n = h.riders.length; s.player.x = h.x + off; s.player.y = h.y; step(180); if (h.riders.length !== n || s.shaken) bad.push('riders let go though the hole sat still'); }
@@ -135,7 +135,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
     out[level][k + 1] = `needs ${s.steps[k]}, has ${Math.round(have)}, ${Math.round(still)} of it keeps still`; if (have < s.steps[k] * 1.12) bad.push(level + ': too little food for size ' + (k + 1)); } } return { bad, ...out }; });
   console.log(JSON.stringify(spare)); errors.push(...spare.bad);
   await use('calm');
-  const was = { reef: 31.35, deep: 48.68 }; // before CHALLENGE existed
+  const was = { reef: 35.1, deep: 48.68 }; // the deep sea as before CHALLENGE existed, the first place as The Host is laid out
   for (const level of ['reef', 'deep']) {
     const a = await run(level), on = level === 'reef' ? await leadsOn() : true, b = await run(level); console.log(a);
     if (a !== b) errors.push('Two runs differ: ' + b);

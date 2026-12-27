@@ -5,6 +5,8 @@ module.exports = `
 window.players = (() => {
   const V = s => N.T.BASE_MOVE_SPEED + (s.player.tier - 1) * N.T.SPEED_PER_TIER_BONUS, far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const fits = (s, o) => o.state === 'idle' && !o.isBile && o.tier <= s.player.tier && !o.guard && !o.covered && !o.shut;
+  // The last size: a boss that fits only once the bar is full (The Host) waits until then. Whoever can break the cyst knows it is worth it.
+  const ripe = s => s.player.tier === 4 && (!s.garden || s.player.mass >= s.steps[4]);
   const easy = () => N.T.ALARM_PACE[0] - .03; // the quickest approach that alarms nobody, as a share of full speed
   const go = (x, y) => { N.input.targetWorld = { x, y }; };
   // toward a spot at a chosen pace: a target close ahead of the hole makes it ease off, as short clicks do
@@ -23,7 +25,7 @@ window.players = (() => {
   };
   const threads = s => (s.threads || []).filter(t => t.o.state === 'idle' && t.o.tier <= s.player.tier);
   const joinAt = (s, th) => { let d = 1e9; for (let t = .15; t < .65; t += .1) d = Math.min(d, far(N.threadSpot(s, th, t), s.player)); return d; };
-  // Covered anchors of the Behemoth: go round to the far side of it, so that its company follows, and come back through the middle
+  // Covered anchors of the first boss: go round to the far side of it, so that its company follows, and come back through the middle
   const lure = s => { const b = s.boss, c = s.objects.filter(o => o.covered && o.state === 'idle' && o.tier <= s.player.tier); if (!c.length) return false;
     const a = Math.atan2(c.reduce((m, o) => m + o.y - b.y, 0), c.reduce((m, o) => m + o.x - b.x, 0)) + Math.PI; go(b.x + Math.cos(a) * 185, b.y + Math.sin(a) * 185); return true; };
 
@@ -34,7 +36,7 @@ window.players = (() => {
       if (i % 10 === 0 || !aim || aim.state !== 'idle') {
         const cost = o => far(o, p) / o.tier; let best = aim && fits(s, aim) ? aim : null, least = best ? cost(best) * .7 : 1e9; // it stays with one until another is plainly nearer
         for (const o of s.objects) if (o !== aim && fits(s, o) && cost(o) < least) { least = cost(o); best = o; }
-        if (!best || (!s.boss.anchorsRemaining && p.tier === 4)) best = s.boss;
+        if (!best || (!s.boss.anchorsRemaining && ripe(s))) best = s.boss;
         aim = best;
         if (!work || work.o.state !== 'idle') { work = null; for (const th of threads(s)) if (joinAt(s, th) / th.o.tier < least) { least = joinAt(s, th) / th.o.tier; work = th; } }
       }
@@ -50,6 +52,7 @@ window.players = (() => {
     const value = (s, o) => {
       const p = s.player, v = V(s), d = Math.max(0, far(o, p) - p.radius);
       if (o.school) { const n = o.school.fish.length, k = d < 130 ? d / (easy() * v) : (d - 130) / v + 130 / (easy() * v); return n * .75 * o.mass / (k + .8); }
+      if (o.wall) return 26 * o.mass / (d / v + 6);
       if (o.shy) { const m = o.shy.mode, k = m === 'rest' ? d / v : m !== 'graze' ? d / v + 2.5 : d < 195 ? d / (easy() * v) : (d - 195) / v + 195 / (easy() * v); let herd = o.mass; for (const q of s.objects) if (q !== o && q.shy && fits(s, q) && far(q, o) < 150) herd += q.mass * .6; return herd / (k + .15 + .5 * (herd / o.mass - 1)); }
       let near = o.mass; for (const q of s.objects) if (q !== o && fits(s, q) && !q.school && !q.shy && Math.abs(q.x - o.x) < 90 && Math.abs(q.y - o.y) < 90) near += q.mass * .45;
       return near / (d / v + .25);
@@ -59,13 +62,13 @@ window.players = (() => {
       if (work && work.o.state !== 'idle') work = null;
       if (!work) { let d = p.tier === 4 ? 1e9 : 230; for (const th of threads(s)) { const e = joinAt(s, th); if (e < d) { d = e; work = th; } } } // a thread close by, or, once grown, the nearest
       if (work) return work.o.shut ? along(s, work) : go(work.o.x, work.o.y);
-      if (!s.threads && s.boss.anchorsRemaining && !task && (p.tier === 4 || far(p, s.boss) < 330 && i > rest)) { const l = s.objects.filter(o => o.isBossAnchor && o.state === 'idle' && o.tier <= p.tier).sort((a, b) => far(a, p) - far(b, p)); task = l.find(o => !o.covered) || l[0]; since = i; }
+      if (!s.threads && s.boss.anchorsRemaining && !task && (ripe(s) || far(p, s.boss) < 330 && i > rest)) { const l = s.objects.filter(o => o.isBossAnchor && o.state === 'idle' && o.tier <= p.tier).sort((a, b) => far(a, p) - far(b, p)); task = l.find(o => !o.covered) || l[0]; since = i; }
       if (task && (task.state !== 'idle' || i - since > 600 && p.tier < 4)) { if (task.state === 'idle') rest = i + 900; task = null; }
       if (task) { if (!task.covered || !lure(s)) go(task.x, task.y); return; } // one anchor at a time, and it sees that through
       const alive = aim && (aim === s.boss || fits(s, aim));
       if (!alive || i >= till) {
-        let best = null, most = 0; for (const o of s.objects) if (fits(s, o) && (p.tier < 4 || o.isBossAnchor)) { const w = value(s, o) * (o === aim ? 1.35 : 1) * (o.isBossAnchor ? 1.5 : 1); if (w > most) { most = w; best = o; } }
-        if (!best || (!s.boss.anchorsRemaining && p.tier === 4)) best = s.boss; aim = best; till = i + 20;
+        let best = null, most = 0; for (const o of s.objects) if (fits(s, o) && (!ripe(s) || o.isBossAnchor)) { const w = value(s, o) * (o === aim ? 1.35 : 1) * (o.isBossAnchor ? 1.5 : 1); if (w > most) { most = w; best = o; } }
+        if (!best || (!s.boss.anchorsRemaining && ripe(s))) best = s.boss; aim = best; till = i + 20;
       }
       if (aim.school) { // slowly, through the middle of what is left of it
         const f = aim.school.fish.filter(o => o.state === 'idle'), near = Math.min(...f.map(o => far(o, p))) - p.radius;

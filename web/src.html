@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Accretion</title>
-<meta name="claude:search" content="A small playable browser game: glide a black hole across an isometric board by mouse, touch or keys, swallow small things, grow through four sizes and swallow the giant whole. Two places: a living-tissue reef, then a deep sea so big that the whole reef is a crumb in it. A calm eat-and-grow hole game with an optional timer, detailed 3D creatures and gentle sounds.">
+<meta name="claude:search" content="A small playable browser game: glide a black hole across an isometric board by mouse, touch or keys, swallow small things, grow through four sizes and swallow the giant whole. Two places: The Host, among the cells and microbes inside a living deep-sea creature, where the boss is a cell that splits in two, then a deep sea so big that the whole creature is a bite in it. A calm eat-and-grow hole game with short power-ups, an optional timer and detailed 3D creatures.">
 <style>
   :root {
     --bg: #170b12;
@@ -263,6 +263,13 @@
     vertical-align: middle;
   }
 
+  #powerGlow { position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: 0; transition: opacity 0.3s; box-shadow: inset 0 0 0 5px currentColor, inset 0 0 70px currentColor; }
+  #powerGlow.on { opacity: 0.75; }
+  #powerGlow.cold { background: rgba(60, 150, 255, 0.2); }
+  .bar-track { position: relative; }
+  #growthGain { position: absolute; top: 0; bottom: 0; width: 0; background: #fffbe6; box-shadow: 0 0 8px #ffd166; }
+  #sizeTimes { font-size: 13px; white-space: pre-line; line-height: 1.6; margin: -8px 0 18px; }
+
   /* Toast Banner */
   #toast {
     position: fixed;
@@ -429,13 +436,13 @@
       <span class="tier-badge" id="tierBadge">Size 1 · Micro</span>
       <span class="swallow-count" id="swallowCount">0 / 0 eaten</span>
     </div>
-    <div class="bar-track"><div class="bar-fill" id="growthBar"></div></div>
-    <div class="next-label" id="nextLabel">Next: <strong>Size 2 (Mites & Mitochondria)</strong> — 0%</div>
+    <div class="bar-track"><div class="bar-fill" id="growthBar"></div><div id="growthGain"></div></div>
+    <div class="next-label" id="nextLabel">Next: <strong>Size 2 (Corkscrews & Amoebas)</strong> — 0%</div>
   </div>
 
   <div class="hud-card boss-card">
     <div class="row-between">
-      <span class="boss-title" id="bossTitle">Behemoth</span>
+      <span class="boss-title" id="bossTitle">Mitotic Leviathan</span>
       <span class="boss-status" id="bossAnchorText">6/6 Anchors</span>
     </div>
     <div class="bar-track"><div class="boss-bar-fill" id="bossBar"></div></div>
@@ -444,7 +451,7 @@
 
   <div class="hud-card controls-card">
     <span class="places" role="group" aria-label="Place">
-      <button class="btn" id="btnReef" type="button" title="Start the reef">Reef</button>
+      <button class="btn" id="btnReef" type="button" title="Start inside the creature">The Host</button>
       <button class="btn" id="btnDeep" type="button" title="Start the deep sea">Deep sea</button>
     </span>
     <span class="timer-pill" id="timerDisplay">Relaxed</span>
@@ -454,6 +461,7 @@
   </div>
 </div>
 
+<div id="powerGlow"></div>
 <div id="toast"></div>
 
 <div class="hud-bottom">
@@ -468,7 +476,7 @@
 <div class="overlay" id="endOverlay" role="dialog" aria-modal="true">
   <div class="modal">
     <h1 id="modalTitle">Chamber Sealed</h1>
-    <p id="modalDesc">You calmly wore down the Behemoth and swallowed it whole.</p>
+    <p id="modalDesc">You calmly wore down the Mitotic Leviathan and swallowed both halves.</p>
     <div class="stats-grid">
       <div class="stat-box">
         <div class="stat-val" id="statTime">0:00</div>
@@ -480,13 +488,14 @@
       </div>
       <div class="stat-box">
         <div class="stat-val" id="statMode">Relaxed</div>
-        <div class="stat-lbl">Mode</div>
+        <div class="stat-lbl">Power-ups</div>
       </div>
     </div>
+    <p id="sizeTimes"></p>
     <div class="modal-actions">
       <button class="btn primary" id="btnPlayAgain" type="button">Play Again</button>
       <button class="btn" id="btnContinueRelaxed" type="button" style="display:none">Continue Without Timer</button>
-      <button class="btn" id="btnBackToReef" type="button" style="display:none">Back to the Reef</button>
+      <button class="btn" id="btnBackToReef" type="button" style="display:none">Back to The Host</button>
     </div>
   </div>
 </div>
@@ -539,10 +548,10 @@
     // Hole growth & 4 discrete size tiers (total mass thresholds)
     TIER_NAMES: ['Micro', 'Cellular', 'Vascular', 'Organ'],
     TIER_NEXT_HINTS: [
-      'Mites & Mitochondria',
-      'Anemones, Pods & Anchors',
-      'Pore Gates & Cell Husks',
-      'Swallow the Behemoth!'
+      'Corkscrews & Amoebas',
+      'the Bacteria Chain',
+      'the Sealed Cyst',
+      'Swallow the Leviathan!'
     ],
     TIER_MASS_THRESHOLDS: [0, 32, 96, 200, 360], // Mass needed to reach Tiers 1, 2, 3, 4, and Max
     CLIMB: { // The same on CHALLENGE 'normal', where each size takes real work. Lower numbers make a size shorter
@@ -644,7 +653,7 @@
     SLOW_QUEUE_EASE: 44,           // Further units over which the one behind eases down to the pace of the one in front
     SLOW_RECOVER: 5,               // How quickly pace comes back, per second. Slowing down is never delayed
 
-    // Boss (The Behemoth)
+    // The first boss, the Mitotic Leviathan (how it splits: TISSUE)
     BOSS_START_RADIUS: 82,         // Starts larger than Tier 4 hole until worn down
     BOSS_WEAKENED_RADIUS: 54,      // Final radius after all 6 anchors are eaten (fits Tier 4!)
     BOSS_ANCHOR_COUNT: 6,          // 2x Tier 2, 2x Tier 3, 2x Tier 4
@@ -652,7 +661,7 @@
     BOSS_ORBIT_SPEED: 0.42,        // Calm slow orbit radians/sec
 
     // The two bosses on CHALLENGE 'normal'. Neither ever attacks; each has one habit to work out.
-    // The Behemoth: its company gathers on the side you come from and covers the anchors there. It is slower round the ring than you are
+    // The first boss: its company of white cells gathers on the side you come from and covers the anchors there. It is slower round the ring than you are
     GUARD_SEES: 400,               // How near the boss you have to be for them to come
     GUARD_SPEED: 0.95,             // Radians/sec round the ring (the hole passes outside it at about 1.1 to 1.4)
     GUARD_SPACING: 0.42,           // Radians between them once gathered
@@ -676,12 +685,12 @@
   // =========================================================================
   const LEVELS = {
     reef: {
-      name: 'Capillary Reef', boss: 'Behemoth', tierNames: TUNING.TIER_NAMES, hints: TUNING.TIER_NEXT_HINTS,
+      name: 'The Host', boss: 'Mitotic Leviathan', tierNames: ['Molecule', 'Microbe', 'Cell', 'Colony'], hints: TUNING.TIER_NEXT_HINTS,
       bossStart: TUNING.BOSS_START_RADIUS, bossWeak: TUNING.BOSS_WEAKENED_RADIUS, bossTall: 92,
       zone: TUNING.MUCUS_SLOWS_CREATURES ? 'Mucus (slows creatures)' : 'Mucus (slow)', zoneColor: '#e2f4ea', tip: 'Click, hold, or drag to glide · Glowing items fit now', bossTip: 'Eat glowing anchors to weaken it',
-      lively: { tip: 'Glowing items fit now · Rushed prey slips away: cut it off, or come in short hops', bossTip: 'Draw its company away' },
-      sky: ['#2a1220', '#12070e'], pitch: 1, echo: 0,
-      board: ['#5a2238', '#6a2840', '#4c1c2f', '#3b1526', '#2d0f1d']
+      lively: { tip: 'Glowing items fit now · Rushed prey slips away: cut it off, or come in short hops', bossTip: 'Draw the white cells away from its anchors' },
+      sky: ['#14203f', '#060914'], pitch: 1, echo: 0,
+      board: ['#2c1f4a', '#37265a', '#231a3d', '#1a1430', '#120e24']
     },
     deep: {
       name: 'Deep Sea', boss: 'Siphonophore', tierNames: ['Speck', 'Drifter', 'Hunter', 'Giant'],
@@ -843,8 +852,8 @@
     }
 
     playSwallow(tier) {
-      if (this.muted || !this.ctx) return;
-      const now = this.ctx.currentTime;
+      if (this.muted || !this.ctx || this.ctx.currentTime - (this.last || 0) < .05) return; // (a surge swallows dozens at once)
+      const now = this.last = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       // Lower, warmer resonance for larger tiers; gentle ascending pentatonic for small clusters
@@ -1083,7 +1092,7 @@
     const sloughCoords = [
       { x: -240, y: 80, r: 95 },
       { x: 250, y: 120, r: 88 },
-      TUNING.MUCUS_SLOWS_CREATURES ? { x: -28, y: -270, r: 82 } : { x: 40, y: -280, r: 82 } // across the path of the Behemoth's company, so there is something for it to slow
+      TUNING.MUCUS_SLOWS_CREATURES ? { x: -28, y: -270, r: 82 } : { x: 40, y: -280, r: 82 } // across the path of the boss's company, so there is something for it to slow
     ];
     for (const s of sloughCoords) {
       mucusPatches.push({ x: s.x, y: s.y, radius: s.r, phase: rng() * Math.PI * 2 });
@@ -1093,6 +1102,7 @@
     const bossPos = { x: -180, y: -220 };
 
     function isClear(x, y, minDist, excludeBossDist = 145) {
+      if (Math.hypot(x - REEF.GARDEN.x, y - REEF.GARDEN.y) < REEF.GARDEN.r + 45 + minDist) return false;
       if (Math.abs(x) > half - 55 || Math.abs(y) > half - 55) return false;
       if (Math.hypot(x - bossPos.x, y - bossPos.y) < excludeBossDist) return false;
       // Keep spawn point (220, 220) welcoming and open
@@ -1276,7 +1286,7 @@
       });
     }
 
-    // 7) Boss: The Behemoth + 6 Membrane Anchors (2x T2, 2x T3, 2x T4) + 6 Orbiting Daughter Vesicles
+    // 7) Boss: the Mitotic Leviathan + 6 Membrane Anchors (2x T2, 2x T3, 2x T4) + 6 Orbiting Daughter Vesicles
     const anchorTiers = [2, 2, 3, 3, 4, 4];
     for (let i = 0; i < TUNING.BOSS_ANCHOR_COUNT; i++) {
       const ang = (i / TUNING.BOSS_ANCHOR_COUNT) * Math.PI * 2 + 0.35;
@@ -1548,7 +1558,7 @@
       let best = null;
       for (let i = 0; i < 500; i++) {
         const x = (rng() - .5) * 2 * T.PREY_REACH, y = (rng() - .5) * 2 * T.PREY_REACH;
-        if (Math.hypot(x - p.x, y - p.y) < fromStart) continue;
+        if (Math.hypot(x - p.x, y - p.y) < fromStart || s.garden && Math.hypot(x - s.garden.x, y - s.garden.y) < s.garden.r + 130) continue;
         const near = Math.min(1e3, ...mine.map(q => Math.hypot(x - q.x, y - q.y)));
         const score = Math.min(room(x, y), enough) + Math.min(near, apart) * .5;
         if (!best || score > best.score) best = { x, y, score };
@@ -1590,7 +1600,7 @@
   function buildLevel(level, timerEnabled) {
     const s = level === 'deep' ? buildDeep(timerEnabled) : buildReef(timerEnabled);
     s.steps = TUNING.TIER_MASS_THRESHOLDS;
-    if (TUNING.CHALLENGE === 'normal') { s.steps = TUNING.CLIMB[level]; enliven(s); }
+    if (TUNING.CHALLENGE === 'normal') { s.steps = level === 'reef' ? REEF.CLIMB : TUNING.CLIMB[level]; if (level === 'reef') { s.garden = { ...REEF.GARDEN }; openVeins(s); } enliven(s); if (s.garden) enrich(s); }
     return s;
   }
 
@@ -1624,9 +1634,9 @@
   function barriers(s, o, reach) {
     const out = [], far = TUNING.PREY_REACH, r = o.radius * .8, put = (room, x, y) => { if (room < reach) out.push({ room, x, y }); };
     put(far - o.x, -1, 0); put(far + o.x, 1, 0); put(far - o.y, 0, -1); put(far + o.y, 0, 1);
-    for (const st of s.streams) if (nearStream(st, o.x, o.y, reach + STREAM_HALF + r)) { const q = offStream(st, o.x, o.y); put(q.d - STREAM_HALF - r, q.x, q.y); }
+    if (!o.chain) for (const st of s.streams) if (nearStream(st, o.x, o.y, reach + STREAM_HALF + r)) { const q = offStream(st, o.x, o.y); put(q.d - STREAM_HALF - r, q.x, q.y); }
     const round = (q, size) => { const dx = o.x - q.x, dy = o.y - q.y; if (Math.abs(dx) > 220 || Math.abs(dy) > 220) return; const d = Math.hypot(dx, dy) || 1; put(d - size - r, dx / d, dy / d); };
-    for (const q of s.objects) if (q !== o && q.state === 'idle' && q.tier >= 2 && !q.stream && !q.isBossVesicle && !(o.school && q.shy)) round(q, q.radius * (q.tier > o.tier ? .8 : .4)); // it squeezes past what is no bigger than itself
+    for (const q of s.objects) if (q !== o && q.state === 'idle' && q.tier >= 2 && !q.stream && !q.isBossVesicle && !q.chain && !q.lamp && !(o.school && q.shy)) round(q, q.radius * (q.tier > o.tier ? .8 : .4)); // it squeezes past what is no bigger than itself
     if (s.boss.state === 'anchored' || s.boss.state === 'vulnerable') round(s.boss, s.boss.radius);
     return out;
   }
@@ -1713,7 +1723,7 @@
 
   function stepShy(s, o, dt) {
     const T = TUNING, p = s.player, m = o.shy, dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1, gap = d - p.radius - o.radius;
-    const rush = p.tier >= o.tier ? rushAt(p, o.x, o.y) * soft01((T.SHY_NOTICE[o.tier] + 50 - gap) / 50) : 0;
+    const rush = eatable(p, o) ? rushAt(p, o.x, o.y) * soft01((T.SHY_NOTICE[o.tier] + 50 - gap) / 50) : 0;
     m.wary = Math.max(0, Math.min(1, m.wary + (rush > .05 ? rush / T.SHY_NOTICE_SEC : -1 / 1.2) * dt));
     m.t += dt;
     const list = barriers(s, o, 75), away = barred(list, { x: dx / d, y: dy / d }, 46), to = mode => { m.mode = mode; m.t = 0; };
@@ -1744,21 +1754,21 @@
   // =========================================================================
   // THE BOSSES' HABITS. Nothing here touches the hole: an anchor that is covered or shut simply does not fit for now.
   // =========================================================================
-  const eatable = (p, o) => o.tier <= p.tier && !o.guard && !o.covered && !o.shut;
+  const eatable = (p, o) => o.tier <= bite(p) && !o.guard && !o.covered && !o.shut;
 
   // The locked anchor that the hole is hiding, if any, and how far it hides it. A virus melting under the hole comes first: one sign at a time.
   const overLock = (o, p) => 1 - Math.max(0, Math.min(1, (Math.hypot(o.x - p.x, o.y - p.y) - p.radius * .7) / 14));
   function lockUnder(s) {
     const p = s.player; let best = null, most = 0;
     if (!s.schools || s.objects.some(o => o.isBile && o.state === 'idle' && o.melt > 0 && overLock(o, p) > 0)) return null;
-    for (const o of s.objects) if (o.isBossAnchor && o.state === 'idle' && o.tier <= p.tier && (o.cover > 0 || o.shut)) { const k = overLock(o, p); if (k > most) { most = k; best = o; } }
+    for (const o of s.objects) if (o.isBossAnchor && o.state === 'idle' && o.tier <= bite(p) && (o.cover > 0 || o.shut)) { const k = overLock(o, p); if (k > most) { most = k; best = o; } }
     return best;
   }
 
-  // The Behemoth's company: spread evenly while you are far, and drawn up on your side when you come near. In mucus it is slow.
+  // The first boss's company of white cells: spread evenly while you are far, and drawn up on your side when you come near. In mucus it is slow.
   function stepGuards(s, dt) {
     const T = TUNING, p = s.player, b = s.boss, all = s.objects.filter(o => o.keeper && o.state === 'idle');
-    if (!all.length) return;
+    if (!all.length) { for (const o of s.objects) if (o.isBossAnchor) { o.covered = false; o.cover = 0; } return; } // nobody is left to cover them
     const g = s.watch || (s.watch = { at: 0, near: 0 }), dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy), on = b.anchorsRemaining > 0;
     g.near += ((on && d < T.GUARD_SEES ? 1 : 0) - g.near) * (1 - Math.exp(-3 * dt));
     if (on && d < T.GUARD_SEES) { if (d > 30) g.at = Math.atan2(dy, dx); } else g.at = turnTo(g.at + .2 * dt);
@@ -1766,6 +1776,7 @@
     list.forEach(({ o, off }, k) => {
       if (!on) { o.guard = false; } // it is over: they are food like any other, and go round as they always did
       else {
+        if (p.tier >= TISSUE.WHITE_FOOD_AT) o.guard = false;
         const go = Math.max(-1, Math.min(1, ((k - (n - 1) / 2) * gap - off) * 2.6)) * T.GUARD_SPEED;
         o.spin += (go - o.spin) * (1 - Math.exp(-5 * dt));
         o.orbitAngle += o.spin * Math.min(slowAt(p, o.x, o.y), mucusPace(s, o)) * dt;
@@ -1786,7 +1797,7 @@
     s.stuck = at ? (s.stuck || 0) + dt : 0;
     s.lure = s.boss.anchorsRemaining > 0 ? Math.max(0, (s.lure || 0) - dt) : 0;
     if (s.stuck < T.GUARD_HINT_SEC) return;
-    if (!s.lure) showToast('Guarded! Lure them to the far side');
+    if (!s.lure) showToast(p.tier >= TISSUE.WHITE_FOOD_AT ? 'Guarded! Swallow the white cells' : 'Guarded! Lure them to the far side');
     s.lure = T.GUARD_HINT_STAYS;
   }
 
@@ -1820,11 +1831,646 @@
     }
   }
 
+  // =========================================================================
+  // POWER-UPS (think tank decisions D-04, D-05 step 1, D-06 and D-08). Three remnants turn up in the first place, one at a time.
+  // The hole takes one by touching it, and something big happens around it. Nothing here moves the hole or changes how it steers.
+  // =========================================================================
+  const REMNANT = {
+    SECONDS: 15,            // The two effects that last, last this long
+    GAP: 2,                 // Quiet after one effect is over, before the next remnant arrives
+    AWAY: [400, 560],       // World units from the hole to where one arrives: two to three seconds away at full speed, so you have to go for it
+    STAYS: 8,               // Seconds it waits (D-08: 8 to 10). Then it is lost for this level
+    ASIDE: 120,             // It never arrives nearer than this to the line the hole is moving along
+    DRIFTS: ['horizon'],    // These move across the reef and are gone when they reach its edge
+    DRIFT_PACE: [35, 85],   // World units/sec. The slowest hole does 205
+    HURRY: 2,               // It flickers for the last of them
+    LOOKS: 36,              // Radius as it is drawn: larger than the prey around it
+    TOUCH: 14,              // It is taken once its middle is this close to the hole's rim
+    WAVES_SEC: 2.4,         // How long space ripples from it
+    FREEZE_REACH: 340,      // Time dilation: everything this near stands almost still
+    FREEZE_PACE: 0.03,      // ...at this share of its own pace
+    FADE_SEC: 0.3,          // ...it comes and goes over this long, inside its seconds
+    SURGE_REACH: 300,       // Gravity surge: everything that fits and is this near falls in
+    SURGE_SEC: 1.7,         // ...within this long, the nearest first
+    SURGE_FOOD: 0.4,        // ...and it arrives where that is worth this much of the climb to the next size, if there is such a place soon
+    COLLAPSE_SEC: 0.5,
+    END_SEC: 0.7            // The look of an effect fades over this long once it is over (the effect itself is gone at once)
+  };
+  const POWERS = {
+    time: { name: 'Time dilation', does: 'Freezes everything near you', now: 'Everything near you stands still', on: 'Time dilation: go and sweep them up', color: '#7fdcff', rgb: [70, 190, 255] },
+    horizon: { name: 'Event horizon', does: 'Swallow one size up', now: 'You can swallow one size up', on: 'Event horizon: bigger things fit', color: '#ffc62e', rgb: [255, 180, 20] },
+    surge: { name: 'Gravity surge', does: 'Drags everything in', now: 'Everything near you falls in', on: 'Gravity surge', color: '#6dffa6', rgb: [70, 255, 150] }
+  };
+  const lasts = key => key === 'surge' ? REMNANT.SURGE_SEC + .5 : REMNANT.SECONDS;
+
+  // A few soft notes, one after the other
+  function chime(notes, apart, type, long) {
+    if (sound.muted || !sound.ctx) return;
+    const c = sound.ctx;
+    notes.forEach((f, i) => {
+      const osc = c.createOscillator(), gain = c.createGain(), t = c.currentTime + i * apart;
+      osc.type = type;
+      osc.frequency.setValueAtTime(f, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(TUNING.SOUND_MASTER_VOLUME * 0.6, t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + long);
+      osc.connect(gain);
+      gain.connect(sound.out);
+      osc.start(t);
+      osc.stop(t + long + 0.05);
+    });
+  }
+
+  // Where one arrives: near what it is good for, clear of the boss and of anything that is in the way
+  function remnantSpot(s, key, school) {
+    const p = s.player, b = s.boss, most = TUNING.WORLD_HALF_SIZE - 60, [from, to] = REMNANT.AWAY, at = school ? school.home : p, away = school ? [105, 125] : [from, (from + to) / 2, to];
+    const good = key === 'horizon' ? o => o.tier === p.tier + 1 ? o.mass : 0 : o => o.tier <= p.tier ? o.mass : 0, food = s.objects.filter(o => o.state === 'idle' && !o.isBile && !o.isBossAnchor && !o.isBossVesicle && !o.shut && good(o)), reach = key === 'surge' ? REMNANT.SURGE_REACH : 200;
+    let best = null;
+    for (const d of away) for (let i = 0; i < 24; i++) {
+      const a = i * Math.PI / 12, x = at.x + Math.cos(a) * d, y = at.y + Math.sin(a) * d, far = Math.hypot(x - p.x, y - p.y);
+      let score = -Math.max(0, Math.max(Math.abs(x), Math.abs(y)) - most) * 20 - Math.max(0, b.radius + 70 - Math.hypot(x - b.x, y - b.y)) * 20 - Math.max(0, from - far, far - to) * 8;
+      if (!school) for (const o of food) if (Math.hypot(x - o.x, y - o.y) < reach) score += good(o);
+      for (const o of s.objects) if (o.state === 'idle' && (o.isBile || o.tier > p.tier) && Math.hypot(x - o.x, y - o.y) < o.radius + 30) score -= 60;
+      const v = Math.hypot(p.vx, p.vy), dx = x - p.x, dy = y - p.y;
+      if (v > 40 && dx * p.vx + dy * p.vy > 0) score -= Math.max(0, REMNANT.ASIDE + 20 - Math.abs(dx * p.vy - dy * p.vx) / v) * 20; // not in the way it is going already
+      if (!best || score > best.score) best = { x, y, score };
+    }
+    return best;
+  }
+
+  // The way one drifts: to an edge it reaches just as its time is up, rather across the hole's view than at the hole, and round the boss
+  function driftFrom(s, x, y) {
+    const p = s.player, edge = TUNING.WORLD_HALF_SIZE - 20, [slow, fast] = REMNANT.DRIFT_PACE; let best = null;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const pace = (edge - (x * dx + y * dy)) / REMNANT.STAYS, gap = Math.hypot(p.x - x, p.y - y) || 1, at = ((p.x - x) * dx + (p.y - y) * dy) / gap; let score = -Math.max(0, slow - pace, pace - fast) * 4 - Math.max(0, at) * 150;
+      for (let t = 0; t <= REMNANT.STAYS; t++) score -= Math.max(0, s.boss.radius + 70 - Math.hypot(x + dx * pace * t - s.boss.x, y + dy * pace * t - s.boss.y)) * 5;
+      if (!best || score > best.score) { const v = Math.max(slow, Math.min(fast, pace)); best = { score, vx: dx * v, vy: dy * v }; }
+    }
+    return best;
+  }
+
+  // Which one comes next, and when. Time dilation comes up beside a school that got away earlier, or else beside the one at the best distance, Event horizon for Size 2, Gravity surge comes last
+  function nextRemnant(s) {
+    const p = s.player, done = key => s.remnants.some(r => r.key === key), into = (p.mass - s.steps[p.tier - 1]) / (s.steps[p.tier] - s.steps[p.tier - 1]);
+    if (p.tier >= 4) return done('surge') ? null : { key: 'surge' };
+    if (!done('time')) {
+      const mid = (REMNANT.AWAY[0] + REMNANT.AWAY[1]) / 2, near = c => Math.abs(Math.hypot(c.home.x - p.x, c.home.y - p.y) - mid), full = s.schools.filter(c => c.fish.length >= 5).sort((a, b) => near(a) - near(b)), school = full.find(c => c.escaped && near(c) < 160) || (p.tier > 1 || into > .55 ? full[0] : null);
+      if (school) return { key: 'time', school };
+      if (p.tier === 1) return null;
+    }
+    if (p.tier < 2) return null;
+    return !done('horizon') ? { key: 'horizon' } : !done('surge') && p.tier >= 3 && into > .3 ? { key: 'surge' } : null;
+  }
+
+  function showRemnant(s, { key, school }) {
+    const at = remnantSpot(s, key, school);
+    if (key === 'surge' && at.score < REMNANT.SURGE_FOOD * (s.steps[s.player.tier] - s.steps[s.player.tier - 1]) && s.quiet < REMNANT.GAP + 8) return; // there is little to drag in here: a moment later, somewhere else
+    const far = Math.hypot(at.x - s.player.x, at.y - s.player.y), stays = REMNANT.STAYS, drift = REMNANT.DRIFTS.includes(key) ? driftFrom(s, at.x, at.y) : { vx: 0, vy: 0 };
+    s.remnants.push({ key, x: at.x, y: at.y, state: 'waiting', t: 0, shown: s.played, far, left: stays, stays, vx: drift.vx, vy: drift.vy });
+    s.waves = { x: at.x, y: at.y, at: s.timeElapsed, color: POWERS[key].color };
+    toastEl.classList.remove('show');
+    chime([196, 293.66, 392, 587.33], .11, 'sine', .9);
+  }
+
+  // Large words in the middle of the picture, below the hole. Nothing stops for them
+  function announce(s, title, more, color, seconds) {
+    s.news = { title, more, color, left: seconds, of: seconds };
+    toastEl.classList.remove('show'); // one message at a time
+    if (TOUCH) hintPillEl.classList.add('faded');
+  }
+
+  // Too late: it fades softly, and this level has no other of its kind. No alarm, and nothing else is lost (D-08)
+  function lose(s, r) {
+    Object.assign(r, { state: 'gone', t: 0 });
+    showToast(POWERS[r.key].name + (r.vx || r.vy ? ' drifted away' : ' faded away'));
+    chime([293.66], 0, 'sine', .7);
+  }
+
+  function take(s, r) {
+    const p = s.player, P = POWERS[r.key];
+    Object.assign(r, { state: 'taken', t: 0, taken: s.played });
+    s.power = { key: r.key, left: lasts(r.key) };
+    s.ending = null;
+    s.waves = { x: p.x, y: p.y, at: s.timeElapsed, color: P.color };
+    addBurst(s, p.x, p.y, P.color, 40);
+    for (const k of [1.3, 2.2, 3.4]) addRipple(s, p.x, p.y, p.radius * k, P.color);
+    sound.playTierUp();
+    announce(s, P.name + '!', P.now, P.color, r.key === 'surge' ? 2 : 2.8);
+    if (r.key === 'surge') { chime([98, 82.41, 65.41], .16, 'sawtooth', 1.1); startSurge(s); }
+    if (r.key === 'time') chime([1174.66, 880, 659.25, 440], .09, 'sine', 1.2);
+    if (r.key === 'horizon') chime([130.81, 196, 261.63, 392], .08, 'triangle', 1);
+  }
+
+  // Gravity surge: whatever fits, is loose and lies within reach lets go of the floor. The boss, its anchors and its company stay
+  function startSurge(s) {
+    const p = s.player, grab = o => {
+      const dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy);
+      if (o.host) { o.host.riders.splice(o.host.riders.indexOf(o), 1); o.host = null; } // off the back of what carried it
+      o.state = 'pulled';
+      o.pull = { t: -.45 * d / REMNANT.SURGE_REACH, need: .4 + .6 * d / REMNANT.SURGE_REACH, dx, dy, px: p.x, py: p.y, z: o.z, spin: (o.id % 2 ? 1 : -1) * (3 + o.id % 3) };
+      if (o.riders) for (const q of [...o.riders]) grab(q);
+    };
+    for (const o of [...s.objects]) if ((o.state === 'idle' || o.state === 'riding') && !o.isBile && !o.isBossAnchor && !o.isBossVesicle && eatable(p, o) && Math.hypot(o.x - p.x, o.y - p.y) < REMNANT.SURGE_REACH + o.radius) grab(o);
+  }
+
+  function stepSurge(s, dt) {
+    const p = s.player;
+    for (const o of s.objects) {
+      if (o.state !== 'pulled') continue;
+      const q = o.pull, t = Math.max(0, Math.min(1, (q.t += dt) / q.need)), k = t * t * (.4 + .6 * t), left = 1 - k, a = 1.5 * k, cs = Math.cos(a), sn = Math.sin(a), x = q.px + (p.x - q.px) * t, y = q.py + (p.y - q.py) * t; // it winds in, faster and faster, to where the hole is by then
+      o.x = x + (q.dx * cs - q.dy * sn) * left; o.y = y + (q.dx * sn + q.dy * cs) * left;
+      o.z = q.z * left + 46 * Math.sin(Math.PI * Math.min(1, t * 1.05));
+      const d = Math.hypot(p.x - o.x, p.y - o.y) || 1;
+      o.tipDirX = (p.x - o.x) / d; o.tipDirY = (p.y - o.y) / d; o.tipAngle = q.spin * k;
+      if (q.t < 0) { o.wobbleAmp = 1; o.wobblePhase += dt * 30; } // it shakes loose first
+      if (t < 1 && !(t > .5 && d < p.radius * .6)) continue;
+      Object.assign(o, { state: 'tipping', tipProgress: .3, startX: o.x, startY: o.y, z: 0, oversize: false });
+    }
+  }
+
+  function stepRemnants(s, dt) {
+    if (!s.schools) return; // CHALLENGE 'calm' has none
+    const p = s.player;
+    s.remnants = s.remnants || [];
+    for (const c of s.schools || []) { if (c.alarm >= .95) c.scared = true; else if (c.scared && c.alarm < .5) { c.scared = false; if (c.fish.length >= 5) c.escaped = true; } } // it was rushed, and most of it got away
+    const waiting = s.remnants.find(r => r.state === 'waiting');
+    s.quiet = waiting || s.power ? 0 : (s.quiet || 0) + dt;
+    if (!waiting && !s.power && s.boss.anchorsRemaining > 0 && s.quiet > (s.remnants.length ? REMNANT.GAP : 0)) { const n = nextRemnant(s); if (n) showRemnant(s, n); }
+    for (const r of s.remnants) {
+      r.t += dt;
+      if (r.state !== 'waiting') continue;
+      if (r.key === 'horizon' && p.tier >= 4) { r.state = 'gone'; r.t = 0; addRipple(s, r.x, r.y, REMNANT.LOOKS * .6, POWERS[r.key].color); } // nothing is a size above Size 4
+      else if ((r.left -= dt) <= 0) lose(s, r);
+      else if (r.vx || r.vy) { r.x += r.vx * dt; r.y += r.vy * dt; if (Math.max(Math.abs(r.x), Math.abs(r.y)) > TUNING.WORLD_HALF_SIZE - 18) lose(s, r); }
+      if (r.state !== 'waiting') continue;
+      if (r.t > .3 && Math.hypot(r.x - p.x, r.y - p.y) < p.radius + REMNANT.TOUCH) take(s, r);
+    }
+    stepSurge(s, dt);
+    const power = s.power;
+    if (power && ((power.left -= dt) <= 0 || power.key === 'horizon' && p.tier >= 4)) {
+      s.power = null;
+      s.ending = { key: power.key, from: Math.max(0, power.left) / lasts(power.key), t: 0 };
+      if (power.key !== 'surge') announce(s, POWERS[power.key].name + ' is over', power.left > 0 ? 'You reached Size 4' : '', POWERS[power.key].color, 1.8);
+      chime([440, 329.63, 220], .13, 'triangle', .5);
+    }
+    if (s.ending && (s.ending.t += dt / REMNANT.END_SEC) >= 1) s.ending = null;
+    if (s.news && (s.news.left -= dt) <= 0) s.news = null;
+    const on = s.power ? s.power.key : '';
+    p.over = on === 'horizon' ? 1 : 0;
+    const want = on === 'time' && s.power.left > REMNANT.FADE_SEC ? 1 : 0, step = dt / REMNANT.FADE_SEC;
+    p.dilates = Math.max(0, Math.min(1, (p.dilates || 0) + Math.max(-step, Math.min(step, want - (p.dilates || 0)))));
+  }
+
+  // Time dilation: the share of its own pace a thing keeps where it is. 1 while it is off or out of reach
+  function frozenAt(p, x, y) {
+    return p.dilates ? 1 - p.dilates * (1 - REMNANT.FREEZE_PACE) * (1 - soft01((Math.hypot(x - p.x, y - p.y) / REMNANT.FREEZE_REACH - .85) / .15)) : 1;
+  }
+  const frozenSchool = (p, c) => Math.min(1, ...c.fish.map(o => frozenAt(p, o.x, o.y))); // it hangs there as one
+
+  // How strongly an effect is seen, 0 to 1, and how full its ring is
+  function lookOf(s, key) {
+    const all = lasts(key);
+    if (s.power && s.power.key === key) return { k: soft01((all - s.power.left) / .25), ring: s.power.left / all };
+    const e = s.ending;
+    return e && e.key === key ? { k: 1 - soft01(e.t), ring: e.from * (1 - soft01(e.t / .8)) } : { k: 0, ring: 0 };
+  }
+
+  // The size the hole swallows at, which is not always its own
+  const bite = p => p.tier + (p.over || 0);
+
+  // The view pulls back a little: as a remnant arrives, just enough to show it, and during a surge and a freeze, to show how far they reach
+  function remnantZoom(s, usual) {
+    const r = s.remnants && s.remnants.find(r => r.state === 'waiting' && r.t < 2.5), on = s.power && s.power.key;
+    if (!r) return on === 'surge' ? usual * .74 : on === 'time' ? usual * .86 : null;
+    const q = project(r.x, r.y), dx = Math.abs(q.x - canvasW / 2), dy = q.y - canvasH * .52, room = Math.min((canvasW / 2 - 50) / Math.max(1, dx), (dy < 0 ? canvasH * .52 - Math.min(canvasH * .4, hudBottom()) - 100 : canvasH * .48 - 60) / Math.max(1, Math.abs(dy)));
+    return Math.max(usual * .6, Math.min(usual, s.camera.zoom * room));
+  }
+
+  // -------------------------------------------------------------------------
+  // GROWTH YOU CAN SEE (D-04). Every swallow shows what it gave, in per cent of the bar at the top. Looks only
+  // -------------------------------------------------------------------------
+  const GAIN = { JOIN_SEC: .8, STAYS_SEC: 1.1, BIG_SEC: 1.7 }; // Small ones that follow each other this quickly run up in one number
+  const grown = s => { const p = s.player, a = s.steps[p.tier - 1], b = s.steps[p.tier]; return p.tier - 1 + Math.max(0, Math.min(1, (p.mass - a) / (b - a))); };
+
+  function showGain(s, o, before) {
+    const sum = (grown(s) - before) * 100, list = s.gains || (s.gains = []);
+    if (sum <= .001) return; // full grown: there is nothing more to give
+    if (o.oversize) { list.push({ sum, big: true, t: 0, hit: 0 }); return; }
+    const last = list.find(g => !g.big);
+    if (last && last.t < GAIN.JOIN_SEC) { last.sum += sum; last.t = 0; last.hit = 1; }
+    else { if (last) list.splice(list.indexOf(last), 1); list.push({ sum, big: false, t: 0, hit: 1 }); }
+  }
+
+  function stepGains(s, dt) {
+    for (const g of s.gains || []) { g.t += dt; g.hit = Math.max(0, g.hit - dt * 6); }
+    if (s.gains) s.gains = s.gains.filter(g => g.t < (g.big ? GAIN.BIG_SEC : GAIN.STAYS_SEC));
+    // the bar: what has just been won stands out bright, and then becomes part of the rest
+    const now = grown(s), tier = Math.floor(Math.min(3.999, now)); s.barFrom = Math.max(tier, s.barFrom || 0);
+    s.barWait = now > (s.barWas || 0) ? .3 : Math.max(0, (s.barWait || 0) - dt); s.barWas = now;
+    if (!s.barWait) s.barFrom += (now - s.barFrom) * (1 - Math.exp(-6 * dt));
+    const from = Math.max(0, s.barFrom - tier), to = Math.min(1, now - tier);
+    say(growthGainEl.style, 'left', `${(from * 100).toFixed(1)}%`); say(growthGainEl.style, 'width', `${Math.max(0, (to - from) * 100).toFixed(1)}%`);
+  }
+  const growthGainEl = document.getElementById('growthGain');
+
+  function drawGains(s, c) {
+    if (!s.gains || !s.gains.length || s.status !== 'playing') return false;
+    const p = s.player, hole = project(p.x, p.y), r = p.radius * viewZoom() * ISO_SCALE; let tall = 0;
+    c.save(); c.textBaseline = 'middle'; c.lineJoin = 'round'; c.strokeStyle = 'rgba(16, 5, 12, 0.92)';
+    const sign = (s.remnants || []).find(r => r.state === 'waiting'), left = sign && project(sign.x, sign.y).x > hole.x; // on the side away from a remnant's sign
+    for (const g of [...s.gains].reverse()) { // the newest is lowest
+      const text = `+${Math.max(1, Math.round(g.sum))}%`, end = g.big ? GAIN.BIG_SEC : GAIN.STAYS_SEC, size = (g.big ? 34 + Math.min(12, g.sum) : 17 + Math.min(15, g.sum * .8)) * (canvasW < 600 ? .9 : 1), pop = 1 + (g.big ? .7 * (1 - soft01(g.t / .2)) : .22 * g.hit), rise = g.big ? 26 * soft01(g.t / end) : 0;
+      c.globalAlpha = Math.min(1, (end - g.t) / .35); c.textAlign = g.big ? 'center' : left ? 'right' : 'left'; c.font = `800 ${size * pop}px sans-serif`; c.lineWidth = g.big ? 8 : 5;
+      const x = g.big ? hole.x : left ? Math.max(62, hole.x - r * 1.5 - 8) : Math.min(canvasW - 62, hole.x + r * 1.5 + 8), y = g.big ? hole.y - r * 1.25 - 26 - rise - tall : hole.y - r * .55 - 8; if (g.big) tall += size + rise;
+      c.strokeText(text, x, y); c.fillStyle = g.big ? '#ffc62e' : '#fff4d8'; c.fillText(text, x, y);
+    }
+    c.restore();
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // HOW LONG A PLAY REALLY TAKES (D-05, step 1). The clock runs while someone plays: from the first move on, and not while the hole is left alone.
+  // Each play is kept with the page (the artifact's own storage, or this browser's where there is none), so that the times can be read later.
+  // -------------------------------------------------------------------------
+  const CLOCK = { REST_SEC: 10, KEEP_SEC: 10 }; // Standing still for longer than this does not count; plays shorter than this are not kept
+  let store = null;
+  try { if (window.claude && window.claude.use) window.claude.use('db').then(db => { store = db; }, () => {}); } catch (e) { /* then only this browser keeps them */ }
+
+  function stepClock(s, speed, dt) {
+    if (!s.sizes) Object.assign(s, { sizes: [0, 0, 0, 0], played: 0, rest: 1e9, playId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`, began: new Date().toISOString() });
+    s.rest = speed > 4 ? 0 : s.rest + dt;
+    if (s.rest > CLOCK.REST_SEC) return;
+    s.played += dt; s.sizes[s.player.tier - 1] += dt;
+    if (s.player.tier !== s.keptAt) { s.keptAt = s.player.tier; keepPlay(s); }
+  }
+
+  let writing = Promise.resolve();
+  function keepPlay(s) {
+    if (!s || !s.sizes || s.played < CLOCK.KEEP_SEC) return;
+    const one = v => Math.round(v * 10) / 10, play = { build: 'main, The Host', level: s.level, began: s.began, status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), pearls: s.pods ? s.pods.filter(q => q.pearl.state === 'eaten').length : 0, moles: s.moles ? s.moles.filter(o => o.state === 'eaten').length : 0, links: s.chain ? REEF.LINKS - s.chain.links.length : 0, garden: Boolean(s.garden && s.garden.open), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), far: Math.round(r.far), stays: one(r.stays), taken: r.taken === undefined ? null : one(r.taken) })) };
+    try { const all = JSON.parse(localStorage.getItem('accretion-plays') || '{}'); all[s.playId] = play; localStorage.setItem('accretion-plays', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-60)))); } catch (e) { /* not allowed here */ }
+    if (store) writing = writing.then(() => store.doc('plays/' + s.playId).set(play)).catch(() => {}); // one at a time
+  }
+  window.addEventListener('pagehide', () => keepPlay(state));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) keepPlay(state); });
+
+  function showTimes(s) {
+    keepPlay(s);
+    sizeTimesEl.textContent = 'Time at each size\n' + s.sizes.map((t, i) => `Size\u00a0${i + 1}:\u00a0${formatClock(t)}`).join(' · ');
+  }
+  const sizeTimesEl = document.getElementById('sizeTimes');
+
+  // -------------------------------------------------------------------------
+  // DRAWING
+  // -------------------------------------------------------------------------
+  // A column of light above a remnant for as long as it waits, and at first dots that run to it from the hole
+  function drawRemnantLight(s, c) {
+    const r = s.remnants && s.remnants.find(r => r.state === 'waiting'); if (!r) return;
+    const k = viewZoom(), hole = project(s.player.x, s.player.y), q = project(r.x, r.y), foot = project(r.x, r.y, 80).y, w = REMNANT.LOOKS * .6 * k, h = 330 * k * soft01(r.t / .4), g = c.createLinearGradient(0, foot, 0, foot - h), a = .5 + .14 * Math.sin(s.timeElapsed * 4), [R, G, B] = POWERS[r.key].rgb;
+    c.save(); c.globalCompositeOperation = 'lighter';
+    g.addColorStop(0, `rgba(${R}, ${G}, ${B}, ${a})`); g.addColorStop(1, `rgba(${R}, ${G}, ${B}, 0)`); c.fillStyle = g; c.fillRect(q.x - w, foot - h, w * 2, h); c.fillRect(q.x - w * .45, foot - h, w * .9, h);
+    if (r.t < 3.2) {
+      const from = s.player.radius * 1.7 * k, dx = q.x - hole.x, dy = q.y - hole.y, d = Math.hypot(dx, dy) || 1; c.fillStyle = POWERS[r.key].color;
+      for (let i = 0; i < 5; i++) { const u = (i / 5 + r.t * .9) % 1, at = from + (d - from) * u; if (d > from) { c.globalAlpha = Math.sin(u * Math.PI); c.beginPath(); c.arc(hole.x + dx / d * at, hole.y + dy / d * at, 4.5, 0, 7); c.fill(); } }
+    }
+    c.restore();
+  }
+
+  // Gravity surge: streaks that race in from all sides
+  function drawSurge(s, c) {
+    const look = lookOf(s, 'surge'); if (look.k <= 0) return false;
+    const p = s.player, q = project(p.x, p.y), k = viewZoom() * ISO_SCALE, flat = Math.sin(orbit.tilt), R = REMNANT.SURGE_REACH * k * 1.15, near = p.radius * k * 1.2;
+    c.save(); c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+    for (let i = 0; i < 46; i++) {
+      const u = (s.timeElapsed * (1.1 + i % 5 * .12) + i * .618) % 1, e = 1 - u * u, d = near + (R - near) * e, long = (14 + 60 * u) * k / ISO_SCALE, a = i * 2.39996 + u * 1.1, a2 = a - .1, d2 = d + long;
+      c.globalAlpha = look.k * Math.sin(u * Math.PI) * .75; c.strokeStyle = i % 3 ? '#6dffa6' : '#eafff2'; c.lineWidth = 1.5 + 2 * u; c.beginPath(); c.moveTo(q.x + Math.cos(a) * d, q.y + Math.sin(a) * d * flat); c.lineTo(q.x + Math.cos(a2) * d2, q.y + Math.sin(a2) * d2 * flat); c.stroke();
+    }
+    c.restore();
+    return true;
+  }
+
+  // What has just happened, in large words, and a clock that goes along under the hole while an effect is on
+  function drawNews(s, c) {
+    let any = false; c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    const p = s.player, hole = project(p.x, p.y), timed = s.power && s.power.key !== 'surge';
+    if (timed) {
+      const P = POWERS[s.power.key], last = s.power.left < 3, W = 178, y = Math.min(canvasH - 40, hole.y + p.radius * 1.4 * viewZoom() + 26), x = Math.max(W / 2 + 8, Math.min(canvasW - W / 2 - 8, hole.x)); any = true;
+      if (last) c.globalAlpha = .7 + .3 * Math.cos(s.power.left * Math.PI * 4);
+      c.fillStyle = 'rgba(20, 8, 16, 0.9)'; c.fillRect(x - W / 2, y - 17, W, 34); c.fillStyle = P.color; c.fillRect(x - W / 2, y + 12, W * s.power.left / REMNANT.SECONDS, 5);
+      c.font = '700 15px sans-serif'; c.fillText(`${P.name} · ${Math.ceil(s.power.left)} s`, x, y - 3);
+    }
+    if (s.news) {
+      const n = s.news, t = n.of - n.left, low = canvasH < 480, big = Math.min(40, canvasW * .078, canvasH * .07), pop = 1 + .25 * (1 - soft01(t / .22)), y = low ? canvasH - 44 : Math.min(canvasH - 90, Math.max(canvasH * .72, hole.y + p.radius * 1.4 * viewZoom() + 76)); any = true;
+      c.globalAlpha = Math.min(1, t / .12, n.left / .4); c.translate(canvasW / 2, y); c.scale(pop, pop); c.strokeStyle = 'rgba(16, 5, 12, 0.92)';
+      c.font = `800 ${big}px sans-serif`; c.lineWidth = 8; c.strokeText(n.title, 0, 0); c.fillStyle = n.color; c.fillText(n.title, 0, 0);
+      c.font = `600 ${Math.max(15, big * .5)}px sans-serif`; c.lineWidth = 6; c.strokeText(n.more, 0, big * .85); c.fillStyle = '#fff'; c.fillText(n.more, 0, big * .85);
+    }
+    c.restore();
+    if (s.power) powerGlowEl.style.color = POWERS[s.power.key].color; // the edge of the whole picture has its colour
+    powerGlowEl.classList.toggle('on', Boolean(s.power) && s.status === 'playing');
+    powerGlowEl.classList.toggle('cold', Boolean(s.power) && s.power.key === 'time');
+    return any;
+  }
+  const powerGlowEl = document.getElementById('powerGlow');
+
+  // Where the panels at the top end
+  let hudLow = 0, hudFor = '';
+  function hudBottom() {
+    if (hudFor !== canvasW + 'x' + canvasH) { hudFor = canvasW + 'x' + canvasH; hudLow = document.querySelector('.hud-top').getBoundingClientRect().bottom; }
+    return Math.min(canvasH * .45, hudLow);
+  }
+
+  // A sign over a remnant says what it does. Off the picture it waits at the edge and points the way
+  function drawRemnantSign(s, c) {
+    const r = s.remnants && s.remnants.find(r => r.state === 'waiting'); if (!r) return false;
+    const low = hudBottom(), small = canvasW < 600, W = small ? 192 : 232, H = small ? 50 : 58, q = project(r.x, r.y, 26), off = q.x < 0 || q.x > canvasW || q.y < low || q.y > canvasH, P = POWERS[r.key];
+    const over = q.y - 78 * viewZoom() - H / 2, want = !off && over < low + 10 + H / 2 ? q.y + 54 * viewZoom() + H / 2 : over; // under it where the panels leave no room above
+    const x = Math.max(16 + W / 2, Math.min(canvasW - 16 - W / 2, q.x)), y = Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, want));
+    c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.globalAlpha = Math.min(1, r.t / .25) * (r.left < REMNANT.HURRY ? .72 + .28 * Math.cos(r.left * Math.PI * 6) : 1);
+    if (off) { // an arrow on the side of the sign that faces it
+      const a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a))));
+      c.save(); c.translate(x + Math.cos(a) * k, y + Math.sin(a) * k); c.rotate(a); c.fillStyle = P.color; c.beginPath(); c.moveTo(10, 0); c.lineTo(-4, -9); c.lineTo(-4, 9); c.fill(); c.restore();
+    } else if (!gfx) { c.fillStyle = r.key === 'horizon' ? '#000' : P.color; c.strokeStyle = P.color; c.lineWidth = 5; c.beginPath(); c.arc(q.x, q.y, REMNANT.LOOKS * .6 * viewZoom(), 0, 7); c.fill(); c.stroke(); }
+    const L = x - W / 2, T = y - H / 2, R = 11; c.beginPath(); c.moveTo(L + R, T); c.arcTo(L + W, T, L + W, T + H, R); c.arcTo(L + W, T + H, L, T + H, R); c.arcTo(L, T + H, L, T, R); c.arcTo(L, T, L + W, T, R); c.closePath();
+    c.fillStyle = 'rgba(20, 8, 16, 0.9)'; c.fill(); c.strokeStyle = P.color; c.lineWidth = 3; c.stroke();
+    c.fillStyle = P.color; c.font = `700 ${small ? 17 : 20}px sans-serif`; c.fillText(P.name, x, y - H * .19); c.fillStyle = '#fdf2f4'; c.font = `${small ? 13.5 : 15.5}px sans-serif`; c.fillText(P.does, x, y + H * .2);
+    c.fillStyle = P.color; c.fillRect(L + 10, T + H - 8, (W - 20) * Math.max(0, r.left / r.stays), 4); // how long it will still be there
+    c.restore();
+    return true;
+  }
+
+  // =========================================================================
+  // THE FOUR HUNTS of the first place (think tank decision D-05, point 3). Each size has something of its own to do:
+  //   Size 1: pearl pods open one after the other. Size 2: burrowers dig in, and the floor glows where they come up.
+  //   Size 3: an armoured centipede is eaten from its tail. Size 4: a walled garden, and what floats out of it, before the boss.
+  // Nothing here moves the hole or changes how it steers.
+  // =========================================================================
+  const REEF = {
+    CLIMB: [0, 145, 500, 980, 1570], // Growth needed for each size. The last one is a full bar at Size 4, and only then does the boss fit
+    PODS: 2, POD_APART: 78,          // Groups of three, and how far each pod is from the middle of its group
+    POD_BEAT: 1.7, POD_OPEN: 2.1,    // Seconds from one pod's opening to the next one's, and how long each stays open: the next opens just before
+    POD_EASE: 0.28,
+    PEARL_MASS: 12,
+    MOLES: 8, MOLE_MASS: 20,
+    MOLE_NOTICE: 105,                // From the hole's rim
+    MOLE_DIVE: 0.35, MOLE_UNDER: 1.15, MOLE_RISE: 0.3, // Seconds. The way it takes under the floor is about as long as the hole needs for it
+    MOLE_FAR: [170, 230],
+    MOLE_DAZED: [1.3, 2.2, 3.2],     // How long it stays up before it can dig in again: longer every time
+    LINKS: 15, LINK_APART: 36, LINK_MASS: 16, HEAD_MASS: 40,
+    CHAIN_PACE: 78, CHAIN_HASTE: 8,  // World units/sec, and as much more for each piece it has lost
+    CHAIN_SPURT: 45, CHAIN_SPURT_SEC: 1.2, // After a bite it is this much faster for so long...
+    PLATE_SEC: 0.75,                 // ...and the next piece sheds its armour
+    GARDEN: { x: 440, y: 440, r: 128 },
+    WALLS: 9, WALL_MASS: 14, WALL_HOLDS: 3, // The dome bursts once this many pieces of its wall are gone
+    CORALS: 13, CORAL_MASS: 9,
+    LAMPS: 24, LAMP_MASS: 20, LAMP_PACE: 60, // The lanterns fly out and come down in threes all the way round the reef, where they drift on
+    LAMP_FLY: 2.6, LAMP_HIGH: 190             // Seconds in the air, out of reach, and how high
+  };
+  const full = s => !s.garden || s.player.mass >= s.steps[4];
+  const ripe = s => s.player.tier >= 4 && full(s); // big enough for the boss
+
+  function enrich(s) {
+    const rng = s.dice = createRng(20261227), T = TUNING, G = s.garden, p = s.player, list = s.objects;
+    const add = (kind, x, y, tier, mass, radius, height, color, highlight, more) => { const o = {
+      isBile: false, isBossAnchor: false, isBossVesicle: false, orbitAngle: 0, orbitDist: 0, state: 'idle', tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0,
+      id: 7001 + list.length, x, y, z: 0, startX: x, startY: y, wobblePhase: rng() * 6.28, wobbleAmp: 0, phase: rng() * 6.28, kind, tier, mass, radius, height, color, highlight, ...more }; list.push(o); return o; };
+    // The roomiest of many spots; `size` is how much room it needs, `where` narrows it down
+    const spot = (size, apart, taken, where) => {
+      let best = null;
+      for (let i = 0; i < 700; i++) {
+        const x = (rng() - .5) * 1120, y = (rng() - .5) * 1120; if (where && !where(x, y)) continue;
+        let room = Math.min(T.PREY_REACH - Math.max(Math.abs(x), Math.abs(y)), Math.hypot(x - s.boss.x, y - s.boss.y) - 230, Math.hypot(x - G.x, y - G.y) - G.r - 50);
+        for (const st of s.streams) room = Math.min(room, offStream(st, x, y).d - STREAM_HALF);
+        for (const o of list) if (o.tier >= 2 || o.isBile) room = Math.min(room, Math.hypot(x - o.x, y - o.y) - o.radius);
+        const score = Math.min(room, size) + .5 * Math.min(apart, ...taken.map(q => Math.hypot(x - q.x, y - q.y)));
+        if (!best || score > best.score) best = { x, y, score };
+      }
+      taken.push(best); return best;
+    };
+
+    // Size 1. The first group lies a short way from the start
+    s.pods = []; const groups = [];
+    for (let g = 0; g < REEF.PODS; g++) {
+      const c = spot(120, 420, groups, (x, y) => { const d = Math.hypot(x - p.x, y - p.y); return g ? d > 330 : d > 170 && d < 330; });
+      for (let i = list.length - 1; i >= 0; i--) { const o = list[i]; if (o.tier === 1 && !o.isBile && !o.school && o.state === 'idle' && !o.isBossVesicle && Math.hypot(o.x - c.x, o.y - c.y) < REEF.POD_APART + 45) { o.x += (o.x - c.x) * .1; if ([0, 1, 2].some(k => Math.hypot(o.x - c.x - Math.cos(k * 2.0944) * REEF.POD_APART, o.y - c.y - Math.sin(k * 2.0944) * REEF.POD_APART) < 46)) list.splice(i, 1); } } // crumbs make way
+      for (let k = 0; k < 3; k++) {
+        const x = c.x + Math.cos(k * 2.0944) * REEF.POD_APART, y = c.y + Math.sin(k * 2.0944) * REEF.POD_APART;
+        const shell = add('shell', x, y, 3, 7.5, 30, 24, '#8f6bb8', '#e9d4ff'), pearl = add('pearl', x, y, 1, REEF.PEARL_MASS, 13, 16, '#ffe9c4', '#fff7e2', { shut: true, quiet: true });
+        s.pods.push({ shell, pearl, k, t: g * 2, open: 0, wait: 0 });
+      }
+    }
+    // Size 2
+    const holes = [];
+    s.moles = Array.from({ length: REEF.MOLES }, () => { const c = spot(60, 330, holes, (x, y) => Math.hypot(x - p.x, y - p.y) > 200); return add('mole', c.x, c.y, 2, REEF.MOLE_MASS, 22, 24, '#e08a5b', '#ffd2ae', { alive: true, heading: rng() * 6.28, turn: 0, up: 1, mode: 'up', t: 9, dives: 0 }); });
+    // Size 3. The head finds its own way about and the rest follow exactly where it went
+    const c = spot(90, 0, [], (x, y) => Math.hypot(x - p.x, y - p.y) > 420), links = [];
+    for (let i = 0; i < REEF.LINKS; i++) links.push(add(i ? 'link' : 'linkHead', c.x, c.y, 3, i ? REEF.LINK_MASS : REEF.HEAD_MASS, i ? 25 : 31, 26, i ? '#c9553f' : '#ffb347', '#ffd9b0', { alive: true, chain: true, quiet: true, shut: true, heading: rng() * 6.28, turn: 0, swim: 0, wind: 1 }));
+    s.chain = { links, trail: [{ x: c.x, y: c.y, a: links[0].heading }], goal: null, t: 0, spurt: 0, plate: 0 };
+    // Size 4
+    for (let i = 0; i < REEF.WALLS; i++) { const a = i / REEF.WALLS * Math.PI * 2 + .2; add('wall', G.x + Math.cos(a) * G.r, G.y + Math.sin(a) * G.r, 4, REEF.WALL_MASS, 42, 66, '#b56576', '#f8c8d4', { wall: true, quiet: true, shut: true, phase: Math.PI / 2 - a }); }
+    for (let i = 0; i < REEF.CORALS; i++) { const a = i * 2.4, d = 24 * Math.sqrt(i + .3); add('treat', G.x + Math.cos(a) * d, G.y + Math.sin(a) * d, 3, REEF.CORAL_MASS, 20, 34, '#ff9f7a', '#ffe0b8', { treat: true, quiet: true, shut: true }); }
+    s.lane = makeStream('lap', 0, 0, 500, [0, 0, 0, 0], 1, 0);
+    const door = Math.atan2(G.y, G.x) / (Math.PI * 2) * s.lane.length;
+    s.lamps = Array.from({ length: REEF.LAMPS }, (_, i) => {
+      const a = i * 2.4 + 1, d = 22 * Math.sqrt(i + .5), k = i % 3, trio = Math.floor(i / 3), n = REEF.LAMPS / 3;
+      return add('lamp', G.x + Math.cos(a) * d * .95, G.y + Math.sin(a) * d * .95, 3, REEF.LAMP_MASS, 19, 40, '#8fe8ff', '#dffaff', { treat: true, quiet: true, shut: true, alive: true, heading: a, lift: 13, lamp: { along: door + ((trio + .5) / n) * s.lane.length + (k - 1) * 34, off: k === 1 ? -26 : 18, wait: .1 + .08 * i, t: 0, x0: 0, y0: 0 } });
+    });
+
+    for (let i = 0; i < 900; i++) stepChain(s, 1 / 60, true); // it has been under way for a while
+    s.totalEdible = list.filter(o => !o.isBile).length + 1;
+  }
+
+  // A few words the first time something new matters. Nothing stops for them
+  function tell(s, key, text) {
+    s.told = s.told || {}; if (s.told[key] || s.news || (s.remnants || []).some(r => r.state === 'waiting') || s.timeElapsed < (s.told.till || 0)) return;
+    s.told[key] = true; s.told.till = s.timeElapsed + 3; showToast(text);
+  }
+  const gapTo = (p, o) => Math.hypot(o.x - p.x, o.y - p.y) - p.radius;
+
+  function stepPods(s, dt) {
+    const p = s.player, B = REEF, round = B.POD_BEAT * 3;
+    for (const q of s.pods) {
+      const { shell, pearl } = q;
+      if (pearl.state !== 'idle' && shell.state !== 'idle') continue;
+      q.t += dt * frozenAt(p, shell.x, shell.y);
+      const t = ((q.t - q.k * B.POD_BEAT) % round + round) % round, want = pearl.state !== 'idle' || t < B.POD_OPEN ? 1 : 0;
+      q.wait = t < B.POD_OPEN ? 0 : (t - B.POD_OPEN) / (round - B.POD_OPEN); // how soon it opens: 0 to 1
+      q.open = Math.max(0, Math.min(1, q.open + (want ? 1 : -1) * dt / B.POD_EASE));
+      if (q.wait > .75) { shell.wobbleAmp = .8; shell.wobblePhase += dt * 26; } // it stirs just before
+      pearl.shut = q.open < .5 && shell.state === 'idle';
+      if (pearl.shut === false && pearl.state === 'idle' && gapTo(p, pearl) < 170) tell(s, 'pod', 'The valves open in turn: be there when one opens');
+    }
+  }
+
+  // Where a burrower comes up: a way off from the hole and from where it went in, in the open
+  function burrowTo(s, o) {
+    const p = s.player, away = Math.atan2(o.y - p.y, o.x - p.x), [near, far] = REEF.MOLE_FAR; let best = null;
+    for (let i = 0; i < 22; i++) {
+      const a = away + (i % 2 ? 1 : -1) * (i >> 1) * .27, d = near + (far - near) * ((i * 7) % 5) / 4, x = o.x + Math.cos(a) * d, y = o.y + Math.sin(a) * d;
+      let room = Math.min(TUNING.PREY_REACH - Math.max(Math.abs(x), Math.abs(y)), Math.hypot(x - s.boss.x, y - s.boss.y) - 215, Math.hypot(x - s.garden.x, y - s.garden.y) - s.garden.r - 60, Math.hypot(x - p.x, y - p.y) - 130);
+      for (const q of s.objects) if (q !== o && q.state === 'idle' && (q.tier > 2 || q.isBile || q.mode) && !q.chain) room = Math.min(room, Math.hypot(x - (q.to ? q.to.x : q.x), y - (q.to ? q.to.y : q.y)) - q.radius - o.radius);
+      const score = Math.min(room, 20) - i * 1.5; if (!best || score > best.score) best = { x, y, score };
+    }
+    return best;
+  }
+
+  function stepMoles(s, dt0) {
+    const p = s.player, B = REEF;
+    for (const o of s.moles) {
+      if (o.state !== 'idle') continue;
+      const dt = dt0 * frozenAt(p, o.x, o.y), to = m => { o.mode = m; o.t = 0; };
+      o.t += dt;
+      if (o.mode === 'up') {
+        o.heading += Math.sin(s.timeElapsed * .7 + o.phase) * .6 * dt;
+        const calm = o.dives ? B.MOLE_DAZED[Math.min(2, o.dives - 1)] : 0;
+        if (eatable(p, o) && o.t > calm && gapTo(p, o) < B.MOLE_NOTICE + o.radius && gapTo(p, o) > -10 && Math.hypot(p.vx, p.vy) > 30) {
+          o.to = burrowTo(s, o); o.from = { x: o.x, y: o.y }; o.dives++; o.heading = Math.atan2(o.to.y - o.y, o.to.x - o.x); to('dive'); s.dug = true;
+        }
+      } else if (o.mode === 'dive') { o.up = Math.max(0, 1 - o.t / B.MOLE_DIVE); if (o.up <= 0) { to('under'); addRipple(s, o.x, o.y, 34, '#e08a5b'); } }
+      else if (o.mode === 'under') { const k = soft01(o.t / B.MOLE_UNDER); o.x = o.from.x + (o.to.x - o.from.x) * k; o.y = o.from.y + (o.to.y - o.from.y) * k; if (o.t >= B.MOLE_UNDER) { to('rise'); addBurst(s, o.x, o.y, '#ffb27d', 9); } }
+      else { o.up = Math.min(1, o.t / B.MOLE_RISE); if (o.up >= 1) { to('up'); o.to = null; } }
+      if (!o.dives) o.t = 9; // a first time it is never dazed
+      o.shut = o.quiet = o.up < .5;
+    }
+    if (s.dug) tell(s, 'mole', 'It drilled in! Meet it where the tissue glows');
+  }
+
+  function stepChain(s, dt0, early) {
+    const C = s.chain, B = REEF, p = s.player, was = C.links.length; C.links = C.links.filter(o => o.state === 'idle');
+    const L = C.links; if (!L.length) return;
+    if (L.length < was) { C.spurt = B.CHAIN_SPURT_SEC; C.plate = B.PLATE_SEC; }
+    const dt = dt0 * (early ? 1 : Math.min(...L.map(o => frozenAt(p, o.x, o.y)))), h = L[0];
+    C.spurt = Math.max(0, C.spurt - dt); C.plate = Math.max(0, C.plate - dt0); C.t -= dt;
+    if (!C.goal || C.t <= 0 || Math.hypot(C.goal.x - h.x, C.goal.y - h.y) < 70) {
+      let best = null; for (let i = 0; i < 12; i++) { // on ahead rather than back the way it came, and clear of the boss and the garden
+        const x = (s.dice() - .5) * 1000, y = (s.dice() - .5) * 1000, d = Math.hypot(x - h.x, y - h.y), score = Math.min(d, 420) + 170 * Math.cos(Math.atan2(y - h.y, x - h.x) - h.heading) - 5 * Math.max(0, 260 - Math.hypot(x - s.boss.x, y - s.boss.y)) - 5 * Math.max(0, 230 - Math.hypot(x - s.garden.x, y - s.garden.y));
+        if (!best || score > best.score) best = { x, y, score };
+      }
+      C.goal = best; C.t = 8;
+    }
+    const pace = B.CHAIN_PACE + B.CHAIN_HASTE * (B.LINKS - L.length) + (C.spurt > 0 ? B.CHAIN_SPURT : 0), dx = C.goal.x - h.x, dy = C.goal.y - h.y, d = Math.hypot(dx, dy) || 1;
+    if (dt > 0) swim(s, h, { x: dx / d * pace, y: dy / d * pace }, 1.7, barriers(s, h, 75), dt);
+    const tr = C.trail, step = 4; let last = tr[0], far = Math.hypot(h.x - last.x, h.y - last.y);
+    while (far >= step) { const a = Math.atan2(h.y - last.y, h.x - last.x); tr.unshift(last = { x: last.x + Math.cos(a) * step, y: last.y + Math.sin(a) * step, a }); far -= step; }
+    const need = Math.ceil(B.LINKS * B.LINK_APART / step) + 4; if (tr.length > need) tr.length = need;
+    L.forEach((o, i) => {
+      if (i) { const at = Math.max(0, (i * B.LINK_APART - far) / step), n = Math.min(tr.length - 1, Math.floor(at)), a = tr[n], b = tr[Math.min(tr.length - 1, n + 1)], f = at - Math.floor(at); o.x = a.x + (b.x - a.x) * f; o.y = a.y + (b.y - a.y) * f; o.heading = turnTo(o.heading + turnTo(a.a - o.heading) * (1 - Math.exp(-10 * dt))); }
+      o.shut = i < L.length - 1 || C.plate > 0; o.quiet = o.shut; o.tail = i === L.length - 1;
+    });
+    if (!early && p.tier >= 3 && Math.min(...L.map(o => gapTo(p, o))) < 110) tell(s, 'chain', 'A chain of bacteria: it only gives way at the tail');
+  }
+
+  function stepGarden(s, dt) {
+    const p = s.player, G = s.garden, B = REEF, walls = s.objects.filter(o => o.wall), left = walls.filter(o => o.state === 'idle').length;
+    for (const o of walls) { o.shut = p.tier < 4; o.quiet = o.shut; } // not even Event horizon opens it early
+    if (p.tier < 4 && Math.hypot(p.x - G.x, p.y - G.y) < G.r + p.radius + 20) tell(s, 'garden', 'A sealed cyst. Size 4 breaks its wall');
+    if (!G.open && left <= B.WALLS - B.WALL_HOLDS) {
+      G.open = true; G.at = s.timeElapsed;
+      for (const o of s.objects) if (o.treat) { if (o.lamp) { o.lamp.x0 = o.x; o.lamp.y0 = o.y; } else o.shut = o.quiet = false; }
+      for (const k of [1, 1.5, 2.2]) addRipple(s, G.x, G.y, G.r * k, '#ffd166');
+      addBurst(s, G.x, G.y, '#ffe9b0', 40); chime([261.63, 329.63, 392, 523.25, 659.25], .09, 'sine', 1.1);
+      announce(s, 'The cyst bursts!', 'Chase the spores through the tissue', '#ffd166', 2.6);
+    }
+    if (G.open) for (const o of s.lamps) {
+      if (o.state !== 'idle') continue;
+      const m = o.lamp, slow = dt * frozenAt(p, o.x, o.y); if ((m.wait -= slow) > 0) continue;
+      m.t += slow; m.along += B.LAMP_PACE * slow;
+      const q = streamAt(s.lane, m.along), u = Math.min(1, m.t / B.LAMP_FLY), k = soft01(u), x = q.x - Math.sin(q.a) * m.off, y = q.y + Math.cos(q.a) * m.off;
+      o.heading = q.a; o.x = m.x0 + (x - m.x0) * k; o.y = m.y0 + (y - m.y0) * k; o.lift = 13 + B.LAMP_HIGH * 4 * u * (1 - u);
+      if (o.shut && u >= 1) { o.shut = o.quiet = false; addRipple(s, o.x, o.y, 40, '#8fe8ff'); }
+    }
+    if (ripe(s) && !s.wasRipe) { s.wasRipe = true; if (s.boss.anchorsRemaining > 0 || s.boss.state === 'vulnerable') announce(s, 'Fully grown!', s.boss.anchorsRemaining > 0 ? 'Sever the last anchors, then swallow the Leviathan' : 'Now swallow the Leviathan', '#ffd166', 2.8); }
+  }
+
+  function stepLife(s, dt) { if (s.garden) { stepPods(s, dt); stepMoles(s, dt); stepChain(s, dt); stepGarden(s, dt); } }
+
+  // At Size 4 a sign shows the way to the garden until its wall is broken, like the one over a power-up
+  function drawGuide(s, c) {
+    const G = s.garden, p = s.player; if (!G || G.open || p.tier < 4 || Math.hypot(p.x - G.x, p.y - G.y) < G.r + 130 || s.news || s.status !== 'playing' || (s.remnants || []).some(r => r.state === 'waiting')) return false;
+    const low = hudBottom(), small = canvasW < 600, W = small ? 184 : 220, H = small ? 46 : 54, q = project(G.x, G.y, 60), off = q.x < 0 || q.x > canvasW || q.y < low || q.y > canvasH;
+    const x = Math.max(16 + W / 2, Math.min(canvasW - 16 - W / 2, q.x)), y = Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, off ? q.y : q.y - 110 * viewZoom() - H / 2));
+    c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (off) { const a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a)))); c.save(); c.translate(x + Math.cos(a) * k, y + Math.sin(a) * k); c.rotate(a); c.fillStyle = '#ffd166'; c.beginPath(); c.moveTo(12, 0); c.lineTo(-4, -10); c.lineTo(-4, 10); c.fill(); c.restore(); }
+    c.fillStyle = 'rgba(20, 8, 16, 0.9)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = '#ffd166'; c.lineWidth = 3; c.strokeRect(x - W / 2, y - H / 2, W, H);
+    c.fillStyle = '#ffd166'; c.font = `700 ${small ? 16 : 19}px sans-serif`; c.fillText('Sealed cyst', x, y - H * .17); c.fillStyle = '#fdf2f4'; c.font = `${small ? 13 : 15}px sans-serif`; c.fillText('Its wall fits now: break in', x, y + H * .24);
+    c.restore(); return true;
+  }
+
+  // =========================================================================
+  // LIVING TISSUE. The boss is a cell in the middle of dividing. Its last anchor gone, it comes apart, and both halves have to be swallowed.
+  // s.boss is always one of what is left of it; s.twin is the other half while there are two.
+  // =========================================================================
+  const TISSUE = {
+    BOSS_SPLITS: true,               // false: it stays in one piece
+    HALF_RADIUS: 46, HALVES_APART: 100, SPLIT_SEC: 1.6,                // The halves draw apart this far to either side, and then both drift away from you
+    DART_PACE: 330, DART_SEC: 1.2,   // As one half goes in the other darts clear of the hole, slowing down over this long
+    FLEE_SEES: 300, FLEE_PACE: 58,   // They drift off at this pace while you are this near. It never tires you out: you are much faster
+    WHITE_LEAN: 32, WHITE_HOLD: .4,  // White cells reach this far out of their ring, and two or more that touch you take this share of your pace
+    WHITE_FOOD_AT: 4,                // The size at which they are food, even on guard
+    VEINS: [{ x: 262, y: -262, r: 176, turn: 1 }, { x: -280, y: 285, r: 176, turn: -1 }], VEIN_PACE: 34, VEIN_CELLS: 11 // Slow blood that carries some of the loose crumbs round
+  };
+
+  function splitBoss(s) {
+    const b = s.boss; s.split = { t: 0, a: .6 };
+    b.targetRadius = TISSUE.HALF_RADIUS; s.twin = { ...b, pulsePhase: b.pulsePhase + 1.3 };
+    for (const k of [1, 1.6]) addRipple(s, b.x, b.y, b.radius * k * 1.4, '#ff8ad8');
+    addBurst(s, b.x, b.y, '#ffc4f0', 26);
+    announce(s, 'It splits in two!', ripe(s) ? 'Swallow both halves' : 'Grow to full, then swallow both halves', '#ff9ee0', 2.8);
+  }
+
+  function halfGone(s, b) {
+    s.boss = b === s.boss ? s.twin : s.boss; s.twin = null; s.eatenCount++;
+    addRipple(s, s.player.x, s.player.y, s.player.radius * 1.4, '#ffd166'); addBurst(s, s.player.x, s.player.y, '#ff9ee0', 22);
+    chime([261.63, 392, 523.25], .1, 'sine', .9); announce(s, 'One half gone!', 'Now catch the other', '#ffd166', 2.4);
+  }
+
+  function stepSplit(s, dt0) {
+    const S = s.split, p = s.player, T = TISSUE; if (!S) return;
+    const both = s.twin ? [s.boss, s.twin] : [s.boss], lim = TUNING.PREY_REACH - 60; S.t += dt0;
+    const caught = s.twin && both.find(b => b.state === 'tipping');
+    if (caught && !S.dart) S.dart = T.DART_SEC;
+    S.dart = Math.max(0, (S.dart || 0) - dt0);
+    both.forEach((b, i) => {
+      if (b.state !== 'vulnerable') return;
+      if (S.t < T.SPLIT_SEC) { const far = T.HALVES_APART * soft01(S.t / T.SPLIT_SEC) * (i ? -1 : 1); b.x = s.bossHome.x + Math.cos(S.a) * far; b.y = s.bossHome.y + Math.sin(S.a) * far; return; }
+      // away from the hole, and round toward the middle rather than into a corner; the two keep clear of each other
+      const dx = b.x - p.x, dy = b.y - p.y, d = Math.hypot(dx, dy) || 1, near = Math.max(0, Math.min(1, (T.FLEE_SEES - d) / 120)), pace = (T.DART_PACE * S.dart / T.DART_SEC + T.FLEE_PACE * near * slowAt(p, b.x, b.y)) * dt0;
+      let gx = dx / d, gy = dy / d; const edge = Math.max(Math.abs(b.x), Math.abs(b.y)) / lim, c = Math.hypot(b.x, b.y) || 1, o = both[1 - i];
+      if (edge > .6) { const k = Math.min(1, (edge - .6) / .4) * 1.4; gx -= b.x / c * k; gy -= b.y / c * k; }
+      if (o && o.state === 'vulnerable') { const ex = b.x - o.x, ey = b.y - o.y, e = Math.hypot(ex, ey) || 1; if (e < 260) { gx += ex / e * .7; gy += ey / e * .7; } }
+      const g = Math.hypot(gx, gy) || 1; b.x = Math.max(-lim, Math.min(lim, b.x + gx / g * pace)); b.y = Math.max(-lim, Math.min(lim, b.y + gy / g * pace));
+    });
+  }
+
+  // White blood cells lean toward a hole that comes near, and those that touch it hold it back a little. They never hurt it, never leave
+  // their ring, and are food like any other once it has outgrown them.
+  function stepCrowd(s, dt) {
+    const p = s.player, all = s.objects.filter(o => o.keeper && o.state === 'idle'), out = Math.hypot(p.x - s.bossHome.x, p.y - s.bossHome.y) - 165, lean = Math.max(-TISSUE.WHITE_LEAN, Math.min(TISSUE.WHITE_LEAN, out)); let n = 0;
+    for (const o of all) {
+      const d = Math.hypot(o.x - p.x, o.y - p.y) - p.radius - o.radius, want = o.guard && d < 90 ? lean : 0;
+      o.leanBy = (o.leanBy || 0) + ((want - (o.lean || 0)) * 14 - (o.leanBy || 0) * 7.5) * dt; o.lean = (o.lean || 0) + o.leanBy * dt; o.orbitDist = 165 + o.lean; if (o.guard && d < 22) n++;
+    }
+    s.crowd = (s.crowd || 0) + (Math.min(1, n / 2) - (s.crowd || 0)) * (1 - Math.exp(-6 * dt));
+    if (s.crowd > .4) tell(s, 'crowd', 'White cells hold you back. They can\'t hurt you');
+  }
+
+  // Two loops of slow blood. Whatever stood in their way moves over, and the nearest loose crumbs are carried along
+  function openVeins(s) {
+    const list = s.objects;
+    TISSUE.VEINS.forEach((v, i) => {
+      const st = makeStream('vein' + i, v.x, v.y, v.r, [.07, i * 2, .05, 1 + i], v.turn, TISSUE.VEIN_PACE); s.streams.push(st);
+      for (const o of list) if (o.state === 'idle' && !o.isBossAnchor && !o.isBossVesicle && !o.stream) { const q = offStream(st, o.x, o.y), room = STREAM_HALF + o.radius * (o.tier > 1 ? 1 : .4); if (q.d < room) { const a = Math.atan2(o.y - v.y, o.x - v.x), inn = Math.hypot(o.x - v.x, o.y - v.y) < v.r ? -1 : 1, by = (room - q.d + 6) * inn; for (const w of [o, ...(o.riders || [])]) { w.x += Math.cos(a) * by; w.y += Math.sin(a) * by; w.startX = w.x; w.startY = w.y; } } }
+      list.filter(o => o.tier === 1 && o.state === 'idle' && !o.isBile && !o.isBossVesicle && !o.school && !o.shy && !o.alive && !o.stream && Math.hypot(o.x - s.player.x, o.y - s.player.y) > 170).sort((a, b) => offStream(st, a.x, a.y).d - offStream(st, b.x, b.y).d).slice(0, TISSUE.VEIN_CELLS)
+        .forEach((o, k) => { o.kind = 'platelet'; o.stream = st; o.along = (k + .3 * Math.sin(k * 5)) / TISSUE.VEIN_CELLS * st.length; o.off = Math.sin(k * 2.3) * STREAM_HALF * .45; const q = streamAt(st, o.along); o.x = q.x - Math.sin(q.a) * o.off; o.y = q.y + Math.cos(q.a) * o.off; o.heading = q.a; });
+    });
+  }
+
   function stepPrey(s, dt) {
     if (!s.schools) return;
     if (s.threads) stepThreads(s, dt); else { stepGuards(s, dt); stepGuardHint(s, dt); }
-    for (const c of s.schools) stepSchool(s, c, dt);
-    for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt);
+    const p = s.player; // Time dilation: whoever is held lives through less time
+    for (const c of s.schools) stepSchool(s, c, dt * frozenSchool(p, c));
+    for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt * frozenAt(p, o.x, o.y));
   }
 
   // =========================================================================
@@ -1834,6 +2480,9 @@
   // =========================================================================
   // 1 far away, easing down to SLOW_AT_RIM at the hole's rim and inside it
   function slowAt(p, x, y) {
+    return Math.min(slowNear(p, x, y), frozenAt(p, x, y));
+  }
+  function slowNear(p, x, y) {
     const k = Math.max(0, Math.min(1, (Math.hypot(x - p.x, y - p.y) / p.radius - 1) / (TUNING.SLOW_REACH_RADII - 1)));
     return 1 - (1 - TUNING.SLOW_AT_RIM) * (1 - k * k * (3 - 2 * k));
   }
@@ -1893,7 +2542,7 @@
     restartGame(true, 'deep');
     if (!gfx) return;
     travel = { t: 0, from, to: state };
-    showHint('Click or tap to skip');
+    showHint(`You burst out of ${LEVELS.reef.name} in ${formatClock(from.played)} · Click or tap to skip`);
   }
 
   function stepTravel(dt) {
@@ -2108,6 +2757,7 @@
       if ((s.wonFor = (s.wonFor || 0) + dt) > 0.65 && !orbit.home) startTravel(s);
       return;
     }
+    if (s && s.status === 'won') stepEffects(s, dt); // (what lives here rests)
     if (!s || s.status !== 'playing') return;
 
     s.timeElapsed += dt;
@@ -2136,7 +2786,7 @@
     }
 
     const baseSpeed = (TUNING.BASE_MOVE_SPEED + (p.tier - 1) * TUNING.SPEED_PER_TIER_BONUS) *
-      (p.inMucus ? TUNING.MUCUS_SLOW_MULTIPLIER : 1.0);
+      (p.inMucus ? TUNING.MUCUS_SLOW_MULTIPLIER : 1.0) * (1 - TISSUE.WHITE_HOLD * (s.crowd || 0));
 
     // Compute desired velocity from keyboard OR point-and-click/touch waypoint
     let desiredVx = 0;
@@ -2188,12 +2838,16 @@
     s.camera.y += (p.y - s.camera.y) * cAlpha;
 
     const targetZoom = TUNING.CAM_ZOOM_BY_TIER[Math.min(3, p.tier - 1)];
-    const zAlpha = 1 - Math.exp(-TUNING.CAM_ZOOM_EASE * dt);
-    s.camera.zoom += (targetZoom - s.camera.zoom) * zAlpha;
+    const wide = s.remnants ? remnantZoom(s, targetZoom) : null, zAlpha = 1 - Math.exp(-(wide ? 5 : TUNING.CAM_ZOOM_EASE) * dt);
+    s.camera.zoom += ((wide || targetZoom) - s.camera.zoom) * zAlpha;
 
     // Update objects (orbiting vesicles, wobble, tipping, swallowing)
     const pullRad = p.radius * TUNING.PULL_RIM_MULTIPLIER;
     const swallowRad = p.radius * TUNING.SWALLOW_CORE_MULTIPLIER;
+    stepClock(s, speed, dt);
+    if (s.level === 'reef') stepRemnants(s, dt);
+    stepLife(s, dt);
+    if (s.level === 'reef') stepCrowd(s, dt);
     paceDrifters(s, dt); // slow time near the hole
     stepPrey(s, dt);
     s.melting = false; // whether a virus is melting at the hole right now
@@ -2204,18 +2858,18 @@
       if (o.state === 'idle') {
         // Calm orbit for boss daughter vesicles
         if (o.isBossVesicle && s.boss.state !== 'eaten') { // (a guard's way round is worked out in stepGuards)
-          if (!o.guard)
+          if (!o.guard && !(o.keeper && s.boss.anchorsRemaining > 0))
           o.orbitAngle += TUNING.BOSS_ORBIT_SPEED * ownDt(o, dt);
-          o.x = s.boss.x + Math.cos(o.orbitAngle) * o.orbitDist;
-          o.y = s.boss.y + Math.sin(o.orbitAngle) * o.orbitDist;
+          o.x = s.bossHome.x + Math.cos(o.orbitAngle) * o.orbitDist;
+          o.y = s.bossHome.y + Math.sin(o.orbitAngle) * o.orbitDist;
         }
 
         // Currents carry their food; they never touch the player
         if (o.stream) {
           o.along = (o.along + o.stream.speed * ownDt(o, dt)) % o.stream.length;
           const q = streamAt(o.stream, o.along);
-          o.x = q.x;
-          o.y = q.y;
+          o.x = q.x - Math.sin(q.a) * (o.off || 0);
+          o.y = q.y + Math.cos(q.a) * (o.off || 0);
           o.heading = q.a;
         }
 
@@ -2238,6 +2892,7 @@
           // Pull gently inward if close to rim
           if (dist < swallowRad + o.radius * 0.15) {
             o.state = 'tipping';
+            o.oversize = o.tier > p.tier;
             o.tipProgress = 0;
             o.startX = o.x;
             o.startY = o.y;
@@ -2276,22 +2931,24 @@
       }
     }
 
-    // Update Boss (The Behemoth)
+    // Update the boss, or both halves of it
     const b = s.boss;
     const bAlpha = 1 - Math.exp(-3.5 * dt);
-    b.radius += (b.targetRadius - b.radius) * bAlpha;
+    for (const h of [b, s.twin]) if (h) h.radius += (h.targetRadius - h.radius) * bAlpha;
 
     if (b.state === 'anchored' && b.anchorsRemaining <= 0) {
       b.state = 'vulnerable';
-      showToast(`${LEVELS[s.level].boss} weakened! ${p.tier >= 4 ? 'Swallow it whole!' : 'Reach Size 4 to swallow it whole!'}`);
+      if (s.level === 'reef' && TISSUE.BOSS_SPLITS) splitBoss(s); else showToast(`${LEVELS[s.level].boss} weakened! ${ripe(s) ? 'Swallow it whole!' : 'Now grow to full'}`);
       addRipple(s, b.x, b.y, b.radius * 1.1, '#ffd166');
     }
 
+    stepSplit(s, dt);
+    for (const b of s.twin ? [s.boss, s.twin] : [s.boss]) {
     if (b.state === 'vulnerable') {
       const dx = p.x - b.x;
       const dy = p.y - b.y;
       const dist = Math.hypot(dx, dy);
-      if (p.tier >= 4 && dist < p.radius * 0.98) {
+      if (ripe(s) && dist < p.radius * 0.98) {
         b.state = 'tipping';
         b.tipProgress = 0;
         b.startX = b.x;
@@ -2299,7 +2956,7 @@
         const inv = dist > 0.01 ? 1 / dist : 0;
         b.tipDirX = dx * inv;
         b.tipDirY = dy * inv;
-      } else if (p.tier >= 4 && dist < p.radius * 1.45) {
+      } else if (ripe(s) && dist < p.radius * 1.45) {
         const prox = 1 - dist / (p.radius * 1.45);
         b.tipAngle = prox * 0.35;
       } else {
@@ -2315,6 +2972,7 @@
       b.tipAngle = 0.35 + easeIn * 1.25;
       if (t >= 1) {
         b.state = 'eaten';
+        if (s.twin) { halfGone(s, b); break; }
         s.eatenCount++;
         sound.playWin();
         addRipple(s, p.x, p.y, p.radius * 1.4, '#ffd166');
@@ -2326,12 +2984,15 @@
       }
     }
 
+    }
+
     stepEffects(s, dt);
     updateHud(s);
   }
 
   // The trail, food in the air, ripples and particles
   function stepEffects(s, dt) {
+    stepGains(s, dt);
     for (const q of s.trail) q.age += dt;
     stepTumbling(s, dt);
     if (s.wobble && (s.wobble.t += dt / TUNING.WOBBLE_SEC) >= 1) s.wobble = null;
@@ -2370,8 +3031,10 @@
     }
 
     s.eatenCount++;
+    const before = grown(s);
     p.mass += o.mass;
     updatePlayerGrowth(s);
+    showGain(s, o, before);
     addRipple(s, p.x, p.y, p.radius * 0.9, o.highlight);
     addBurst(s, p.x, p.y, o.highlight, o.tier >= 3 ? 10 : 5);
 
@@ -2388,7 +3051,7 @@
       sound.playSwallow(o.tier);
     } else {
       sound.playSwallow(o.tier);
-      if (o.kind === 'reef') showToast('That was the whole reef.');
+      if (o.kind === 'reef') showToast('That was the creature you grew up in.');
     }
   }
 
@@ -2424,8 +3087,11 @@
     say(swallowCountEl, 'textContent', `${s.eatenCount} / ${s.totalEdible} eaten`);
     say(growthBarEl.style, 'width', `${p.tier === 4 && pct >= 100 ? 100 : pct}%`);
 
-    if (p.tier < 4) {
+    if (s.power && s.power.key !== 'surge') say(nextLabelEl, 'innerHTML', `<strong>${POWERS[s.power.key].on}</strong> · ${Math.ceil(s.power.left)} s`);
+    else if (p.tier < 4) {
       say(nextLabelEl, 'innerHTML', `Next: <strong>Size ${p.tier + 1} (${L.hints[tIdx]})</strong> — ${pct}%`);
+    } else if (!full(s)) {
+      say(nextLabelEl, 'innerHTML', `<strong>${s.garden.open ? 'Last lap: feast until the bar is full' : 'Break into the sealed cyst'}</strong> — ${pct}%`);
     } else {
       say(nextLabelEl, 'innerHTML', `<strong>Max Size Reached!</strong> ${s.boss.anchorsRemaining > 0 ? 'Sever remaining anchors' : `Swallow the ${L.boss}!`}`);
     }
@@ -2438,12 +3104,12 @@
       say(bossHintEl, 'innerHTML', '<span class="boss-ready">Swallowed whole!</span>');
     } else if (b.anchorsRemaining === 0) {
       say(bossAnchorTextEl, 'textContent', '0/6 Anchors');
-      say(bossHintEl, 'innerHTML', p.tier >= 4
-        ? '<span class="boss-ready">READY — Glide under it to swallow!</span>'
-        : '<span class="boss-ready">Weakened! Reach Size 4 to swallow!</span>');
+      say(bossHintEl, 'innerHTML', ripe(s)
+        ? `<span class="boss-ready">${s.twin ? 'It split: swallow both halves!' : s.split ? 'Catch the other half!' : 'READY — Glide under it to swallow!'}</span>`
+        : '<span class="boss-ready">Weakened! Grow to full to swallow it!</span>');
     } else {
       say(bossAnchorTextEl, 'textContent', `${b.anchorsRemaining}/${TUNING.BOSS_ANCHOR_COUNT} Anchors`);
-      say(bossHintEl, 'textContent', s.lure ? 'Guarded: lure them to the far side, then cut back' : (s.schools ? L.lively : L).bossTip);
+      say(bossHintEl, 'textContent', s.lure ? p.tier >= TISSUE.WHITE_FOOD_AT ? 'Guarded: the white cells fit now, swallow them' : 'Guarded: lure them to the far side, then cut back' : (s.schools ? L.lively : L).bossTip);
     }
 
     timerDisplayEl.classList.toggle('idle', !s.timerEnabled); // phones hide it when there is no countdown
@@ -2451,7 +3117,7 @@
       say(timerDisplayEl, 'textContent', formatClock(s.timeRemaining));
       timerDisplayEl.classList.toggle('low', s.timeRemaining <= 30);
     } else {
-      say(timerDisplayEl, 'textContent', 'Relaxed');
+      say(timerDisplayEl, 'textContent', formatClock(s.played || 0));
       timerDisplayEl.classList.remove('low');
     }
   }
@@ -2459,13 +3125,14 @@
   function openEndModal(won) {
     const s = state;
     const pct = Math.round((s.eatenCount / Math.max(1, s.totalEdible)) * 100);
-    statTime.textContent = formatClock(s.timeElapsed);
+    statTime.textContent = formatClock(s.played);
+    showTimes(s);
     statEaten.textContent = `${pct}%`;
-    statMode.textContent = s.timerEnabled ? 'Timed' : 'Relaxed';
+    const all = s.remnants || []; statMode.textContent = `${all.filter(r => r.taken !== undefined).length} of ${all.length}`;
 
     if (won) {
       modalTitle.textContent = `${LEVELS[s.level].name} Swallowed`;
-      modalDesc.textContent = 'You calmly grew across all four scales, ate every anchor, and swallowed the ' + LEVELS[s.level].boss + ' whole.';
+      modalDesc.textContent = 'You calmly grew across all four scales, ate every anchor, and swallowed the ' + LEVELS[s.level].boss + (s.split ? ', both halves of it.' : ' whole.');
       btnContinueRelaxed.style.display = 'none';
     } else {
       modalTitle.textContent = 'Timer Finished';
@@ -2489,21 +3156,24 @@
       const V = THREE, ren = new V.WebGLRenderer({ canvas: document.getElementById('glCanvas'), alpha: true, antialias: !(TOUCH && window.devicePixelRatio >= 2), premultipliedAlpha: true });
       ren.setClearColor(0, 0);
       const scene = new V.Scene(), cam = new V.OrthographicCamera(-1, 1, 1, -1, 1, 5000), dir = new V.Vector3();
-      const U = { T: { value: 0 }, hp: { value: new V.Vector3() }, hr: { value: 1 }, edgeAt: { value: TUNING.WORLD_HALF_SIZE }, eye: { value: dir }, turn: { value: 0 } }; // eye: toward the camera; turn: how far round from the normal view
+      const U = { T: { value: 0 }, hp: { value: new V.Vector3() }, hr: { value: 1 }, edgeAt: { value: TUNING.WORLD_HALF_SIZE }, eye: { value: dir }, turn: { value: 0 }, waves: { value: new V.Vector2() }, wavesT: { value: 9 }, waveA: { value: new V.Color() } }; // eye: toward the camera; turn: how far round from the normal view
       // THE WARP. One bend shared by the floor, its markings and every object, so space itself seems to sag and twist
       // toward the singularity. It is only drawn: the game's own positions stay flat.
       const WARP = `uniform float T,hr,edgeAt;uniform vec3 hp;
+uniform vec2 waves;uniform float wavesT;
+float wave(vec2 p,vec2 c){if(wavesT>${REMNANT.WAVES_SEC.toFixed(2)})return 0.;float d=distance(p,c),s=0.;for(int i=0;i<3;i++){float t=wavesT-float(i)*.38;if(t>0.){float e=(d-t*165.)/17.;s+=exp(-e*e)*(1.-smoothstep(.7,1.6,t));}}return s;}
+float swell(vec2 p){return 17.*wave(p,waves);}
 vec3 warp(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001),q=hr/max(d,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,d);
 float pull=min(.34*hr*q*q*f*(1.+clamp(w.y/hr,0.,2.)*.55),d*.55),a=.62*pow(q,1.6)*f*smoothstep(0.,hr*.5,d);vec2 n=o*((d-pull)/d);n=mat2(cos(a),sin(a),-sin(a),cos(a))*n;
-return vec3(hp.x+n.x,w.y-hr*1.05*pow(min(q,1.75),1.45)*f,hp.z+n.y);}`;
+return vec3(hp.x+n.x,w.y-hr*1.05*pow(min(q,1.75),1.45)*f+swell(w.xz),hp.z+n.y);}`;
       // STANDING ON IT. Creatures, their rings and their shadows are never moved sideways by the warp or by the light bending:
       // they are drawn over the exact spot where the game has them, let down to where the bent floor is there, and only their
       // tops lean toward the hole. under(p) is the spot of ground that the warp has drawn at p.
       const STAND = `
 vec2 under(vec2 p){vec2 o=p-hp.xz;float d=max(length(o),.001),e=d,a=0.;for(int i=0;i<3;i++){float q=hr/max(e,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,e);e=d+min(.34*hr*q*q*f,e*.55);a=.62*pow(q,1.6)*f*smoothstep(0.,hr*.5,e);}
 o*=e/d;return hp.xz+mat2(cos(a),-sin(a),sin(a),cos(a))*o;}
-vec3 stand(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001);if(d>=hr*5.5)return w;float e=max(distance(under(w.xz),hp.xz),.001),q=hr/max(e,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,e);
-return vec3(w.xz-o/d*min(.25*hr*q*q*f*clamp(w.y/hr,0.,2.),d*.5),w.y-hr*1.05*pow(min(q,1.75),1.45)*f).xzy;}`;
+vec3 stand(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001);if(d>=hr*5.5)return w+vec3(0.,swell(w.xz),0.);float e=max(distance(under(w.xz),hp.xz),.001),q=hr/max(e,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,e);
+return vec3(w.xz-o/d*min(.25*hr*q*q*f*clamp(w.y/hr,0.,2.),d*.5),w.y-hr*1.05*pow(min(q,1.75),1.45)*f+swell(w.xz)).xzy;}`;
       // THE GROOVE, worked out per floor point from where the hole has just been: x is the depth (0 flat, 1 the bottom), y how fresh it is there.
       // It is added after the warp, so the bend round the hole stays as it is.
       const GROOVE = { trail: { value: Array.from({ length: TRAIL_POINTS }, () => new V.Vector3()) }, rut: { value: 0 } }; // x, z, strength; half-width
@@ -2526,6 +3196,7 @@ vec2 unlens(vec2 p){vec2 o=p-hp.xz;float d=max(length(o),.001);return hp.xz+o*(l
       const raw = (b, A) => new A(Uint8Array.from(atob(b), c => c.charCodeAt(0)).buffer);
       // Each vertex carries colour + glow, then gloss, clearness, sway and phase, as in the game's own shader.
       const geo = k => {
+        if (ART[k].make) return ART[k].make();
         const a = ART[k], g = new V.BufferGeometry(), p = raw(a.p, Int16Array), f = new Float32Array(p.length);
         for (let i = 0; i < p.length; i++) f[i] = p[i] / 32767 * a.m;
         g.setAttribute('position', new V.BufferAttribute(f, 3)); g.setAttribute('normal', new V.BufferAttribute(raw(a.n, Int8Array), 3, true));
@@ -2583,9 +3254,78 @@ else c=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.7)*.5;
 c*=clamp(1.15+vP.y/(hr*3.),.4,1.);c=mix(c,mix(b,vec3(1.,.27,.03),.86)*(1.1+.7*nv),smoothstep(.02,.3,vHot)*.92); // a strip heats up on its way in
 gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
       const send = (n, ...lists) => { for (const a of lists) { a.updateRange.count = n * a.itemSize; a.needsUpdate = true; } }; // only the part in use goes to the graphics card
+      // MODELS made here from simple shapes, in the same form as the painted ones, so that they bend, tear and glow like them.
+      // A part: shape, colour, glow, gloss, clearness, sway, and where it goes
+      const made = parts => {
+        const pos = [], nor = [], ink = [], fx = [], ix = [], q = new V.Vector3(), c = new V.Color();
+        for (const [g, color, glow = 0, gloss = .5, clear = 0, sway = 0, m] of parts) {
+          if (m) g.applyMatrix4(m); g.computeVertexNormals(); const n = pos.length / 3, P = g.attributes.position, N = g.attributes.normal; c.set(color);
+          for (let i = 0; i < P.count; i++) { pos.push(P.getX(i), P.getY(i), P.getZ(i)); nor.push(N.getX(i), N.getY(i), N.getZ(i)); ink.push(c.r, c.g, c.b, glow); fx.push(gloss, clear, .5 + sway * .5, .3); }
+          if (g.index) for (let i = 0; i < g.index.count; i++) ix.push(n + g.index.getX(i)); else for (let i = 0; i < P.count; i++) ix.push(n + i);
+        }
+        const g = new V.BufferGeometry(); let far = 0; for (const [name, a, size] of [['position', pos, 3], ['normal', nor, 3], ['ink', ink, 4], ['fx', fx, 4]]) g.setAttribute(name, new V.Float32BufferAttribute(a, size)); g.setIndex(ix);
+        for (let i = 0; i < pos.length; i += 3) far = Math.max(far, q.set(pos[i], pos[i + 1], pos[i + 2]).length()); g.reach = far + .5; return g;
+      };
+      const move = (x, y, z, sx = 1, sy = sx, sz = sx) => new V.Matrix4().makeTranslation(x, y, z).multiply(new V.Matrix4().makeScale(sx, sy, sz));
+      ART.pearl = { make: () => made([[new V.SphereGeometry(1, 24, 18), '#fff0cf', .55, 1, .3, 0, move(0, 1.15, 0)]]) };
+      const SWAY = {};
+      // THE HOST. The first area's creatures, made here from simple shapes. Each stands on y = 0, is about 1 in
+      // radius, and one that swims looks along +x. To give a creature another look, change its model here or its entry in PICK below.
+      {
+        const put3 = (x, y, z, sx = 1, sy = sx, sz = sx, turn = 0, tilt = 0, roll = 0) => new V.Matrix4().compose(new V.Vector3(x, y, z), new V.Quaternion().setFromEuler(new V.Euler(roll, turn, tilt, 'YZX')), new V.Vector3(sx, sy, sz));
+        const ball = (n = 18) => new V.SphereGeometry(1, n, Math.round(n * .7)), ring = (n, f) => Array.from({ length: n }, (_, i) => f(i / n * Math.PI * 2, i)).flat();
+        const lumpy = (n, deep, seed, thin = 1) => { const g = ball(n), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), k = 1 + deep * (Math.sin(x * 4 + seed) * Math.cos(z * 3.6 - seed) + .6 * Math.sin(y * 5 + z * 4 + seed * 2)); P.setXYZ(i, x * k, y * k * thin, z * k); } return g; };
+        const cord = (points, r, end = r, sides = 7) => { // a tube through some points that can thin out toward its end
+          const curve = new V.CatmullRomCurve3(points.map(q => new V.Vector3(...q))), n = Math.max(6, points.length * 3), g = new V.TubeGeometry(curve, n, 1, sides), P = g.attributes.position, c = new V.Vector3();
+          for (let i = 0; i <= n; i++) { curve.getPointAt(i / n, c); const k = r + (end - r) * i / n; for (let j = 0; j <= sides; j++) { const at = i * (sides + 1) + j; P.setXYZ(at, c.x + (P.getX(at) - c.x) * k, c.y + (P.getY(at) - c.y) * k, c.z + (P.getZ(at) - c.z) * k); } } return g; };
+        const tail = (x, y, z, long, wave, color, r = .06) => [cord([0, 1, 2, 3, 4].map(i => [x - long * i / 4, y + .06 * i, z + Math.sin(i * 1.7) * wave * (i ? 1 : 0)]), r, .015, 5), color, .6, .5, .3, 1];
+        const make = (name, sway, parts) => { ART[name] = { make: () => made(parts()) }; SWAY[name] = sway; };
+
+        // --- Size 1: crumbs of the blood
+        make('disc', .3, () => { const g = new V.SphereGeometry(1, 28, 16), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), r2 = x * x + z * z; P.setXYZ(i, x, y * (.16 + .42 * r2), z); } return [[g, '#4fb4ea', .22, .9, .55, .2, put3(0, .42, 0, 1, 1, 1, 0, .28)]]; });
+        make('fat', .3, () => [[ball(20), '#ffd98a', .18, 1, .5, .1, put3(-.2, .66, 0, .68)], [ball(16), '#ffc65e', .18, 1, .5, .1, put3(.58, .44, .3, .44)], [ball(14), '#fff0c4', .25, 1, .5, .1, put3(.35, .32, -.6, .32)]]);
+        make('ribo', .3, () => [[lumpy(18, .12, 1), '#ff7fa8', .2, .5, .1, .1, put3(-.1, .55, 0, .85, .55, .8)], [lumpy(16, .12, 4), '#c58bff', .25, .5, .1, .1, put3(.35, 1.05, .1, .55, .42, .55)]]);
+        // --- things that swim
+        make('whip', 1.4, () => [[ball(20), '#bdf4ff', .3, .9, .7, .15, put3(.25, .5, 0, .85, .42, .46)], [ball(12), '#ff6fb5', .9, .6, .2, .15, put3(.35, .78, 0, .3, .2, .24)], tail(-.5, .5, .14, 1.5, .26, '#d8fbff'), tail(-.5, .5, -.14, 1.3, -.3, '#d8fbff')]);
+        for (const [k, a, b] of [['rodA', '#7dff9e', '#d8ffe2'], ['rodB', '#5fe6c8', '#d2fff5'], ['rodC', '#c6ff6b', '#f1ffd0']]) make(k, 1.6, () => [[cord([[-.75, .4, .16], [-.25, .42, -.04], [.25, .42, -.04], [.75, .4, .16]], .3, .3, 10), a, .25, .8, .5, .15], [ball(10), a, .25, .8, .5, .15, put3(-.75, .4, .16, .3)], [ball(10), a, .25, .8, .5, .15, put3(.75, .4, .16, .3)], tail(-.95, .4, .16, 1, .2, b, .05)]);
+        const slipper = (k, skin, nut, hair) => make(k, 1.1, () => { const g = lumpy(24, .03, 2), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i); P.setXYZ(i, x * 1.12, P.getY(i) * (.5 + .1 * x), P.getZ(i) * (.56 - .12 * x)); }
+          return [[g, skin, .15, .9, .6, .1, put3(0, .55, 0)], [ball(12), nut, .8, .6, .2, .1, put3(-.15, .95, .02, .34, .16, .22)], [ball(10), '#2a1238', 0, .6, 0, .1, put3(.52, .82, .16, .3, .1, .1, -.3)], ...ring(22, a => { const x = Math.cos(a) * 1.1, z = Math.sin(a) * (.58 - .12 * Math.cos(a)), t = Math.atan2(Math.sin(a) * 1.4, Math.cos(a) * .8); return [[new V.ConeGeometry(.045, .42, 5).rotateZ(-Math.PI / 2), hair, .4, .4, .3, 1, put3(x + Math.cos(t) * .16, .5, z + Math.sin(t) * .16, 1, 1, 1, -t)]]; })]; });
+        slipper('slipA', '#4fd8c8', '#ffe27a', '#c9fff6'); slipper('slipB', '#b78cff', '#ff9fd0', '#ecdcff');
+        make('amoeba', 1.1, () => [[lumpy(26, .1, 3, .5), '#ff9a76', .16, 1, .75, .25, put3(0, .42, 0, .9, 1, .82)], ...[[.95, .1, .5], [.55, .75, .42], [-.3, .85, .36], [-.95, .3, .38], [-.6, -.7, .44], [.4, -.8, .4]].map(([x, z, r]) => [ball(14), '#ff9a76', .16, 1, .75, .8, put3(x, .3, z, r, .28, r * .72, -Math.atan2(z, x))]), [ball(14), '#8a3fd1', .55, .8, .2, .2, put3(-.1, .86, 0, .36, .24, .36)], [ball(10), '#ffe6b0', .6, .8, .2, .2, put3(.42, .74, .22, .15)], [ball(10), '#ffe6b0', .6, .8, .2, .2, put3(.3, .72, -.36, .12)]]);
+        make('star', 1, () => [[lumpy(20, .08, 5), '#ffd6ea', .2, .8, .4, .1, put3(0, .62, 0, .5, .46, .5)], [ball(12), '#d05cff', .6, .7, .2, .1, put3(.05, 1, 0, .26, .16, .22)], ...ring(8, (a, i) => { const c = Math.cos(a), d = Math.sin(a), l = i % 2 ? 1.05 : 1.3, b = i % 2 ? .25 : -.25; return [[cord([[c * .3, .6, d * .3], [c * .75, .62, d * .75], [c * l, .12, d * l]], .15, .04, 6), '#ffb9d8', .22, .7, .4, .7], [cord([[c * .72, .6, d * .72], [Math.cos(a + b) * 1.05, .5, Math.sin(a + b) * 1.05], [Math.cos(a + b * 1.4) * 1.25, .3, Math.sin(a + b * 1.4) * 1.25]], .07, .02, 5), '#ffb9d8', .3, .7, .4, .9]]; })]);
+        // --- Size 2 and up: what lies about in and between the cells
+        make('bubbles', .3, () => [[ball(24), '#6fa8ff', .14, 1, .8, .1, put3(0, .8, 0, .8)], ...[[.7, .35, .45, .38], [-.72, .32, .35, .34], [.2, .3, -.85, .32], [-.2, 1.5, .25, .3]].map(([x, y, z, r]) => [ball(14), '#a8c8ff', .22, 1, .7, .1, put3(x, y, z, r)]), [ball(12), '#ff7fc8', .8, .6, .3, .1, put3(.12, 1.4, .3, .22)]]);
+        make('stack', .3, () => [0, 1, 2, 3, 4].map(i => { const g = new V.TorusGeometry(.95 - Math.abs(i - 2) * .12, .15, 8, 26, Math.PI * 1.15).rotateX(Math.PI / 2); return [g, ['#ff8f6b', '#ff7f8f', '#f573b0', '#cf78e0', '#a884ff'][i], .2, .8, .3, .2, put3(-.05, .2 + i * .27, .1, 1, 1.05, 1, .4 + i * .05)]; }).concat([[-.7, .3, .8], [.85, .2, .75], [.2, .22, -.95]].map(([x, y, z]) => [ball(10), '#ffd0ea', .4, .9, .4, .1, put3(x, y, z, .2)])));
+        make('crystal', 0, () => ring(9, (a, i) => { const lean = i % 3 ? .75 : .32, l = i % 3 ? 1.05 : 1.55; return [[new V.CylinderGeometry(.16, .2, 1, 6, 1).toNonIndexed().translate(0, .5, 0), i % 2 ? '#7a6bff' : '#58b4ff', .28, 1, .35, 0, put3(0, 0, 0, 1, l, 1, -a, -lean)], [new V.ConeGeometry(.16, .3, 6).toNonIndexed().translate(0, .15, 0), '#cfe4ff', .4, 1, .35, 0, put3(Math.cos(a) * Math.sin(lean) * l, Math.cos(lean) * l, Math.sin(a) * Math.sin(lean) * l, 1, 1, 1, -a, -lean)]]; }));
+        make('hairs', 1, () => [[lumpy(26, .05, 2), '#b0418f', .08, .7, .3, 0, put3(0, .38, 0, .85, .42, .85)], ...Array.from({ length: 26 }, (_, i) => { const a = i * 2.4, d = .13 * Math.sqrt(i + .5) * 1.12, h = .78 + .22 * Math.sin(i * 1.9); return [cord([[Math.cos(a) * d, .55, Math.sin(a) * d], [Math.cos(a) * d * 1.15, .55 + h * .5, Math.sin(a) * d * 1.15], [Math.cos(a) * d * 1.45, .55 + h, Math.sin(a) * d * 1.45]], .085, .06, 6), i % 3 ? '#ff86c3' : '#ffc4e0', .25, .7, .35, 1]; })]);
+        // --- the four hunts
+        const lip = up => { const g = new V.SphereGeometry(1, 32, 10, 0, Math.PI * 2, up ? 0 : Math.PI / 2, Math.PI / 2), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const a = Math.atan2(P.getZ(i), P.getX(i)), k = 1 + .05 * Math.sin(a * 7); P.setXYZ(i, P.getX(i) * k, P.getY(i) * (1 + .1 * Math.sin(a * 5 + 1)), P.getZ(i) * k); } return g; };
+        const bed = () => new V.CircleGeometry(.9, 32).rotateX(-Math.PI / 2), hem = y => [new V.TorusGeometry(.95, .13, 10, 36).rotateX(Math.PI / 2), '#ff9ec4', .2, 1, .4, 0, put3(0, y, 0)];
+        ART.clamLow = { make: () => made([[lip(false), '#c2447f', .08, .9, .4, 0, move(0, .42, 0, 1, .42, 1)], hem(.42), [bed(), '#5c1846', .25, .9, 0, 0, move(0, .43, 0)]]) };
+        ART.clamTop = { make: () => made([[lip(true), '#d95a92', .08, 1, .5, 0, move(1, 0, 0, 1, .5, 1)], [new V.TorusGeometry(.95, .11, 10, 36).rotateX(Math.PI / 2), '#ffb7d3', .25, 1, .4, 0, move(1, .02, 0)], [bed().rotateX(Math.PI), '#ff7db4', .7, .9, 0, 0, move(1, .03, 0)]]) };
+        ART.clam = { make: () => made([[lip(false), '#c2447f', .08, .9, .4, 0, move(0, .42, 0, 1, .42, 1)], [lip(true), '#d95a92', .08, 1, .5, 0, move(0, .42, 0, 1, .5, 1)], hem(.42)]) };
+        make('drill', 1, () => { const turns = Array.from({ length: 25 }, (_, i) => { const t = i / 24, k = .42 * Math.min(1, (1 - t) * 3.2, t * 5 + .35); return [-1.25 + t * 2.3, .56 + Math.sin(t * 19) * k, Math.cos(t * 19) * k]; }); return [[cord(turns, .23, .17, 9), '#ff8a3d', .22, .9, .3, .1], [new V.ConeGeometry(.2, .6, 10).rotateZ(-Math.PI / 2), '#fff0cf', .5, 1, 0, .1, put3(1.25, .6, 0)], tail(-1.2, .5, .1, .8, .25, '#ffd9b0'), tail(-1.2, .5, -.1, .7, -.25, '#ffd9b0')]; });
+        make('bead', 0, () => [[lumpy(24, .03, 1), '#e0486b', .16, .9, .5, 0, put3(0, .72, 0, .8, .72, .8)], [new V.TorusGeometry(.8, .1, 8, 30), '#ffd27a', .4, .9, 0, 0, put3(0, .72, 0, 1, .92, 1, Math.PI / 2)], [ball(12), '#ffb3c7', .7, .8, .2, 0, put3(.05, 1.28, 0, .3, .16, .3)]]);
+        make('beadHead', .6, () => [[lumpy(26, .05, 6), '#ff9a3c', .2, .9, .5, 0, put3(0, .78, 0, .95, .78, .92)], [new V.TorusGeometry(.93, .1, 8, 30), '#ffe6a6', .4, .9, 0, 0, put3(-.1, .78, 0, 1, .85, 1, Math.PI / 2)], [ball(14), '#fff3b0', .9, .8, .2, 0, put3(.15, 1.38, 0, .4, .2, .4)], ...[-.5, -.2, .2, .5].map(z => [cord([[.75, .7, z], [1.25, .85, z * 1.7], [1.7, .5, z * 2.3]], .06, .02, 5), '#ffe0b0', .5, .5, .3, 1])]);
+        make('rind', 0, () => [[lumpy(26, .09, 7), '#7a4fc0', .1, .8, .3, 0, put3(0, .85, 0, 1.05, 1.02, .55)], ...[[-.5, 1.35, .3, .28], [.45, 1.2, .38, .34], [0, .65, .48, .3], [-.65, .6, .35, .24], [.7, .55, .3, .22]].map(([x, y, z, r]) => [ball(12), '#d6b3ff', .35, 1, .4, 0, put3(x, y, z, r)]), ...[[-.4, 1.2, -.38, .3], [.4, .9, -.45, .3]].map(([x, y, z, r]) => [ball(12), '#d6b3ff', .35, 1, .4, 0, put3(x, y, z, r)])]);
+        make('spore', .8, () => [[ball(24), '#46d6ff', .4, 1, .8, .15, put3(0, 1, 0, .8)], [ball(14), '#fff6c0', 1, .5, 0, .15, put3(0, 1.45, 0, .42, .4, .42)], ...Array.from({ length: 22 }, (_, i) => { const y = 1 - (i + .5) / 11, r = Math.sqrt(1 - y * y), a = i * 2.4; return [ball(6), '#c8f8ff', .7, .8, .2, .3, put3(Math.cos(a) * r * .9, 1 + y * .9, Math.sin(a) * r * .9, .1)]; })]);
+        // --- the boss: white blood cells on guard, the threads that hold it, and what lies inside it (its skin is drawn below)
+        make('white', .7, () => [[lumpy(26, .05, 9), '#f0ecff', .22, .8, .45, .1, put3(0, .85, 0, .86, .8, .86)], ...[[-.25, 1.45, .2], [.22, 1.5, .1], [.05, 1.42, -.3]].map(([x, y, z]) => [ball(12), '#8a5be0', .5, .8, .2, .1, put3(x, y, z, .3, .2, .3)]), ...Array.from({ length: 30 }, (_, i) => { const y = .85 - i / 30 * 1.35, r = Math.sqrt(1 - y * y), a = i * 2.4; return [new V.ConeGeometry(.1, .36, 6).translate(0, .12, 0), '#ffffff', .3, .6, .3, .7, new V.Matrix4().compose(new V.Vector3(Math.cos(a) * r * .84, .85 + y * .78, Math.sin(a) * r * .84), new V.Quaternion().setFromUnitVectors(new V.Vector3(0, 1, 0), new V.Vector3(Math.cos(a) * r, y, Math.sin(a) * r)), new V.Vector3(1, 1, 1))]; })]);
+        make('tether', .25, () => [0, 1, 2].map(i => [cord([[.2, .34 + i * .06, (i - 1) * .1], [.45, .22 + .05 * i, (1 - i) * .06], [.7, .13, (i - 1) * .07], [1, .05, (1 - i) * .1]], .05, .03, 7), ['#ff7ad0', '#b57bff', '#7fe4ff'][i], .35, .9, .4, .4]));
+        make('heart', .2, () => [[lumpy(26, .06, 4), '#7a2bd6', .3, .9, .6, 0, put3(0, 0, 0, .5, .46, .5)], ...Array.from({ length: 9 }, (_, i) => { const a = i * 2.4, y = .32 - i * .06, r = .42, M = q => put3(Math.cos(a) * r, y + .1, Math.sin(a) * r, 1, 1, 1, -a + q, .5); return [.8, -.8].map(q => [new V.CylinderGeometry(.045, .045, .34, 7), i % 2 ? '#ffd166' : '#ff6fcf', 1, .8, 0, .2, M(0).multiply(new V.Matrix4().makeRotationZ(q))]); }).flat(), ...Array.from({ length: 11 }, (_, i) => { const a = i * 2.4 + 1, r = .62 + .1 * Math.sin(i * 3), y = -.25 + .5 * ((i * 7) % 11) / 11; return [ball(9), ['#58e0d0', '#ff9a76', '#9fb8ff'][i % 3], .4, .9, .4, .3, put3(Math.cos(a) * r, y, Math.sin(a) * r, .1, .07, .06, a)]; })]);
+
+        // The creature this all is inside of: in the deep sea it is the first bite. It is the sea beast from the old reef, its body and arms in one piece
+        ART.beast = { make: () => {
+          const all = [[geo('boss'), 0], ...Array.from({ length: 6 }, (_, i) => [geo('arm'), -(i / 6 * Math.PI * 2 + .35) + .27])], out = new V.BufferGeometry(), ix = []; let n = 0;
+          for (const [g] of all) { for (let i = 0; i < g.index.count; i++) ix.push(n + g.index.getX(i)); n += g.attributes.position.count; }
+          for (const [name, size] of [['position', 3], ['normal', 3], ['ink', 4], ['fx', 4]]) { const A = all[0][0].attributes[name], to = new A.array.constructor(n * size); let k = 0; for (const [g, a] of all) { const f = g.attributes[name].array, c = Math.cos(a), d = Math.sin(a); for (let i = 0; i < f.length; i += size, k += size) { for (let j = 0; j < size; j++) to[k + j] = f[i + j]; if (size === 3) { to[k] = f[i] * c + f[i + 2] * d; to[k + 2] = f[i + 2] * c - f[i] * d; } } } out.setAttribute(name, new V.BufferAttribute(to, size, A.normalized)); }
+          out.setIndex(ix); out.reach = Math.max(...all.map(([g]) => g.reach)); return out; } };
+        SWAY.beast = .4;
+      }
       const MAX = 220, meshes = {}, full = new Set(); // room for more than either place holds; says so if it ever isn't
       const overflow = what => { if (!full.has(what)) { full.add(what); console.warn('Drawing limit reached, some are not shown:', what); } };
       const MOVE = { swim: 1.4, lyso: .3, mite: 1.1, mite2: 1.1, mito: .3, anemone: 1, pod: .6, cilia: 1, gate: .5, virus: 1, isopod: 1.4, boss: .25, arm: .45, krill1: 1.6, krill2: 1.6, krill3: 1.6, coral1: .5, coral2: .5, coral3: .5, crinoid: .8, siphon: .5 };
+      Object.assign(MOVE, SWAY);
       for (const k in ART) {
         const g = geo(k), m = new V.InstancedMesh(g, look(MOVE[k] || 0, k === 'virus'), MAX);
         m.renderOrder = 4; m.material.transparent = true; m.cue = new V.InstancedBufferAttribute(new Float32Array(MAX * 2), 2); g.setAttribute('cue', m.cue); m.frustumCulled = false; m.count = 0; scene.add(m); meshes[k] = m;
@@ -2631,7 +3371,7 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
       const torn = new WeakMap(); for (const k in meshes) { const m = meshes[k]; for (const [name, n] of [['rip', 4], ['rap', 3]]) m.geometry.setAttribute(name, m[name] = new V.InstancedBufferAttribute(new Float32Array(MAX * n), n)); }
       const tearFor = (s, o, k, yaw, scale, cue) => { // null: it goes in whole
         const list = torn.get(s) || torn.set(s, new Map()).get(s); if (list.has(o)) return list.get(o);
-        const p = s.player, x = Math.max(0, Math.min(1, (TUNING.WHOLE_ABOVE - p.radius) / (TUNING.WHOLE_ABOVE - TUNING.SHRED_BELOW))), n = Math.round(1 + x * (TUNING.SHRED_STRIPS - 1)); let e = null;
+        const p = s.player, x = Math.max(0, Math.min(1, (TUNING.WHOLE_ABOVE - p.radius) / (TUNING.WHOLE_ABOVE - TUNING.SHRED_BELOW))), n = o.oversize ? TUNING.SHRED_STRIPS : Math.round(1 + x * (TUNING.SHRED_STRIPS - 1)); let e = null;
         if (n > 1) { // the cuts lie side by side across the pull, a little uneven, and the same every time
           const sx = -o.tipDirY, sz = o.tipDirX, c = Math.cos(yaw), d = Math.sin(yaw), ax = sx * c - sz * d, az = sx * d + sz * c, q = meshes[k].geometry.attributes.position; let lo = 1e9, hi = -1e9;
           for (let i = 0; i < q.count; i++) { const u = q.getX(i) * ax + q.getZ(i) * az; if (u < lo) lo = u; if (u > hi) hi = u; }
@@ -2664,10 +3404,18 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         const m = add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, extensions: der, uniforms: uni(G), vertexShader: WARP + DENT + LENS + `
 uniform float far;varying vec2 g,vG;varying float vY,d,over;void main(){float r=hr*.12*pow(far/(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);d=r/hr;over=lensIn(d);g=unlens(w.xz);vG=dent(w.xz);w=warp(w);vY=w.y;w=sink(w,vG.x);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
 uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss,trip;uniform sampler2D map;varying vec2 g,vG;varying float vY,d,over; // g: the spot of ground seen here; d: hole radii from the centre as drawn
+uniform vec2 waves;uniform float wavesT;
+float wave(vec2 p,vec2 c){if(wavesT>${REMNANT.WAVES_SEC.toFixed(2)})return 0.;float d=distance(p,c),s=0.;for(int i=0;i<3;i++){float t=wavesT-float(i)*.38;if(t>0.){float e=(d-t*165.)/17.;s+=exp(-e*e)*(1.-smoothstep(.7,1.6,t));}}return s;}
+uniform vec3 waveA;
 float past(vec2 p){vec2 e=abs(p)-edgeAt;return length(max(e,0.))+min(max(e.x,e.y),0.);} // how far outside the playable area (below 0: inside)
 void main(){vec3 c=texture2D(map,g/mix(635.,430.,deep)).rgb;
 float off=mix(past(g),length(g)-${FADE.round},trip.x),lum=dot(c,vec3(.3,.5,.2)),rough=sin(g.x*.0131+2.*sin(g.y*.0073+1.))+sin(g.y*.0157+1.7*sin(g.x*.0091)); // rough: -2 to 2, broad and uneven, so the fade follows no line
 off+=rough*${FADE.rough}*smoothstep(-40.,320.,off);
+if(deep<.5){
+float lit=dot(c,vec3(.3,.5,.2)),open_=smoothstep(-.75,.9,sin(g.x*.0104+1.3*sin(g.y*.0061+2.))+sin(g.y*.0118+1.5*sin(g.x*.0073+.6)));
+vec3 net=mix(vec3(lit),c,.85)*mix(.42,.62,open_),far_=mix(vec3(.010,.050,.085),vec3(.020,.150,.185),.5+.5*sin(g.x*.012+T*.25)*sin(g.y*.014-T*.2));net=mix(far_,net,smoothstep(.10,.30,lit));
+vec3 fine=texture2D(map,g.yx/250.+.37).rgb;float skin=dot(fine,vec3(.3,.5,.2));vec3 flesh=mix(vec3(.150,.070,.190),vec3(.090,.110,.215),.5+.5*sin(g.x*.006-g.y*.008))*(.62+.95*skin);
+c=mix(flesh,net,.18+.72*open_*smoothstep(.0,.5,open_));}
 if(deep>.5){ // sand ripples over broad light and dark patches
 vec3 big=texture2D(map,g.yx/1900.+.31).rgb;float bend=big.g*26.+texture2D(map,g/800.).g*14.,rp=sin(dot(g,vec2(.19,.11))+bend);c=c*(.74+big.g*.75)+vec3(.030,.044,.046)*rp;}
 c=mix(c,c*mix(vec3(.85,.6,1.05),vec3(.95,.80,1.18),deep),.5*(1.-smoothstep(mix(120.,170.,deep),mix(185.,270.,deep),distance(g,boss))));
@@ -2677,10 +3425,10 @@ float out_=smoothstep(1.1,2.,d);float in_=vG.x/max(vG.y,.02);c*=1.-.72*smoothste
 // the grid of space, showing only where it is being bent
 vec2 q=g/18.,l=abs(fract(q-.5)-.5)/max(fwidth(q),.0005);float line=(1.-min(min(l.x,l.y)/1.3,1.))*(1.-smoothstep(1.6,5.,d));
 c+=line*mix(vec3(.45,.62,.95),vec3(1.,.72,.34),1.-smoothstep(.9,2.4,d))*.62*(.8+.2*sin(d*4.+T*2.));
-c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)*.55;c*=smoothstep(.22,.8,d);
+c+=(line*.9+.38)*waveA*wave(g,waves);c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)*.55;c*=smoothstep(.22,.8,d);
 // the fade: dim first, then gone, the bright veins last. Close round a hole that is on the board the ground stays whole
 float gone=smoothstep(${FADE.from},mix(${FADE.to},${FADE.roundTo},trip.x),off-(lum-.35)*${FADE.veins}),whole=(1.-smoothstep(2.,5.,d))*(1.-smoothstep(0.,450.,past(hp.xz)));
-c=mix(c,c*${FADE.dim}+mix(vec3(.050,.020,.036),vec3(.030,.085,.110),deep),smoothstep(${FADE.dimFrom},${FADE.dimTo},off)*(1.-trip.x));gl_FragColor=vec4(c,(1.-gone*(1.-whole))*(1.-trip.y));}` }), 0); }
+c=mix(c,c*${FADE.dim}+mix(vec3(.018,.036,.070),vec3(.030,.085,.110),deep),smoothstep(${FADE.dimFrom},${FADE.dimTo},off)*(1.-trip.x));gl_FragColor=vec4(c,(1.-gone*(1.-whole))*(1.-trip.y));}` }), 0); }
       // shadows, "fits now" rings, mucus, ripples and the click marker, all lying on the bent floor
       // (the second, small set lies round food that is up on a host or in the air, and is hidden by what is in front of it)
       const markSet = (DM, order, depthTest) => { const dg = new V.PlaneGeometry(2, 2, 10, 10); dg.rotateX(-Math.PI / 2); const dc = new V.InstancedBufferAttribute(new Float32Array(DM * 4), 4), ds = new V.InstancedBufferAttribute(new Float32Array(DM * 3), 3); dg.setAttribute('col', dc); dg.setAttribute('sty', ds);
@@ -2740,11 +3488,11 @@ float a=(1.-q.y*q.y)*(.50+.42*pow(.5+.5*sin(q.x*.05-T*3.),6.)+.4*g)*smoothstep(.
       const FIRE = `float n2(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec4 h=fract(sin(vec4(dot(i,vec2(127.1,311.7)),dot(i+vec2(1.,0.),vec2(127.1,311.7)),dot(i+vec2(0.,1.),vec2(127.1,311.7)),dot(i+1.,vec2(127.1,311.7))))*437.5);return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);}
 vec3 heat(float x){return mix(mix(vec3(.75,.16,.05),vec3(1.,.52,.14),smoothstep(0.,.5,x)),vec3(1.,.95,.80),smoothstep(.45,1.,x));}`;
       const blend = { transparent: true, depthWrite: false, side: V.DoubleSide, blending: V.CustomBlending, blendSrc: V.OneFactor, blendDst: V.OneMinusSrcAlphaFactor };
-      const disk = new V.Mesh(new V.RingGeometry(.5, 1.5, 80, 1), new V.ShaderMaterial({ ...blend, uniforms: uni({ frac: { value: 0 }, prog: { value: new V.Color() }, pulse: { value: 0 } }), vertexShader: `varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: FIRE + `
-uniform float T,frac,pulse,turn;uniform vec3 prog;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x);
+      const disk = new V.Mesh(new V.RingGeometry(.5, 1.5, 80, 1), new V.ShaderMaterial({ ...blend, uniforms: uni({ frac: { value: 0 }, prog: { value: new V.Color() }, pulse: { value: 0 }, gold: { value: 0 } }), vertexShader: `varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: FIRE + `
+uniform float T,frac,pulse,turn,gold;uniform vec3 prog;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x);
 // two turning layers that cross-fade, so the streaks never wind up
 float s=0.;for(int i=0;i<2;i++){float ph=fract(T*.16+float(i)*.5),w=1.-abs(ph*2.-1.),A=a+(ph-.5)*5.5/(r*r+.25);s+=w*(n2(vec2(cos(A),sin(A))*3.2+r*9.)*.55+n2(vec2(cos(A),sin(A))*1.4+vec2(r*24.,3.))*.45);}
-float body=smoothstep(.52,.66,r)*(1.-smoothstep(.86,1.22,r)),beam=1.+.45*cos(a-turn-2.6);vec3 c=heat(clamp((1.25-r)*1.25*(.35+s)*beam,0.,1.))*body*(.35+1.05*s)*beam*(1.+pulse*.7);float al=clamp(body*(.25+s)*1.1,0.,1.);
+float body=smoothstep(.52,.66,r)*(1.-smoothstep(.86,1.22,r)),beam=1.+.45*cos(a-turn-2.6);vec3 c=heat(clamp((1.25-r)*1.25*(.35+s)*beam,0.,1.))*body*(.35+1.05*s)*beam*(1.+pulse*.7);c=mix(c,vec3(1.,.74,.14)*dot(c,vec3(.55)),gold*.85);float al=clamp(body*(.25+s)*1.1,0.,1.);
 float ring=1.-smoothstep(.016,.032,abs(r-1.34)),on=step(fract((turn-a)/6.2831853+.375),frac);vec3 rc=mix(vec3(1.)*.22,prog,on);float ra=ring*mix(.28,1.,on);
 gl_FragColor=vec4(c+rc*ra,max(al,ra));}` })); disk.rotation.x = -Math.PI / 2; disk.renderOrder = 5; bh.add(disk);
       const halo = new V.Mesh(new V.PlaneGeometry(3, 3), new V.ShaderMaterial({ ...blend, uniforms: uni({ pulse: disk.material.uniforms.pulse }), vertexShader: `varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`, fragmentShader: FIRE + `
@@ -2757,6 +3505,116 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
         disk.quaternion.copy(level); if (!w) return;
         const a = TUNING.WOBBLE_TILT * (1 - w.t) * Math.min(1, w.t * 8); tilt1.setFromAxisAngle(AX.set(w.y, 0, -w.x), a * Math.sin(w.t * Math.PI * 4)); tilt2.setFromAxisAngle(AX.set(w.x, 0, w.y), a * .45 * Math.sin(w.t * Math.PI * 3));
         disk.quaternion.premultiply(tilt1).premultiply(tilt2); halo.rotateZ(a * .7 * Math.sin(w.t * Math.PI * 4) * ((w.x * Math.cos(orbit.turn) - w.y * Math.sin(orbit.turn)) < 0 ? 1 : -1)); // the bright arc over the top leans with it
+      };
+      // The three remnants: a pale blue hourglass, a black ball in a tilted gold ring that keeps widening, and a green whirl round a dark core
+      const remnant = {};
+      {
+        const lit = (color, base) => new V.ShaderMaterial({ uniforms: uni({ tint: { value: new V.Color(color) }, base: { value: base } }), vertexShader: 'varying vec3 n;void main(){n=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+          fragmentShader: 'uniform vec3 tint,eye;uniform float base;varying vec3 n;void main(){vec3 m=normalize(n);float v=abs(dot(m,eye)),k=max(0.,dot(m,normalize(vec3(-.3,.8,.52))));gl_FragColor=vec4(tint*(base+.55*k)+vec3(.8,.95,1.)*pow(1.-v,2.5)*.8+pow(k,24.)*.6,1.);}', transparent: true, side: V.DoubleSide });
+        const part = (group, g, m) => { const q = new V.Mesh(g, m); q.renderOrder = 4.2; q.frustumCulled = false; group.add(q); return q; };
+        const time = remnant.time = new V.Group(), frame = lit('#e9d9a8', .45);
+        part(time, new V.LatheGeometry([[.02, -.95], [.62, -.95], [.66, -.7], [.42, -.32], [.09, 0], [.42, .32], [.66, .7], [.62, .95], [.02, .95]].map(q => new V.Vector2(...q)), 28), lit('#58c4f2', .5));
+        for (const y of [-1.02, 1.02]) part(time, new V.CylinderGeometry(.82, .82, .16, 28), frame).position.y = y;
+        for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3; part(time, new V.CylinderGeometry(.055, .055, 2, 8), frame).position.set(Math.cos(a) * .74, 0, Math.sin(a) * .74); }
+        const hot = remnant.horizon = new V.Group();
+        part(hot, new V.SphereGeometry(.72, 32, 22), new V.MeshBasicMaterial({ color: 0x050205, transparent: true }));
+        const gold = part(hot, new V.RingGeometry(.8, 1.9, 72, 1), new V.ShaderMaterial({ ...blend, uniforms: uni({}), vertexShader: 'varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `
+uniform float T;varying vec2 q;void main(){float r=length(q),s=0.; // one ring that stays, and two that widen from it and fade
+for(int i=0;i<2;i++){float u=fract(T*.55+float(i)*.5);s+=(1.-smoothstep(.0,.09,abs(r-(.95+.85*u))))*(1.-u);}
+float a=clamp((1.-smoothstep(.07,.12,abs(r-.95)))+s,0.,1.);gl_FragColor=vec4(vec3(1.,.76,.16)*a+vec3(.0,.2,.5)*pow(a,6.)*.4,a);}` }));
+        gold.rotation.x = -Math.PI / 2 + .5;
+        const whirl = remnant.surge = new V.Group();
+        part(whirl, new V.SphereGeometry(.42, 28, 20), new V.MeshBasicMaterial({ color: 0x03120a, transparent: true }));
+        const arms = part(whirl, new V.RingGeometry(.44, 1.7, 72, 1), new V.ShaderMaterial({ ...blend, uniforms: uni({}), vertexShader: 'varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `
+uniform float T;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x),s=.5+.5*sin(a*3.+log(r)*7.+T*7.); // three arms that run inward
+float k=clamp((pow(s,2.2)*1.5+.28*(1.-smoothstep(.45,.75,r)))*(1.-smoothstep(1.25,1.7,r)),0.,1.);gl_FragColor=vec4(mix(vec3(.2,1.,.5),vec3(.92,1.,.95),pow(k,4.))*k,k);}` }));
+        arms.rotation.x = -Math.PI / 2 + .75;
+        for (const k in remnant) { remnant[k].visible = false; scene.add(remnant[k]); }
+      }
+      const drawRemnants = (s, v) => {
+        for (const k in remnant) remnant[k].visible = false;
+        const p = s.player;
+        for (const r of s.remnants || []) {
+          const g = remnant[r.key], color = POWERS[r.key].color, t = r.state === 'waiting' ? 0 : r.t / (r.state === 'taken' ? .3 : REMNANT.COLLAPSE_SEC); if (t >= 1) continue;
+          const grow = r.state === 'waiting' ? soft01(r.t / .35) : 1, k = r.state === 'taken' ? t * t : 0, x = r.x + (v.x - r.x) * k, y = r.y + (v.y - r.y) * k;
+          g.visible = true; g.position.set(x, (42 + Math.sin(s.timeElapsed * 2) * 3) * (1 - k * 1.2), y); g.scale.setScalar(Math.max(.01, REMNANT.LOOKS * grow * (1 - t * t) * (r.state === 'gone' ? .6 : r.state === 'taken' ? 1 : .6 + .4 * Math.min(1, r.left / (r.stays * .6)))));
+          g.rotation.set(0, r.key === 'time' ? s.timeElapsed * .8 : orbit.turn, r.state === 'gone' ? t * 2 : Math.sin(s.timeElapsed * 1.3) * .12); // (rings and arms always lean toward the camera)
+          if (r.state === 'waiting') { mark(r.x, r.y, REMNANT.LOOKS * 1.4, color, .3 * grow, 7, 0, .5); mark(r.x, r.y, REMNANT.LOOKS * 1.4, color, grow, 7, 0, -Math.max(.01, r.left / r.stays)); mark(r.x, r.y, REMNANT.LOOKS * (1.4 + 1.4 * (s.timeElapsed * .6 % 1)), color, .5 * grow * (1 - s.timeElapsed * .6 % 1), 4); }
+        }
+        const time = lookOf(s, 'time'), wide = lookOf(s, 'horizon'), rush = lookOf(s, 'surge');
+        if (time.k > 0) { mark(p.x, p.y, REMNANT.FREEZE_REACH * .97, '#8fe0ff', .75 * time.k, 5, .24 * time.k); if (s.power && lasts('time') - s.power.left < .6) mark(p.x, p.y, REMNANT.FREEZE_REACH * soft01((lasts('time') - s.power.left) / .6), '#ffffff', .9, 12); } // as far as time stands still, and the front that brought it
+        if (p.dilates > 0) for (const o of s.objects) if (o.state === 'idle' && !o.isBile && !o.isBossAnchor && frozenAt(p, o.x, o.y) < .5) { mark(o.x, o.y, o.radius + 6, '#c9f3ff', p.dilates * (o.alive ? 1 : .5), o.alive ? 4 : 2.4, o.alive ? .34 * p.dilates : 0); } // held by it: what was alive sits in ice
+        if (rush.k > 0) for (let i = 0; i < 4; i++) { const u = (s.timeElapsed * 1.3 + i / 4) % 1; mark(p.x, p.y, p.radius + (REMNANT.SURGE_REACH - p.radius) * (1 - u * u), '#6dffa6', rush.k * Math.min(1, u * 4) * .8, 4 + 5 * u); } // rings that close in
+        if (p.over) for (const o of s.objects) if (o.state === 'idle' && o.tier > p.tier && eatable(p, o)) { const u = (s.timeElapsed * .9 + o.id * .37) % 1; mark(o.x, o.y, o.radius * (1.1 + .5 * u), '#ffb02e', 1 - u, 4); } // all that has just become food
+        disk.scale.setScalar(1 + (.5 + .05 * Math.sin(s.timeElapsed * 5)) * wide.k + .35 * rush.k); disk.material.uniforms.gold.value = wide.k; // a wider rim, and gold. It only looks wider: the hole's reach is what it was
+        for (const [key, look] of [['time', time], ['horizon', wide]]) if (look.k > 0) { mark(p.x, p.y, p.radius * 1.9, POWERS[key].color, .22 * look.k, 9); if (look.ring > .002) mark(p.x, p.y, p.radius * 1.9, POWERS[key].color, look.k, 9, 0, -look.ring); } // how much of it is left
+        const w = s.waves ? s.timeElapsed - s.waves.at : 9; U.wavesT.value = w < REMNANT.WAVES_SEC ? w : 9;
+        if (s.waves) { U.waves.value.set(s.waves.x, s.waves.y); U.waveA.value.set(s.waves.color); }
+        if (rush.k > 0) U.hr.value *= 1 + .7 * rush.k; // space itself sags further while it falls in
+      };
+      // The longer reef's own marks on the floor, the lids of the pods, and the dome over the garden
+      Object.assign(PICK, { shell: [['clamLow', 1]], clam: [['clam', 1]], pearl: [['pearl', .95]], mole: [['mole', 1.15, 0]], link: [['link', 1.12, 0]], linkHead: [['linkHead', 1.12, 0]], wall: [['gate', 1]], treat: [['coral1', 1.25], ['coral2', 1.25], ['coral3', 1.25], ['barnacle', 1.1], ['crinoid', 1.1]], lamp: [['lamp', .95]] });
+      const dome = add(new V.SphereGeometry(1, 56, 20, 0, Math.PI * 2, 0, Math.PI / 2), new V.ShaderMaterial({ ...blend, uniforms: uni({ k: { value: 1 } }), vertexShader: 'varying vec3 n,q;void main(){q=position;n=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `
+uniform vec3 eye;uniform float T,k;varying vec3 n,q;void main(){float v=abs(dot(normalize(n),eye)),rim=pow(1.-v,2.2),a=atan(q.z,q.x),vein=pow(.5+.5*sin(a*9.+sin(q.y*7.+T*.6)*1.4),14.)*.35,base=1.-smoothstep(.0,.16,q.y);
+float al=clamp((.10+.62*rim+vein+.25*base)*k,0.,.85);gl_FragColor=vec4(mix(vec3(1.,.62,.74),vec3(1.,.86,.55),rim)*al,al*.8);}` }), 4.6); dome.visible = false;
+      // LIVING TISSUE: which model stands for what in the first area, and the skin of the dividing cell
+      const SEA = { ...PICK, reef: [['beast', 3]] }, CELLS = {
+        platelet: [['disc', 1]], lipid: [['fat', 1]], ribosome: [['ribo', 1.1]], vesicle: [['lyso', .85], ['bubbles', .92]], tendon: [['mito', 1], ['stack', 1]],
+        strut: [['hairs', 1.1], ['arch', 1.05]], fry: [['whip', 1.25, 0]], shoal: [['rodA', 1.75, 0], ['rodB', 1.75, 0], ['rodC', 1.75, 0]], mite: [['slipA', 1.15, 0], ['slipB', 1.15, 0]], crawler: [['amoeba', 1.05, 0]], spider: [['star', 1.05, 0]],
+        nugget: [['crystal', .85], ['bubbles', .9]], bossVesicle: [['white', 1.15, 0]], mole: [['drill', 1.2, 0]], link: [['bead', 1.05, 0]], linkHead: [['beadHead', 1.05, 0]],
+        wall: [['rind', 1]], treat: [['crystal', 1], ['bubbles', 1], ['fat', 1.05], ['hairs', 1]], lamp: [['spore', .95]], reef: [['beast', 3]] };
+      const lookFor = deep => Object.assign(PICK, deep ? SEA : CELLS); // the two places share some kinds of creature, not their looks
+      // One smooth skin that is a ball while the cell is whole, narrows at the waist as `pinch` goes from 0 to 1, and is a ball again for each half
+      const skins = [0, 1].map(() => { const m = add(new V.SphereGeometry(1, 72, 40), new V.ShaderMaterial({ ...blend, side: V.FrontSide, uniforms: uni({ pinch: { value: 0 }, ready: { value: 0 }, show: { value: 1 } }), vertexShader: `
+uniform float T,pinch;varying vec3 n,q;void main(){vec3 d=normalize(position);float a=pinch*.985,a2=a*a,c=d.x*d.x,c2=2.*c-1.,r=sqrt(max(a2*c2+sqrt(max(1.-a2*a2*(1.-c2*c2),0.)),.0004)); // an oval of Cassini turned round its long axis
+r*=1.+.022*sin(d.x*6.+T*1.3)*sin(d.z*5.-T*1.1)+.015*sin(d.y*9.+T*1.7);vec3 p=d*r,u=p-vec3(a,0.,0.),w=p+vec3(a,0.,0.);q=p;n=normalize(mat3(modelMatrix)*(u*dot(w,w)+w*dot(u,u)));gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`, fragmentShader: `
+uniform vec3 eye;uniform float T,ready,show;varying vec3 n,q;
+void main(){float v=max(dot(normalize(n),eye),0.),rim=pow(1.-v,2.4),spot=pow(max(dot(normalize(n),normalize(normalize(vec3(-.30,.80,.52))+eye)),0.),46.);
+float grain=smoothstep(.55,.95,sin(q.x*17.+T*.5)*sin(q.y*19.-T*.4)*sin(q.z*18.+T*.3)+.45);
+vec3 c=mix(vec3(.62,.22,.86),vec3(.40,.92,1.),smoothstep(.1,.9,rim)),sheen=.5+.5*cos(6.283*(vec3(0.,.33,.67)+v*1.4+q.x*.3));c=mix(c,sheen,.28*rim);c=mix(c,vec3(1.,.80,.34),ready*(.35+.5*rim));
+float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+spot)*al,al);}` }), 4.6); m.visible = false; return m; });
+      const TALL = .84; // how high the cell stands against its width
+      const drawCrowd = s => {
+        if (s.crowd > .03) { // held back by white cells: soft pale rings and feelers, nothing like the red of harm
+          const p = s.player, k = s.crowd; for (let i = 0; i < 3; i++) mark(p.x, p.y, p.radius * (1.3 + .22 * i + .04 * Math.sin(s.timeElapsed * 3 + i)), '#e6e0ff', k * (.75 - .2 * i), 3.5 - i * .6, i ? 0 : .12 * k);
+          for (const o of s.objects) if (o.keeper && o.guard && o.state === 'idle' && Math.hypot(o.x - p.x, o.y - p.y) < p.radius + o.radius + 45) for (let i = 1; i < 6; i++) mark(o.x + (p.x - o.x) * i * .12, o.y + (p.y - o.y) * i * .12, 9 - i, '#f4f0ff', 0, 2, .75 * k);
+        }
+      };
+      const drawCell = (s, dt) => {
+        for (const m of skins) m.visible = false; if (s.level !== 'reef') return;
+        const p = s.player, all = s.twin ? [s.boss, s.twin] : [s.boss], half = Boolean(s.split), go = p => p * p;
+        const worn = 1 - s.boss.anchorsRemaining / TUNING.BOSS_ANCHOR_COUNT, was = s.boss.waist === undefined ? 0 : s.boss.waist, waist = s.boss.waist = half ? 0 : was + (.45 + .53 * Math.sqrt(worn) - was) * (1 - Math.exp(-2.5 * dt));
+        all.forEach((b, i) => {
+          if (b.state === 'eaten') return;
+          const gone = b.state === 'tipping' ? Math.max(0, Math.min(1, b.tipProgress)) : 0, ready = b.state !== 'anchored' && ripe(s) ? 1 : 0, r = b.radius * (1 + Math.sin(b.pulsePhase) * .025) * (1 - .9 * go(gone)), turn = half ? s.split.a : .6 + Math.sin(s.timeElapsed * .3) * .1;
+          const y = r * TALL * .92 - go(gone) * U.hr.value * .5 + (gone ? 0 : sagAt(b.x, b.y)), m = skins[i], shown = shows(b.x, b.y, y, r * 2);
+          if (shown) { m.visible = true; m.position.set(b.x, y, b.y); m.rotation.set(0, -turn, 0); m.scale.set(r, r * TALL, r); const u = m.material.uniforms; u.pinch.value = waist; u.ready.value += (ready - u.ready.value) * .1; u.show.value = 1 - gone * gone * gone; }
+          // a heart in each end of it, further and further apart
+          const apart = half ? 0 : waist * r * .98, size = r * (half ? .95 : .62 + .1 * (1 - waist));
+          for (const k of half ? [0] : [-1, 1]) put('heart', b.x + Math.cos(turn) * apart * k, b.y + Math.sin(turn) * apart * k, y - (gone ? 0 : sagAt(b.x, b.y)), s.timeElapsed * .25 * (k || 1) + i, size, ready ? .6 : .6, 0, 0, 0, 0);
+          if (!half) s.objects.filter(o => o.isBossAnchor).forEach((o, j) => { // a bundle of threads runs to each anchor and is drawn in once that is gone
+            armOut[j] = Math.max(0, Math.min(1, armOut[j] + (o.state === 'idle' ? dt : -dt * 1.6))); if (armOut[j] > .05) put('tether', b.x, b.y, 0, -Math.atan2(o.startY - b.y, o.startX - b.x), 122 * (.3 + .7 * armOut[j]), .6);
+          });
+        });
+      };
+      const drawLife = (s, v) => {
+        dome.visible = false; if (!s.garden) return;
+        const p = s.player, G = s.garden, burst = G.open ? (s.timeElapsed - G.at) / .7 : 0;
+        if (burst < 1 && shows(G.x, G.y, 0, G.r * 1.6)) { dome.visible = true; const k = G.r * (.93 + .5 * burst); dome.position.set(G.x, 0, G.y); dome.scale.set(k, k * .72, k); dome.material.uniforms.k.value = 1 - burst; }
+        mark(G.x, G.y, G.r * .95, p.tier >= 4 ? '#ffd166' : '#ff9eb5', .5, 4, G.open ? .1 : .2);
+        for (const q of s.pods) {
+          const { shell: o, pearl } = q; if (o.state !== 'idle') continue;
+          const yaw = -Math.PI / 4 + (o.id % 5 - 2) * .12; o.phase = yaw; const c = Math.cos(yaw), d = -Math.sin(yaw), r = o.radius, e = soft01(q.open), lean = Math.sin(o.wobblePhase) * o.wobbleAmp * .07;
+          put('clamTop', o.x - c * r, o.y - d * r, r * .42, yaw, r, eatable(p, o) ? 1 : pearl.state === 'idle' ? .45 : 0, -c, -d, Math.max(.01, e * 1.05 + (e < .1 ? Math.abs(lean) : 0)));
+          if (pearl.state === 'idle' && p.tier < 4) { if (pearl.shut) mark(o.x, o.y, r * 1.3, '#ffe9b0', .75, 4, 0, -Math.max(.01, q.wait)); else mark(o.x, o.y, r * 1.35, '#ffe082', .95, 5); } // closed: a ring that fills until it opens
+        }
+        for (const o of s.moles) {
+          if (o.state !== 'idle' || !o.to) continue;
+          const n = o.mode === 'dive' ? 0 : o.mode === 'under' ? Math.min(1, o.t / REEF.MOLE_UNDER) : 1, beat = (s.timeElapsed * 1.6) % 1;
+          mark(o.to.x, o.to.y, 44, '#ff7a1f', .5, 4, .3 + .4 * n); mark(o.to.x, o.to.y, 44, '#ffe0a0', 1, 6, 0, -Math.max(.02, n)); mark(o.to.x, o.to.y, 44 * (1 + .7 * (1 - beat)), '#ffd08a', beat * .8, 3); // here it comes up
+          if (o.mode === 'under') for (let i = 0; i < 4; i++) { const k = Math.max(0, soft01((o.t - i * .1) / REEF.MOLE_UNDER)); mark(o.from.x + (o.to.x - o.from.x) * k, o.from.y + (o.to.y - o.from.y) * k, 15 - i * 2.4, '#ffb27d', .9, 3, .75 - i * .15); } // the furrow it digs
+        }
+        const L = s.chain.links, tail = L[L.length - 1]; if (tail && tail.state === 'idle' && eatable(p, tail)) { const u = (s.timeElapsed * 1.1) % 1; mark(tail.x, tail.y, tail.radius * (1.15 + .7 * u), '#ffb02e', 1 - u, 4.5); }
       };
       let last = 0, slow = 0, seen = 0, ratio = 0; // eases the picture's sharpness down if the device can't keep up
       // On a phone it does so sooner, and takes it back for good if that made no difference: then something else sets the pace, such as a phone saving power
@@ -2788,7 +3646,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
         pass(s, v, speck = 1) { // speck: how much of the tiny reef is shown; it comes up as the real one fades
           const deep = s.level === 'deep', p = s.player, b = s.boss, dt = Math.max(0, Math.min(.1, s.timeElapsed - lastT)); lastT = s.timeElapsed; if (s.timeElapsed < .05) armOut.fill(1);
           U.T.value = performance.now() / 1000; U.hp.value.set(v.x, 0, v.y); U.hr.value = v.r * .884; // the hole as it is drawn on the board
-          G.map.value = floorTex[s.level]; G.deep.value = deep ? 1 : 0; G.boss.value.set(s.bossHome.x, s.bossHome.y); G.far.value = v.far;
+          lookFor(deep); G.map.value = floorTex[s.level]; G.deep.value = deep ? 1 : 0; G.boss.value.set(s.bossHome.x, s.bossHome.y); G.far.value = v.far;
           const u = v.zoom * ISO_SCALE;
           cam.left = -canvasW / 2 / u; cam.right = canvasW / 2 / u; cam.top = canvasH * .52 / u; cam.bottom = -canvasH * .48 / u; cam.updateProjectionMatrix();
           dir.set(Math.cos(orbit.tilt) * Math.sin(orbit.turn), Math.sin(orbit.tilt), Math.cos(orbit.tilt) * Math.cos(orbit.turn)); U.turn.value = orbit.turn - HOME.turn;
@@ -2805,11 +3663,12 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
           GROOVE.trail.value.forEach((v, i) => { const q = s.trail[Math.min(i, s.trail.length - 1)]; if (!q) { v.set(0, 0, 0); return; } const a = Math.max(0, Math.min(1, (q.age / TUNING.TRAIL_SECONDS - .3) / .7)); v.set(q.x, q.y, q.w * (1 - a * a * (3 - 2 * a))); });
           floorMarks.clear(); highMarks.clear(); drawRibbons(s);
           for (const m of s.mucusPatches) mark(m.x, m.y, m.radius * (1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * .025), LEVELS.reef.zoneColor, .5, 3, .20);
-          const under = lockUnder(s);
-          for (const o of [...s.objects, b]) {
-            const boss = o === b; if (speck < 1 && o.kind === 'reef') continue; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
+          drawRemnants(s, v); drawLife(s, v); drawCrowd(s); const under = lockUnder(s);
+          for (const o of [...s.objects, b, ...(s.twin ? [s.twin] : [])]) {
+            const boss = o === b || o === s.twin; if (speck < 1 && o.kind === 'reef') continue; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
+            if (o.up < .5 || o.kind === 'pearl') continue; // under the floor, or with a sign of its own
             mark(o.x, o.y, o.radius * 1.15, '#000000', 0, .1, 0, .62, o.kind === 'bile' ? .01 : 0);
-            if (boss) { if (o.state === 'vulnerable' && p.tier >= 4) mark(o.x, o.y, o.radius + 8, '#ffd166', .6 + Math.sin(s.timeElapsed * 5) * .3, 4.5); }
+            if (boss) { if (o.state === 'vulnerable' && ripe(s)) mark(o.x, o.y, o.radius + 8, '#ffd166', .6 + Math.sin(s.timeElapsed * 5) * .3, 4.5); }
             else if (o.isBile) {
               const R = (o.body || o.radius) + 4, clear = o.melt === undefined ? 1 : Math.max(0, Math.min(1, (Math.hypot(o.x - p.x, o.y - p.y) - p.radius * .7) / 14));
               mark(o.x, o.y, R, '#ff4646', (.7 + Math.sin(s.timeElapsed * 4 + o.phase) * .25) * clear, 3, 0, 0, .01); // (.01: level with its feet, also across the groove)
@@ -2819,25 +3678,26 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
               const k = Math.max(0, 1 - (s.timeElapsed - o.melted) / .35), e = k * k * (3 - 2 * k);
               mark(o.x, o.y, o.radius + 3 + (o.body + 1.6 - o.radius) * e, '#ffe082', Math.min(1, .55 + .45 * e + Math.sin(s.timeElapsed * 3 + o.phase) * .16), 2.6 + 1.8 * e, 0, 0, .01);
             }
-            else if ((o.cover > 0 || o.shut) && o.tier <= p.tier) { // held down by the company, or shut until its thread has been followed
+            else if (o.quiet) continue;
+            else if ((o.cover > 0 || o.shut) && o.tier <= bite(p)) { // held down by the company, or shut until its thread has been followed
               const lock = (x, y, r, a) => {
                 if (o.cover > 0) return mark(x, y, r, '#b98cff', .85 * o.cover * a, 3.4);
-                const lit = s.threads.find(t => t.o === o).lit; mark(x, y, r, '#f1e6ff', .34 * a, 2.6); if (lit > .02) mark(x, y, r + .6, '#ffd166', .9 * a, 3.6, 0, -lit); // how far it has been coaxed open
+                const lit = s.threads ? s.threads.find(t => t.o === o).lit : 0; mark(x, y, r, '#f1e6ff', .34 * a, 2.6); if (lit > .02) mark(x, y, r + .6, '#ffd166', .9 * a, 3.6, 0, -lit); // how far it has been coaxed open
               }, over = o === under ? overLock(o, p) : 0;
               if (over < 1) lock(o.x, o.y, o.radius + 3, 1 - over);
               if (over > 0) lock(p.x, p.y, p.radius * 1.62, over); // the hole is right on top of it: the same sign goes round the hole
             }
             else if (o.guard) continue;
             else if (o.school) mark(o.x, o.y, o.radius + 1, '#ffe082', .5 + Math.sin(s.timeElapsed * 3 + o.school.beat) * .1, 1.8); // many close together: a finer ring each, breathing as one
-            else if (o.tier <= p.tier) mark(o.x, o.y, o.radius + 3, '#ffe082', Math.min(1, .55 + (o.isBossAnchor ? .35 : 0) + Math.sin(s.timeElapsed * 3 + o.phase) * .16), o.isBossAnchor ? 3.6 : 2.6);
+            else if (o.tier <= bite(p)) mark(o.x, o.y, o.radius + 3, o.tier > p.tier ? '#ff8a3c' : '#ffe082', Math.min(1, .55 + (o.isBossAnchor ? .35 : 0) + Math.sin(s.timeElapsed * 3 + o.phase) * .16), o.isBossAnchor ? 3.6 : 2.6);
           }
           for (const q of s.ripples) mark(q.x, q.y, q.radius, q.color, q.alpha * .8, 3);
           const wp = clickMark(s); if (wp) mark(wp.x, wp.y, 14 * (1 + Math.sin(s.waypointPulse) * .14), '#ffd166', .8, 2.4);
           for (const o of s.objects) {
-            if (o.state === 'eaten' || (!speck && o.kind === 'reef')) continue;
-            const L = PICK[o.kind], [k, w, face] = L[o.id % L.length], size = (o.body || o.radius) * w * (o.open === undefined ? 1 : .72 + .28 * soft01(o.open)); slowCue(meshes[k], o); // a melting virus keeps its scale and changes shape instead
+            if (o.state === 'eaten' || (!speck && o.kind === 'reef') || o.up < .04 || o.kind === 'pearl' && o.shut) continue;
+            const L = PICK[o.kind === 'shell' && o.state !== 'idle' ? 'clam' : o.kind], [k, w, face] = L[o.id % L.length], size = (o.body || o.radius) * w * (o.up === undefined ? 1 : .25 + .75 * o.up) * (o.open === undefined ? 1 : .72 + .28 * soft01(o.open)); slowCue(meshes[k], o); // a melting virus keeps its scale and changes shape instead
             const yaw = o.kind === 'reef' ? 0 : o.keeper ? -o.heading : face !== undefined && (o.stream || o.alive || o.isBossVesicle) ? face - (o.stream || o.alive ? o.heading : o.orbitAngle + Math.PI / 2) : o.stream && !o.isBossAnchor ? o.phase + (s.timeElapsed - (o.lag || 0)) * .25 : o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : deep && o.isBossAnchor ? Math.atan2(o.x - b.x, o.y - b.y) : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
-            if (o.state === 'riding' || o.state === 'tumbling') { // up on its host, leaning with it, or turning over once on the way down
+            if (o.state === 'riding' || o.state === 'tumbling' || o.state === 'pulled') { // up on its host, leaning with it, or turning over once on the way down
               let x = o.x, y = o.y, z = o.z, tx = o.tipDirX, ty = o.tipDirY, tip = o.tipAngle;
               if (o.host) { const h = o.host; [tx, ty, tip] = leanOf(h); SEAT.set(o.x - h.x, o.z, o.y - h.y); if (tip && (tx || ty)) SEAT.applyAxisAngle(AX.set(ty, 0, -tx).normalize(), tip); x = h.x + SEAT.x; z = SEAT.y; y = h.y + SEAT.z;
                 const L = PICK[h.kind], most = h.radius * L[h.id % L.length][1] * TILT, down = sagAt(h.x, h.y), own = sagAt(x, y); z += down + Math.max(-most, Math.min(most, own - down)) - own; }
@@ -2847,15 +3707,16 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
             }
             if (o.state === 'tipping' && tearFor(s, o, k, yaw, size, o.isBile ? 2 : 1)) continue; // torn: drawn below
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
-            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, 0, yaw, size * (o.kind === 'reef' ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : 0,
+            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === 'reef' ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
               ...leanOf(o), fall);
           }
           drawTorn(s, v); floorMarks.done(); highMarks.done();
           if (deep && b.state !== 'eaten') { // its threads are drawn with the currents
-            const ready = b.state !== 'anchored' && p.tier >= 4, gone = b.state === 'tipping' ? Math.max(.01, Math.min(1, b.tipProgress)) : 0;
+            const ready = b.state !== 'anchored' && ripe(s), gone = b.state === 'tipping' ? Math.max(.01, Math.min(1, b.tipProgress)) : 0;
             put('siphon', gone ? b.startX : b.x, gone ? b.startY : b.y, 0, Math.PI * 1.25, b.radius * 1.9 * (1 + Math.sin(b.pulsePhase) * .03), ready ? 1 : .6, b.tipDirX, b.tipDirY, Math.min(b.tipAngle, .4), gone);
-          } else if (b.state !== 'eaten') {
-            const ready = b.state !== 'anchored' && p.tier >= 4, z = b.radius * 3 * (1 + Math.sin(b.pulsePhase) * .025) , gone = b.state === 'tipping' ? Math.max(.01, Math.min(1, b.tipProgress)) : 0, bx = gone ? b.startX : b.x, by = gone ? b.startY : b.y;
+          } else if (!deep) drawCell(s, dt);
+          else if (b.state !== 'eaten') {
+            const ready = b.state !== 'anchored' && ripe(s), z = b.radius * 3 * (1 + Math.sin(b.pulsePhase) * .025) , gone = b.state === 'tipping' ? Math.max(.01, Math.min(1, b.tipProgress)) : 0, bx = gone ? b.startX : b.x, by = gone ? b.startY : b.y;
             put('boss', bx, by, 0, 0, z, ready ? 1 : .6, b.tipDirX, b.tipDirY, Math.min(b.tipAngle, .4), gone);
             // one arm holds each anchor and lets go when you swallow it
             s.objects.filter(o => o.isBossAnchor).forEach((o, i) => {
@@ -2876,16 +3737,19 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     // Seen from higher up a model is flatter but its far side reaches further up the screen, so the label moves with it
     const at = (o, height, gap) => { const q = project(o.x, o.y, height); return { x: q.x, y: q.y - Math.max(0, Math.sin(orbit.tilt) - Math.sin(HOME.tilt)) * o.radius * ISO_SCALE * viewZoom() - gap * k }; };
     for (const o of s.objects) {
-      if (o.state !== 'idle' || o.isBile || o.guard || o.tier <= p.tier || Math.hypot(p.x - o.x, p.y - o.y) >= p.radius + o.radius + 95) continue;
+      if (o.state !== 'idle' || o.isBile || o.guard || o.treat || o.chain && !o.tail || o.tier <= bite(p) || Math.hypot(p.x - o.x, p.y - o.y) >= p.radius + o.radius + 95) continue;
       const { x, y } = at(o, o.height, 14); any = true; c.fillStyle = 'rgba(20, 8, 16, 0.85)'; c.beginPath(); c.arc(x, y, 11 * k, 0, Math.PI * 2); c.fill();
       c.strokeStyle = 'rgba(255, 190, 205, 0.55)'; c.lineWidth = 1.5 * k; c.stroke(); c.fillStyle = '#fdf2f4'; c.font = `700 ${11 * k}px sans-serif`; c.fillText(`S${o.tier}`, x, y + .5 * k);
     }
-    const b = s.boss; if (b.state === 'eaten' || b.state === 'tipping') return any;
-    const ready = b.state === 'vulnerable' && p.tier >= 4, { x, y } = s.level === 'deep' ? at(b, b.radius * 2.2, 0) : at(b, b.height, 26);
-    if (x < -220 || x > canvasW + 220 || y < -40 || y > canvasH + 40) return any; // it is out of the picture
+    for (const b of [s.boss, s.twin]) {
+    if (!b || b.state === 'eaten' || b.state === 'tipping') continue;
+    const ready = b.state === 'vulnerable' && ripe(s), { x, y } = s.level === 'deep' ? at(b, b.radius * 2.2, 0) : at(b, b.height, 26);
+    if (x < -220 || x > canvasW + 220 || y < -40 || y > canvasH + 40) continue; // it is out of the picture
     c.fillStyle = ready ? '#ffd166' : '#f5d0fe'; c.strokeStyle = 'rgba(20,8,16,.8)'; c.lineWidth = 4 * k; c.font = `700 ${14 * k}px sans-serif`;
-    const tx = ready ? 'SWALLOW NOW!' : `${LEVELS[s.level].boss.toUpperCase()} (${b.anchorsRemaining} Anchors)`; c.strokeText(tx, x, y); c.fillText(tx, x, y);
-    return true;
+    const tx = ready ? 'SWALLOW NOW!' : b.state === 'vulnerable' ? 'GROW TO FULL FIRST' : `${LEVELS[s.level].boss.toUpperCase()} (${b.anchorsRemaining} Anchors)`; c.strokeText(tx, x, y); c.fillText(tx, x, y);
+    any = true;
+    }
+    return any;
   }
 
   // =========================================================================
@@ -2903,7 +3767,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     e.x = p.x;
     e.y = p.y;
     // a swallow, its ripple and its burst come first, so there is only ever one passing signal at the hole
-    const quiet = still && s.status === 'playing' && !s.melting && !s.ripples.length && !s.particles.length && s.boss.state !== 'tipping' && !s.objects.some(o => o.state === 'tipping');
+    const quiet = still && s.status === 'playing' && !s.melting && !s.ripples.length && !s.particles.length && s.boss.state !== 'tipping' && !(s.twin && s.twin.state === 'tipping') && !s.objects.some(o => o.state === 'tipping');
     e.rest = quiet ? e.rest + dt : 0;
     for (let i = e.list.length - 1; i >= 0; i--) {
       const m = e.list[i];
@@ -3052,7 +3916,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       renderList.push({ type: 'obj', depth: o.x + o.y, item: o });
     }
     if (s.boss.state !== 'eaten') {
-      renderList.push({ type: 'boss', depth: s.boss.x + s.boss.y, item: s.boss });
+      for (const b of [s.boss, s.twin]) if (b && b.state !== 'eaten') renderList.push({ type: 'boss', depth: b.x + b.y, item: b });
     }
     renderList.sort((a, b) => a.depth - b.depth);
 
@@ -3083,6 +3947,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
         top.clearRect(0, 0, topCanvas.width, topCanvas.height);
       }
       top.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawRemnantLight(s, top);
       topUsed = drawTopLabels(s) || s.particles.length > 0 || Boolean(s.embers && s.embers.list.length);
     }
 
@@ -3099,6 +3964,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
       top.restore();
     }
 
+    for (const draw of [drawSurge, drawGuide, drawRemnantSign, drawNews, drawGains]) if (draw(s, top)) topUsed = true;
     ctx.restore();
   }
 
@@ -3283,6 +4149,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
   const meltTint = m => `rgb(${Math.round(217 + 38 * m)}, ${Math.round(64 + 145 * m)}, ${Math.round(70 + 32 * m)})`;
 
   function drawObject(s, o) {
+    if (o.up < .5) return;
     const p = s.player;
     const canEat = eatable(p, o);
     const pos = worldToIso(o.x, o.y, o.z);
@@ -3331,7 +4198,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
         ctx.beginPath();
         ctx.ellipse(pos.x, pos.y + 1, shRx + 3, shRy + 1.5, 0, 0, Math.PI * 2);
         ctx.stroke();
-      } else if ((o.cover > 0 || o.shut) && o.tier <= p.tier) { // a locked anchor; its sign goes round the hole while the hole hides it
+      } else if (!o.quiet && (o.cover > 0 || o.shut) && o.tier <= bite(p)) { // a locked anchor; its sign goes round the hole while the hole hides it
         const hid = o === lockUnder(s) && overLock(o, p) > .5, at = hid ? holeIso : pos, rx = hid ? holeRx + 14 : shRx + 3, ry = hid ? holeRy + 7 : shRy + 1.5, lit = o.shut ? s.threads.find(t => t.o === o).lit : 0;
         const ring = (color, part, width) => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.ellipse(at.x, at.y + 1, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + part * Math.PI * 2); ctx.stroke(); };
         ring(o.shut ? 'rgba(241, 230, 255, 0.4)' : `rgba(185, 140, 255, ${.85 * o.cover})`, 1, 2.5); if (lit > .02) ring('#ffd166', lit, 3.5);
@@ -3416,7 +4283,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     }
 
     // Small crisp tier number badge on locked objects when player gets nearby
-    if (o.tier > p.tier && !o.guard && !o.isBile && o.state === 'idle') {
+    if (o.tier > bite(p) && !o.guard && !o.isBile && o.state === 'idle') {
       const dist = Math.hypot(p.x - o.x, p.y - o.y);
       if (dist < p.radius + o.radius + 95) {
         ctx.globalAlpha = 0.92;
@@ -3444,7 +4311,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     const holeIso = worldToIso(p.x, p.y);
     const holeRx = p.radius * ISO_X * 1.25;
     const holeRy = p.radius * ISO_Y * 1.25;
-    const readyToSwallow = b.state === 'vulnerable' && p.tier >= 4;
+    const readyToSwallow = b.state === 'vulnerable' && ripe(s);
 
     ctx.save();
 
@@ -3483,7 +4350,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     ctx.rotate(b.tipAngle);
     ctx.scale(scaleFade, scaleFade);
 
-    // Multi-lobed organic Behemoth body
+    // The boss's body
     const bodyGrad = ctx.createRadialGradient(-r * 0.25, -h * 0.62, r * 0.1, 0, -h * 0.45, r * 1.2);
     bodyGrad.addColorStop(0, readyToSwallow ? '#fef08a' : '#f5d0fe');
     bodyGrad.addColorStop(0.45, readyToSwallow ? '#f472b6' : '#a21caf');
@@ -3722,6 +4589,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
     handsOff();
     endOverlay.classList.remove('visible');
     travel = null;
+    keepPlay(state);
     state = buildLevel(level, useTimer);
     showPlace(level);
     syncToggleButtons();

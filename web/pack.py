@@ -1,4 +1,5 @@
 # Builds web/index.html from web/src.html plus the game's own models and floor. Needs numpy and pillow.
+# The first place's floor is web/tissue.jpg: trabecular_iridescent_albedo.png at 768 px, its edges blended so that it repeats without a seam.
 # Usage: python web/pack.py
 from modelpack import *
 M={}
@@ -34,9 +35,7 @@ def mini(f,x,z,s):
     return [(q[0],np.array([x,.05,z]),(q[2]+q[1]-c)/w*s,q[3],q[4],q[5],np.c_[np.full(len(q[6]),.5),q[6][:,1]],q[7]) for q in qs]
 M['reef']=pack([patch()]+[q for a in [('prop_broken_cell_husk',-.5,-.45,.42),('prop_pore_gate',.45,-.5,.42),('prop_stalked_anemone',-.55,.5,.36),('prop_spore_pod',.5,.45,.36),('nutrient_vesicle',0,.05,.2)] for q in mini(*a)],fit=False,centre=False)
 im=np.asarray(Image.open(R+'tier1/terrain/trabecular_iridescent_albedo.png').convert('RGB').filter(ImageFilter.GaussianBlur(1.2)),float)/255
-g=im.mean(2,keepdims=True);lo,hi=np.array([.40,.165,.285]),np.array([.66,.32,.46]);f=(lo+(hi-lo)*np.clip(g*1.35,0,1)**.8)*.76+(.30+.42*im)*.24
-B=io.BytesIO();Image.fromarray((np.clip(f,0,1)*255).astype('uint8')).save(B,'JPEG',quality=74)
-lo,hi=np.array([.150,.262,.318]),np.array([.33,.48,.53]);f=lo+(hi-lo)*np.clip((g-g.mean())*1.25+.42,0,1)
+g=im.mean(2,keepdims=True);lo,hi=np.array([.150,.262,.318]),np.array([.33,.48,.53]);f=lo+(hi-lo)*np.clip((g-g.mean())*1.25+.42,0,1)
 D=io.BytesIO();Image.fromarray((np.clip(f,0,1)*255).astype('uint8')).save(D,'JPEG',quality=70)
-js='const ART='+json.dumps(M,separators=(',',':'))+',FLOOR="data:image/jpeg;base64,'+base64.b64encode(B.getvalue()).decode()+'",FLOOR_DEEP="data:image/jpeg;base64,'+base64.b64encode(D.getvalue()).decode()+'";'
+js='const ART='+json.dumps(M,separators=(',',':'))+',FLOOR="data:image/jpeg;base64,'+base64.b64encode(open(HERE+'tissue.jpg','rb').read()).decode()+'",FLOOR_DEEP="data:image/jpeg;base64,'+base64.b64encode(D.getvalue()).decode()+'";'
 s=open(HERE+'src.html',encoding='utf-8').read();assert '/*ART*/' in s;open(HERE+'index.html','w',encoding='utf-8',newline='\n').write(s.replace('/*ART*/',js));print(len(js))
