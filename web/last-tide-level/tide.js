@@ -12,11 +12,12 @@
     RISE: 5, FALL: 1.1,            // How quickly the water follows, per second, up and down
     SPREAD: 6, STEP_UP: 3,         // How quickly it takes the next dry square. A higher STEP_UP makes its front slower
     SEEP: 5,                       // World units/sec that a pool cut off from the sea sinks away
+    POOL: 5.6,                     // ...down to this height, so that behind a sandbar a shallow pool stays
     DRIFT: 125,                    // World units/sec at which floating things come to the hole where it pulls strongly
     TILT: 0.72,                    // Radians a stranded boat leans over
     LIFE: 1,                       // How much of the heights is drawn
     ZOOM: [1.02, .88, .76, .64],
-    CLIMB: [0, 80, 320, 700, 1260],// Growth needed for each size. The last one is a full bar, and only then does the moon fit
+    CLIMB: [0, 95, 390, 840, 1460],// Growth needed for each size. The last one is a full bar, and only then does the moon fit
     MOON_PULL: 12.5, MOON_REACH: 215, MOON_UP: 250, // The moon's own high water, and how high up it is drawn
     MOON_PACE: 78, MOON_FLEES: 205,// World units/sec along its round: as a rule, and once you are big enough. The hole does 205 to 277
     WALL_BOW: 60,                  // World units the sea wall bows toward the hole
@@ -49,6 +50,36 @@
     if (d0 > 400) h += (10 + .5 * fine - h) * (1 - k(38, 76, river));
     for (const q of COAST.seas) { const r = Math.hypot(d0 - q[0], v0 - q[1]) + 9 * bump; h += (Math.max(-34, (r - COAST.seaSize) * .55) - h) * (1 - k(COAST.seaSize + 4, COAST.seaSize + 42, r)); }
     return h;
+  }
+
+  // THE ANIMALS. Free while they hang together with the sea (crabs and mudskippers: always, but slow). Sea animals are quicker than the hole and flee toward the shallows.
+  // Once the falling tide has cut them off they stay in the pool or puddle left to them, also for WILD_DAZED seconds after the water has come back
+  const WILD_DAZED = 5, WILD = { // pace: share of the hole's own speed. up: how much they like to flee inland. wants: how deep water has to be, or for mud, how high the ground
+    crab: { tier: 1, radius: 13, height: 9, mass: 2.2, pace: .62, notice: 70, calm: 16, up: 0, mud: [.6, 9.5] }, skipper: { tier: 1, radius: 14, height: 9, mass: 2.8, pace: .84, notice: 85, calm: 24, up: 0, mud: [-3, 8.5] },
+    sprat: { tier: 2, radius: 17, height: 12, mass: 5, pace: 1.07, notice: 135, calm: 34, up: .75, wants: 3 }, ray: { tier: 3, radius: 34, height: 12, mass: 17, pace: 1.06, notice: 175, calm: 26, up: .75, wants: 3.5 }
+  };
+  function stepWild(s, o, dt) {
+    const t = s.tide, p = s.player, w = WILD[o.kind], n = t.n, cell = (x, y) => Math.round(Math.max(0, Math.min(n - 1, (y + TIDE.HALF) / t.cell))) * n + Math.round(Math.max(0, Math.min(n - 1, (x + TIDE.HALF) / t.cell)));
+    const deepAt = (x, y) => onMap(t, t.level, x, y) - onMap(t, t.land, x, y), deep = deepAt(o.x, o.y);
+    if (!w.mud) {
+      if (t.seen[cell(o.x, o.y)] && deep > 1.5) { o.out = 0; o.cut = Math.max(0, (o.cut || 0) - dt); } else if ((o.out = (o.out || 0) + dt) > .3) {
+        if (!(o.cut > 0) && !t.trapped && s.boss.state === 'aloft' && Math.hypot(o.x - p.x, o.y - p.y) < 420) { t.trapped = 1; announce(s, 'Cut off from the sea!', 'They cannot leave the pool. Scoop them up', '#b8fff4', 3); } o.cut = WILD_DAZED; }
+      o.puddle = (o.puddle || 0) + ((o.cut > 0 && deep < 2 ? 1 : 0) - (o.puddle || 0)) * (1 - Math.exp(-4 * dt));
+    }
+    const held = o.cut > 0, inn = o.den && !held && t.seen[cell(o.den.x, o.den.y)] && deepAt(o.den.x, o.den.y) > w.wants + 1; if (inn && !o.fed && Math.hypot(o.den.x - o.x, o.den.y - o.y) < 95) o.inside = 9; else if (o.inside > 0 && !held && (o.inside -= dt) <= 0) o.fed = 12; o.fed = Math.max(0, (o.fed || 0) - dt); // once in there they feed for a while, and miss the turn of the tide
+    const lured = o.inside > 0 || inn && !o.fed, home = lured ? o.den : o.home; if (!w.mud) o.quiet = !held; // fresh water over the bar or up the inlet draws them in: they are after what it washes loose
+    const dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1, near = d < p.radius + w.notice * (lured ? .55 : 1); o.fear = Math.max(0, Math.min(1, (o.fear || 0) + (near ? 5 : -.8) * dt)); const flee = o.fear > .3 && !held;
+    if (flee && near && !w.mud && o.tier <= p.tier && !t.told && s.boss.state === 'aloft' && (t.chase = (t.chase || 0) + dt / 3) > 2) { t.told = 1; announce(s, 'Too quick in open water', 'Chase them up the shallows, then pull the sea away', '#b8fff4', 3.6); }
+    const fits = (x, y) => Math.max(Math.abs(x), Math.abs(y)) < TIDE.WORLD - 30 && (w.mud ? (h => h > w.mud[0] && h < w.mud[1])(onMap(t, t.land, x, y)) && inland(x, y) < 20 : deepAt(x, y) > (held ? 1.5 : w.wants));
+    if ((o.think = (o.think || 0) - dt) <= 0) { // a dozen ways to go: the best one that keeps it where it can live
+      o.think = flee ? .07 : .3 + .3 * Math.random(); let best = null, most = -1e9; const hx = home.x - o.x, hy = home.y - o.y, h = Math.hypot(hx, hy) || 1;
+      for (let i = 0; i < 12; i++) { const a = o.heading + i * Math.PI / 6, c = Math.cos(a), e = Math.sin(a), far = flee ? 34 : 22, open = fits(o.x + c * far, o.y + e * far) && fits(o.x + c * far * .5, o.y + e * far * .5);
+        const good = (open ? 0 : -9) + (flee ? (c * dx + e * dy) / d * 1.5 - w.up * (c + e) * Math.SQRT1_2 : Math.min(1, h / 70) * (c * hx + e * hy) / h * (lured ? 1.6 : 1) + Math.random() * .9) + .25 * Math.cos(a - o.heading); if (good > most) { most = good; best = a; } }
+      o.aim = best; o.stuck = most < -4;
+    }
+    const pace = o.stuck ? 0 : flee ? w.pace * fullSpeed(p) : held ? 14 : lured && Math.hypot(home.x - o.x, home.y - o.y) > 60 ? 125 : w.calm * (o.kind === 'crab' || o.kind === 'skipper' ? .5 + .5 * Math.sign(Math.sin(s.timeElapsed * 1.3 + o.phase * 3)) : 1);
+    o.swim = (o.swim || 0) + (pace - (o.swim || 0)) * (1 - Math.exp(-(flee ? 7 : 3) * dt)); const off = Math.atan2(Math.sin(o.aim - o.heading), Math.cos(o.aim - o.heading)); o.turn = off; o.heading += off * (1 - Math.exp(-(flee ? 9 : 3) * dt));
+    const nx = o.x + Math.cos(o.heading) * o.swim * dt, ny = o.y + Math.sin(o.heading) * o.swim * dt; if (o.stuck || fits(nx, ny) || !fits(o.x, o.y)) { o.x = nx; o.y = ny; } else o.swim *= .5;
   }
 
   function buildTide(timerEnabled) {
@@ -94,6 +125,11 @@
     for (const [d, v, k] of [[-430, 420, 3], [-420, -390, 3], [-640, -90, 3], [-260, -720, 2]]) herd('yacht', d, v, k, { tier: 2, radius: 24, height: 44, mass: 12, color: '#f7f3e8', highlight: '#ffffff' });
     for (const [d, v, k] of [[-680, 330, 2], [-700, -330, 2], [-450, 700, 2], [-880, 0, 2]]) herd('ship', d, v, k, { tier: 3, radius: 36, height: 46, mass: 26, color: '#3f6f9a', highlight: '#cfe8ff' });
 
+    const wild = (kind, d, v, count, wide, den) => { for (let i = 0, tries = 0; i < count && tries < 300; tries++) { const w = WILD[kind], a = d + (rng() - .5) * wide, c = v + (rng() - .5) * wide * 1.6, h = ground(a, c); if (w.mud ? h < w.mud[0] || h > w.mud[1] : h > -w.wants) continue; const o = place(kind, a, c, { tier: w.tier, radius: w.radius, height: w.height, mass: w.mass, alive: true, wild: true, color: '#2fc4b2', highlight: '#d8fff6' }); o.home = { x: o.x, y: o.y }; if (den) o.den = onCoast(den[0] + (rng() - .5) * 40, den[1] + (rng() - .5) * (kind === 'sprat' ? 120 : 30)); o.heading = o.aim = rng() * 6.28; i++; } };
+    for (let i = 0; i < 9; i++) { wild('crab', -70, -760 + i * 185, 2, 60); if (i % 2) wild('skipper', -100, -700 + i * 180, 3, 50); }
+    for (const q of COAST.lagoons) wild('sprat', -170, q.at[1], 7, 70, q.at);
+    for (const path of COAST.inlets) wild('ray', -165, path[0][1], 3, 90, [150, (path[1][1] * 1 + path[2][1] * 2) / 3]);
+
     const r0 = TUNING.HOLE_RADIUS_BY_TIER[0];
     return {
       level: 'tide', streams: [], bossHome: { x: 5e4, y: 5e4 }, timeElapsed: 0, timerEnabled, timeRemaining: TUNING.LEVEL_TIMER_SECONDS, status: 'playing', schools, steps: TIDE.CLIMB,
@@ -130,7 +166,7 @@
     for (let j = 0, q = 0; j < n; j++) for (let i = 0; i < n; i++, q++) {
       const x = i * cell - TIDE.HALF, y = j * cell - TIDE.HALF, a = ((x - p.x) ** 2 + (y - p.y) ** 2) / R, m = ((x - b.x) ** 2 + (y - b.y) ** 2) / M, goal = Math.max(a < 6 ? t.pull * Math.exp(-a) : 0, m < 6 ? moon * Math.exp(-m) : 0);
       if (wet[q]) {
-        if (seen[q]) level[q] += (goal - level[q]) * (goal > level[q] ? up : down); else level[q] -= TIDE.SEEP * (1 - held) * dt;
+        if (seen[q]) level[q] += (goal - level[q]) * (goal > level[q] ? up : down); else if (level[q] > TIDE.POOL) level[q] -= TIDE.SEEP * (1 - held) * dt; // a pool that is cut off sinks away, but for its last bit
         if (level[q] <= land[q]) wet[q] = 0;
       } else {
         let most = -1e9;
@@ -157,6 +193,7 @@
     if (!t.said) t.said = 1; if (p.tier > t.said) { t.said = p.tier; announce(s, ...TIDE_SAYS[p.tier], '#bfe9ff', 3.4); }
 
     for (const o of s.objects) {
+      if (o.wild && o.state === 'idle') stepWild(s, o, dt * frozenAt(p, o.x, o.y));
       if (!o.floats || o.state !== 'idle') continue;
       const ground = onMap(t, t.land, o.x, o.y), water = onMap(t, t.level, o.x, o.y), deep = water - ground;
       o.afloat = deep > (o.afloat ? o.draught * .6 : o.draught); o.shut = o.quiet = !o.afloat;

@@ -60,6 +60,9 @@ c=mix(c,c*.20+vec3(.37,.285,.45),smoothstep(-90.,120.,off));gl_FragColor=vec4(c,
       // The moon hangs over the sea. On the water lies its reflection: once it fits, that stretches toward the hole
       const moonNear = s => { const b = s.boss, p = s.player; return b.state === 'vulnerable' ? Math.exp(-((Math.hypot(p.x - b.x, p.y - b.y) / 330) ** 2)) : 0; };
       const drawReflection = s => {
+        if (s.tide) for (const o of s.objects) if (o.wild && o.cut > 0 && o.state === 'idle') { // cut off from the sea: a puddle where its pool has run dry, and a ring that closes in while there is time
+          if (o.puddle > .02) mark(o.x, o.y, o.radius * 1.5 * o.puddle, '#25a59b', .7, 2, .62); if (o.tier <= s.player.tier) mark(o.x, o.y, o.radius + 5 + 3 * Math.sin(s.timeElapsed * 6 + o.phase), '#b8fff4', .9, 3);
+        }
         const b = s.boss, p = s.player; if (!s.tide || b.state !== 'aloft' && b.state !== 'vulnerable') return;
         const fits = b.state !== 'aloft', d = Math.hypot(p.x - b.x, p.y - b.y) || 1, near = moonNear(s), t = s.timeElapsed, color = fits ? '#ffe3a3' : '#d8ecff', reach = near * Math.max(0, Math.min(d - p.radius, 210));
         for (let i = 6; i >= 0; i--) { const k = i / 6, w = Math.sin(t * 1.7 + i * 2.1) * 4; mark(b.x + (p.x - b.x) / d * reach * k + w, b.y + (p.y - b.y) / d * reach * k - w, b.radius * (near > .05 ? .9 - .55 * k : .9 - .13 * i), color, i ? .25 : .75, 2.5, i ? .10 : .30); }
@@ -68,5 +71,6 @@ c=mix(c,c*.20+vec3(.37,.285,.45),smoothstep(-90.,120.,off));gl_FragColor=vec4(c,
       const drawMoon = s => {
         const b = s.boss, p = s.player; if (b.state === 'eaten') return;
         const gone = b.state === 'tipping' ? Math.min(1, b.tipProgress) : 0, down = soft01(gone / .6), fall = Math.max(0, (gone - .6) / .4), k = soft01(gone / .5), x = gone ? b.startX + (p.x - b.startX) * k : b.x, y = gone ? b.startY + (p.y - b.startY) * k : b.y;
-        put('moon', x, y, ((TIDE.MOON_UP - moonNear(s) * 70) + Math.sin(s.timeElapsed * .8) * 4) * (1 - down) + 30 * down * (1 - fall), s.timeElapsed * .12, 62 * (1 - .3 * down) * (1 - .8 * fall), 1, 0, 1, 0, fall);
+        const up = TIDE.MOON_UP - moonNear(s) * 70, q = project(b.x, b.y, up), h = project(p.x, p.y, 0), clear = gone ? 1 : .32 + .68 * soft01((Math.hypot(q.x - h.x, q.y - h.y) - 50) / 130); // it draws back into the sky when it would hide the hole
+        put('moon', x, y, (up + Math.sin(s.timeElapsed * .8) * 4) * (1 - down) + 30 * down * (1 - fall), s.timeElapsed * .12, 54 * clear * (1 - .3 * down) * (1 - .8 * fall), 1, 0, 1, 0, fall);
       };

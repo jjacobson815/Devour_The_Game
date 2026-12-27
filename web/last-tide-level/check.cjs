@@ -16,7 +16,7 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
       if (seed) { p.x += (rnd() - .5) * 200; p.y += (rnd() - .5) * 200; for (let i = rnd() * 600; i > 0; i--) N.update(1 / 60); }
       const t0 = s.timeElapsed, eaten = new Set();
       for (let i = 0; i < 60 * (lazy ? 200 : 420) && s.status === 'playing'; i++) {
-        sizes[p.tier - 1] ??= +(s.timeElapsed - t0).toFixed(1); const can = o => o.state === 'idle' && !o.shut && o.tier <= p.tier + (p.over || 0);
+        sizes[p.tier - 1] ??= +(s.timeElapsed - t0).toFixed(1); const can = o => o.state === 'idle' && !o.shut && !(o.wild && o.quiet) && o.tier <= p.tier + (p.over || 0);
         if (b.state === 'vulnerable') { ripe ??= +(s.timeElapsed - t0).toFixed(1); // to where the moon will be by the time the hole gets there
           let to = b; if (!lazy) for (let t = 0; t < 14; t += .2) { const q = N.moonAt(b.round + b.pace * t / 620); if (far(q, p) < v() * t) { to = q; break; } } N.input.targetWorld = { x: to.x, y: to.y };
         } else if (i % 15 === 0) {
@@ -37,8 +37,15 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
       const end = +(s.timeElapsed - t0).toFixed(1); return { seed, lazy, status: s.status, seconds: end, starts: sizes, ripe, mass: Math.round(p.mass), eaten: s.eatenCount, longestWithoutFood: +idle.toFixed(1), powers: (s.remnants || []).map(q => q.key + (q.taken !== undefined ? '+' : '')).join(' '), byKind };
     };
   };
-  const run = async (what, ...args) => { const page = await browser.newPage(); page.on('pageerror', e => bad.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); await page.evaluate(player); const got = await page.evaluate(([w, a]) => window[w](...a), [what, args]); await page.close(); return got; };
+  // A school follows the flood over a sandbar; when the hole draws off, it is cut off in the pool behind, and can be scooped up
+  const trap = () => {
+    N.restartGame(false, 'tide'); const s = N.s, p = s.player, go = (d, v, sec) => { for (let i = 0; i < sec * 60; i++) { N.input.targetWorld = N.onCoast(d, v); N.update(1 / 60); } }, fish = s.objects.filter(o => o.kind === 'sprat' && N.across(o.x, o.y) > -250 && N.across(o.x, o.y) < 100);
+    Object.assign(p, N.onCoast(-230, -190), { tier: 2, mass: 120, radius: N.T.HOLE_RADIUS_BY_TIER[1], targetRadius: N.T.HOLE_RADIUS_BY_TIER[1] }); s.boss.round = 1.5; go(20, -150, 2); go(25, -150, 4); go(-160, -90, 3);
+    const cut = fish.filter(o => o.cut > 0).length, before = fish.filter(o => o.state !== 'idle').length; go(80, -90, 2.6); return { trap: true, school: fish.length, cut, scooped: fish.filter(o => o.state !== 'idle').length - before };
+  };
+  const run = async (what, ...args) => { const page = await browser.newPage(); page.on('pageerror', e => bad.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); await page.evaluate(player); await page.evaluate(`window.trap = ${trap}`); const got = await page.evaluate(([w, a]) => window[w](...a), [what, args]); await page.close(); return got; };
   const seeds = process.argv.slice(2).map(Number), list = seeds.length ? seeds.map(q => [q, false]) : [[0, false], [1, false], [2, false], [0, true]];
   for (const r of await Promise.all(list.map(([q, lazy]) => run('playTide', q, lazy)))) { console.log(JSON.stringify(r)); if (r.lazy ? r.starts.length < 3 : r.status !== 'won') bad.push(`seed ${r.seed}${r.lazy ? ' lazy' : ''} did not get far enough`); } // whoever never moves the water stays at Size 3: that is what this place is about
+  const t = await run('trap'); console.log(JSON.stringify(t)); if (t.cut < 3 || t.scooped < 3) bad.push('draining a pool does not catch the school');
   await browser.close(); console.log(bad.length ? 'Failed: ' + bad.join('; ') : 'All good'); process.exit(bad.length ? 1 : 0);
 })();
