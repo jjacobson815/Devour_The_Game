@@ -1,9 +1,9 @@
-// Plays web/playable/09-last-tide.html with scripted players, without its picture, at 60 steps a second, and checks its rules. About a minute.
-// Usage: node web/last-tide-level/check.cjs [seed ...]   (needs playwright)
+// Plays The Last Tide, the third place, with scripted players, without its picture, at 60 steps a second, and checks its rules. About a minute.
+// Usage: node web/tests/tide.cjs [seed ...]   (needs playwright)
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 (async () => {
-  let html = fs.readFileSync(path.join(__dirname, '..', 'playable', '09-last-tide.html'), 'utf8');
-  const swap = (a, b) => { if (!html.includes(a)) throw new Error('Hook not found, update check.cjs: ' + a.slice(0, 50)); html = html.replace(a, () => b); };
+  let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const swap = (a, b) => { if (!html.includes(a)) throw new Error('Hook not found, update tests/tide.cjs: ' + a.slice(0, 50)); html = html.replace(a, () => b); };
   swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, inland, across, onCoast, onMap, moonAt, TIDE, COAST, T: TUNING };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
   const browser = await chromium.launch(), bad = [];
   const player = () => {

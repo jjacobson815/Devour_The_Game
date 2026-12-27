@@ -37,5 +37,6 @@ M['reef']=pack([patch()]+[q for a in [('prop_broken_cell_husk',-.5,-.45,.42),('p
 im=np.asarray(Image.open(R+'tier1/terrain/trabecular_iridescent_albedo.png').convert('RGB').filter(ImageFilter.GaussianBlur(1.2)),float)/255
 g=im.mean(2,keepdims=True);lo,hi=np.array([.150,.262,.318]),np.array([.33,.48,.53]);f=lo+(hi-lo)*np.clip((g-g.mean())*1.25+.42,0,1)
 D=io.BytesIO();Image.fromarray((np.clip(f,0,1)*255).astype('uint8')).save(D,'JPEG',quality=70)
-js='const ART='+json.dumps(M,separators=(',',':'))+',FLOOR="data:image/jpeg;base64,'+base64.b64encode(open(HERE+'tissue.jpg','rb').read()).decode()+'",FLOOR_DEEP="data:image/jpeg;base64,'+base64.b64encode(D.getvalue()).decode()+'";'
+KIT={**json.load(open(HERE+'kit/parts.json')),**json.load(open(HERE+'kit/moon.json'))} # The Last Tide's parts, made in Blender by kit/parts.py and kit/moon.py
+js='const KIT='+json.dumps(KIT,separators=(',',':'))+';const ART='+json.dumps(M,separators=(',',':'))+',FLOOR="data:image/jpeg;base64,'+base64.b64encode(open(HERE+'tissue.jpg','rb').read()).decode()+'",FLOOR_DEEP="data:image/jpeg;base64,'+base64.b64encode(D.getvalue()).decode()+'";'
 s=open(HERE+'src.html',encoding='utf-8').read();assert '/*ART*/' in s;open(HERE+'index.html','w',encoding='utf-8',newline='\n').write(s.replace('/*ART*/',js));print(len(js))

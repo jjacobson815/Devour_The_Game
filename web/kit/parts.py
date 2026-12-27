@@ -1,4 +1,4 @@
-# The Last Tide's kit: about 20 small parts, made by script in Blender (think tank decision D-11, method picked by Jerry). The game snaps them together (../models.js).
+# The Last Tide's kit: about 20 small parts, made by script in Blender (think tank decision D-11, method picked by Jerry). The game snaps them together (web/src.html, "built").
 # Every corner carries its colour, darkened where other faces of the part stand close, so there are no picture textures. A face painted 1, 2 or 3 gets its colour in the game.
 # Usage: python parts.py parts.json   (needs bpy: pip install bpy). In Blender x is forward and z is up; in the game y is up.
 import bpy, bmesh, math, json, base64, sys, numpy as np
