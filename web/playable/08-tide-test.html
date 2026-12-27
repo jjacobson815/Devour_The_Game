@@ -459,6 +459,7 @@
     </span>
     <span class="timer-pill" id="timerDisplay">Relaxed</span>
     <button class="btn" id="btnTimerMode" type="button" title="Switch between Timer and No Timer">Timer: Off</button>
+    <button class="btn" id="btnMouse" type="button" title="Hold and drag anywhere like a joystick, or click the spot to go to">Mouse: Joystick</button>
     <button class="btn" id="btnMute" type="button" title="Toggle Sound">Sound: On</button>
     <button class="btn" id="btnRestart" type="button" title="Restart Level">Restart</button>
   </div>
@@ -543,8 +544,12 @@
     VIEW_EASE: 11,                 // How quickly the picture catches up with the hand
     // ...and with two fingers: pinch zooms, twist turns, sliding both up or down tilts (at VIEW_DRAG). One of the three until a finger lifts
     TOUCH_SETTLE: 9,               // Pixels each finger moves before it is decided which
-    TOUCH_LANDING_SEC: 0.25,       // Two fingers never land at quite the same time: a second one within this takes back where the first one sent the hole
-    TOUCH_REJOIN: 140,             // The finger left over takes up steering again gradually, over this many pixels of its way
+    TOUCH_LANDING_SEC: 0.25,       // Two fingers never land at quite the same time: a second one within this takes back what the first one told the hole
+    MOUSE_STICK: true,             // On trial: the left mouse button is the same joystick as a finger. The Mouse button in the game switches it
+    // One finger steers like a joystick that nobody sees: its middle is wherever the finger landed. In pixels from there:
+    STICK_DEAD: 6,                 // Nearer than this is a finger at rest
+    STICK_FULL: 40,                // Full speed from here on, slower on the way
+    STICK_LEASH: 80,               // Farther than this the middle comes along, so that turning back is never a long way
     TOUCH_TAP_MS: 350,             // Both down and up again within this is a tap; two of them go back to the normal view
     LABEL_SCALE: 1.18,             // Labels stay this size on screen at every zoom
 
@@ -738,9 +743,13 @@
   const clamp = (x, [lo, hi]) => Math.max(lo, Math.min(hi, x));
 
   // Fingers on the board: at most two count, and a third does nothing.
-  // pair: what two of them are doing; rest: one of them was lifted and the other has not taken up steering again
-  const hands = { at: new Map(), pair: null, rest: null, before: null, lifted: null, tapped: -1e9 };
-  const handsOff = () => { hands.at.clear(); hands.pair = hands.rest = hands.before = hands.lifted = null; };
+  // pair: what two of them are doing; before: when the first one landed
+  const hands = { at: new Map(), pair: null, before: null, lifted: null, tapped: -1e9 };
+  // The joystick: the finger or mouse on it, its middle on the screen, and where it sends the hole: a direction in the world, as long as its share of full speed
+  const stick = { id: null, x: 0, y: 0, to: null };
+  let mouseStick = TUNING.MOUSE_STICK;
+  try { mouseStick = (localStorage.getItem('accretion-mouse') || (mouseStick ? 'stick' : 'click')) === 'stick'; } catch (e) { /* not allowed here */ }
+  const handsOff = () => { hands.at.clear(); hands.pair = hands.before = hands.lifted = stick.id = stick.to = null; };
 
   // The camera only turns when there is a 3D picture, and not once the reef is won or during the trip
   const canLook = () => Boolean(gfx && state && !travel && !(state.status === 'won' && state.level === 'reef'));
@@ -982,6 +991,7 @@
   const bossHintEl = document.getElementById('bossHint');
   const timerDisplayEl = document.getElementById('timerDisplay');
   const btnTimerMode = document.getElementById('btnTimerMode');
+  const btnMouse = document.getElementById('btnMouse');
   const btnMute = document.getElementById('btnMute');
   const btnRestart = document.getElementById('btnRestart');
   const toastEl = document.getElementById('toast');
@@ -1004,6 +1014,7 @@
   // A phone or tablet: the finger is the main way to point. A computer with a mouse stays as it is, touch screen or not
   const TOUCH = matchMedia('(pointer: coarse)').matches;
   if (TOUCH) document.querySelector('.hud-top').append(hintPillEl); // the bottom of the screen is where the thumbs are
+  if (TOUCH) btnMouse.remove(); // there is no mouse to choose for
   let hintTimeout = null;
   function showHint(text) {
     hintPillEl.textContent = text;
@@ -2902,7 +2913,7 @@
     const baseSpeed = (TUNING.BASE_MOVE_SPEED + (p.tier - 1) * TUNING.SPEED_PER_TIER_BONUS) *
       (p.inMucus ? TUNING.MUCUS_SLOW_MULTIPLIER : 1.0) * (1 - TISSUE.WHITE_HOLD * (s.crowd || 0));
 
-    // Compute desired velocity from keyboard OR point-and-click/touch waypoint
+    // Compute desired velocity from keyboard, touch joystick OR point-and-click waypoint
     let desiredVx = 0;
     let desiredVy = 0;
 
@@ -2910,6 +2921,10 @@
       input.targetWorld = null;
       desiredVx = input.keyDir.x * baseSpeed;
       desiredVy = input.keyDir.y * baseSpeed;
+    } else if (stick.to) {
+      input.targetWorld = null;
+      desiredVx = stick.to.x * baseSpeed;
+      desiredVy = stick.to.y * baseSpeed;
     } else if (input.targetWorld) {
       const dx = input.targetWorld.x - p.x;
       const dy = input.targetWorld.y - p.y;
@@ -4555,7 +4570,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   }
 
   // =========================================================================
-  // POINTER (DESKTOP CLICK/HOLD + MOBILE TOUCH DRAG) & KEYBOARD INPUT
+  // POINTER (DESKTOP CLICK/HOLD + MOBILE TOUCH JOYSTICK) & KEYBOARD INPUT
   // =========================================================================
   // The spot on the ground under a place on the screen: project() backwards
   function screenToWorld(clientX, clientY) {
@@ -4569,11 +4584,11 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
 
   function startSteering(e) {
     if (state.status !== 'playing') return;
-    if (input.pointerDown && e.pointerId !== input.pointerId) return; // a second finger leaves the first one steering
+    if (input.pointerDown && e.pointerId !== input.pointerId) return; // a pen and a mouse: the first one steers
     capture(e);
     input.pointerDown = true;
     input.pointerId = e.pointerId;
-    input.targetWorld = screenToWorld(e.clientX, e.clientY);
+    if (mouseStick) { stick.to = null; holdStick(e.pointerId, { x: e.clientX, y: e.clientY }); } else input.targetWorld = screenToWorld(e.clientX, e.clientY);
   }
 
   function startLooking(e) {
@@ -4583,49 +4598,58 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     orbit.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
   }
 
-  // TWO FINGERS. The first one steers, as ever. When a second lands, the hole keeps the course it had and both belong to the camera
-  // until one lifts. The one left over changes nothing by lying there; once it moves, its steering starts from the course the hole
-  // is on and draws in to the finger. True if this finger is to steer.
+  // ONE FINGER is a joystick: the hole goes the way the finger has slid from where it landed, and stops when it lifts. So the hand can
+  // stay in a corner, off the hole. A mouse does the same while its left button is held, or sends the hole to the spot it clicks: mouseStick.
+  function aimStick(f) {
+    const T = TUNING;
+    let dx = f.x - stick.x, dy = f.y - stick.y;
+    const far = Math.hypot(dx, dy), pace = Math.min(1, (far - T.STICK_DEAD) / (T.STICK_FULL - T.STICK_DEAD));
+    if (far > T.STICK_LEASH) { stick.x = f.x - dx * T.STICK_LEASH / far; stick.y = f.y - dy * T.STICK_LEASH / far; }
+    if (pace <= 0) { stick.to = null; return; }
+    dy /= Math.sin(orbit.tilt); // the ground is seen at a slant: this way the hole goes just where the finger points, on the screen
+    const sn = Math.sin(orbit.turn), cs = Math.cos(orbit.turn), k = pace / Math.hypot(dx, dy);
+    stick.to = { x: (dx * cs + dy * sn) * k, y: (dy * cs - dx * sn) * k };
+  }
+
+  // Puts the joystick under a finger that is already down, its middle placed so that the hole keeps the course it has
+  function holdStick(id, f) {
+    const v = stick.to, T = TUNING;
+    Object.assign(stick, { id, x: f.x, y: f.y });
+    if (!v) return;
+    const sn = Math.sin(orbit.turn), cs = Math.cos(orbit.turn), dx = v.x * cs - v.y * sn, dy = (v.x * sn + v.y * cs) * Math.sin(orbit.tilt);
+    const k = (T.STICK_DEAD + Math.hypot(v.x, v.y) * (T.STICK_FULL - T.STICK_DEAD)) / Math.hypot(dx, dy);
+    stick.x -= dx * k;
+    stick.y -= dy * k;
+  }
+
+  // TWO FINGERS. When a second one lands, the hole keeps the course it had and both belong to the camera until one lifts.
+  // The one left over is the joystick again.
   function fingerDown(e) {
     const h = hands;
-    if (e.isPrimary && h.at.size) { if (h.at.has(input.pointerId)) input.pointerDown = false; handsOff(); } // the browser says no other finger is down: one was lost on the way
-    if (h.pair) return false;
-    h.at.set(e.pointerId, { x: e.clientX, y: e.clientY, fromX: e.clientX, fromY: e.clientY });
-    if (h.at.size === 1) { h.rest = h.lifted = null; h.before = { goal: input.targetWorld, at: state.timeElapsed, stamp: e.timeStamp }; return true; }
+    if (e.isPrimary && h.at.size) handsOff(); // the browser says no other finger is down: one was lost on the way
+    if (h.pair) return;
     capture(e);
-    const b = h.before;
-    if (b && input.pointerDown && h.at.has(input.pointerId) && state.timeElapsed - b.at < TUNING.TOUCH_LANDING_SEC) { // it was never meant to steer
-      input.targetWorld = b.goal;
-      input.pointerDown = false;
-      input.pointerId = null;
+    h.at.set(e.pointerId, { x: e.clientX, y: e.clientY, fromX: e.clientX, fromY: e.clientY });
+    if (h.at.size === 1) {
+      h.lifted = stick.to = null;
+      h.before = { at: state.timeElapsed, stamp: e.timeStamp };
+      holdStick(e.pointerId, h.at.get(e.pointerId));
+      return;
     }
+    const b = h.before;
+    if (b && state.timeElapsed - b.at < TUNING.TOUCH_LANDING_SEC) stick.to = null; // it was never meant to steer
     for (const f of h.at.values()) { f.fromX = f.x; f.fromY = f.y; }
     h.pair = { does: null, last: null, since: b ? b.stamp : -1e9 };
-    h.rest = h.before = null;
-    return false;
+    h.before = null;
   }
 
   // True if this movement is dealt with here
   function fingerMoved(e) {
-    const h = hands, f = h.at.get(e.pointerId), r = h.rest;
+    const f = hands.at.get(e.pointerId);
     if (!f) return false;
-    const step = Math.hypot(e.clientX - f.x, e.clientY - f.y);
     f.x = e.clientX;
     f.y = e.clientY;
-    if (h.pair) return true;
-    if (!r || state.status !== 'playing') return false;
-    const box = canvas.getBoundingClientRect();
-    if (!r.off) {
-      if (Math.hypot(f.x - f.fromX, f.y - f.fromY) < TUNING.TOUCH_SETTLE) return true;
-      const goal = input.targetWorld || state.player, q = project(goal.x, goal.y);
-      r.off = { x: q.x + box.left - f.x, y: q.y + box.top - f.y };
-      h.lifted = null;
-      input.pointerDown = true;
-      input.pointerId = e.pointerId;
-    } else r.gone += step;
-    const k = 1 - soft01(r.gone / TUNING.TOUCH_REJOIN);
-    input.targetWorld = screenToWorld(f.x + r.off.x * k, f.y + r.off.y * k);
-    if (k <= 0) h.rest = null;
+    if (!hands.pair && e.pointerId === stick.id) aimStick(f);
     return true;
   }
 
@@ -4636,15 +4660,14 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     const still = Math.hypot(e.clientX - f.fromX, e.clientY - f.fromY) < TUNING.TOUCH_SETTLE * 1.5;
     if (g) {
       const [id, left] = [...h.at][0];
-      if (input.pointerDown && input.pointerId === e.pointerId) input.pointerId = id;
       left.fromX = left.x;
       left.fromY = left.y;
       h.pair = null;
-      h.rest = { off: null, gone: 0 };
+      holdStick(id, left);
       h.lifted = !g.does && still && e.type === 'pointerup' ? g : null;
       return;
     }
-    h.rest = h.before = null;
+    h.before = stick.id = stick.to = null;
     if (h.lifted && still && e.type === 'pointerup' && e.timeStamp - h.lifted.since < TUNING.TOUCH_TAP_MS) { // both were only set down for a moment
       if (e.timeStamp - h.tapped < TUNING.TOUCH_TAP_MS * 1.6) { h.tapped = -1e9; if (canLook()) lookHome(); } else h.tapped = e.timeStamp;
     }
@@ -4655,9 +4678,10 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     sound.unlock();
     if (e.button === 2) startLooking(e);
     if (e.button !== 0) return;
-    if (travel) { endTravel(); return; } // a click skips the trip
-    if (e.pointerType === 'touch' && !fingerDown(e)) return;
-    startSteering(e);
+    const skip = Boolean(travel); // a click or a tap skips the trip
+    if (skip) endTravel();
+    if (e.pointerType === 'touch') fingerDown(e);
+    else if (!skip) startSteering(e);
   });
 
   canvas.addEventListener('pointermove', (e) => {
@@ -4677,18 +4701,22 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     }
     if (!input.pointerDown || e.pointerId !== input.pointerId) return;
     if (state.status !== 'playing') return;
-    input.targetWorld = screenToWorld(e.clientX, e.clientY);
+    if (mouseStick) aimStick({ x: e.clientX, y: e.clientY }); else input.targetWorld = screenToWorld(e.clientX, e.clientY);
   });
 
   function releaseSteering(e) {
     if (e.pointerId === input.pointerId) {
       input.pointerDown = false;
       input.pointerId = null;
+      if (stick.id === e.pointerId) stick.id = stick.to = null;
       // Note: we intentionally keep input.targetWorld set so a single click glides smoothly to the clicked spot!
     }
   }
   function releaseLooking(e) {
-    if (orbit.drag && e.pointerId === orbit.drag.id) orbit.drag = null;
+    if (orbit.drag && e.pointerId === orbit.drag.id) {
+      orbit.drag = null;
+      if (stick.id === e.pointerId) holdStick(e.pointerId, { x: e.clientX, y: e.clientY }); // the left button is still held: on with the same course
+    }
     orbit.menuAt = e.timeStamp;
   }
   function releasePointer(e) {
@@ -4736,6 +4764,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   function syncToggleButtons() {
     btnTimerMode.textContent = state.timerEnabled ? 'Timer: On' : 'Timer: Off';
     btnTimerMode.classList.toggle('active-mode', state.timerEnabled);
+    btnMouse.textContent = mouseStick ? 'Mouse: Joystick' : 'Mouse: Click to move';
     btnMute.textContent = sound.muted ? 'Sound: Off' : 'Sound: On';
   }
 
@@ -4750,7 +4779,9 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     document.getElementById('legendZoneDot').style.background = L.zoneColor;
     document.getElementById('legendVirus').textContent = TUNING.VIRUS_MELTS ? 'Virus (pause beside it to melt it)' : TUNING.VIRUS_BUMP_IS_FREE ? 'Virus (harmless)' : 'Virus (shrinks you)';
     const look = !gfx ? '' : TOUCH ? ' · Two fingers: pinch, twist or slide to look around, double-tap to go back' : matchMedia('(any-hover: hover)').matches ? ' · Right-drag to look around' : '';
-    showHint((TUNING.CHALLENGE === 'normal' ? L.lively : L).tip + look);
+    const CLICK = 'Click, hold, or drag to glide', how = TOUCH ? 'Slide a thumb anywhere to steer, lift it to stop' : mouseStick ? 'Hold and drag anywhere to steer, let go to stop' : '';
+    const tip = (TUNING.CHALLENGE === 'normal' ? L.lively : L).tip;
+    showHint((!how ? tip : tip.includes(CLICK) ? tip.replace(CLICK, how) : key === 'reef' ? how + ' · ' + tip : tip) + look);
     sound.setPlace(L);
   }
 
@@ -4777,6 +4808,15 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     syncToggleButtons();
     updateHud(state);
     showToast(state.timerEnabled ? 'Timer Mode: 3:30 Countdown' : 'Relaxed Mode: No Timer');
+  });
+
+  btnMouse.addEventListener('click', () => {
+    mouseStick = !mouseStick;
+    try { localStorage.setItem('accretion-mouse', mouseStick ? 'stick' : 'click'); } catch (e) { /* not allowed here */ }
+    input.targetWorld = null;
+    showPlace(state.level);
+    syncToggleButtons();
+    showToast(mouseStick ? 'Hold and drag anywhere to steer, let go to stop' : 'Click or hold where you want to go');
   });
 
   btnMute.addEventListener('click', () => {
