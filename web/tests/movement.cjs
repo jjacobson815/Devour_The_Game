@@ -1,4 +1,4 @@
-// Proves that steering has not changed: replays fixed clicks, holds, drags and keys at 1/60 s steps in an emptied level
+// Proves that click-to-move and keys have not changed (the joystick has its own checks below): replays fixed clicks, holds, drags and keys at 1/60 s steps in an emptied level
 // and compares the hole's position at every step with movement.fixture.json, recorded from the game at e4f16ec.
 // Usage: node web/tests/movement.cjs [page.html]          compare, then check that turning the camera changes no path
 //        node web/tests/movement.cjs page.html --save     record the fixture again (only from a build whose steering is approved)
@@ -15,7 +15,7 @@ const SCRIPT = [
   [520, 'press', 'KeyW'], [560, 'press', 'KeyD'], [600, 'release', 'KeyW'], [640, 'release', 'KeyD'],
   [650, 'press', 'ArrowLeft'], [690, 'press', 'ArrowDown'], [720, 'press', 'ArrowRight'], [735, 'release', 'ArrowLeft'], [760, 'release', 'ArrowDown'], [780, 'release', 'ArrowRight'],
   [800, 'tap', 1, 1100, 420], [830, 'press', 'KeyS'], [850, 'release', 'KeyS'], // a key cancels a click
-  [880, 'touch', 7, 500, 200], [900, 'move', 7, 560, 160], [960, 'up', 7, 560, 160], // one finger
+  [880, 'down', 3, 500, 200], [900, 'move', 3, 560, 160], [960, 'up', 3, 560, 160], // another pointer
   [1040, 'press', 'KeyA'], [1300, 'release', 'KeyA'],                      // into the edge of the board
   [1310, 'tap', 1, 700, 300]
 ];
@@ -23,7 +23,7 @@ const SCRIPT = [
 (async () => {
   const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('Hook not found, update movement.cjs: ' + a.slice(0, 50)); return s.replace(a, () => b); };
   let html = fs.readFileSync(file, 'utf8');
-  html = swap(html, '  // Boot\n  resize();', `  window.N = { get s() { return state }, drawn: Boolean(gfx), input, update, restartGame, T: TUNING, canvas, orbit: typeof orbit === 'undefined' ? null : orbit, project: typeof project === 'undefined' ? null : project, get travel() { return travel }, hands };\n  // Boot\n  resize();`);
+  html = swap(html, '  // Boot\n  resize();', `  window.N = { get s() { return state }, drawn: Boolean(gfx), input, update, restartGame, T: TUNING, canvas, orbit: typeof orbit === 'undefined' ? null : orbit, project: typeof project === 'undefined' ? null : project, get travel() { return travel }, hands, stick, set mouse(on) { mouseStick = on } };\n  // Boot\n  resize();`);
   html = swap(html, 'requestAnimationFrame(loop);\n})();', '})();');
   const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] }), problems = [];
   const open = async drawing => {
@@ -34,6 +34,7 @@ const SCRIPT = [
     await page.setContent(html, { waitUntil: 'load' });
     if (await page.evaluate(() => N.drawn) !== drawing) throw new Error(drawing ? 'WebGL or three.js did not load' : 'expected no WebGL');
     await page.evaluate(() => {
+      N.mouse = false; // click to move
       const point = (type, id, x, y, o = {}) => N.canvas.dispatchEvent(new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, button: -1, buttons: 1, pointerType: id > 4 ? 'touch' : 'mouse', bubbles: true, cancelable: true, ...o }));
       const key = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
       window.point = point; window.key = key;
@@ -115,7 +116,7 @@ const SCRIPT = [
       empty('reef', 2); home(); drag(-400, 60); out.turned = [deg(N.orbit.turn), deg(N.orbit.tilt)]; out.rightClickSteers = N.input.targetWorld;
       const goal = { x: -60, y: 90 }, q = N.project(goal.x, goal.y); act.tap(1, q.x, q.y); out.clickOff = Math.hypot(N.input.targetWorld.x - goal.x, N.input.targetWorld.y - goal.y); run(400); out.clickMissedBy = Math.hypot(p().x - goal.x, p().y - goal.y);
       out.right = dir(() => act.press('KeyD')); act.release('KeyD'); run(60); out.up = dir(() => act.press('ArrowUp')); act.release('ArrowUp'); run(60);
-      act.touch(7, 700, 300); run(30); const t = JSON.stringify(N.input.targetWorld); act.touch(8, 200, 600); act.move(8, 250, 500); act.up(8, 250, 500); out.secondFinger = t === JSON.stringify(N.input.targetWorld) && N.input.pointerDown; act.up(7, 700, 300);
+      act.touch(7, 700, 300); run(30); act.move(7, 760, 300); const t = JSON.stringify(N.stick.to); act.touch(8, 200, 600); act.move(8, 250, 500); act.up(8, 250, 500); out.secondFinger = N.stick.to !== null && t === JSON.stringify(N.stick.to); act.up(7, 760, 300); run(60);
       drag(0, 2000); out.high = deg(N.orbit.tilt); drag(0, -2000); out.low = deg(N.orbit.tilt);
       const wheel = d => { for (let i = 0; i < 40; i++) N.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: d, cancelable: true })); run(120); }; wheel(100); out.far = N.orbit.zoom; wheel(-100); out.near = N.orbit.zoom;
       drag(-3000, 0); home(); out.home = [deg(N.orbit.turn), deg(N.orbit.tilt), N.orbit.zoom];
@@ -136,44 +137,62 @@ const SCRIPT = [
     check('Home goes back to the normal view', got.home[0] === 45 && near(got.home[1], 30, 1e-9) && got.home[2] === 1, list(got.home));
     check('the trip waits for the normal view, keeps it, and has it when skipped', got.tripStart && got.tripStays && got.skipped, `started after ${got.tripWait.toFixed(2)} s`);
     // 3) Two fingers belong to the camera: the hole keeps the course it had, down to the last digit, whatever they do
-    const script = [[5, 'touch', 7, 1000, 250]], pair = { // steps after the first finger has been steering for a while; both report in the same frame, one after the other
+    const pair = { // steps after the first finger has been steering for a while; both report in the same frame, one after the other
       'pinch': i => [[7, 1000 + 3 * i, 250], [8, 700 - 3 * i, 400]], 'twist': i => { const a = .02 * i; return [[7, 850 + 150 * Math.cos(a), 325 + 150 * Math.sin(a)], [8, 850 - 150 * Math.cos(a), 325 - 150 * Math.sin(a)]]; },
       'slide down': i => [[7, 1000, 250 + 2 * i], [8, 700, 260 + 2 * i]] };
     for (const what in pair) {
       const steps = Array.from({ length: 51 }, (_, i) => pair[what](i)), moves = steps.flatMap((q, i) => i ? q.map(m => [60 + i, 'move', ...m]) : []), [first, second] = steps[0];
-      const got = await drawn.evaluate(([script, first, second, moves]) => {
+      const got = await drawn.evaluate(([first, second, moves]) => {
         empty('reef', 2); home(); const plain = [[5, 'touch', 7, 1000, 250], [30, 'move', 7, first[1], first[2]]], a = replay([...plain, [150, 'up', 7, first[1], first[2]]], 260);
         const was = { ...HOMEVIEW() }; empty('reef', 2); home(); const b = replay([...plain, [60, 'touch', 8, second[1], second[2]], ...moves, [120, 'up', 8, moves.at(-1)[3], moves.at(-1)[4]], [150, 'up', 7, moves.at(-2)[3], moves.at(-2)[4]]], 260), v = HOMEVIEW();
         return { a, b, turn: v.turn - was.turn, tilt: v.tilt - was.tilt, zoom: v.zoom / was.zoom, left: N.hands.at.size };
-      }, [script, first, second, moves]);
+      }, [first, second, moves]);
       const d = worst(got.a, got.b), only = [Math.abs(got.turn) > .3, Math.abs(got.tilt) > .3, Math.abs(Math.log(got.zoom)) > .2], still = [got.turn === 0, got.tilt === 0, got.zoom === 1], want = { twist: 0, 'slide down': 1, pinch: 2 }[what];
       check(`two fingers, ${what}, during a drag: same path, and only that moves the camera`, d <= TOLERANCE && got.left === 0 && only.every((x, i) => i === want ? x : still[i]), `path ${d.toExponential(1)}; turn ${(got.turn * 57.3).toFixed(1)} degrees, tilt ${(got.tilt * 57.3).toFixed(1)}, zoom x${got.zoom.toFixed(2)}`);
     }
     const hand = await drawn.evaluate(() => {
-      const run = n => { for (let i = 0; i < n; i++) N.update(1 / 60); }, goal = () => ({ ...N.input.targetWorld }), gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), out = {}, fresh = () => { for (const id of [7, 8, 9]) act.up(id, 0, 0); empty('reef', 2); home(); };
-      // gliding to a tapped spot, two fingers land a moment apart: the spot stays, and nothing changes when they lift
-      fresh(); act.tap(1, 900, 250); run(10); const spot = goal(); act.touch(7, 300, 600); run(5); act.touch(8, 500, 600); out.landing = gap(goal(), spot); run(5); act.up(7, 300, 600); run(5); act.move(8, 503, 602); out.lifting = gap(goal(), spot); act.up(8, 503, 602); out.after = gap(goal(), spot);
-      // at rest it stays at rest
-      fresh(); run(60); act.touch(7, 300, 600); run(3); act.touch(8, 500, 600); out.rest = N.input.targetWorld; act.up(8, 500, 600); act.up(7, 300, 600);
-      // whichever finger lifts, the other takes over without a jump: at first the hole's goal is where it was, and it ends up under the finger
-      out.jumps = []; out.ends = [];
-      for (const [gone, left, x, y] of [[8, 7, 900, 250], [7, 8, 400, 560]]) {
-        fresh(); act.touch(7, 900, 250); run(30); act.touch(8, 400, 560); run(5); const was = goal(); act.up(gone, 0, 0); run(2); let last = was, most = gap(goal(), was);
-        for (let i = 1; i <= 80; i++) { act.move(left, x + (left === 7 ? -2 : 2) * i, y); run(1); const g = goal(); most = Math.max(most, gap(g, last)); last = g; }
-        const c = N.project(last.x, last.y); act.move(left, x + (left === 7 ? -160 : 160), y); const e = N.project(goal().x, goal().y); out.jumps.push(most); out.ends.push(Math.hypot(e.x - (x + (left === 7 ? -160 : 160)), e.y - y)); act.up(left, 0, 0);
+      const run = n => { for (let i = 0; i < n; i++) N.update(1 / 60); }, p = () => N.s.player, to = () => N.stick.to && { ...N.stick.to }, gap = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), out = {}, fresh = () => { for (const id of [1, 7, 8, 9]) act.up(id, 0, 0); empty('reef', 2); home(); };
+      const heading = n => { const x = p().x, y = p().y; run(n); const a = N.project(x, y), b = N.project(p().x, p().y); return Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI; }, pace = () => Math.hypot(p().vx, p().vy);
+      // the hole goes the way the finger slid from where it landed, wherever that was, and also in a turned view; the mouse the same
+      out.off = 0;
+      for (const [id, press] of [[7, 'touch'], [1, 'down']]) for (const [x, y] of [[150, 650], [1200, 80]]) for (const turned of [0, 300]) for (const way of [0, 45, 100, 200, 290]) {
+        fresh(); N.mouse = true; if (turned) { point('pointerdown', 2, 600, 300, { button: 2, buttons: 2 }); point('pointermove', 2, 600 - turned, 380, { buttons: 2 }); point('pointerup', 2, 600 - turned, 380, { button: 2, buttons: 0 }); run(200); }
+        act[press](id, x, y); act.move(id, x + 60 * Math.cos(way * Math.PI / 180), y + 60 * Math.sin(way * Math.PI / 180)); run(30); const d = ((heading(20) - way) % 360 + 540) % 360 - 180; out.off = Math.max(out.off, Math.abs(d)); act.up(id, 0, 0); N.mouse = false;
       }
+      // landing or tapping moves nothing, a short slide is slower, and lifting stops the hole
+      fresh(); const x0 = p().x, y0 = p().y; act.touch(7, 150, 600); run(30); act.up(7, 150, 600); run(30); out.tap = Math.hypot(p().x - x0, p().y - y0);
+      act.touch(7, 150, 600); act.move(7, 173, 600); run(90); out.half = pace(); act.move(7, 210, 600); run(90); out.full = pace(); act.up(7, 210, 600); run(60); out.stop = pace();
+      // after a long slide the way back is short
+      act.touch(7, 150, 600); act.move(7, 650, 600); const right = to(); act.move(7, 650 - 80 - 40, 600); const back = to(); out.back = Math.hypot(right.x + back.x, right.y + back.y); act.up(7, 0, 0);
+      // two fingers landing a moment apart steer nothing, and a glide begun with a click goes on
+      fresh(); act.tap(1, 900, 250); run(10); const spot = { ...N.input.targetWorld }; act.touch(7, 300, 600); act.move(7, 320, 600); act.touch(8, 500, 600); run(5); act.up(7, 300, 600); act.move(8, 503, 602); run(1); act.up(8, 503, 602); out.landing = N.stick.to === null && N.input.targetWorld ? gap(N.input.targetWorld, spot) : 1;
+      // whichever finger lifts, the other is the joystick without a jump, also when the camera was turned; then it steers
+      out.jumps = [];
+      for (const [gone, left] of [[8, 7], [7, 8]]) for (const twist of [0, 1]) {
+        fresh(); act.touch(7, 900, 250); act.move(7, 925, 230); run(30); act.touch(8, 400, 560); const was = to(), at = { 7: [925, 230], 8: [400, 560] };
+        if (twist) { for (let i = 1; i <= 40; i++) { act.move(7, 925, 230 + 6 * i); act.move(8, 400, 560 - 6 * i); run(1); } at[7][1] += 240; at[8][1] -= 240; run(200); }
+        act.up(gone, ...at[gone]); act.move(left, at[left][0] + .001, at[left][1]); out.jumps.push(gap(to(), was)); act.move(left, at[left][0], at[left][1] + 200); run(40); out.jumps.push(Math.abs(heading(20) - 90) < 25 ? 0 : 9); act.up(left, 0, 0); if (N.stick.to || N.stick.id !== null) out.jumps.push(99);
+      }
+      // the mouse: looking around with the right button in the middle of a drag keeps the course
+      fresh(); N.mouse = true; act.down(1, 200, 500); act.move(1, 230, 480); const m = to(); point('pointermove', 1, 230, 480, { button: 2, buttons: 3 }); point('pointermove', 1, 100, 520, { buttons: 3 }); run(200); point('pointermove', 1, 100, 520, { button: 2, buttons: 1 }); act.move(1, 100.001, 520); out.look = gap(to(), m); act.up(1, 100, 520); out.look += N.stick.to ? 9 : 0; N.mouse = false;
       // a third finger does nothing
-      fresh(); act.touch(7, 900, 250); run(30); act.touch(8, 400, 560); const t3 = goal(); act.touch(9, 100, 100); run(3); act.move(9, 300, 300); act.up(9, 300, 300); run(3); out.third = gap(goal(), t3) === 0 && N.orbit.turn === Math.PI / 4 && N.hands.at.size === 2; act.up(7, 0, 0); act.up(8, 0, 0);
-      // a double tap with two fingers goes back to the normal view and leaves the course alone; a single one, or one finger twice, does not
-      const both = () => { act.touch(7, 600, 300); act.touch(8, 700, 300); run(2); act.up(7, 600, 300); act.up(8, 700, 300); run(2); }, off = () => Math.abs(N.orbit.turn - Math.PI / 4) + Math.abs(N.orbit.tilt - Math.PI / 6) + Math.abs(N.orbit.zoom - 1);
+      fresh(); act.touch(7, 900, 250); act.move(7, 950, 250); run(30); act.touch(8, 400, 560); const t3 = to(); act.touch(9, 100, 100); run(3); act.move(9, 300, 300); act.up(9, 300, 300); run(3); out.third = gap(to(), t3) === 0 && N.orbit.turn === Math.PI / 4 && N.hands.at.size === 2; act.up(7, 0, 0); act.up(8, 0, 0);
+      // starting again under a held thumb: the hole waits until the thumb lands anew
+      fresh(); act.touch(7, 900, 250); act.move(7, 950, 250); N.restartGame(false, 'reef'); act.move(7, 990, 250); out.again = N.stick.to === null; act.up(7, 0, 0);
+      // a double tap with two fingers goes back to the normal view and leaves a click's course alone; a single one does not
+      const goal = () => ({ ...N.input.targetWorld }), both = () => { act.touch(7, 600, 300); act.touch(8, 700, 300); run(2); act.up(7, 600, 300); act.up(8, 700, 300); run(2); }, off = () => Math.abs(N.orbit.turn - Math.PI / 4) + Math.abs(N.orbit.tilt - Math.PI / 6) + Math.abs(N.orbit.zoom - 1);
       fresh(); act.tap(1, 900, 250); point('pointerdown', 1, 600, 300, { button: 2, buttons: 2 }); point('pointermove', 1, 300, 350, { buttons: 2 }); point('pointerup', 1, 300, 350, { button: 2, buttons: 0 }); run(100); const g0 = goal(), v0 = off();
       N.hands.tapped = -1e9; both(); run(100); out.oneTap = Math.abs(off() - v0) < 1e-6 && v0 > .5; N.hands.tapped = -1e9; both(); both(); out.course = N.input.targetWorld ? gap(goal(), g0) : 0; run(200); out.home = off();
       return out;
     });
-    check('two fingers landing a moment apart leave the hole its course, and so does lifting them', hand.landing === 0 && hand.lifting === 0 && hand.after === 0, list([hand.landing, hand.lifting, hand.after]));
-    check('a hole at rest stays at rest under two fingers', hand.rest === null);
-    check('the finger left over takes up steering without a jump', hand.jumps.every(j => j < 14) && hand.ends.every(e => e < 1e-6), `its goal moves at most ${list(hand.jumps)} units a step, and ends ${list(hand.ends)} pixels from the finger`);
+    check('joystick: the hole goes the way the finger or mouse slid, wherever it landed and however the view is turned', hand.off < 3, `at most ${hand.off.toFixed(2)} degrees off`);
+    check('joystick: a tap moves nothing, a short slide is half speed, lifting stops', hand.tap === 0 && near(hand.half / hand.full, .5, .01) && hand.full > 200 && hand.stop < .1, list([hand.tap, hand.half, hand.full, hand.stop]));
+    check('joystick: after a long slide, 120 pixels back is full speed the other way', hand.back < 1e-9, hand.back.toExponential(1));
+    check('two fingers landing a moment apart steer nothing', hand.landing === 0);
+    check('the finger left over is the joystick, without a jump', hand.jumps.length === 8 && hand.jumps.every(j => j < .01), list(hand.jumps));
+    check('right-drag in the middle of a mouse joystick drag keeps the course', hand.look < .01, hand.look.toExponential(1));
     check('a third finger does nothing', hand.third);
+    check('a restart under a held thumb waits for it to land anew', hand.again);
     check('a double tap with two fingers eases back to the normal view, a single one does not', hand.oneTap && hand.home === 0 && hand.course === 0, list([hand.home, hand.course]));
     const fixed = await plain.evaluate(() => { N.restartGame(false, 'reef'); point('pointerdown', 1, 600, 300, { button: 2, buttons: 2 }); point('pointermove', 1, 200, 500, { buttons: 2 }); point('pointerup', 1, 200, 500, { button: 2, buttons: 0 }); key('keydown', 'KeyQ'); N.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 500, cancelable: true })); for (let i = 0; i < 60; i++) N.update(1 / 60); return N.orbit.turn === Math.PI / 4 && N.orbit.zoom === 1 && N.input.targetWorld === null; });
     check('without WebGL the camera stays fixed', fixed);
