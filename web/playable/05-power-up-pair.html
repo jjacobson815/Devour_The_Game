@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Accretion: power-up test</title>
-<meta name="claude:search" content="A playable test level of the browser game Accretion. You glide a black hole across an isometric pink reef by mouse, touch or keys and swallow what fits. At Size 2 two power-ups appear, one on each side: Time dilation, a blue hourglass that slows prey, and Event horizon, a black ball in a gold ring that lets you swallow things one size up. Stay over one until the ring fills, and the other collapses.">
+<meta name="claude:search" content="A playable test level of the browser game Accretion. You glide a black hole across an isometric pink reef by mouse, touch or keys and swallow what fits. Three power-ups turn up on the way, and touching one sets it off: Time dilation, a blue hourglass that freezes everything near you; Event horizon, a black ball in a gold ring that lets you swallow things one size up; and Gravity surge, a green whirl that drags everything near you in.">
 <style>
   :root {
     --bg: #170b12;
@@ -265,6 +265,10 @@
 
   #powerGlow { position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: 0; transition: opacity 0.3s; box-shadow: inset 0 0 0 5px currentColor, inset 0 0 70px currentColor; }
   #powerGlow.on { opacity: 0.75; }
+  #powerGlow.cold { background: rgba(60, 150, 255, 0.2); }
+  .bar-track { position: relative; }
+  #growthGain { position: absolute; top: 0; bottom: 0; width: 0; background: #fffbe6; box-shadow: 0 0 8px #ffd166; }
+  #sizeTimes { font-size: 13px; white-space: pre-line; line-height: 1.6; margin: -8px 0 18px; }
 
   /* Toast Banner */
   #toast {
@@ -432,7 +436,7 @@
       <span class="tier-badge" id="tierBadge">Size 1 · Micro</span>
       <span class="swallow-count" id="swallowCount">0 / 0 eaten</span>
     </div>
-    <div class="bar-track"><div class="bar-fill" id="growthBar"></div></div>
+    <div class="bar-track"><div class="bar-fill" id="growthBar"></div><div id="growthGain"></div></div>
     <div class="next-label" id="nextLabel">Next: <strong>Size 2 (Mites & Mitochondria)</strong> — 0%</div>
   </div>
 
@@ -484,9 +488,10 @@
       </div>
       <div class="stat-box">
         <div class="stat-val" id="statMode">Relaxed</div>
-        <div class="stat-lbl">Power-up</div>
+        <div class="stat-lbl">Power-ups</div>
       </div>
     </div>
+    <p id="sizeTimes"></p>
     <div class="modal-actions">
       <button class="btn primary" id="btnPlayAgain" type="button">Play Again</button>
       <button class="btn" id="btnContinueRelaxed" type="button" style="display:none">Continue Without Timer</button>
@@ -847,8 +852,8 @@
     }
 
     playSwallow(tier) {
-      if (this.muted || !this.ctx) return;
-      const now = this.ctx.currentTime;
+      if (this.muted || !this.ctx || this.ctx.currentTime - (this.last || 0) < .05) return; // (a surge swallows dozens at once)
+      const now = this.last = this.ctx.currentTime;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
       // Lower, warmer resonance for larger tiers; gentle ascending pentatonic for small clusters
@@ -1656,7 +1661,7 @@
     o.heading = turnTo(o.heading + o.turn * dt);
     const go = face !== undefined ? 0 : pace * Math.max(.12, Math.cos(off));
     o.swim += (go - o.swim) * (1 - Math.exp(-(go > o.swim ? 6 : 4.5) * dt));
-    const v = barred(list, { x: Math.cos(o.heading) * o.swim, y: Math.sin(o.heading) * o.swim }, 30 + o.swim * .18), held = s.player.dilates || 0, keep = Math.min(mucusPace(s, o), 1 - held * (1 - slowAt(s.player, o.x, o.y, 1))) * dt;
+    const v = barred(list, { x: Math.cos(o.heading) * o.swim, y: Math.sin(o.heading) * o.swim }, 30 + o.swim * .18), keep = mucusPace(s, o) * dt;
     for (const b of list) if (b.room < 0) { const out = Math.min(40, -b.room * 3); v.x += b.x * out; v.y += b.y * out; } // something came to lie on it: it eases clear
     if (o.vel) { const dx = v.x - o.vel.x, dy = v.y - o.vel.y, k = Math.min(1, 1100 * dt / (Math.hypot(dx, dy) || 1)); v.x = o.vel.x + dx * k; v.y = o.vel.y + dy * k; } // never a jump of pace, also when what was in its way is suddenly gone
     const far = TUNING.PREY_REACH + 6, ease = (at, v) => Math.max(-(far + at) * 8, Math.min((far - at) * 8, v)); // at the very edge it runs out softly
@@ -1825,35 +1830,31 @@
   }
 
   // =========================================================================
-  // THE POWER-UP TEST (think tank decisions D-01 and D-03). At Size 2 one pair of remnants appears, left and right of the hole's way.
-  // Staying over one until the ring fills gives its effect, and the other collapses. Nothing here moves the hole or changes how it steers.
+  // THE POWER-UP TEST (think tank decisions D-04, D-05 step 1 and D-06). Three remnants turn up in the reef, one at a time.
+  // The hole takes one by touching it, and something big happens around it. Nothing here moves the hole or changes how it steers.
   // =========================================================================
   const REMNANT = {
-    SECONDS: 15,            // An effect lasts this long, or until Size 3
-    AWAY: [115, 145],       // World units from the hole: the nearest of these that fits, clear of the boss
+    SECONDS: 15,            // The two effects that last, last this long
+    GAP: 2,                 // Quiet after one effect is over, before the next remnant arrives
+    AWAY: [150, 230],       // World units from the hole to where one arrives: on the screen, but off the hole's way
     LOOKS: 36,              // Radius as it is drawn: larger than the prey around it
-    HOLD_SEC: 0.5,          // Taking one: stay over it this long, while the ring fills
-    HOLD_REACH: 14,         // How far off its middle still counts, beyond the hole's own radius
-    HOLD_SPEEDS: [160, 205],// World units/sec: up to the first the ring fills at full rate, from the second on not at all (a Size 2 hole's full speed is 229)
-    HOLD_DRAIN_SEC: 1.2,    // Leave early, and a full ring takes this long to empty
-    WAVES_SEC: 2.4,         // How long space ripples from the two spots
-    SLOW_REACH_RADII: 7,    // Time dilation: SLOW_REACH_RADII and SLOW_AT_RIM while it is on, and it holds fleeing prey too
-    SLOW_AT_RIM: 0.15,
-    FADE_SEC: 0.3,          // ...it comes and goes over this long, inside its 15 seconds
+    TOUCH: 14,              // It is taken once its middle is this close to the hole's rim
+    WAVES_SEC: 2.4,         // How long space ripples from it
+    FREEZE_REACH: 340,      // Time dilation: everything this near stands almost still
+    FREEZE_PACE: 0.03,      // ...at this share of its own pace
+    FADE_SEC: 0.3,          // ...it comes and goes over this long, inside its seconds
+    SURGE_REACH: 300,       // Gravity surge: everything that fits and is this near falls in
+    SURGE_SEC: 1.7,         // ...within this long, the nearest first
+    SURGE_FOOD: 0.4,        // ...and it arrives where that is worth this much of the climb to the next size, if there is such a place soon
     COLLAPSE_SEC: 0.5,
     END_SEC: 0.7            // The look of an effect fades over this long once it is over (the effect itself is gone at once)
   };
   const POWERS = {
-    time: { name: 'Time dilation', does: 'Prey near you slows', on: 'Time dilation: prey near you is slow', color: '#7fdcff', rgb: [70, 190, 255] },
-    horizon: { name: 'Event horizon', does: 'Swallow one size up', on: 'Event horizon: Size 3 things fit', color: '#ffc62e', rgb: [255, 180, 20] }
+    time: { name: 'Time dilation', does: 'Freezes everything near you', now: 'Everything near you stands still', on: 'Time dilation: go and sweep them up', color: '#7fdcff', rgb: [70, 190, 255] },
+    horizon: { name: 'Event horizon', does: 'Swallow one size up', now: 'You can swallow one size up', on: 'Event horizon: bigger things fit', color: '#ffc62e', rgb: [255, 180, 20] },
+    surge: { name: 'Gravity surge', does: 'Drags everything in', now: 'Everything near you falls in', on: 'Gravity surge', color: '#6dffa6', rgb: [70, 255, 150] }
   };
-
-  // Which one is on the left swaps every time a pair appears, also after the page was closed
-  let timeOnLeft = true;
-  try { timeOnLeft = localStorage.getItem('accretion-pair-left') !== 'horizon'; } catch (e) { /* then it only swaps while the page is open */ }
-
-  let firstPair = true;
-  try { firstPair = !localStorage.getItem('accretion-pair-seen'); } catch (e) { /* then it is the first after every visit */ }
+  const lasts = key => key === 'surge' ? REMNANT.SURGE_SEC + .5 : REMNANT.SECONDS;
 
   // A few soft notes, one after the other
   function chime(notes, apart, type, long) {
@@ -1873,27 +1874,39 @@
     });
   }
 
-  // Each goes straight out to its side. Where the board ends or the boss is, it swings round toward the hole's back just far enough
-  function pairSpot(s, heading, side) {
-    const p = s.player, b = s.boss, most = TUNING.WORLD_HALF_SIZE - 40;
-    for (let i = 0; i <= 36; i++) for (let d = REMNANT.AWAY[0]; d <= REMNANT.AWAY[1]; d += 6) {
-      const a = heading + side * (Math.PI / 2 + i * Math.PI / 72), x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d;
-      if (Math.max(Math.abs(x), Math.abs(y)) < most && Math.hypot(x - b.x, y - b.y) > b.radius + 30) return { x, y };
+  // Where one arrives: near what it is good for, clear of the boss and of anything that is in the way
+  function remnantSpot(s, key, school) {
+    const p = s.player, b = s.boss, most = TUNING.WORLD_HALF_SIZE - 60, at = school ? school.home : p, away = school ? [105, 125] : [REMNANT.AWAY[0], (REMNANT.AWAY[0] + REMNANT.AWAY[1]) / 2, REMNANT.AWAY[1]];
+    const good = key === 'horizon' ? o => o.tier === p.tier + 1 ? o.mass : 0 : o => o.tier <= p.tier ? o.mass : 0, food = s.objects.filter(o => o.state === 'idle' && !o.isBile && !o.isBossAnchor && !o.isBossVesicle && good(o)), reach = key === 'surge' ? REMNANT.SURGE_REACH : 200;
+    let best = null;
+    for (const d of away) for (let i = 0; i < 24; i++) {
+      const a = i * Math.PI / 12, x = at.x + Math.cos(a) * d, y = at.y + Math.sin(a) * d, far = Math.hypot(x - p.x, y - p.y);
+      let score = -Math.max(0, Math.max(Math.abs(x), Math.abs(y)) - most) * 20 - Math.max(0, b.radius + 70 - Math.hypot(x - b.x, y - b.y)) * 20 - Math.max(0, p.radius + 100 - far) * 20;
+      if (school) score -= far; else for (const o of food) if (Math.hypot(x - o.x, y - o.y) < reach) score += good(o);
+      for (const o of s.objects) if (o.state === 'idle' && (o.isBile || o.tier > p.tier) && Math.hypot(x - o.x, y - o.y) < o.radius + 30) score -= 60;
+      if (!best || score > best.score) best = { x, y, score };
     }
-    return { x: p.x + Math.cos(heading + side * Math.PI / 2) * REMNANT.AWAY[0], y: p.y + Math.sin(heading + side * Math.PI / 2) * REMNANT.AWAY[0] };
+    return best;
   }
 
-  function showPair(s) {
-    const keys = timeOnLeft ? ['time', 'horizon'] : ['horizon', 'time'];
-    s.pair = keys.map((key, i) => ({ key, side: i ? 'right' : 'left', state: 'waiting', t: 0, ...pairSpot(s, s.way || 0, i ? 1 : -1) })); // (y runs down the screen, so right is +90 degrees)
-    s.pairAt = s.timeElapsed;
-    timeOnLeft = !timeOnLeft;
-    try { localStorage.setItem('accretion-pair-left', timeOnLeft ? 'time' : 'horizon'); } catch (e) { /* see above */ }
-    s.wavesAt = s.timeElapsed;
-    s.teach = firstPair; // the hint, only the first time ever, until one is taken or both are gone
-    firstPair = false;
-    try { localStorage.setItem('accretion-pair-seen', '1'); } catch (e) { /* see above */ }
-    if (s.teach && TOUCH) hintPillEl.classList.add('faded');
+  // Which one comes next, and when. Time dilation waits for a school that has just got away, Event horizon for Size 2, Gravity surge comes last
+  function nextRemnant(s) {
+    const p = s.player, done = key => s.remnants.some(r => r.key === key), into = (p.mass - s.steps[p.tier - 1]) / (s.steps[p.tier] - s.steps[p.tier - 1]);
+    if (p.tier >= 4) return done('surge') ? null : { key: 'surge' };
+    if (!done('time')) {
+      const near = c => Math.hypot(c.home.x - p.x, c.home.y - p.y), full = s.schools.filter(c => c.fish.length >= 5).sort((a, b) => near(a) - near(b)), school = full.find(c => c.escaped && near(c) < 480) || (p.tier > 1 || into > .55 ? full[0] : null);
+      if (school) return { key: 'time', school };
+      if (p.tier === 1) return null;
+    }
+    if (p.tier < 2) return null;
+    return !done('horizon') ? { key: 'horizon' } : !done('surge') ? { key: 'surge' } : null;
+  }
+
+  function showRemnant(s, { key, school }) {
+    const at = remnantSpot(s, key, school);
+    if (key === 'surge' && at.score < REMNANT.SURGE_FOOD * (s.steps[s.player.tier] - s.steps[s.player.tier - 1]) && s.quiet < REMNANT.GAP + 8) return; // there is little to drag in here: a moment later, somewhere else
+    s.remnants.push({ key, x: at.x, y: at.y, state: 'waiting', t: 0, shown: s.played });
+    s.waves = { x: at.x, y: at.y, at: s.timeElapsed, color: POWERS[key].color };
     toastEl.classList.remove('show');
     chime([196, 293.66, 392, 587.33], .11, 'sine', .9);
   }
@@ -1905,48 +1918,70 @@
     if (TOUCH) hintPillEl.classList.add('faded');
   }
 
-  function collapse(s, r) {
-    r.state = 'collapsing';
-    r.t = 0;
-    addRipple(s, r.x, r.y, REMNANT.LOOKS * .6, POWERS[r.key].color);
+  function take(s, r) {
+    const p = s.player, P = POWERS[r.key];
+    Object.assign(r, { state: 'taken', t: 0, taken: s.played });
+    s.power = { key: r.key, left: lasts(r.key) };
+    s.ending = null;
+    s.waves = { x: p.x, y: p.y, at: s.timeElapsed, color: P.color };
+    addBurst(s, p.x, p.y, P.color, 40);
+    for (const k of [1.3, 2.2, 3.4]) addRipple(s, p.x, p.y, p.radius * k, P.color);
+    sound.playTierUp();
+    announce(s, P.name + '!', P.now, P.color, r.key === 'surge' ? 2 : 2.8);
+    if (r.key === 'surge') { chime([98, 82.41, 65.41], .16, 'sawtooth', 1.1); startSurge(s); }
+    if (r.key === 'time') chime([1174.66, 880, 659.25, 440], .09, 'sine', 1.2);
+    if (r.key === 'horizon') chime([130.81, 196, 261.63, 392], .08, 'triangle', 1);
   }
 
-  function stepRemnants(s, speed, dt) {
+  // Gravity surge: whatever fits, is loose and lies within reach lets go of the floor. The boss, its anchors and its company stay
+  function startSurge(s) {
+    const p = s.player, grab = o => {
+      const dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy);
+      if (o.host) { o.host.riders.splice(o.host.riders.indexOf(o), 1); o.host = null; } // off the back of what carried it
+      o.state = 'pulled';
+      o.pull = { t: -.45 * d / REMNANT.SURGE_REACH, need: .4 + .6 * d / REMNANT.SURGE_REACH, dx, dy, px: p.x, py: p.y, z: o.z, spin: (o.id % 2 ? 1 : -1) * (3 + o.id % 3) };
+      if (o.riders) for (const q of [...o.riders]) grab(q);
+    };
+    for (const o of [...s.objects]) if ((o.state === 'idle' || o.state === 'riding') && !o.isBile && !o.isBossAnchor && !o.isBossVesicle && eatable(p, o) && Math.hypot(o.x - p.x, o.y - p.y) < REMNANT.SURGE_REACH + o.radius) grab(o);
+  }
+
+  function stepSurge(s, dt) {
     const p = s.player;
-    if (Math.hypot(p.vx, p.vy) > 20) s.way = Math.atan2(p.vy, p.vx);
-    if (!s.pair && p.tier === 2) showPair(s);
-    if (!s.pair) return;
-    for (const r of s.pair) {
-      r.t += dt;
-      if (r.state === 'waiting') {
-        if (p.tier > 2) collapse(s, r); // too late: the test is about Size 2 only
-        else {
-          const [slow, fast] = REMNANT.HOLD_SPEEDS, over = Math.hypot(r.x - p.x, r.y - p.y) < p.radius + REMNANT.HOLD_REACH, rate = over ? Math.max(0, Math.min(1, (fast - speed) / (fast - slow))) : 0;
-          r.fill = Math.max(0, Math.min(1, (r.fill || 0) + (rate > 0 ? rate * dt / REMNANT.HOLD_SEC : over ? 0 : -dt / REMNANT.HOLD_DRAIN_SEC)));
-        }
-        if (r.state === 'waiting' && r.fill >= 1) {
-          r.state = 'taken';
-          r.t = 0;
-          s.power = { key: r.key, left: REMNANT.SECONDS };
-          s.took = r.key;
-          s.wavesAt = s.timeElapsed;
-          for (const q of s.pair) if (q !== r) collapse(s, q);
-          addBurst(s, p.x, p.y, POWERS[r.key].color, 34);
-          addRipple(s, p.x, p.y, p.radius * 1.3, POWERS[r.key].color);
-          sound.playTierUp();
-          announce(s, POWERS[r.key].name + '!', POWERS[r.key].does + ' for ' + REMNANT.SECONDS + ' seconds', POWERS[r.key].color, 2.8);
-        }
-      }
+    for (const o of s.objects) {
+      if (o.state !== 'pulled') continue;
+      const q = o.pull, t = Math.max(0, Math.min(1, (q.t += dt) / q.need)), k = t * t * (.4 + .6 * t), left = 1 - k, a = 1.5 * k, cs = Math.cos(a), sn = Math.sin(a), x = q.px + (p.x - q.px) * t, y = q.py + (p.y - q.py) * t; // it winds in, faster and faster, to where the hole is by then
+      o.x = x + (q.dx * cs - q.dy * sn) * left; o.y = y + (q.dx * sn + q.dy * cs) * left;
+      o.z = q.z * left + 46 * Math.sin(Math.PI * Math.min(1, t * 1.05));
+      const d = Math.hypot(p.x - o.x, p.y - o.y) || 1;
+      o.tipDirX = (p.x - o.x) / d; o.tipDirY = (p.y - o.y) / d; o.tipAngle = q.spin * k;
+      if (q.t < 0) { o.wobbleAmp = 1; o.wobblePhase += dt * 30; } // it shakes loose first
+      if (t < 1 && !(t > .5 && d < p.radius * .6)) continue;
+      Object.assign(o, { state: 'tipping', tipProgress: .3, startX: o.x, startY: o.y, z: 0, oversize: false });
     }
+  }
+
+  function stepRemnants(s, dt) {
+    const p = s.player;
+    s.remnants = s.remnants || [];
+    for (const c of s.schools || []) { if (c.alarm >= .95) c.scared = true; else if (c.scared && c.alarm < .5) { c.scared = false; if (c.fish.length >= 5) c.escaped = true; } } // it was rushed, and most of it got away
+    const waiting = s.remnants.find(r => r.state === 'waiting');
+    s.quiet = waiting || s.power ? 0 : (s.quiet || 0) + dt;
+    if (!waiting && !s.power && s.boss.anchorsRemaining > 0 && s.quiet > (s.remnants.length ? REMNANT.GAP : 0)) { const n = nextRemnant(s); if (n) showRemnant(s, n); }
+    for (const r of s.remnants) {
+      r.t += dt;
+      if (r.state !== 'waiting') continue;
+      if (r.key === 'horizon' && p.tier >= 4) { r.state = 'gone'; r.t = 0; addRipple(s, r.x, r.y, REMNANT.LOOKS * .6, POWERS[r.key].color); } // nothing is a size above Size 4
+      else if (r.t > .3 && Math.hypot(r.x - p.x, r.y - p.y) < p.radius + REMNANT.TOUCH) take(s, r);
+    }
+    stepSurge(s, dt);
     const power = s.power;
-    if (power && ((power.left -= dt) <= 0 || p.tier > 2)) { // over, by the clock or because Size 3 came first: either way it is seen and heard now
+    if (power && ((power.left -= dt) <= 0 || power.key === 'horizon' && p.tier >= 4)) {
       s.power = null;
-      s.ending = { key: power.key, from: Math.max(0, power.left) / REMNANT.SECONDS, t: 0 };
-      announce(s, POWERS[power.key].name + ' is over', p.tier > 2 ? 'You reached Size 3' : '', POWERS[power.key].color, 1.8);
+      s.ending = { key: power.key, from: Math.max(0, power.left) / lasts(power.key), t: 0 };
+      if (power.key !== 'surge') announce(s, POWERS[power.key].name + ' is over', power.left > 0 ? 'You reached Size 4' : '', POWERS[power.key].color, 1.8);
       chime([440, 329.63, 220], .13, 'triangle', .5);
     }
     if (s.ending && (s.ending.t += dt / REMNANT.END_SEC) >= 1) s.ending = null;
-    s.teach = s.teach && s.pair.some(r => r.state === 'waiting');
     if (s.news && (s.news.left -= dt) <= 0) s.news = null;
     const on = s.power ? s.power.key : '';
     p.over = on === 'horizon' ? 1 : 0;
@@ -1954,9 +1989,16 @@
     p.dilates = Math.max(0, Math.min(1, (p.dilates || 0) + Math.max(-step, Math.min(step, want - (p.dilates || 0)))));
   }
 
+  // Time dilation: the share of its own pace a thing keeps where it is. 1 while it is off or out of reach
+  function frozenAt(p, x, y) {
+    return p.dilates ? 1 - p.dilates * (1 - REMNANT.FREEZE_PACE) * (1 - soft01((Math.hypot(x - p.x, y - p.y) / REMNANT.FREEZE_REACH - .85) / .15)) : 1;
+  }
+  const frozenSchool = (p, c) => Math.min(1, ...c.fish.map(o => frozenAt(p, o.x, o.y))); // it hangs there as one
+
   // How strongly an effect is seen, 0 to 1, and how full its ring is
   function lookOf(s, key) {
-    if (s.power && s.power.key === key) return { k: soft01((REMNANT.SECONDS - s.power.left) / .35), ring: s.power.left / REMNANT.SECONDS };
+    const all = lasts(key);
+    if (s.power && s.power.key === key) return { k: soft01((all - s.power.left) / .25), ring: s.power.left / all };
     const e = s.ending;
     return e && e.key === key ? { k: 1 - soft01(e.t), ring: e.from * (1 - soft01(e.t / .8)) } : { k: 0, ring: 0 };
   }
@@ -1964,96 +2006,162 @@
   // The size the hole swallows at, which is not always its own
   const bite = p => p.tier + (p.over || 0);
 
-  // As the pair appears the view pulls back at once, and on a narrow screen as far as it takes to show both
-  function pairZoom(s, usual) {
-    if (!s.pair || s.timeElapsed - s.pairAt > 2.5 || s.pair.some(r => r.state !== 'waiting')) return null;
-    let zoom = usual; const c = s.camera, cs = Math.cos(orbit.turn), sn = Math.sin(orbit.turn);
-    for (const r of s.pair) zoom = Math.min(zoom, (canvasW / 2 - 46) / (Math.max(1, Math.abs((r.x - c.x) * cs - (r.y - c.y) * sn)) * ISO_SCALE * orbit.zoom));
-    return Math.max(.5, zoom);
+  // The view pulls back a little: as a remnant arrives, just enough to show it, and during a surge and a freeze, to show how far they reach
+  function remnantZoom(s, usual) {
+    const r = s.remnants && s.remnants.find(r => r.state === 'waiting' && r.t < 2.5), on = s.power && s.power.key;
+    if (!r) return on === 'surge' ? usual * .74 : on === 'time' ? usual * .86 : null;
+    const q = project(r.x, r.y), dx = Math.abs(q.x - canvasW / 2), dy = q.y - canvasH * .52, room = Math.min((canvasW / 2 - 50) / Math.max(1, dx), (dy < 0 ? canvasH * .52 - Math.min(canvasH * .4, hudBottom()) - 100 : canvasH * .48 - 60) / Math.max(1, Math.abs(dy)));
+    return Math.max(usual * .6, Math.min(usual, s.camera.zoom * room));
   }
 
-  // A column of light above each remnant for as long as it waits, and at first dots that run to it from the hole
-  function drawPairLight(s, c) {
-    const list = s.pair ? s.pair.filter(r => r.state === 'waiting') : []; if (!list.length) return;
-    const t = s.timeElapsed - s.pairAt, k = viewZoom(), hole = project(s.player.x, s.player.y);
-    c.save();
-    c.globalCompositeOperation = 'lighter';
-    for (const r of list) {
-      const q = project(r.x, r.y), foot = project(r.x, r.y, 80).y, w = REMNANT.LOOKS * .6 * k, h = 330 * k * soft01(r.t / .4), g = c.createLinearGradient(0, foot, 0, foot - h), a = .5 + .14 * Math.sin(s.timeElapsed * 4), [R, G, B] = POWERS[r.key].rgb;
-      g.addColorStop(0, `rgba(${R}, ${G}, ${B}, ${a})`); g.addColorStop(1, `rgba(${R}, ${G}, ${B}, 0)`); c.fillStyle = g; c.fillRect(q.x - w, foot - h, w * 2, h); c.fillRect(q.x - w * .45, foot - h, w * .9, h);
-      if (t < 3.2) { // dots running from the hole to it
-        const from = s.player.radius * 1.7 * k, dx = q.x - hole.x, dy = q.y - hole.y, d = Math.hypot(dx, dy) || 1; c.fillStyle = POWERS[r.key].color;
-        for (let i = 0; i < 5; i++) { const u = (i / 5 + t * .9) % 1, at = from + (d - from) * u; if (d > from) { c.globalAlpha = Math.sin(u * Math.PI); c.beginPath(); c.arc(hole.x + dx / d * at, hole.y + dy / d * at, 4.5, 0, 7); c.fill(); } } c.globalAlpha = 1;
-      }
+  // -------------------------------------------------------------------------
+  // GROWTH YOU CAN SEE (D-04). Every swallow shows what it gave, in per cent of the bar at the top. Looks only
+  // -------------------------------------------------------------------------
+  const GAIN = { JOIN_SEC: .8, STAYS_SEC: 1.1, BIG_SEC: 1.7 }; // Small ones that follow each other this quickly run up in one number
+  const grown = s => { const p = s.player, a = s.steps[p.tier - 1], b = s.steps[p.tier]; return p.tier - 1 + Math.max(0, Math.min(1, (p.mass - a) / (b - a))); };
+
+  function showGain(s, o, before) {
+    const sum = (grown(s) - before) * 100, list = s.gains || (s.gains = []);
+    if (sum <= .001) return; // full grown: there is nothing more to give
+    if (o.oversize) { list.push({ sum, big: true, t: 0, hit: 0 }); return; }
+    const last = list.find(g => !g.big);
+    if (last && last.t < GAIN.JOIN_SEC) { last.sum += sum; last.t = 0; last.hit = 1; }
+    else { if (last) list.splice(list.indexOf(last), 1); list.push({ sum, big: false, t: 0, hit: 1 }); }
+  }
+
+  function stepGains(s, dt) {
+    for (const g of s.gains || []) { g.t += dt; g.hit = Math.max(0, g.hit - dt * 6); }
+    if (s.gains) s.gains = s.gains.filter(g => g.t < (g.big ? GAIN.BIG_SEC : GAIN.STAYS_SEC));
+    // the bar: what has just been won stands out bright, and then becomes part of the rest
+    const now = grown(s), tier = Math.floor(Math.min(3.999, now)); s.barFrom = Math.max(tier, s.barFrom || 0);
+    s.barWait = now > (s.barWas || 0) ? .3 : Math.max(0, (s.barWait || 0) - dt); s.barWas = now;
+    if (!s.barWait) s.barFrom += (now - s.barFrom) * (1 - Math.exp(-6 * dt));
+    const from = Math.max(0, s.barFrom - tier), to = Math.min(1, now - tier);
+    say(growthGainEl.style, 'left', `${(from * 100).toFixed(1)}%`); say(growthGainEl.style, 'width', `${Math.max(0, (to - from) * 100).toFixed(1)}%`);
+  }
+  const growthGainEl = document.getElementById('growthGain');
+
+  function drawGains(s, c) {
+    if (!s.gains || !s.gains.length || s.status !== 'playing') return false;
+    const p = s.player, hole = project(p.x, p.y), r = p.radius * viewZoom() * ISO_SCALE; let tall = 0;
+    c.save(); c.textBaseline = 'middle'; c.lineJoin = 'round'; c.strokeStyle = 'rgba(16, 5, 12, 0.92)';
+    const sign = (s.remnants || []).find(r => r.state === 'waiting'), left = sign && project(sign.x, sign.y).x > hole.x; // on the side away from a remnant's sign
+    for (const g of [...s.gains].reverse()) { // the newest is lowest
+      const text = `+${Math.max(1, Math.round(g.sum))}%`, end = g.big ? GAIN.BIG_SEC : GAIN.STAYS_SEC, size = (g.big ? 34 + Math.min(12, g.sum) : 17 + Math.min(15, g.sum * .8)) * (canvasW < 600 ? .9 : 1), pop = 1 + (g.big ? .7 * (1 - soft01(g.t / .2)) : .22 * g.hit), rise = g.big ? 26 * soft01(g.t / end) : 0;
+      c.globalAlpha = Math.min(1, (end - g.t) / .35); c.textAlign = g.big ? 'center' : left ? 'right' : 'left'; c.font = `800 ${size * pop}px sans-serif`; c.lineWidth = g.big ? 8 : 5;
+      const x = g.big ? hole.x : left ? Math.max(62, hole.x - r * 1.5 - 8) : Math.min(canvasW - 62, hole.x + r * 1.5 + 8), y = g.big ? hole.y - r * 1.25 - 26 - rise - tall : hole.y - r * .55 - 8; if (g.big) tall += size + rise;
+      c.strokeText(text, x, y); c.fillStyle = g.big ? '#ffc62e' : '#fff4d8'; c.fillText(text, x, y);
+    }
+    c.restore();
+    return true;
+  }
+
+  // -------------------------------------------------------------------------
+  // HOW LONG A PLAY REALLY TAKES (D-05, step 1). The clock runs while someone plays: from the first move on, and not while the hole is left alone.
+  // Each play is kept with the page (the artifact's own storage, or this browser's where there is none), so that the times can be read later.
+  // -------------------------------------------------------------------------
+  const CLOCK = { REST_SEC: 10, KEEP_SEC: 10 }; // Standing still for longer than this does not count; plays shorter than this are not kept
+  let store = null;
+  try { if (window.claude && window.claude.use) window.claude.use('db').then(db => { store = db; }, () => {}); } catch (e) { /* then only this browser keeps them */ }
+
+  function stepClock(s, speed, dt) {
+    if (!s.sizes) Object.assign(s, { sizes: [0, 0, 0, 0], played: 0, rest: 1e9, playId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`, began: new Date().toISOString() });
+    s.rest = speed > 4 ? 0 : s.rest + dt;
+    if (s.rest > CLOCK.REST_SEC) return;
+    s.played += dt; s.sizes[s.player.tier - 1] += dt;
+    if (s.player.tier !== s.keptAt) { s.keptAt = s.player.tier; keepPlay(s); }
+  }
+
+  let writing = Promise.resolve();
+  function keepPlay(s) {
+    if (!s || !s.sizes || s.played < CLOCK.KEEP_SEC) return;
+    const one = v => Math.round(v * 10) / 10, play = { build: 'D-06', level: s.level, began: s.began, status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), taken: r.taken === undefined ? null : one(r.taken) })) };
+    try { const all = JSON.parse(localStorage.getItem('accretion-plays') || '{}'); all[s.playId] = play; localStorage.setItem('accretion-plays', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-60)))); } catch (e) { /* not allowed here */ }
+    if (store) writing = writing.then(() => store.doc('plays/' + s.playId).set(play)).catch(() => {}); // one at a time
+  }
+  window.addEventListener('pagehide', () => keepPlay(state));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) keepPlay(state); });
+
+  function showTimes(s) {
+    keepPlay(s);
+    sizeTimesEl.textContent = 'Time at each size\n' + s.sizes.map((t, i) => `Size\u00a0${i + 1}:\u00a0${formatClock(t)}`).join(' · ');
+  }
+  const sizeTimesEl = document.getElementById('sizeTimes');
+
+  // -------------------------------------------------------------------------
+  // DRAWING
+  // -------------------------------------------------------------------------
+  // A column of light above a remnant for as long as it waits, and at first dots that run to it from the hole
+  function drawRemnantLight(s, c) {
+    const r = s.remnants && s.remnants.find(r => r.state === 'waiting'); if (!r) return;
+    const k = viewZoom(), hole = project(s.player.x, s.player.y), q = project(r.x, r.y), foot = project(r.x, r.y, 80).y, w = REMNANT.LOOKS * .6 * k, h = 330 * k * soft01(r.t / .4), g = c.createLinearGradient(0, foot, 0, foot - h), a = .5 + .14 * Math.sin(s.timeElapsed * 4), [R, G, B] = POWERS[r.key].rgb;
+    c.save(); c.globalCompositeOperation = 'lighter';
+    g.addColorStop(0, `rgba(${R}, ${G}, ${B}, ${a})`); g.addColorStop(1, `rgba(${R}, ${G}, ${B}, 0)`); c.fillStyle = g; c.fillRect(q.x - w, foot - h, w * 2, h); c.fillRect(q.x - w * .45, foot - h, w * .9, h);
+    if (r.t < 3.2) {
+      const from = s.player.radius * 1.7 * k, dx = q.x - hole.x, dy = q.y - hole.y, d = Math.hypot(dx, dy) || 1; c.fillStyle = POWERS[r.key].color;
+      for (let i = 0; i < 5; i++) { const u = (i / 5 + r.t * .9) % 1, at = from + (d - from) * u; if (d > from) { c.globalAlpha = Math.sin(u * Math.PI); c.beginPath(); c.arc(hole.x + dx / d * at, hole.y + dy / d * at, 4.5, 0, 7); c.fill(); } }
     }
     c.restore();
   }
 
-  // Where the hint stands; the cards keep above it
-  const hintLine = () => canvasH < 480 ? canvasH - 44 : Math.min(canvasH - 104, canvasH * .8);
-
-  // Taking one: the ring that fills runs round the hole's rim, on top of everything, so that neither the hole nor the remnant hides it
-  function drawHold(s, c) {
-    const r = s.pair && s.pair.find(r => r.state === 'waiting' && r.fill > 0); if (!r) return false;
-    const q = project(s.player.x, s.player.y), rx = s.player.radius * 1.62 * ISO_SCALE * viewZoom(), ry = rx * Math.sin(orbit.tilt), ring = (part, color, width) => { c.strokeStyle = color; c.lineWidth = width; c.beginPath(); c.ellipse(q.x, q.y, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * part); c.stroke(); };
-    c.save(); ring(1, 'rgba(20, 8, 16, 0.85)', 15); ring(1, 'rgba(255, 255, 255, 0.28)', 7); ring(r.fill, POWERS[r.key].color, 9); c.restore();
+  // Gravity surge: streaks that race in from all sides
+  function drawSurge(s, c) {
+    const look = lookOf(s, 'surge'); if (look.k <= 0) return false;
+    const p = s.player, q = project(p.x, p.y), k = viewZoom() * ISO_SCALE, flat = Math.sin(orbit.tilt), R = REMNANT.SURGE_REACH * k * 1.15, near = p.radius * k * 1.2;
+    c.save(); c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+    for (let i = 0; i < 46; i++) {
+      const u = (s.timeElapsed * (1.1 + i % 5 * .12) + i * .618) % 1, e = 1 - u * u, d = near + (R - near) * e, long = (14 + 60 * u) * k / ISO_SCALE, a = i * 2.39996 + u * 1.1, a2 = a - .1, d2 = d + long;
+      c.globalAlpha = look.k * Math.sin(u * Math.PI) * .75; c.strokeStyle = i % 3 ? '#6dffa6' : '#eafff2'; c.lineWidth = 1.5 + 2 * u; c.beginPath(); c.moveTo(q.x + Math.cos(a) * d, q.y + Math.sin(a) * d * flat); c.lineTo(q.x + Math.cos(a2) * d2, q.y + Math.sin(a2) * d2 * flat); c.stroke();
+    }
+    c.restore();
     return true;
   }
 
   // What has just happened, in large words, and a clock that goes along under the hole while an effect is on
   function drawNews(s, c) {
     let any = false; c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
-    const p = s.player, hole = project(p.x, p.y);
-    if (s.power) {
+    const p = s.player, hole = project(p.x, p.y), timed = s.power && s.power.key !== 'surge';
+    if (timed) {
       const P = POWERS[s.power.key], last = s.power.left < 3, W = 178, y = Math.min(canvasH - 40, hole.y + p.radius * 1.4 * viewZoom() + 26), x = Math.max(W / 2 + 8, Math.min(canvasW - W / 2 - 8, hole.x)); any = true;
       if (last) c.globalAlpha = .7 + .3 * Math.cos(s.power.left * Math.PI * 4);
       c.fillStyle = 'rgba(20, 8, 16, 0.9)'; c.fillRect(x - W / 2, y - 17, W, 34); c.fillStyle = P.color; c.fillRect(x - W / 2, y + 12, W * s.power.left / REMNANT.SECONDS, 5);
       c.font = '700 15px sans-serif'; c.fillText(`${P.name} · ${Math.ceil(s.power.left)} s`, x, y - 3);
     }
-    const line = s.news || (s.teach ? { title: 'Choose one.', more: 'Stay over it until the ring fills.', color: '#ffe9b0', of: s.timeElapsed - s.pairAt + 9, left: 9 } : null);
-    if (line) {
-      const n = line, t = n.of - n.left, low = canvasH < 480, big = Math.min(40, canvasW * .078, canvasH * .07), pop = 1 + .25 * (1 - soft01(t / .22)), y = !s.news ? hintLine() : low ? canvasH - 44 : Math.min(canvasH - 90, Math.max(canvasH * .72, hole.y + p.radius * 1.4 * viewZoom() + 76)); any = true;
+    if (s.news) {
+      const n = s.news, t = n.of - n.left, low = canvasH < 480, big = Math.min(40, canvasW * .078, canvasH * .07), pop = 1 + .25 * (1 - soft01(t / .22)), y = low ? canvasH - 44 : Math.min(canvasH - 90, Math.max(canvasH * .72, hole.y + p.radius * 1.4 * viewZoom() + 76)); any = true;
       c.globalAlpha = Math.min(1, t / .12, n.left / .4); c.translate(canvasW / 2, y); c.scale(pop, pop); c.strokeStyle = 'rgba(16, 5, 12, 0.92)';
       c.font = `800 ${big}px sans-serif`; c.lineWidth = 8; c.strokeText(n.title, 0, 0); c.fillStyle = n.color; c.fillText(n.title, 0, 0);
       c.font = `600 ${Math.max(15, big * .5)}px sans-serif`; c.lineWidth = 6; c.strokeText(n.more, 0, big * .85); c.fillStyle = '#fff'; c.fillText(n.more, 0, big * .85);
     }
     c.restore();
-    powerGlowEl.style.color = s.power ? POWERS[s.power.key].color : powerGlowEl.style.color; // the edge of the whole picture has its colour
+    if (s.power) powerGlowEl.style.color = POWERS[s.power.key].color; // the edge of the whole picture has its colour
     powerGlowEl.classList.toggle('on', Boolean(s.power) && s.status === 'playing');
+    powerGlowEl.classList.toggle('cold', Boolean(s.power) && s.power.key === 'time');
     return any;
   }
   const powerGlowEl = document.getElementById('powerGlow');
 
-  // A sign over each remnant says what it does. Off the picture it waits at the edge and points the way
+  // Where the panels at the top end
   let hudLow = 0, hudFor = '';
-  function drawPairSigns(s, c) {
-    if (!s.pair) return false;
-    const list = s.pair.filter(r => r.state === 'waiting'); if (!list.length) return false;
-    if (hudFor !== canvasW + 'x' + canvasH + s.pairAt) { // clear of the panels
-      hudFor = canvasW + 'x' + canvasH + s.pairAt;
-      hudLow = Math.min(canvasH * .45, document.querySelector('.hud-top').getBoundingClientRect().bottom);
-    }
-    const W = canvasW < 600 ? 156 : 186, H = canvasW < 600 ? 50 : 58, signs = list.map(r => {
-      const q = project(r.x, r.y, 26), off = q.x < 0 || q.x > canvasW || q.y < hudLow || q.y > canvasH;
-      const over = q.y - 78 * viewZoom() - H / 2, y = !off && over < hudLow + 10 + H / 2 ? q.y + 54 * viewZoom() + H / 2 : over; // under it where the panels leave no room above
-      return { r, q, off, x: Math.max(8 + W / 2, Math.min(canvasW - 8 - W / 2, q.x)), y: Math.max(hudLow + 10 + H / 2, Math.min((s.teach ? hintLine() - 30 : canvasH - 58) - H / 2, y)) };
-    });
-    if (list.some(r => r.fill > 0)) { // clear of the ring that fills round the hole
-      const h = project(s.player.x, s.player.y), rx = s.player.radius * 1.62 * ISO_SCALE * viewZoom() + 8, ry = rx * Math.sin(orbit.tilt) + 4;
-      for (const n of signs) if (Math.abs(n.x - h.x) < rx + W / 2 && Math.abs(n.y - h.y) < ry + H / 2) { const above = h.y - ry - H / 2; n.y = n.y < h.y && above > hudLow + 10 + H / 2 ? above : h.y + ry + H / 2; }
-    }
-    if (signs.length === 2) { const [a, b] = signs; if (Math.abs(a.x - b.x) < W + 6 && Math.abs(a.y - b.y) < H + 8) { const up = a.q.y <= b.q.y ? a : b, low = up === a ? b : a, gap = H + 8 - (low.y - up.y); if (up.y - gap > hudLow + 10 + H / 2) up.y -= gap; else low.y += gap; } }
-    c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
-    for (const { r, q, off, x, y } of signs) {
-      const P = POWERS[r.key]; c.globalAlpha = Math.min(1, r.t / .25);
-      if (off) { // an arrow on the side of the sign that faces it
-        const a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a))));
-        c.save(); c.translate(x + Math.cos(a) * k, y + Math.sin(a) * k); c.rotate(a); c.fillStyle = P.color; c.beginPath(); c.moveTo(10, 0); c.lineTo(-4, -9); c.lineTo(-4, 9); c.fill(); c.restore();
-      } else if (!gfx) { c.fillStyle = r.key === 'time' ? P.color : '#000'; c.strokeStyle = P.color; c.lineWidth = 5; c.beginPath(); c.arc(q.x, q.y, REMNANT.LOOKS * .6 * viewZoom(), 0, 7); c.fill(); c.stroke(); }
-      const L = x - W / 2, T = y - H / 2, R = 11; c.beginPath(); c.moveTo(L + R, T); c.arcTo(L + W, T, L + W, T + H, R); c.arcTo(L + W, T + H, L, T + H, R); c.arcTo(L, T + H, L, T, R); c.arcTo(L, T, L + W, T, R); c.closePath();
-      c.fillStyle = 'rgba(20, 8, 16, 0.9)'; c.fill(); c.strokeStyle = P.color; c.lineWidth = 3; c.stroke();
-      c.fillStyle = P.color; c.font = `700 ${W > 160 ? 20 : 17}px sans-serif`; c.fillText(P.name, x, y - H * .19); c.fillStyle = '#fdf2f4'; c.font = `${W > 160 ? 15.5 : 13.5}px sans-serif`; c.fillText(P.does, x, y + H * .24);
-    }
+  function hudBottom() {
+    if (hudFor !== canvasW + 'x' + canvasH) { hudFor = canvasW + 'x' + canvasH; hudLow = document.querySelector('.hud-top').getBoundingClientRect().bottom; }
+    return Math.min(canvasH * .45, hudLow);
+  }
+
+  // A sign over a remnant says what it does. Off the picture it waits at the edge and points the way
+  function drawRemnantSign(s, c) {
+    const r = s.remnants && s.remnants.find(r => r.state === 'waiting'); if (!r) return false;
+    const low = hudBottom(), small = canvasW < 600, W = small ? 192 : 232, H = small ? 50 : 58, q = project(r.x, r.y, 26), off = q.x < 0 || q.x > canvasW || q.y < low || q.y > canvasH, P = POWERS[r.key];
+    const over = q.y - 78 * viewZoom() - H / 2, want = !off && over < low + 10 + H / 2 ? q.y + 54 * viewZoom() + H / 2 : over; // under it where the panels leave no room above
+    const x = Math.max(16 + W / 2, Math.min(canvasW - 16 - W / 2, q.x)), y = Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, want));
+    c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.globalAlpha = Math.min(1, r.t / .25);
+    if (off) { // an arrow on the side of the sign that faces it
+      const a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a))));
+      c.save(); c.translate(x + Math.cos(a) * k, y + Math.sin(a) * k); c.rotate(a); c.fillStyle = P.color; c.beginPath(); c.moveTo(10, 0); c.lineTo(-4, -9); c.lineTo(-4, 9); c.fill(); c.restore();
+    } else if (!gfx) { c.fillStyle = r.key === 'horizon' ? '#000' : P.color; c.strokeStyle = P.color; c.lineWidth = 5; c.beginPath(); c.arc(q.x, q.y, REMNANT.LOOKS * .6 * viewZoom(), 0, 7); c.fill(); c.stroke(); }
+    const L = x - W / 2, T = y - H / 2, R = 11; c.beginPath(); c.moveTo(L + R, T); c.arcTo(L + W, T, L + W, T + H, R); c.arcTo(L + W, T + H, L, T + H, R); c.arcTo(L, T + H, L, T, R); c.arcTo(L, T, L + W, T, R); c.closePath();
+    c.fillStyle = 'rgba(20, 8, 16, 0.9)'; c.fill(); c.strokeStyle = P.color; c.lineWidth = 3; c.stroke();
+    c.fillStyle = P.color; c.font = `700 ${small ? 17 : 20}px sans-serif`; c.fillText(P.name, x, y - H * .19); c.fillStyle = '#fdf2f4'; c.font = `${small ? 13.5 : 15.5}px sans-serif`; c.fillText(P.does, x, y + H * .24);
     c.restore();
     return true;
   }
@@ -2061,8 +2169,9 @@
   function stepPrey(s, dt) {
     if (!s.schools) return;
     if (s.threads) stepThreads(s, dt); else { stepGuards(s, dt); stepGuardHint(s, dt); }
-    for (const c of s.schools) stepSchool(s, c, dt);
-    for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt);
+    const p = s.player; // Time dilation: whoever is held lives through less time
+    for (const c of s.schools) stepSchool(s, c, dt * frozenSchool(p, c));
+    for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt * frozenAt(p, o.x, o.y));
   }
 
   // =========================================================================
@@ -2071,10 +2180,12 @@
   // The hole itself is never touched, and neither is anything that is already falling in.
   // =========================================================================
   // 1 far away, easing down to SLOW_AT_RIM at the hole's rim and inside it
-  function slowAt(p, x, y, dilates = 0) { // dilates: how far Time dilation is on, 0 to 1
-    const reach = TUNING.SLOW_REACH_RADII + (REMNANT.SLOW_REACH_RADII - TUNING.SLOW_REACH_RADII) * dilates, rim = TUNING.SLOW_AT_RIM + (REMNANT.SLOW_AT_RIM - TUNING.SLOW_AT_RIM) * dilates;
-    const k = Math.max(0, Math.min(1, (Math.hypot(x - p.x, y - p.y) / p.radius - 1) / (reach - 1)));
-    return 1 - (1 - rim) * (1 - k * k * (3 - 2 * k));
+  function slowAt(p, x, y) {
+    return Math.min(slowNear(p, x, y), frozenAt(p, x, y));
+  }
+  function slowNear(p, x, y) {
+    const k = Math.max(0, Math.min(1, (Math.hypot(x - p.x, y - p.y) / p.radius - 1) / (TUNING.SLOW_REACH_RADII - 1)));
+    return 1 - (1 - TUNING.SLOW_AT_RIM) * (1 - k * k * (3 - 2 * k));
   }
 
   // The share of its own pace a creature keeps where it is: 1 outside mucus, MUCUS_CREATURE_SPEED once well inside
@@ -2094,7 +2205,7 @@
     const p = s.player, lanes = new Map(), back = 1 - Math.exp(-TUNING.SLOW_RECOVER * dt), ringOn = s.boss.state !== 'eaten';
     for (const o of s.objects) {
       if (o.state !== 'idle') continue;
-      if (!(o.stream || o.isBossVesicle && ringOn && !o.guard)) { o.lag = (o.lag || 0) + (1 - Math.min(slowAt(p, o.x, o.y, p.dilates), mucusPace(s, o))) * dt; continue; } // stays where it is: only its swaying slows
+      if (!(o.stream || o.isBossVesicle && ringOn && !o.guard)) { o.lag = (o.lag || 0) + (1 - Math.min(slowAt(p, o.x, o.y), mucusPace(s, o))) * dt; continue; } // stays where it is: only its swaying slows
       const key = o.stream || o.orbitDist, round = Math.PI * 2 * o.orbitDist; // one current, or the ring round the boss
       if (!lanes.has(key)) lanes.set(key, { length: o.stream ? o.stream.length : round, of: [] });
       o.laneAt = o.stream ? o.along : (o.orbitAngle * o.orbitDist % round + round) % round;
@@ -2428,13 +2539,14 @@
     s.camera.y += (p.y - s.camera.y) * cAlpha;
 
     const targetZoom = TUNING.CAM_ZOOM_BY_TIER[Math.min(3, p.tier - 1)];
-    const pairView = pairZoom(s, targetZoom), zAlpha = 1 - Math.exp(-(pairView ? 8 : TUNING.CAM_ZOOM_EASE) * dt);
-    s.camera.zoom += ((pairView || targetZoom) - s.camera.zoom) * zAlpha;
+    const wide = s.remnants ? remnantZoom(s, targetZoom) : null, zAlpha = 1 - Math.exp(-(wide ? 5 : TUNING.CAM_ZOOM_EASE) * dt);
+    s.camera.zoom += ((wide || targetZoom) - s.camera.zoom) * zAlpha;
 
     // Update objects (orbiting vesicles, wobble, tipping, swallowing)
     const pullRad = p.radius * TUNING.PULL_RIM_MULTIPLIER;
     const swallowRad = p.radius * TUNING.SWALLOW_CORE_MULTIPLIER;
-    if (s.level === 'reef') stepRemnants(s, speed, dt);
+    stepClock(s, speed, dt);
+    if (s.level === 'reef') stepRemnants(s, dt);
     paceDrifters(s, dt); // slow time near the hole
     stepPrey(s, dt);
     s.melting = false; // whether a virus is melting at the hole right now
@@ -2574,6 +2686,7 @@
 
   // The trail, food in the air, ripples and particles
   function stepEffects(s, dt) {
+    stepGains(s, dt);
     for (const q of s.trail) q.age += dt;
     stepTumbling(s, dt);
     if (s.wobble && (s.wobble.t += dt / TUNING.WOBBLE_SEC) >= 1) s.wobble = null;
@@ -2612,8 +2725,10 @@
     }
 
     s.eatenCount++;
+    const before = grown(s);
     p.mass += o.mass;
     updatePlayerGrowth(s);
+    showGain(s, o, before);
     addRipple(s, p.x, p.y, p.radius * 0.9, o.highlight);
     addBurst(s, p.x, p.y, o.highlight, o.tier >= 3 ? 10 : 5);
 
@@ -2666,7 +2781,7 @@
     say(swallowCountEl, 'textContent', `${s.eatenCount} / ${s.totalEdible} eaten`);
     say(growthBarEl.style, 'width', `${p.tier === 4 && pct >= 100 ? 100 : pct}%`);
 
-    if (s.power) say(nextLabelEl, 'innerHTML', `<strong>${POWERS[s.power.key].on}</strong> · ${Math.ceil(s.power.left)} s`);
+    if (s.power && s.power.key !== 'surge') say(nextLabelEl, 'innerHTML', `<strong>${POWERS[s.power.key].on}</strong> · ${Math.ceil(s.power.left)} s`);
     else if (p.tier < 4) {
       say(nextLabelEl, 'innerHTML', `Next: <strong>Size ${p.tier + 1} (${L.hints[tIdx]})</strong> — ${pct}%`);
     } else {
@@ -2694,7 +2809,7 @@
       say(timerDisplayEl, 'textContent', formatClock(s.timeRemaining));
       timerDisplayEl.classList.toggle('low', s.timeRemaining <= 30);
     } else {
-      say(timerDisplayEl, 'textContent', 'Relaxed');
+      say(timerDisplayEl, 'textContent', formatClock(s.played || 0));
       timerDisplayEl.classList.remove('low');
     }
   }
@@ -2702,9 +2817,10 @@
   function openEndModal(won) {
     const s = state;
     const pct = Math.round((s.eatenCount / Math.max(1, s.totalEdible)) * 100);
-    statTime.textContent = formatClock(s.timeElapsed);
+    statTime.textContent = formatClock(s.played);
+    showTimes(s);
     statEaten.textContent = `${pct}%`;
-    statMode.textContent = s.took ? POWERS[s.took].name : 'None taken';
+    const all = s.remnants || []; statMode.textContent = `${all.filter(r => r.taken !== undefined).length} of ${all.length}`;
 
     if (won) {
       modalTitle.textContent = `${LEVELS[s.level].name} Swallowed`;
@@ -2732,13 +2848,13 @@
       const V = THREE, ren = new V.WebGLRenderer({ canvas: document.getElementById('glCanvas'), alpha: true, antialias: !(TOUCH && window.devicePixelRatio >= 2), premultipliedAlpha: true });
       ren.setClearColor(0, 0);
       const scene = new V.Scene(), cam = new V.OrthographicCamera(-1, 1, 1, -1, 1, 5000), dir = new V.Vector3();
-      const U = { T: { value: 0 }, hp: { value: new V.Vector3() }, hr: { value: 1 }, edgeAt: { value: TUNING.WORLD_HALF_SIZE }, eye: { value: dir }, turn: { value: 0 }, waves: { value: new V.Vector4() }, wavesT: { value: 9 }, waveA: { value: new V.Color() }, waveB: { value: new V.Color() } }; // eye: toward the camera; turn: how far round from the normal view
+      const U = { T: { value: 0 }, hp: { value: new V.Vector3() }, hr: { value: 1 }, edgeAt: { value: TUNING.WORLD_HALF_SIZE }, eye: { value: dir }, turn: { value: 0 }, waves: { value: new V.Vector2() }, wavesT: { value: 9 }, waveA: { value: new V.Color() } }; // eye: toward the camera; turn: how far round from the normal view
       // THE WARP. One bend shared by the floor, its markings and every object, so space itself seems to sag and twist
       // toward the singularity. It is only drawn: the game's own positions stay flat.
       const WARP = `uniform float T,hr,edgeAt;uniform vec3 hp;
-uniform vec4 waves;uniform float wavesT;
+uniform vec2 waves;uniform float wavesT;
 float wave(vec2 p,vec2 c){if(wavesT>${REMNANT.WAVES_SEC.toFixed(2)})return 0.;float d=distance(p,c),s=0.;for(int i=0;i<3;i++){float t=wavesT-float(i)*.38;if(t>0.){float e=(d-t*165.)/17.;s+=exp(-e*e)*(1.-smoothstep(.7,1.6,t));}}return s;}
-float swell(vec2 p){return 15.*(wave(p,waves.xy)+wave(p,waves.zw));}
+float swell(vec2 p){return 17.*wave(p,waves);}
 vec3 warp(vec3 w){vec2 o=w.xz-hp.xz;float d=max(length(o),.001),q=hr/max(d,hr*.3),f=1.-smoothstep(hr*2.2,hr*5.5,d);
 float pull=min(.34*hr*q*q*f*(1.+clamp(w.y/hr,0.,2.)*.55),d*.55),a=.62*pow(q,1.6)*f*smoothstep(0.,hr*.5,d);vec2 n=o*((d-pull)/d);n=mat2(cos(a),sin(a),-sin(a),cos(a))*n;
 return vec3(hp.x+n.x,w.y-hr*1.05*pow(min(q,1.75),1.45)*f+swell(w.xz),hp.z+n.y);}`;
@@ -2910,9 +3026,9 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         const m = add(g, new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, extensions: der, uniforms: uni(G), vertexShader: WARP + DENT + LENS + `
 uniform float far;varying vec2 g,vG;varying float vY,d,over;void main(){float r=hr*.12*pow(far/(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);d=r/hr;over=lensIn(d);g=unlens(w.xz);vG=dent(w.xz);w=warp(w);vY=w.y;w=sink(w,vG.x);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
 uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss,trip;uniform sampler2D map;varying vec2 g,vG;varying float vY,d,over; // g: the spot of ground seen here; d: hole radii from the centre as drawn
-uniform vec4 waves;uniform float wavesT;
+uniform vec2 waves;uniform float wavesT;
 float wave(vec2 p,vec2 c){if(wavesT>${REMNANT.WAVES_SEC.toFixed(2)})return 0.;float d=distance(p,c),s=0.;for(int i=0;i<3;i++){float t=wavesT-float(i)*.38;if(t>0.){float e=(d-t*165.)/17.;s+=exp(-e*e)*(1.-smoothstep(.7,1.6,t));}}return s;}
-uniform vec3 waveA,waveB;
+uniform vec3 waveA;
 float past(vec2 p){vec2 e=abs(p)-edgeAt;return length(max(e,0.))+min(max(e.x,e.y),0.);} // how far outside the playable area (below 0: inside)
 void main(){vec3 c=texture2D(map,g/mix(635.,430.,deep)).rgb;
 float off=mix(past(g),length(g)-${FADE.round},trip.x),lum=dot(c,vec3(.3,.5,.2)),rough=sin(g.x*.0131+2.*sin(g.y*.0073+1.))+sin(g.y*.0157+1.7*sin(g.x*.0091)); // rough: -2 to 2, broad and uneven, so the fade follows no line
@@ -2926,7 +3042,7 @@ float out_=smoothstep(1.1,2.,d);float in_=vG.x/max(vG.y,.02);c*=1.-.72*smoothste
 // the grid of space, showing only where it is being bent
 vec2 q=g/18.,l=abs(fract(q-.5)-.5)/max(fwidth(q),.0005);float line=(1.-min(min(l.x,l.y)/1.3,1.))*(1.-smoothstep(1.6,5.,d));
 c+=line*mix(vec3(.45,.62,.95),vec3(1.,.72,.34),1.-smoothstep(.9,2.4,d))*.62*(.8+.2*sin(d*4.+T*2.));
-c+=(line*.9+.38)*(waveA*wave(g,waves.xy)+waveB*wave(g,waves.zw));c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)*.55;c*=smoothstep(.22,.8,d);
+c+=(line*.9+.38)*waveA*wave(g,waves);c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)*.55;c*=smoothstep(.22,.8,d);
 // the fade: dim first, then gone, the bright veins last. Close round a hole that is on the board the ground stays whole
 float gone=smoothstep(${FADE.from},mix(${FADE.to},${FADE.roundTo},trip.x),off-(lum-.35)*${FADE.veins}),whole=(1.-smoothstep(2.,5.,d))*(1.-smoothstep(0.,450.,past(hp.xz)));
 c=mix(c,c*${FADE.dim}+mix(vec3(.050,.020,.036),vec3(.030,.085,.110),deep),smoothstep(${FADE.dimFrom},${FADE.dimTo},off)*(1.-trip.x));gl_FragColor=vec4(c,(1.-gone*(1.-whole))*(1.-trip.y));}` }), 0); }
@@ -3007,7 +3123,7 @@ gl_FragColor=vec4(c,clamp(ph*.9+arc*.85,0.,1.));}` })); halo.renderOrder = 3.5; 
         const a = TUNING.WOBBLE_TILT * (1 - w.t) * Math.min(1, w.t * 8); tilt1.setFromAxisAngle(AX.set(w.y, 0, -w.x), a * Math.sin(w.t * Math.PI * 4)); tilt2.setFromAxisAngle(AX.set(w.x, 0, w.y), a * .45 * Math.sin(w.t * Math.PI * 3));
         disk.quaternion.premultiply(tilt1).premultiply(tilt2); halo.rotateZ(a * .7 * Math.sin(w.t * Math.PI * 4) * ((w.x * Math.cos(orbit.turn) - w.y * Math.sin(orbit.turn)) < 0 ? 1 : -1)); // the bright arc over the top leans with it
       };
-      // The two remnants: a pale blue hourglass, and a black ball in a tilted gold ring that keeps widening
+      // The three remnants: a pale blue hourglass, a black ball in a tilted gold ring that keeps widening, and a green whirl round a dark core
       const remnant = {};
       {
         const lit = (color, base) => new V.ShaderMaterial({ uniforms: uni({ tint: { value: new V.Color(color) }, base: { value: base } }), vertexShader: 'varying vec3 n;void main(){n=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -3024,27 +3140,34 @@ uniform float T;varying vec2 q;void main(){float r=length(q),s=0.; // one ring t
 for(int i=0;i<2;i++){float u=fract(T*.55+float(i)*.5);s+=(1.-smoothstep(.0,.09,abs(r-(.95+.85*u))))*(1.-u);}
 float a=clamp((1.-smoothstep(.07,.12,abs(r-.95)))+s,0.,1.);gl_FragColor=vec4(vec3(1.,.76,.16)*a+vec3(.0,.2,.5)*pow(a,6.)*.4,a);}` }));
         gold.rotation.x = -Math.PI / 2 + .5;
+        const whirl = remnant.surge = new V.Group();
+        part(whirl, new V.SphereGeometry(.42, 28, 20), new V.MeshBasicMaterial({ color: 0x03120a, transparent: true }));
+        const arms = part(whirl, new V.RingGeometry(.44, 1.7, 72, 1), new V.ShaderMaterial({ ...blend, uniforms: uni({}), vertexShader: 'varying vec2 q;void main(){q=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: `
+uniform float T;varying vec2 q;void main(){float r=length(q),a=atan(q.y,q.x),s=.5+.5*sin(a*3.+log(r)*7.+T*7.); // three arms that run inward
+float k=clamp((pow(s,2.2)*1.5+.28*(1.-smoothstep(.45,.75,r)))*(1.-smoothstep(1.25,1.7,r)),0.,1.);gl_FragColor=vec4(mix(vec3(.2,1.,.5),vec3(.92,1.,.95),pow(k,4.))*k,k);}` }));
+        arms.rotation.x = -Math.PI / 2 + .75;
         for (const k in remnant) { remnant[k].visible = false; scene.add(remnant[k]); }
       }
       const drawRemnants = (s, v) => {
         for (const k in remnant) remnant[k].visible = false;
         const p = s.player;
-        for (const r of s.pair || []) {
-          const g = remnant[r.key], color = POWERS[r.key].color, end = r.state === 'taken' ? .42 : REMNANT.COLLAPSE_SEC, t = r.state === 'waiting' ? 0 : r.t / end; if (t >= 1) continue;
+        for (const r of s.remnants || []) {
+          const g = remnant[r.key], color = POWERS[r.key].color, t = r.state === 'waiting' ? 0 : r.t / (r.state === 'taken' ? .3 : REMNANT.COLLAPSE_SEC); if (t >= 1) continue;
           const grow = r.state === 'waiting' ? soft01(r.t / .35) : 1, k = r.state === 'taken' ? t * t : 0, x = r.x + (v.x - r.x) * k, y = r.y + (v.y - r.y) * k;
-          g.visible = true; g.position.set(x, (42 + Math.sin(s.timeElapsed * 2) * 3) * (1 - k * 1.2), y); g.scale.setScalar(Math.max(.01, REMNANT.LOOKS * grow * (1 - t * t) * (1 - .4 * (r.state === 'waiting' ? r.fill || 0 : 0))));
-          g.rotation.set(0, r.key === 'time' ? s.timeElapsed * .8 : orbit.turn, // (its ring always leans toward the camera)
-             r.state === 'collapsing' ? t * 2 : Math.sin(s.timeElapsed * 1.3) * .12 + Math.sin(s.timeElapsed * 34) * .1 * (r.fill || 0)); // it trembles while the ring fills
+          g.visible = true; g.position.set(x, (42 + Math.sin(s.timeElapsed * 2) * 3) * (1 - k * 1.2), y); g.scale.setScalar(Math.max(.01, REMNANT.LOOKS * grow * (1 - t * t)));
+          g.rotation.set(0, r.key === 'time' ? s.timeElapsed * .8 : orbit.turn, r.state === 'gone' ? t * 2 : Math.sin(s.timeElapsed * 1.3) * .12); // (rings and arms always lean toward the camera)
           if (r.state === 'waiting') { mark(r.x, r.y, REMNANT.LOOKS * 1.4, color, .95 * grow, 5, 0, .5); mark(r.x, r.y, REMNANT.LOOKS * (1.4 + 1.4 * (s.timeElapsed * .6 % 1)), color, .5 * grow * (1 - s.timeElapsed * .6 % 1), 4); }
         }
-        const time = lookOf(s, 'time'), wide = lookOf(s, 'horizon');
-        if (time.k > 0) mark(p.x, p.y, p.radius * REMNANT.SLOW_REACH_RADII * .97, '#4fb8ff', .65 * time.k, 4, .17 * time.k); // as far as time is slow
-        if (p.dilates > 0) for (const o of s.objects) if (o.alive && o.state === 'idle' && !o.guard && slowAt(p, o.x, o.y, 1) < .75) mark(o.x, o.y, o.radius + 5, '#7fdcff', p.dilates, 3.4); // held by it
+        const time = lookOf(s, 'time'), wide = lookOf(s, 'horizon'), rush = lookOf(s, 'surge');
+        if (time.k > 0) { mark(p.x, p.y, REMNANT.FREEZE_REACH * .97, '#8fe0ff', .75 * time.k, 5, .24 * time.k); if (s.power && lasts('time') - s.power.left < .6) mark(p.x, p.y, REMNANT.FREEZE_REACH * soft01((lasts('time') - s.power.left) / .6), '#ffffff', .9, 12); } // as far as time stands still, and the front that brought it
+        if (p.dilates > 0) for (const o of s.objects) if (o.state === 'idle' && !o.isBile && !o.isBossAnchor && frozenAt(p, o.x, o.y) < .5) { mark(o.x, o.y, o.radius + 6, '#c9f3ff', p.dilates * (o.alive ? 1 : .5), o.alive ? 4 : 2.4, o.alive ? .34 * p.dilates : 0); } // held by it: what was alive sits in ice
+        if (rush.k > 0) for (let i = 0; i < 4; i++) { const u = (s.timeElapsed * 1.3 + i / 4) % 1; mark(p.x, p.y, p.radius + (REMNANT.SURGE_REACH - p.radius) * (1 - u * u), '#6dffa6', rush.k * Math.min(1, u * 4) * .8, 4 + 5 * u); } // rings that close in
         if (p.over) for (const o of s.objects) if (o.state === 'idle' && o.tier > p.tier && eatable(p, o)) { const u = (s.timeElapsed * .9 + o.id * .37) % 1; mark(o.x, o.y, o.radius * (1.1 + .5 * u), '#ffb02e', 1 - u, 4); } // all that has just become food
-        disk.scale.setScalar(1 + .3 * wide.k); disk.material.uniforms.gold.value = wide.k; // a wider rim, and gold. It only looks wider: the hole's reach is what it was
+        disk.scale.setScalar(1 + (.5 + .05 * Math.sin(s.timeElapsed * 5)) * wide.k + .35 * rush.k); disk.material.uniforms.gold.value = wide.k; // a wider rim, and gold. It only looks wider: the hole's reach is what it was
         for (const [key, look] of [['time', time], ['horizon', wide]]) if (look.k > 0) { mark(p.x, p.y, p.radius * 1.9, POWERS[key].color, .22 * look.k, 9); if (look.ring > .002) mark(p.x, p.y, p.radius * 1.9, POWERS[key].color, look.k, 9, 0, -look.ring); } // how much of it is left
-        const w = s.wavesAt === undefined ? 9 : s.timeElapsed - s.wavesAt; U.wavesT.value = w < REMNANT.WAVES_SEC ? w : 9;
-        if (s.pair) { const [a, b] = s.pair; U.waves.value.set(a.x, a.y, b.x, b.y); U.waveA.value.set(POWERS[a.key].color); U.waveB.value.set(POWERS[b.key].color); }
+        const w = s.waves ? s.timeElapsed - s.waves.at : 9; U.wavesT.value = w < REMNANT.WAVES_SEC ? w : 9;
+        if (s.waves) { U.waves.value.set(s.waves.x, s.waves.y); U.waveA.value.set(s.waves.color); }
+        if (rush.k > 0) U.hr.value *= 1 + .7 * rush.k; // space itself sags further while it falls in
       };
       let last = 0, slow = 0, seen = 0, ratio = 0; // eases the picture's sharpness down if the device can't keep up
       // On a phone it does so sooner, and takes it back for good if that made no difference: then something else sets the pace, such as a phone saving power
@@ -3125,7 +3248,7 @@ float a=clamp((1.-smoothstep(.07,.12,abs(r-.95)))+s,0.,1.);gl_FragColor=vec4(vec
             if (o.state === 'eaten' || (!speck && o.kind === 'reef')) continue;
             const L = PICK[o.kind], [k, w, face] = L[o.id % L.length], size = (o.body || o.radius) * w * (o.open === undefined ? 1 : .72 + .28 * soft01(o.open)); slowCue(meshes[k], o); // a melting virus keeps its scale and changes shape instead
             const yaw = o.kind === 'reef' ? 0 : o.keeper ? -o.heading : face !== undefined && (o.stream || o.alive || o.isBossVesicle) ? face - (o.stream || o.alive ? o.heading : o.orbitAngle + Math.PI / 2) : o.stream && !o.isBossAnchor ? o.phase + (s.timeElapsed - (o.lag || 0)) * .25 : o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : deep && o.isBossAnchor ? Math.atan2(o.x - b.x, o.y - b.y) : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
-            if (o.state === 'riding' || o.state === 'tumbling') { // up on its host, leaning with it, or turning over once on the way down
+            if (o.state === 'riding' || o.state === 'tumbling' || o.state === 'pulled') { // up on its host, leaning with it, or turning over once on the way down
               let x = o.x, y = o.y, z = o.z, tx = o.tipDirX, ty = o.tipDirY, tip = o.tipAngle;
               if (o.host) { const h = o.host; [tx, ty, tip] = leanOf(h); SEAT.set(o.x - h.x, o.z, o.y - h.y); if (tip && (tx || ty)) SEAT.applyAxisAngle(AX.set(ty, 0, -tx).normalize(), tip); x = h.x + SEAT.x; z = SEAT.y; y = h.y + SEAT.z;
                 const L = PICK[h.kind], most = h.radius * L[h.id % L.length][1] * TILT, down = sagAt(h.x, h.y), own = sagAt(x, y); z += down + Math.max(-most, Math.min(most, own - down)) - own; }
@@ -3371,7 +3494,7 @@ float a=clamp((1.-smoothstep(.07,.12,abs(r-.95)))+s,0.,1.);gl_FragColor=vec4(vec
         top.clearRect(0, 0, topCanvas.width, topCanvas.height);
       }
       top.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawPairLight(s, top);
+      drawRemnantLight(s, top);
       topUsed = drawTopLabels(s) || s.particles.length > 0 || Boolean(s.embers && s.embers.list.length);
     }
 
@@ -3388,9 +3511,7 @@ float a=clamp((1.-smoothstep(.07,.12,abs(r-.95)))+s,0.,1.);gl_FragColor=vec4(vec
       top.restore();
     }
 
-    if (drawPairSigns(s, top)) topUsed = true;
-    if (drawHold(s, top)) topUsed = true;
-    if (drawNews(s, top)) topUsed = true;
+    for (const draw of [drawSurge, drawRemnantSign, drawNews, drawGains]) if (draw(s, top)) topUsed = true;
     ctx.restore();
   }
 
@@ -4014,6 +4135,7 @@ float a=clamp((1.-smoothstep(.07,.12,abs(r-.95)))+s,0.,1.);gl_FragColor=vec4(vec
     handsOff();
     endOverlay.classList.remove('visible');
     travel = null;
+    keepPlay(state);
     state = buildLevel(level, useTimer);
     showPlace(level);
     syncToggleButtons();
