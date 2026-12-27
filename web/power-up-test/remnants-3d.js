@@ -31,7 +31,7 @@ float k=clamp((pow(s,2.2)*1.5+.28*(1.-smoothstep(.45,.75,r)))*(1.-smoothstep(1.2
           const grow = r.state === 'waiting' ? soft01(r.t / .35) : 1, k = r.state === 'taken' ? t * t : 0, x = r.x + (v.x - r.x) * k, y = r.y + (v.y - r.y) * k;
           g.visible = true; g.position.set(x, (42 + Math.sin(s.timeElapsed * 2) * 3) * (1 - k * 1.2), y); g.scale.setScalar(Math.max(.01, REMNANT.LOOKS * grow * (1 - t * t)));
           g.rotation.set(0, r.key === 'time' ? s.timeElapsed * .8 : orbit.turn, r.state === 'gone' ? t * 2 : Math.sin(s.timeElapsed * 1.3) * .12); // (rings and arms always lean toward the camera)
-          if (r.state === 'waiting') { mark(r.x, r.y, REMNANT.LOOKS * 1.4, color, .95 * grow, 5, 0, .5); mark(r.x, r.y, REMNANT.LOOKS * (1.4 + 1.4 * (s.timeElapsed * .6 % 1)), color, .5 * grow * (1 - s.timeElapsed * .6 % 1), 4); }
+          if (r.state === 'waiting') { mark(r.x, r.y, REMNANT.LOOKS * 1.4, color, .3 * grow, 7, 0, .5); mark(r.x, r.y, REMNANT.LOOKS * 1.4, r.left < REMNANT.HURRY ? '#ff6b5e' : color, grow, 7, 0, -Math.max(.01, r.left / r.stays)); mark(r.x, r.y, REMNANT.LOOKS * (1.4 + 1.4 * (s.timeElapsed * .6 % 1)), color, .5 * grow * (1 - s.timeElapsed * .6 % 1), 4); }
         }
         const time = lookOf(s, 'time'), wide = lookOf(s, 'horizon'), rush = lookOf(s, 'surge');
         if (time.k > 0) { mark(p.x, p.y, REMNANT.FREEZE_REACH * .97, '#8fe0ff', .75 * time.k, 5, .24 * time.k); if (s.power && lasts('time') - s.power.left < .6) mark(p.x, p.y, REMNANT.FREEZE_REACH * soft01((lasts('time') - s.power.left) / .6), '#ffffff', .9, 12); } // as far as time stands still, and the front that brought it

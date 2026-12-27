@@ -66,6 +66,6 @@ swap('  .places { display: inline-flex; gap: 4px; }', '  .places { display: none
 
 // The page
 swap('<title>Accretion</title>', '<title>Accretion: power-up test</title>');
-html = html.replace(/<meta name="claude:search" content="[^"]*">/, '<meta name="claude:search" content="A playable test level of the browser game Accretion. You glide a black hole across an isometric pink reef by mouse, touch or keys and swallow what fits. Three power-ups turn up on the way, and touching one sets it off: Time dilation, a blue hourglass that freezes everything near you; Event horizon, a black ball in a gold ring that lets you swallow things one size up; and Gravity surge, a green whirl that drags everything near you in.">');
+html = html.replace(/<meta name="claude:search" content="[^"]*">/, '<meta name="claude:search" content="A playable test level of the browser game Accretion. You glide a black hole across an isometric pink reef by mouse, touch or keys and swallow what fits. Three power-ups turn up on the way, each some way off and gone again within seconds, and touching one sets it off: Time dilation, a blue hourglass that freezes everything near you; Event horizon, a black ball in a gold ring that lets you swallow things one size up; and Gravity surge, a green whirl that drags everything near you in.">');
 fs.writeFileSync(at('..', 'playable', '05-power-up-pair.html'), html);
 console.log('web/playable/05-power-up-pair.html', html.length);

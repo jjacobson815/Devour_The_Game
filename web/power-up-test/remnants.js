@@ -5,7 +5,9 @@
   const REMNANT = {
     SECONDS: 15,            // The two effects that last, last this long
     GAP: 2,                 // Quiet after one effect is over, before the next remnant arrives
-    AWAY: [150, 230],       // World units from the hole to where one arrives: on the screen, but off the hole's way
+    AWAY: [400, 560],       // World units from the hole to where one arrives: two to three seconds away at full speed, so you have to go for it
+    SLACK: 2.2,             // It stays for as long as the straight way there takes, and this many seconds more. Then it is lost for this level
+    HURRY: 2,               // It flickers for the last of them
     LOOKS: 36,              // Radius as it is drawn: larger than the prey around it
     TOUCH: 14,              // It is taken once its middle is this close to the hole's rim
     WAVES_SEC: 2.4,         // How long space ripples from it
@@ -45,25 +47,25 @@
 
   // Where one arrives: near what it is good for, clear of the boss and of anything that is in the way
   function remnantSpot(s, key, school) {
-    const p = s.player, b = s.boss, most = TUNING.WORLD_HALF_SIZE - 60, at = school ? school.home : p, away = school ? [105, 125] : [REMNANT.AWAY[0], (REMNANT.AWAY[0] + REMNANT.AWAY[1]) / 2, REMNANT.AWAY[1]];
+    const p = s.player, b = s.boss, most = TUNING.WORLD_HALF_SIZE - 60, [from, to] = REMNANT.AWAY, at = school ? school.home : p, away = school ? [105, 125] : [from, (from + to) / 2, to];
     const good = key === 'horizon' ? o => o.tier === p.tier + 1 ? o.mass : 0 : o => o.tier <= p.tier ? o.mass : 0, food = s.objects.filter(o => o.state === 'idle' && !o.isBile && !o.isBossAnchor && !o.isBossVesicle && good(o)), reach = key === 'surge' ? REMNANT.SURGE_REACH : 200;
     let best = null;
     for (const d of away) for (let i = 0; i < 24; i++) {
       const a = i * Math.PI / 12, x = at.x + Math.cos(a) * d, y = at.y + Math.sin(a) * d, far = Math.hypot(x - p.x, y - p.y);
-      let score = -Math.max(0, Math.max(Math.abs(x), Math.abs(y)) - most) * 20 - Math.max(0, b.radius + 70 - Math.hypot(x - b.x, y - b.y)) * 20 - Math.max(0, p.radius + 100 - far) * 20;
-      if (school) score -= far; else for (const o of food) if (Math.hypot(x - o.x, y - o.y) < reach) score += good(o);
+      let score = -Math.max(0, Math.max(Math.abs(x), Math.abs(y)) - most) * 20 - Math.max(0, b.radius + 70 - Math.hypot(x - b.x, y - b.y)) * 20 - Math.max(0, from - far, far - to) * 8;
+      if (!school) for (const o of food) if (Math.hypot(x - o.x, y - o.y) < reach) score += good(o);
       for (const o of s.objects) if (o.state === 'idle' && (o.isBile || o.tier > p.tier) && Math.hypot(x - o.x, y - o.y) < o.radius + 30) score -= 60;
       if (!best || score > best.score) best = { x, y, score };
     }
     return best;
   }
 
-  // Which one comes next, and when. Time dilation waits for a school that has just got away, Event horizon for Size 2, Gravity surge comes last
+  // Which one comes next, and when. Time dilation comes up beside a school that got away earlier, or else beside the one at the best distance, Event horizon for Size 2, Gravity surge comes last
   function nextRemnant(s) {
     const p = s.player, done = key => s.remnants.some(r => r.key === key), into = (p.mass - s.steps[p.tier - 1]) / (s.steps[p.tier] - s.steps[p.tier - 1]);
     if (p.tier >= 4) return done('surge') ? null : { key: 'surge' };
     if (!done('time')) {
-      const near = c => Math.hypot(c.home.x - p.x, c.home.y - p.y), full = s.schools.filter(c => c.fish.length >= 5).sort((a, b) => near(a) - near(b)), school = full.find(c => c.escaped && near(c) < 480) || (p.tier > 1 || into > .55 ? full[0] : null);
+      const mid = (REMNANT.AWAY[0] + REMNANT.AWAY[1]) / 2, near = c => Math.abs(Math.hypot(c.home.x - p.x, c.home.y - p.y) - mid), full = s.schools.filter(c => c.fish.length >= 5).sort((a, b) => near(a) - near(b)), school = full.find(c => c.escaped && near(c) < 160) || (p.tier > 1 || into > .55 ? full[0] : null);
       if (school) return { key: 'time', school };
       if (p.tier === 1) return null;
     }
@@ -74,7 +76,8 @@
   function showRemnant(s, { key, school }) {
     const at = remnantSpot(s, key, school);
     if (key === 'surge' && at.score < REMNANT.SURGE_FOOD * (s.steps[s.player.tier] - s.steps[s.player.tier - 1]) && s.quiet < REMNANT.GAP + 8) return; // there is little to drag in here: a moment later, somewhere else
-    s.remnants.push({ key, x: at.x, y: at.y, state: 'waiting', t: 0, shown: s.played });
+    const far = Math.hypot(at.x - s.player.x, at.y - s.player.y), stays = far / fullSpeed(s.player) + REMNANT.SLACK;
+    s.remnants.push({ key, x: at.x, y: at.y, state: 'waiting', t: 0, shown: s.played, far, left: stays, stays });
     s.waves = { x: at.x, y: at.y, at: s.timeElapsed, color: POWERS[key].color };
     toastEl.classList.remove('show');
     chime([196, 293.66, 392, 587.33], .11, 'sine', .9);
@@ -85,6 +88,15 @@
     s.news = { title, more, color, left: seconds, of: seconds };
     toastEl.classList.remove('show'); // one message at a time
     if (TOUCH) hintPillEl.classList.add('faded');
+  }
+
+  // Too late: it falls in on itself, and this level has no other of its kind
+  function lose(s, r) {
+    Object.assign(r, { state: 'gone', t: 0 });
+    addRipple(s, r.x, r.y, REMNANT.LOOKS * .8, POWERS[r.key].color);
+    announce(s, POWERS[r.key].name + ' got away', 'Be quicker for the next one', POWERS[r.key].color, 1.8);
+    if (s.remnants.length > 2) s.news.more = '';
+    chime([392, 311.13, 233.08], .12, 'triangle', .4);
   }
 
   function take(s, r) {
@@ -140,6 +152,7 @@
       r.t += dt;
       if (r.state !== 'waiting') continue;
       if (r.key === 'horizon' && p.tier >= 4) { r.state = 'gone'; r.t = 0; addRipple(s, r.x, r.y, REMNANT.LOOKS * .6, POWERS[r.key].color); } // nothing is a size above Size 4
+      else if ((r.left -= dt) <= 0) lose(s, r);
       else if (r.t > .3 && Math.hypot(r.x - p.x, r.y - p.y) < p.radius + REMNANT.TOUCH) take(s, r);
     }
     stepSurge(s, dt);
@@ -244,7 +257,7 @@
   let writing = Promise.resolve();
   function keepPlay(s) {
     if (!s || !s.sizes || s.played < CLOCK.KEEP_SEC) return;
-    const one = v => Math.round(v * 10) / 10, play = { build: 'D-06', level: s.level, began: s.began, status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), taken: r.taken === undefined ? null : one(r.taken) })) };
+    const one = v => Math.round(v * 10) / 10, play = { build: 'D-06, can be missed', level: s.level, began: s.began, status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), far: Math.round(r.far), stays: one(r.stays), taken: r.taken === undefined ? null : one(r.taken) })) };
     try { const all = JSON.parse(localStorage.getItem('accretion-plays') || '{}'); all[s.playId] = play; localStorage.setItem('accretion-plays', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-60)))); } catch (e) { /* not allowed here */ }
     if (store) writing = writing.then(() => store.doc('plays/' + s.playId).set(play)).catch(() => {}); // one at a time
   }
@@ -323,14 +336,15 @@
     const low = hudBottom(), small = canvasW < 600, W = small ? 192 : 232, H = small ? 50 : 58, q = project(r.x, r.y, 26), off = q.x < 0 || q.x > canvasW || q.y < low || q.y > canvasH, P = POWERS[r.key];
     const over = q.y - 78 * viewZoom() - H / 2, want = !off && over < low + 10 + H / 2 ? q.y + 54 * viewZoom() + H / 2 : over; // under it where the panels leave no room above
     const x = Math.max(16 + W / 2, Math.min(canvasW - 16 - W / 2, q.x)), y = Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, want));
-    c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.globalAlpha = Math.min(1, r.t / .25);
+    c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.globalAlpha = Math.min(1, r.t / .25) * (r.left < REMNANT.HURRY ? .72 + .28 * Math.cos(r.left * Math.PI * 6) : 1);
     if (off) { // an arrow on the side of the sign that faces it
       const a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a))));
       c.save(); c.translate(x + Math.cos(a) * k, y + Math.sin(a) * k); c.rotate(a); c.fillStyle = P.color; c.beginPath(); c.moveTo(10, 0); c.lineTo(-4, -9); c.lineTo(-4, 9); c.fill(); c.restore();
     } else if (!gfx) { c.fillStyle = r.key === 'horizon' ? '#000' : P.color; c.strokeStyle = P.color; c.lineWidth = 5; c.beginPath(); c.arc(q.x, q.y, REMNANT.LOOKS * .6 * viewZoom(), 0, 7); c.fill(); c.stroke(); }
     const L = x - W / 2, T = y - H / 2, R = 11; c.beginPath(); c.moveTo(L + R, T); c.arcTo(L + W, T, L + W, T + H, R); c.arcTo(L + W, T + H, L, T + H, R); c.arcTo(L, T + H, L, T, R); c.arcTo(L, T, L + W, T, R); c.closePath();
     c.fillStyle = 'rgba(20, 8, 16, 0.9)'; c.fill(); c.strokeStyle = P.color; c.lineWidth = 3; c.stroke();
-    c.fillStyle = P.color; c.font = `700 ${small ? 17 : 20}px sans-serif`; c.fillText(P.name, x, y - H * .19); c.fillStyle = '#fdf2f4'; c.font = `${small ? 13.5 : 15.5}px sans-serif`; c.fillText(P.does, x, y + H * .24);
+    c.fillStyle = P.color; c.font = `700 ${small ? 17 : 20}px sans-serif`; c.fillText(P.name, x, y - H * .19); c.fillStyle = '#fdf2f4'; c.font = `${small ? 13.5 : 15.5}px sans-serif`; c.fillText(P.does, x, y + H * .2);
+    c.fillStyle = r.left < REMNANT.HURRY ? '#ff6b5e' : P.color; c.fillRect(L + 10, T + H - 8, (W - 20) * Math.max(0, r.left / r.stays), 4); // how long it will still be there
     c.restore();
     return true;
   }
