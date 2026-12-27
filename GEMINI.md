@@ -2,7 +2,7 @@
 
 This repository contains **Accretion**, a 2.5D deterministic ARPG built with **Godot 4 (.NET / C#)**. All Gemini and Antigravity agents working in this codebase must adhere strictly to the following rules.
 
-**Manual test cases:** any change a player can see, hear or do also updates `docs/test-cases.csv` in the same pull request. The rules are in `AGENTS.md`, "Manual Test Cases".
+**Manual test cases:** on hold until the game is published. Do not update `docs/test-cases.csv` for now. See `AGENTS.md`, "Manual Test Cases".
 
 ---
 
