@@ -22,7 +22,9 @@ C:\Godot\godot_console.exe --path Game --headless -- --smoke
 ```
 *Gate 4 must print `SMOKE OK`. Always run `dotnet build` before launching Godot CLI or `godot` MCP `run_project`.*
 
-## Manual Test Cases (required in every change a player can notice)
+## Manual Test Cases (ON HOLD until the game is published)
+**On hold since 2026-12-26, Jerry's decision, until Accretion is published on Steam or the Play Store.** Until then, do not update `docs/test-cases.csv` or its sheet, and do not ask Jerry to run the cases. Expect the file to be out of date: before the hold ends, check every case against the current game. The rules below apply again once it ends.
+
 Jerry tests the game by hand from `docs/test-cases.csv`. It covers the web version (`web/`, the current game) and the Godot version.
 - A change that adds, alters or removes something a player can see, hear or do updates `docs/test-cases.csv` **in the same pull request**, or in the same commit where work goes straight to a branch. Set `Changed` to that day.
 - New cases get the next free ID. Never reuse or renumber an ID. Delete the row of a feature that is gone.
