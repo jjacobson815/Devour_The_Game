@@ -685,6 +685,7 @@
     THREAD_DRIFT: 0.07,            // How far it sways to and fro, in lengths of the thread
 
     // Sound master gain
+    SOUND_MIX: 'today',            // On trial in The Host (D-15). 'gulp': bites run together into gulps, deeper the more went down, over a soft pulse
     SOUND_MASTER_VOLUME: 0.22
   };
 
@@ -864,6 +865,9 @@
       }
     }
 
+    tick() {} // (only the mix on trial has a background, and counts what is playing)
+    other(key, seconds, play) { play(); }
+
     tide(k) {
       if (!this.ctx) return;
       if (!this.wash) { const c = this.ctx, b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = b.getChannelData(0), n = c.createBufferSource(), f = c.createBiquadFilter(), g = this.wash = c.createGain(); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; n.buffer = b; n.loop = true; f.type = 'lowpass'; f.frequency.value = 520; g.gain.value = 0; n.connect(f); f.connect(g); g.connect(this.out); n.start(); }
@@ -974,7 +978,109 @@
     }
   }
 
-  const sound = new SoundEngine();
+  // The Host's proposed sound (TUNING.SOUND_MIX 'gulp'). Everything is made here, nothing is loaded. No more than VOICES sounds are ever
+  // heard together, the background among them, and growing always gets through: the rest steps back for it.
+  const GULP = {
+    VOICES: 4,
+    JOIN: .1, LONGEST: .6,                  // A bite this soon after the last one belongs to the same gulp, for at most so long
+    KEY: [98, 110, 130.8, 146.8, 164.8, 196, 220, 261.6, 293.7, 329.6, 392, 440, 523.3], // A crumb plucks the top of it, a huge meal the bottom
+    HIGH: 11.2, FALL: 2.15,                 // Where a mass of 1 sits in it, and how many steps down each doubling goes
+    LOUD: .39, GROW: .52, BED: .085         // Shares of the master volume. As a whole it is as loud as the sounds it would replace
+  };
+
+  class GulpEngine extends SoundEngine {
+    constructor() { super(); this.live = []; this.meal = null; this.most = 0; }
+
+    setPlace(L) {
+      super.setPlace(L);
+      this.here = L === LEVELS.reef; this.meal = null;
+      if (this.bed) this.bed.gain.setTargetAtTime(0, this.ctx.currentTime, .3);
+    }
+
+    unlock() {
+      super.unlock();
+      if (!this.ctx || this.food) return;
+      const c = this.ctx; this.food = c.createGain(); this.food.connect(this.out); // what growing makes step back
+      const b = this.hiss = c.createBuffer(1, c.sampleRate, c.sampleRate), d = b.getChannelData(0), rnd = createRng(77); for (let i = 0; i < d.length; i++) d[i] = rnd() * 2 - 1;
+      // the background: blood going by behind a wall, swelling with a slow pulse
+      const n = c.createBufferSource(), f = this.wall = c.createBiquadFilter(), g = this.bed = c.createGain(), beat = c.createGain(), o = this.pulse = c.createOscillator(), deep = c.createGain(), low = c.createOscillator(), hum = c.createGain();
+      n.buffer = b; n.loop = true; f.type = 'lowpass'; f.frequency.value = 420; g.gain.value = 0; beat.gain.value = .55; o.frequency.value = .9; deep.gain.value = .4; low.frequency.value = 65.4; hum.gain.value = .5;
+      o.connect(deep); deep.connect(beat.gain); n.connect(f); f.connect(beat); low.connect(hum); hum.connect(beat); beat.connect(g); g.connect(this.food); for (const q of [n, o, low]) q.start();
+    }
+
+    // Every step of the game: the background is there in The Host, duller and slower the bigger the hole
+    tick(tier) {
+      if (!this.food) return;
+      const to = this.here && !this.muted ? tier : 0, t = this.ctx.currentTime;
+      if (to === this.bedAt) return;
+      this.bedAt = to; this.bed.gain.setTargetAtTime(to ? GULP.BED * TUNING.SOUND_MASTER_VOLUME : 0, t, to ? .8 : .1);
+      if (to) { this.wall.frequency.setTargetAtTime(460 - 70 * to, t, .5); this.pulse.frequency.setTargetAtTime(1.02 - .12 * to, t, .5); }
+    }
+
+    // Room for one more sound? What only fills in makes way for it, the oldest gulp first
+    room(key, till) {
+      const t = this.ctx.currentTime, on = this.live = this.live.filter(v => v.till > t), most = GULP.VOICES - 1; // one is the background
+      if (on.length >= most) {
+        const old = key === 'gulp' ? null : on.find(v => v.key === 'gulp') || (key === 'grow' ? on[0] : null); if (!old) return null;
+        old.stop(t); on.splice(on.indexOf(old), 1); if (this.meal === old) this.meal = null;
+      }
+      const v = { key, till }; on.push(v); this.most = Math.max(this.most, on.length + 1); return v;
+    }
+
+    playSwallow(tier, mass = tier * tier * 1.5) {
+      if (!this.here) return super.playSwallow(tier);
+      if (this.muted || !this.food) return;
+      const t = this.ctx.currentTime, m = this.meal;
+      if (m && m.till > t && (t - m.last < GULP.JOIN && t - m.began < GULP.LONGEST)) return this.swell(m, mass);
+      const c = this.ctx, v = this.room('gulp', t + .3); if (!v) { if (m && m.till > t) this.swell(m, mass); return; }
+      const o = v.o = c.createOscillator(), o2 = v.o2 = c.createOscillator(), h = c.createGain(), g = v.g = c.createGain(), n = v.n = c.createBufferSource(), f = v.f = c.createBiquadFilter(), w = v.w = c.createGain();
+      o.type = 'sine'; o2.type = 'triangle'; h.gain.value = .3; n.buffer = this.hiss; n.loop = true; f.type = 'bandpass'; f.Q.value = 2.2; g.gain.value = w.gain.value = 0;
+      o.connect(g); o2.connect(h); h.connect(g); n.connect(f); f.connect(w); g.connect(this.food); w.connect(this.food);
+      v.stop = at => { for (const q of [g, w]) { q.gain.cancelScheduledValues(at); q.gain.setTargetAtTime(0, at, .008); } for (const q of [o, o2, n]) q.stop(at + .06); };
+      v.began = t; v.mass = 0; this.meal = v; this.swell(v, mass, true); for (const q of [o, o2, n]) { q.start(t); q.stop(v.till + .05); }
+    }
+
+    // One bite more for a gulp: it dips lower, gets rounder and lasts longer
+    swell(v, mass, first) {
+      const t = this.ctx.currentTime, K = GULP.KEY; v.mass += mass; v.last = t;
+      const step = Math.max(0, Math.min(K.length - 1, Math.round(GULP.HIGH - GULP.FALL * Math.log2(v.mass)))), f = K[step], size = 1 - step / (K.length - 1), long = .05 + .075 * size, loud = GULP.LOUD * TUNING.SOUND_MASTER_VOLUME * (.55 + .45 * size);
+      for (const [o, k] of [[v.o, 1], [v.o2, 2]]) { const q = o.frequency; q.cancelScheduledValues(t); if (first) q.setValueAtTime(f * 1.75 * k, t); q.setTargetAtTime(f * k, t, .022); q.setTargetAtTime(f * .8 * k, t + .09, .07); }
+      const g = v.g.gain, w = v.w.gain, b = v.f.frequency; g.cancelScheduledValues(t); w.cancelScheduledValues(t); b.cancelScheduledValues(t);
+      g.setTargetAtTime(loud, t, .006); g.setTargetAtTime(0, t + .035 + .05 * size, long);
+      w.setTargetAtTime(loud * .8, t, .003); w.setTargetAtTime(0, t + .014, .018 + .02 * size); // the wet edge
+      if (first) b.setValueAtTime(f * 6, t); b.setTargetAtTime(f * 2.5, t, .04);
+      v.till = t + .035 + .05 * size + long * 5; for (const o of [v.o, v.o2, v.n]) try { o.stop(v.till + .05); } catch (e) { /* not started yet: below */ }
+      // the hole takes the background with it for a moment
+      const l = this.wall.frequency; l.cancelScheduledValues(t); l.setTargetAtTime(110, t, .03); l.setTargetAtTime(460 - 70 * (this.bedAt || 1), t + .16 + .2 * size, .3);
+    }
+
+    // Growing: everything else steps back, and the walls open: two low notes a fifth apart rise together and a bright one answers
+    playTierUp() {
+      if (!this.here) return super.playTierUp();
+      if (this.muted || !this.food) return;
+      const c = this.ctx, t = c.currentTime, long = 1.5, own = c.createGain(); own.connect(this.out); this.room('grow', t + long + .3).stop = at => own.gain.setTargetAtTime(0, at, .008); this.meal = null;
+      const f = this.food.gain; f.cancelScheduledValues(t); f.setTargetAtTime(.22, t, .02); f.setTargetAtTime(1, t + .95, .25);
+      for (const [from, to, at, vol] of [[98, 196, 0, .5], [146.8, 293.7, 0, .36], [196, 392, .06, .3], [587.3, 587.3, .34, .26], [784, 784, .46, .2]]) {
+        const o = c.createOscillator(), g = c.createGain(), a = t + at; o.type = from < 200 ? 'triangle' : 'sine';
+        o.frequency.setValueAtTime(from, a); o.frequency.exponentialRampToValueAtTime(to, a + .32);
+        g.gain.setValueAtTime(0, a); g.gain.linearRampToValueAtTime(vol * GULP.GROW * TUNING.SOUND_MASTER_VOLUME * 1.6, a + (at > .3 ? .02 : .16)); g.gain.setTargetAtTime(0, a + .4, .24);
+        o.connect(g); g.connect(own); o.start(a); o.stop(t + long + .3);
+      }
+    }
+
+    // The sounds that stay as they were, counted with the rest: left out if there is no room, and quiet while the hole grows
+    other(key, seconds, play) {
+      if (!this.here || !this.food || this.muted) return play();
+      const c = this.ctx, v = this.room(key, c.currentTime + seconds); if (!v) return;
+      const own = c.createGain(), out = this.out; own.connect(this.food); v.stop = at => own.gain.setTargetAtTime(0, at, .008);
+      this.out = own; play(); this.out = out;
+    }
+    playAnchorSnap() { this.other('snap', .43, () => super.playAnchorSnap()); }
+    playBileSquelch() { this.other('squelch', .27, () => super.playBileSquelch()); }
+    playWin() { this.other('win', 1.4, () => super.playWin()); }
+  }
+
+  const sound = TUNING.SOUND_MIX === 'gulp' ? new GulpEngine() : new SoundEngine();
 
   // =========================================================================
   // DOM REFERENCES
@@ -2137,7 +2243,7 @@
   function chime(notes, apart, type, long) {
     if (sound.muted || !sound.ctx) return;
     const c = sound.ctx;
-    notes.forEach((f, i) => {
+    sound.other('chime', notes.length * apart + long, () => notes.forEach((f, i) => {
       const osc = c.createOscillator(), gain = c.createGain(), t = c.currentTime + i * apart;
       osc.type = type;
       osc.frequency.setValueAtTime(f, t);
@@ -2148,7 +2254,7 @@
       gain.connect(sound.out);
       osc.start(t);
       osc.stop(t + long + 0.05);
-    });
+    }));
   }
 
   // Where one arrives: near what it is good for, clear of the boss and of anything that is in the way
@@ -3021,6 +3127,7 @@
   function update(dt) {
     const s = state;
     stepView(dt);
+    if (s) sound.tick(s.player.tier);
     if (travel) { stepTravel(dt); return; }
     if (s && s.status === 'won' && NEXT[s.level]) { // let the last ripples play and the view come back, then pull out
       stepEffects(s, dt);
@@ -3323,9 +3430,9 @@
     } else if (o.isBossVesicle) {
       s.boss.vesiclesRemaining = Math.max(0, s.boss.vesiclesRemaining - 1);
       recomputeBossSize(s);
-      sound.playSwallow(o.tier);
+      sound.playSwallow(o.tier, o.mass);
     } else {
-      sound.playSwallow(o.tier);
+      sound.playSwallow(o.tier, o.mass);
       if (o.kind === 'reef') showToast('That was the creature you grew up in.');
       if (o.kind === 'trench') showToast('That was the whole deep sea.');
     }
