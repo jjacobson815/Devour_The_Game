@@ -459,7 +459,7 @@
     </span>
     <span class="timer-pill" id="timerDisplay">Relaxed</span>
     <button class="btn" id="btnTimerMode" type="button" title="Switch between Timer and No Timer">Timer: Off</button>
-    <button class="btn" id="btnMouse" type="button" title="Hold and drag anywhere like a joystick, or click the spot to go to">Mouse: Joystick</button>
+    <button class="btn" id="btnMouse" type="button" title="Hold and drag anywhere like a joystick, or click the spot to go to">Mouse: Click to move</button>
     <button class="btn" id="btnMute" type="button" title="Toggle Sound">Sound: On</button>
     <button class="btn" id="btnRestart" type="button" title="Restart Level">Restart</button>
   </div>
@@ -545,7 +545,7 @@
     // ...and with two fingers: pinch zooms, twist turns, sliding both up or down tilts (at VIEW_DRAG). One of the three until a finger lifts
     TOUCH_SETTLE: 9,               // Pixels each finger moves before it is decided which
     TOUCH_LANDING_SEC: 0.25,       // Two fingers never land at quite the same time: a second one within this takes back what the first one told the hole
-    MOUSE_STICK: true,             // On trial: the left mouse button is the same joystick as a finger. The Mouse button in the game switches it
+    MOUSE_STICK: false,            // Jerry's choice for the mouse: point and click. true: the left button is the same joystick as a finger. The Mouse button in the game switches it
     // One finger steers like a joystick that nobody sees: its middle is wherever the finger landed. In pixels from there:
     STICK_DEAD: 6,                 // Nearer than this is a finger at rest
     STICK_FULL: 40,                // Full speed from here on, slower on the way
@@ -748,7 +748,7 @@
   // The joystick: the finger or mouse on it, its middle on the screen, and where it sends the hole: a direction in the world, as long as its share of full speed
   const stick = { id: null, x: 0, y: 0, to: null };
   let mouseStick = TUNING.MOUSE_STICK;
-  try { mouseStick = (localStorage.getItem('accretion-mouse') || (mouseStick ? 'stick' : 'click')) === 'stick'; } catch (e) { /* not allowed here */ }
+  try { mouseStick = (localStorage.getItem('accretion-mouse-button') || (mouseStick ? 'stick' : 'click')) === 'stick'; } catch (e) { /* not allowed here */ }
   const handsOff = () => { hands.at.clear(); hands.pair = hands.before = hands.lifted = stick.id = stick.to = null; };
 
   // The camera only turns when there is a 3D picture, and not once a place that leads on is won, or during the trip
@@ -5040,7 +5040,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
 
   btnMouse.addEventListener('click', () => {
     mouseStick = !mouseStick;
-    try { localStorage.setItem('accretion-mouse', mouseStick ? 'stick' : 'click'); } catch (e) { /* not allowed here */ }
+    try { localStorage.setItem('accretion-mouse-button', mouseStick ? 'stick' : 'click'); } catch (e) { /* not allowed here */ }
     input.targetWorld = null;
     showPlace(state.level);
     syncToggleButtons();
