@@ -1,0 +1,54 @@
+// Plays the far places (The Long Way Round, Kite Season) with scripted players, without their pictures, at 60 steps a second, and checks their rules.
+// Usage: node web/tests/far.cjs [orbit|star]   (needs playwright)
+const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
+(async () => {
+  let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'); const swap = (a, b) => { if (!html.includes(a)) throw new Error('Hook not found, update tests/far.cjs: ' + a.slice(0, 50)); html = html.replace(a, () => b); };
+  swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, FAR, shipAt, at, T: TUNING, usePower };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
+  // seed 0 aims well, others less well. lazy: only ever goes to the nearest worthwhile thing, and never uses what the place is about on purpose
+  const play = (level, seed, lazy) => {
+    N.restartGame(false, level); const s = N.s, p = s.player, sizes = [], seen = new Set(), bad = []; let r = seed * 7919 + 1, last = 0, idle = 0, was = 0;
+    const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647, pace = () => N.T.BASE_MOVE_SPEED + (p.tier - 1) * N.T.SPEED_PER_TIER_BONUS, far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), idles = list => list.filter(o => o.state === 'idle');
+    const better = (best, to, worth) => worth > best.worth ? { to, worth } : best;
+    const goal = { // where to go now
+      orbit() {
+        const F = s.far; if (p.tier >= 4) { if (s.boss.state !== 'aloft') return s.boss; const B = F.tow.bend; if (B && far(p, B) > 20) return B; const near = idles(F.yard).filter(o => !o.shut).sort((a, b) => far(a, p) - far(b, p))[0]; return B ? near && far(near, p) < 260 ? near : B : F.tow.ships[0].state === 'idle' ? F.tow.ships[0] : near; }
+        let best = { worth: 0 }; for (const o of idles(s.objects)) if (!o.shut && o.tier <= p.tier) { const B = o.flight && !lazy && o.flight.bend; best = o.flight && !lazy ? better(best, B || o, o.mass * (B ? idles(o.flight.ships).length : 2) / (far(B || o, p) / pace() + (B ? 1.5 : 3))) : better(best, o, o.mass / (far(o, p) / pace() + .4) * (o.flight ? .3 : 1)); } return best.to;
+      },
+      star() {
+        const K = s.far.kites[0]; if (p.tier >= 4) return K.tied ? N.at((p.x - p.y) * Math.SQRT1_2 < 1000 && Math.abs(p.x + p.y) > 300 ? 1050 : 1230, 0) : s.boss.state === 'vulnerable' ? s.boss : p;
+        let best = { worth: 0 }; for (const o of idles(s.objects)) if (!o.shut && !o.reel && o.tier <= p.tier) best = better(best, o, o.mass / (far(o, p) / pace() + .4));
+        if (!lazy) for (const K of s.far.kites) if (!K.sun) { let i = K.beads.length; while (i > 0 && K.beads[i - 1].tier <= p.tier) i--; const l = K.beads.slice(i); if (l.length > 1) { const spot = { x: (l[0].x + l[1].x) / 2, y: (l[0].y + l[1].y) / 2 }; best = better(best, spot, l.reduce((m, o) => m + o.mass, 0) / (far(spot, p) / pace() + 1.5)); } } return best.to;
+      }
+    }[level];
+    for (let i = 0; i < 60 * 300 && s.status === 'playing'; i++) {
+      sizes[p.tier - 1] ??= +s.timeElapsed.toFixed(1);
+      if (i % 12 === 0) { const to = goal(); if (to) N.input.targetWorld = { x: to.x + (seed ? (rnd() - .5) * 30 : 0), y: to.y + (seed ? (rnd() - .5) * 30 : 0) }; }
+      for (const k in s.bank) N.usePower(s, k); const held = idles(s.objects).filter(o => o.shut); N.update(1 / 60);
+      for (const o of held) if (o.shut && o.state !== 'idle') bad.push('went in while it was held: ' + o.kind);
+      for (const o of s.objects) { if (o.state === 'eaten' && !seen.has(o)) { seen.add(o); if (o.tier > p.tier + 1) bad.push('too big: ' + o.kind); } if (o.state === 'idle' && !(Math.max(Math.abs(o.x), Math.abs(o.y)) < s.half + 60)) throw new Error(o.kind + ' left the board'); }
+      if (s.eatenCount !== was) { was = s.eatenCount; last = s.timeElapsed; } idle = Math.max(idle, s.timeElapsed - last);
+    }
+    if (s.status !== 'won') bad.push('not won'); return { level, seed, lazy, status: s.status, seconds: +s.timeElapsed.toFixed(1), sizes, longestWithoutFood: +idle.toFixed(1), eaten: s.eatenCount, bad };
+  };
+  // Touched once, a squadron comes through that very spot twice, in single file, and then flies its old round again
+  const loop = () => {
+    N.restartGame(false, 'orbit'); const s = N.s, p = s.player, f = s.far.flights.find(f => f.ships[0].kind === 'dart'), o = f.ships[2]; for (const q of s.objects) if (q.flight !== f) q.state = 'eaten';
+    const old = f.way; p.x = o.x + 60; p.y = o.y; N.input.targetWorld = null; for (let i = 0; i < 60 && !f.bend; i++) N.update(1 / 60); if (!f.bend) return { bad: ['a graze did not bend the path'] };
+    const spot = { x: f.bend.x, y: f.bend.y }, passes = f.ships.map(() => 0), was = f.ships.map(() => true); p.x = p.y = -1300; let back = 0, jump = 0, prev = f.ships.map(o => ({ x: o.x, y: o.y }));
+    for (let i = 0; i < 60 * 30 && !back; i++) { N.update(1 / 60); f.ships.forEach((o, j) => { const on = Math.hypot(o.x - spot.x, o.y - spot.y) < 22; if (on && !was[j]) passes[j]++; was[j] = on; jump = Math.max(jump, Math.hypot(o.x - prev[j].x, o.y - prev[j].y)); prev[j] = { x: o.x, y: o.y }; }); if (!f.bend) back = s.timeElapsed; }
+    return { loop: true, passes, back: +back.toFixed(1), jump: +jump.toFixed(1), bad: [...(passes.every(n => n >= 2) ? [] : ['some ship did not come back twice: ' + passes]), ...(back ? [] : ['the old round is not taken up again']), ...(jump < 12 ? [] : ['a ship jumps ' + jump])] };
+  };
+  // Cut a moon's string near its head at Size 2: every comet and all the ice behind it comes in, the moon stays. Cut a planet's at Size 2: its moons stay
+  const cut = () => {
+    const bad = [], out = {}; for (const kind of ['moonKite', 'worldKite']) {
+      N.restartGame(false, 'star'); const s = N.s, p = s.player, K = s.far.kites.find(K => K.head && K.head.kind === kind), beads = [...K.beads]; for (const o of s.objects) if (o.kite !== K) o.state = 'eaten';
+      Object.assign(p, { tier: 2, mass: 100, radius: 38, targetRadius: 38 }); const a = K.head, b = beads[0]; p.x = (a.x + b.x) / 2; p.y = (a.y + b.y) / 2; const aim = { x: p.x, y: p.y }; for (let i = 0; i < 60 * 6; i++) { N.input.targetWorld = aim; N.update(1 / 60); }
+      const small = beads.filter(o => o.tier <= 2), big = beads.filter(o => o.tier > 2); out[kind] = `${small.filter(o => o.state === 'eaten').length}/${small.length} small, ${big.filter(o => o.state === 'idle').length}/${big.length} big left`;
+      if (!small.every(o => o.state === 'eaten')) bad.push(kind + ': not all that fits came in'); if (!big.every(o => o.state === 'idle') || K.head !== a) bad.push(kind + ': something too big came off');
+    } return { cut: out, bad };
+  };
+  const browser = await chromium.launch(), all = [], only = process.argv[2];
+  const run = async (fn, ...args) => { const page = await browser.newPage(); page.on('pageerror', e => all.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); const got = await page.evaluate(`(${fn})(...${JSON.stringify(args)})`); await page.close(); console.log(JSON.stringify(got)); all.push(...got.bad); };
+  for (const level of ['orbit', 'star']) if (!only || only === level) { for (const [seed, lazy] of [[0, false], [1, false], [2, false], [0, true]]) await run(play, level, seed, lazy); await run(level === 'orbit' ? loop : cut); }
+  await browser.close(); console.log(all.length ? 'Failed: ' + all.join('; ') : 'All good'); process.exit(all.length ? 1 : 0);
+})();

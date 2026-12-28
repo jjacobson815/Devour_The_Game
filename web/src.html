@@ -173,6 +173,7 @@
     color: #fca5a5;
     background: rgba(239, 68, 68, 0.22);
   }
+  .btn[hidden] { display: none; }
   .btn {
     appearance: none;
     border: 1px solid rgba(255, 210, 220, 0.24);
@@ -213,7 +214,7 @@
 
   .places { display: inline-flex; gap: 4px; }
   @media (pointer: fine) and (min-width: 900px) and (max-width: 1480px) { .controls-card { gap: 4px; padding: 8px; } .controls-card .btn { font-size: 12px; padding: 7px 8px; } .controls-card .timer-pill { min-width: 48px; padding: 5px 7px; } } /* three places and all buttons in one row */
-  body.tide .legend-pill { display: none; } /* nothing on the coast needs it */
+  body.tide .legend-pill, body.far .legend-pill { display: none; } /* nothing on the coast needs it */
   body.deep .bar-fill { background: linear-gradient(90deg, #49c9d6, #ffd166); }
   body.deep .boss-bar-fill { background: linear-gradient(90deg, #7c5cff, #cdb0ff); }
   body.deep #toast { background: rgba(6, 26, 38, 0.92); }
@@ -468,9 +469,12 @@
 
   <div class="hud-card controls-card">
     <span class="places" role="group" aria-label="Place">
-      <button class="btn" id="btnReef" type="button" title="Start inside the creature">The Host</button>
-      <button class="btn" id="btnDeep" type="button" title="Start the deep sea">Deep sea</button>
-      <button class="btn" id="btnTide" type="button" title="Start on the coast">Last Tide</button>
+      <button class="btn" id="btnReef" type="button" title="The Host" data-place="reef">1</button>
+      <button class="btn" id="btnDeep" type="button" title="Deep Sea" data-place="deep">2</button>
+      <button class="btn" id="btnTide" type="button" title="The Last Tide" data-place="tide">3</button>
+      <button class="btn" id="btnOrbit" type="button" title="The Long Way Round" data-place="orbit">4</button>
+      <button class="btn" id="btnStar" type="button" title="Kite Season" data-place="star">5</button>
+      <button class="btn" id="btnGalaxy" type="button" title="Three Pale Spots" data-place="galaxy">6</button>
     </span>
     <span class="timer-pill" id="timerDisplay">Relaxed</span>
     <button class="btn" id="btnTimerMode" type="button" title="Switch between Timer and No Timer">Timer: Off</button>
@@ -723,6 +727,7 @@
       board: ['#2c1f4a', '#37265a', '#231a3d', '#1a1430', '#120e24']
     },
     tide: { name: 'The Last Tide', boss: 'Artificial Moon', tierNames: ['Eddy', 'Tide', 'Surge', 'Flood'], hints: ['Boats, Rafts & Yachts', 'Ports & Cargo Ships', 'Cities, Wrecks & the Sea Wall', 'Swallow the Moon!'], bossStart: 58, bossWeak: 58, bossTall: 60, zone: '', zoneColor: '#fff', tip: 'The sea follows gravity · Whatever floats comes to you', lively: { tip: 'The sea follows gravity · Whatever floats comes to you', bossTip: '' }, sky: ['#a986ac', '#5b4a7c'], out: '#123357', pitch: .84, echo: .15, board: ['#2a4452', '#31505f', '#243c49', '#1b303b', '#14252e'] },
+/*FAR_LEVELS*/
     deep: {
       name: 'Deep Sea', boss: 'Siphonophore', tierNames: ['Speck', 'Drifter', 'Hunter', 'Giant'],
       hints: ['Isopods, Ammonites & Pyrite', 'Corals, Barnacles & Anchors', 'Whale Bones & Vents', 'Swallow the Siphonophore!'],
@@ -1036,9 +1041,7 @@
   const btnPlayAgain = document.getElementById('btnPlayAgain');
   const btnContinueRelaxed = document.getElementById('btnContinueRelaxed');
   const btnBackToReef = document.getElementById('btnBackToReef');
-  const btnReef = document.getElementById('btnReef');
-  const btnDeep = document.getElementById('btnDeep');
-  const btnTide = document.getElementById('btnTide');
+  const btnPlaces = [...document.querySelectorAll('[data-place]')]; // (a place that is not in yet has no button: see showPlace)
   const bossTitleEl = document.getElementById('bossTitle');
   const legendZoneEl = document.getElementById('legendZone');
   const hintPillEl = document.getElementById('hintPill');
@@ -1552,6 +1555,7 @@
 
   // Which place has the most to eat for its distance; at the end, the anchors that are left and then the boss
   function wideAim(s) {
+    if (s.far) { const g = FAR[s.level].aim(s); if (g !== null) return g || null; }
     if (s.garden && !s.garden.open && s.player.tier >= 4) return { to: { x: s.garden.x, y: s.garden.y }, name: 'Sealed cyst', more: 'Its wall fits now: break in', color: '#ffd166' };
     const p = s.player, fits = o => o.state === 'idle' && !o.isBile && o.tier <= p.tier && !o.isBossVesicle, far = q => Math.hypot(q.x - p.x, q.y - p.y);
     if (ripe(s) || s.boss.state === 'vulnerable' && p.tier >= 4) {
@@ -1571,7 +1575,7 @@
   }
 
   function drawWideSign(s, c) {
-    if (!s.places || s.news || s.status !== 'playing' || s.boss.state === 'tipping') return false;
+    if (!s.places || s.news || s.status !== 'playing' || s.boss.state === 'tipping' || s.far && s.far.still) return false;
     if (s.tide && (s.boss.state === 'vulnerable' || s.objects.some(o => o.state === 'idle' && o.kind === [0, 0, 'boat', 'port', 'city'][s.player.tier]))) return false; // the coast's own sign shows the way (drawTideSign)
     const low = hudBottom(), small = canvasW < 600, seen = q => q.x > 20 && q.x < canvasW - 20 && q.y > low && q.y < canvasH - 40;
     if (!s.lookedAt || s.timeElapsed - s.lookedAt > .25 || s.timeElapsed < s.lookedAt) { s.lookedAt = s.timeElapsed; s.sign = wideAim(s); }
@@ -1588,7 +1592,7 @@
     if (!to || to.to !== s.boss) { // and always, small: where the boss is
       const q = project(s.boss.x, s.boss.y, 0), W = 58, H = 26;
       if (!seen(q)) { let { x, y, a } = place(q, W, H); if (any) { const t = place(project(to.to.x, to.to.y, 0), small ? 190 : 232, small ? 46 : 54), gap = (small ? 95 : 116) + 50; if (Math.abs(t.x - x) < gap && Math.abs(t.y - y) < 62) x = t.x + (t.x > canvasW / 2 ? -gap : gap); }
-        any = true; arrow(x, y, a, W, H, '#d3a6ff', .8); c.fillStyle = 'rgba(24, 12, 40, 0.86)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = '#d3a6ff'; c.lineWidth = 1.5; c.strokeRect(x - W / 2, y - H / 2, W, H); c.fillStyle = '#ecdcff'; c.font = '700 14px sans-serif'; c.fillText(s.tide ? 'Moon' : 'Boss', x, y + 1); }
+        any = true; arrow(x, y, a, W, H, '#d3a6ff', .8); c.fillStyle = 'rgba(24, 12, 40, 0.86)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = '#d3a6ff'; c.lineWidth = 1.5; c.strokeRect(x - W / 2, y - H / 2, W, H); c.fillStyle = '#ecdcff'; c.font = '700 14px sans-serif'; c.fillText(s.tide ? 'Moon' : s.far ? FAR[s.level].MARK : 'Boss', x, y + 1); }
     }
     c.restore(); return any;
   }
@@ -2047,8 +2051,11 @@
     c.restore(); return true;
   }
 
+/*FAR*/
   const WORLD_HALF = TUNING.WORLD_HALF_SIZE, PREY_REACH = TUNING.PREY_REACH; // the first two places' own
-  function buildLevel(level, timerEnabled) {
+  function buildLevel(level, timerEnabled) { const s = layLevel(level, timerEnabled); s.half = TUNING.WORLD_HALF_SIZE; return s; }
+  function layLevel(level, timerEnabled) {
+    if (FAR[level]) { TUNING.WORLD_HALF_SIZE = FAR_HALF; TUNING.PREY_REACH = FAR_HALF - 62; return FAR[level].build(timerEnabled); }
     const wide = level === 'deep' ? wideDeep : level === 'reef' ? wideHost : wideTide;
     if (level === 'tide') layCoast(wide);
     TUNING.WORLD_HALF_SIZE = level === 'tide' ? TIDE.WORLD : wide ? WIDE.HALF : WORLD_HALF; TUNING.PREY_REACH = level === 'tide' ? TIDE.PREY : wide ? WIDE.HALF - 62 : PREY_REACH;
@@ -2369,7 +2376,7 @@
 
   // Which one comes next, and when. Time dilation comes up beside a school that got away earlier, or else beside the one at the best distance, Event horizon for Size 2, Gravity surge comes last
   function nextRemnant(s) {
-    if (s.tide) return tideRemnant(s);
+    if (s.tide || s.far) return s.far && s.far.still ? null : tideRemnant(s);
     const p = s.player, done = key => s.remnants.some(r => r.key === key), into = (p.mass - s.steps[p.tier - 1]) / (s.steps[p.tier] - s.steps[p.tier - 1]);
     if (p.tier >= 4) return done('surge') ? null : { key: 'surge' };
     if (!done('time')) {
@@ -2597,7 +2604,7 @@
   let writing = Promise.resolve();
   function keepPlay(s) {
     if (!s || !s.sizes || s.played < CLOCK.KEEP_SEC) return;
-    const one = v => Math.round(v * 10) / 10, play = { build: 'main, three places', level: s.level, began: s.began, status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), pearls: s.pods ? s.pods.filter(q => q.pearl.state === 'eaten').length : 0, moles: s.moles ? s.moles.filter(o => o.state === 'eaten').length : 0, links: s.chain ? REEF.LINKS - s.chain.links.length : 0, garden: Boolean(s.garden && s.garden.open), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), far: Math.round(r.far), stays: one(r.stays), taken: r.taken === undefined ? null : one(r.taken) })), used: s.used || [], brought: s.brought || {}, wide: Boolean(s.places) };
+    const one = v => Math.round(v * 10) / 10, play = { build: 'main, five places', level: s.level, began: s.began, status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), pearls: s.pods ? s.pods.filter(q => q.pearl.state === 'eaten').length : 0, moles: s.moles ? s.moles.filter(o => o.state === 'eaten').length : 0, links: s.chain ? REEF.LINKS - s.chain.links.length : 0, garden: Boolean(s.garden && s.garden.open), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), far: Math.round(r.far), stays: one(r.stays), taken: r.taken === undefined ? null : one(r.taken) })), used: s.used || [], brought: s.brought || {}, wide: Boolean(s.places) };
     try { const all = JSON.parse(localStorage.getItem('accretion-plays') || '{}'); all[s.playId] = play; localStorage.setItem('accretion-plays', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-60)))); } catch (e) { /* not allowed here */ }
     if (store) writing = writing.then(() => store.doc('plays/' + s.playId).set(play)).catch(() => {}); // one at a time
   }
@@ -2965,7 +2972,7 @@
 
   function stepPrey(s, dt) {
     if (!s.schools) return;
-    if (s.tide) { /* nothing is guarded here */ } else if (s.threads) stepThreads(s, dt); else { stepGuards(s, dt); stepGuardHint(s, dt); }
+    if (s.tide || s.far) { /* nothing is guarded here */ } else if (s.threads) stepThreads(s, dt); else { stepGuards(s, dt); stepGuardHint(s, dt); }
     const p = s.player; // Time dilation: whoever is held lives through less time
     for (const c of s.schools) stepSchool(s, c, dt * frozenSchool(p, c));
     for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt * frozenAt(p, o.x, o.y));
@@ -3030,7 +3037,7 @@
   // =========================================================================
   // FROM ONE PLACE OUT TO THE NEXT: one steady pull-out, no cut. A click skips it. The place you leave becomes a speck in the next one.
   // =========================================================================
-  const TRAVEL_SECONDS = 4.6, NEXT = { reef: 'deep', deep: 'tide' }, SPECK = { deep: 'reef', tide: 'trench' }; // SPECK: the thing in a place that is the whole place before it
+  const TRAVEL_SECONDS = 4.6, NEXT = { reef: 'deep', deep: 'tide', tide: 'orbit', orbit: 'star', star: FAR.galaxy && 'galaxy' }, SPECK = { deep: 'reef', tide: 'trench', orbit: 'planet', star: 'crownring', galaxy: 'system' }; // SPECK: the thing in a place that is the whole place before it
 
   function startTravel(from) {
     for (const o of from.objects) if (o.state === 'tipping') o.state = 'eaten';
@@ -3059,7 +3066,7 @@
   // Where the hole and the camera are in each place's own coordinates, a fraction t of the way out
   function travelViews({ t, from, to }) {
     const mix = (a, b, k) => a + (b - a) * k, smooth = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
-    const e = smooth(0, 1, t), half = from.places ? WIDE.HALF : WORLD_HALF, speck = to.objects.find(o => o.kind === SPECK[to.level]), K = speck.radius / half; // K: one unit of the place left behind, in the next one's
+    const e = smooth(0, 1, t), half = from.half, speck = to.objects.find(o => o.kind === SPECK[to.level]), K = speck.radius / half; // K: one unit of the place left behind, in the next one's
     const p = from.player, q = to.player, z0 = from.camera.zoom, z1 = to.camera.zoom * K, zoom = z0 * Math.pow(z1 / z0, e);
     const r = mix(p.radius * z0, q.radius * to.camera.zoom, e) / zoom; // the hole's size barely changes on screen
     // the middle of the reef, seen from the hole: it starts where it is, slides clear, and ends one step upstream
@@ -3257,7 +3264,7 @@
       if ((s.wonFor = (s.wonFor || 0) + dt) > 0.65 && !orbit.home) startTravel(s);
       return;
     }
-    if (s && s.status === 'won') { stepEffects(s, dt); if (s.tide) stepWater(s, dt); } // (what lives here rests)
+    if (s && s.status === 'won') { stepEffects(s, dt); if (s.tide) stepWater(s, dt); if (s.far) FAR[s.level].after?.(s, dt); } // (what lives here rests)
     if (!s || s.status !== 'playing') return;
 
     s.timeElapsed += dt;
@@ -3294,7 +3301,7 @@
       if (v > 60) for (const st of s.streams) if (nearStream(st, p.x, p.y, STREAM_HALF)) { const q = offStream(st, p.x, p.y); if (q.d < STREAM_HALF * 1.15) ride = Math.max(ride, (p.vx * Math.cos(q.a) + p.vy * Math.sin(q.a)) / v); }
       if (ride > .3) s.rideLeft = WIDE.RIDE_STAYS; else if (s.rideLeft > 0) { s.rideLeft -= dt; ride = Math.max(ride, s.ride); }
       s.ride = (s.ride || 0) + (Math.max(0, ride) - (s.ride || 0)) * (1 - Math.exp(-3 * dt));
-      if (!s.rode && s.ride > .8) { s.rode = true; showToast(s.level === 'reef' ? 'The blood carries you along' : 'The current speeds you along'); }
+      if (!s.rode && s.ride > .8) { s.rode = true; showToast(s.level === 'reef' ? 'The blood carries you along' : s.far ? FAR[s.level].RIDE : 'The current speeds you along'); }
     }
 
     // Compute desired velocity from keyboard, touch joystick OR point-and-click waypoint
@@ -3324,6 +3331,8 @@
       }
     }
 
+    if (s.far && FAR[s.level].steer) [desiredVx, desiredVy] = FAR[s.level].steer(s, desiredVx, desiredVy, baseSpeed, dt);
+
     // Smooth exponential velocity easing (zero twitch, zero knockback)
     const vAlpha = 1 - Math.exp(-TUNING.MOVE_ACCEL_EASE * dt);
     p.vx += (desiredVx - p.vx) * vAlpha;
@@ -3350,7 +3359,7 @@
     s.camera.x += (p.x - s.camera.x) * cAlpha;
     s.camera.y += (p.y - s.camera.y) * cAlpha;
 
-    const targetZoom = s.level === 'tide' ? TIDE.ZOOM[Math.min(3, p.tier - 1)] : TUNING.CAM_ZOOM_BY_TIER[Math.min(3, p.tier - 1)];
+    const targetZoom = s.far ? s.far.zoom || FAR[s.level].ZOOM[p.tier - 1] : s.level === 'tide' ? TIDE.ZOOM[Math.min(3, p.tier - 1)] : TUNING.CAM_ZOOM_BY_TIER[Math.min(3, p.tier - 1)];
     const wide = s.remnants ? remnantZoom(s, targetZoom) : null, zAlpha = 1 - Math.exp(-(wide ? 5 : TUNING.CAM_ZOOM_EASE) * dt);
     s.camera.zoom += ((wide || targetZoom) - s.camera.zoom) * zAlpha;
 
@@ -3359,7 +3368,7 @@
     const swallowRad = p.radius * TUNING.SWALLOW_CORE_MULTIPLIER;
     stepClock(s, speed, dt);
     stepRemnants(s, dt); // (none turn up in the deep sea, but those brought along work there)
-    if (s.level === 'tide') stepTide(s, dt); else stepLife(s, dt);
+    if (s.far) stepFar(s, dt); else if (s.level === 'tide') stepTide(s, dt); else stepLife(s, dt);
     if (s.level === 'reef') stepCrowd(s, dt);
     paceDrifters(s, dt); // slow time near the hole
     stepPrey(s, dt);
@@ -3476,7 +3485,7 @@
         b.tipAngle *= Math.exp(-6 * dt);
       }
     } else if (b.state === 'tipping') {
-      b.tipProgress += dt / (s.tide ? 2.3 : 0.85);
+      b.tipProgress += dt / (s.tide ? 2.3 : s.far ? FAR[s.level].GULP || 1.5 : 0.85);
       const t = Math.min(1, b.tipProgress);
       const easeIn = t * t;
       b.x = b.startX + (p.x - b.startX) * easeIn;
@@ -3566,6 +3575,7 @@
       sound.playSwallow(o.tier, o.mass);
       if (o.kind === 'reef') showToast('That was the creature you grew up in.');
       if (o.kind === 'trench') showToast('That was the whole deep sea.');
+      if (s.far) FAR[s.level].eaten?.(s, o);
     }
   }
 
@@ -3604,6 +3614,7 @@
     if (s.power && s.power.key !== 'surge') say(nextLabelEl, 'innerHTML', `<strong>${POWERS[s.power.key].on}</strong> · ${Math.ceil(s.power.left)} s`);
     else if (p.tier < 4) {
       say(nextLabelEl, 'innerHTML', `Next: <strong>Size ${p.tier + 1} (${L.hints[tIdx]})</strong> — ${pct}%`);
+    } else if (s.far) { const f = Math.round(FAR[s.level].last(s) * 100); say(growthBarEl.style, 'width', `${f}%`); say(nextLabelEl, 'innerHTML', `<strong>${L.hints[3]}</strong>`);
     } else if (!full(s)) {
       say(nextLabelEl, 'innerHTML', `<strong>${s.tide ? 'Drain the three inland seas' : s.garden.open ? 'Last lap: feast until the bar is full' : 'Break into the sealed cyst'}</strong> — ${pct}%`);
     } else {
@@ -3612,8 +3623,8 @@
 
     const b = s.boss;
     const integrityPct = Math.round((b.anchorsRemaining / TUNING.BOSS_ANCHOR_COUNT) * 100);
-    if (s.tide) tideHud(s); else say(bossBarEl.style, 'width', `${b.state === 'eaten' ? 0 : Math.max(8, integrityPct)}%`);
-    if (s.tide) { /* said above */ } else if (b.state === 'eaten') {
+    if (s.far) FAR[s.level].hud(s); else if (s.tide) tideHud(s); else say(bossBarEl.style, 'width', `${b.state === 'eaten' ? 0 : Math.max(8, integrityPct)}%`);
+    if (s.tide || s.far) { /* said above */ } else if (b.state === 'eaten') {
       say(bossAnchorTextEl, 'textContent', 'Swallowed!');
       say(bossHintEl, 'innerHTML', '<span class="boss-ready">Swallowed whole!</span>');
     } else if (b.anchorsRemaining === 0) {
@@ -3646,7 +3657,7 @@
 
     if (won) {
       modalTitle.textContent = `${LEVELS[s.level].name} Swallowed`;
-      modalDesc.textContent = s.tide ? 'You drew the sea over the land, drained three inland seas, and swallowed the moon. The water lies flat.' : 'You calmly grew across all four scales, ate every anchor, and swallowed the ' + LEVELS[s.level].boss + (s.split ? ', both halves of it.' : ' whole.');
+      modalDesc.textContent = s.far ? L_END[s.level] || '' : s.tide ? 'You drew the sea over the land, drained three inland seas, and swallowed the moon. The water lies flat.' : 'You calmly grew across all four scales, ate every anchor, and swallowed the ' + LEVELS[s.level].boss + (s.split ? ', both halves of it.' : ' whole.');
       btnContinueRelaxed.style.display = 'none';
     } else {
       modalTitle.textContent = 'Timer Finished';
@@ -3894,6 +3905,7 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
           for (const [name, size] of [['position', 3], ['normal', 3], ['ink', 4], ['fx', 4]]) { const A = all[0][0].attributes[name], to = new A.array.constructor(n * size); let k = 0; for (const [g, a] of all) { const f = g.attributes[name].array, c = Math.cos(a), d = Math.sin(a); for (let i = 0; i < f.length; i += size, k += size) { for (let j = 0; j < size; j++) to[k + j] = f[i + j]; if (size === 3) { to[k] = f[i] * c + f[i + 2] * d; to[k + 2] = f[i + 2] * c - f[i] * d; } } } out.setAttribute(name, new V.BufferAttribute(to, size, A.normalized)); }
           out.setIndex(ix); out.reach = Math.max(...all.map(([g]) => g.reach)); return out; } };
         SWAY.beast = .4;
+/*FAR_MODELS*/
       }
       const MAX = 220, meshes = {}, full = new Set(); // room for more than either place holds; says so if it ever isn't
       const overflow = what => { if (!full.has(what)) { full.add(what); console.warn('Drawing limit reached, some are not shown:', what); } };
@@ -4012,10 +4024,10 @@ vec3 shore(vec2 p){vec2 q=(p+board.y)*(board.x-1.)/(2.*board.y),i=floor(q),f=q-i
 float top(vec3 s){return max(s.x,s.y)*${TIDE.LIFE.toFixed(2)};}
 `;
       const tideTop = (s, x, y) => { const d = Math.hypot(x - U.hp.value.x, y - U.hp.value.z) / U.hr.value; return Math.max(-3, Math.max(onMap(s.tide, s.tide.land, x, y), onMap(s.tide, s.tide.level, x, y))) * TIDE.LIFE * soft01((d - 1.1) / 2.6); };
-      const shoreMesh = add(finer(), new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, extensions: der, uniforms: uni({ ...SHORE, far: G.far }), vertexShader: WARP + LENS + TIDE_AT + `
+      const shoreMesh = add(finer(), new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, extensions: der, uniforms: uni({ ...SHORE, far: G.far, trip: G.trip, trip_: G.trip_ }), vertexShader: WARP + LENS + TIDE_AT + `
 uniform float far;varying vec2 g;varying float vY,d;void main(){float r=hr*.12*pow(far/(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);d=r/hr;g=unlens(w.xz);
 float h=max(-3.,top(shore(g)))*smoothstep(1.1,3.7,d);w=warp(w);vY=w.y;w.y+=h;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: TIDE_AT + `
-uniform float T,hr,edgeAt,pull;uniform vec3 hp,eye;varying vec2 g;varying float vY,d;
+uniform float T,hr,edgeAt,pull,trip_;uniform vec2 trip;uniform vec3 hp,eye;varying vec2 g;varying float vY,d;
 float h2(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}
 float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h2(i),h2(i+vec2(1.,0.)),f.x),mix(h2(i+vec2(0.,1.)),h2(i+1.),f.x),f.y);}
 float past(vec2 p){vec2 e=abs(p)-edgeAt;return length(max(e,0.))+min(max(e.x,e.y),0.);}
@@ -4053,11 +4065,11 @@ c=mix(c,mix(mix(c*vec3(.60,.86,.84),sea,smoothstep(0.,7.,h)),vec3(.90,.97,.96),f
 c*=mix(1.,.10,smoothstep(.05,1.4,-vY/hr))*mix(1.,.66,1.-smoothstep(1.4,5.,d));
 vec2 q=g/18.,l=abs(fract(q-.5)-.5)/max(fwidth(q),.0005);float line=(1.-min(min(l.x,l.y)/1.3,1.))*(1.-smoothstep(1.6,4.,d));
 c+=line*mix(vec3(.45,.62,.95),vec3(1.,.72,.34),1.-smoothstep(.9,2.4,d))*.45;c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)*.55;c*=smoothstep(.22,.8,d);
-float rough=sin(g.x*.0131+2.*sin(g.y*.0073+1.))+sin(g.y*.0157+1.7*sin(g.x*.0091)),off=past(g);off+=rough*${FADE.rough}*smoothstep(-40.,320.,off);
-c=mix(c,c*.20+vec3(.37,.285,.45),smoothstep(-90.,120.,off));gl_FragColor=vec4(c,1.-smoothstep(60.,430.,off)*(1.-(1.-smoothstep(2.,5.,d))*(1.-smoothstep(0.,450.,past(hp.xz)))));}` }), 0);
+float rough=sin(g.x*.0131+2.*sin(g.y*.0073+1.))+sin(g.y*.0157+1.7*sin(g.x*.0091)),off=mix(past(g),length(g)-${FADE.round}*trip_,trip.x);off+=rough*${FADE.rough}*smoothstep(-40.,320.,off);
+c=mix(c,c*.20+vec3(.37,.285,.45),smoothstep(-90.,120.,off)*(1.-trip.x));gl_FragColor=vec4(c,(1.-smoothstep(60.,430.,off)*(1.-(1.-smoothstep(2.,5.,d))*(1.-smoothstep(0.,450.,past(hp.xz)))))*(1.-trip.y));}` }), 0);
       shoreMesh.visible = false;
       const drawShore = s => { // hands the two maps to the graphics card
-        const on = shoreMesh.visible = s.level === 'tide'; ground.visible = !on; if (!on) return;
+        const on = shoreMesh.visible = s.level === 'tide'; ground.visible = !on && !s.far; if (!on) return;
         const t = s.tide, n = t.n; if (shoreOf !== t) { shoreOf = t; shoreMesh.material.uniforms.board.value = SHORE.board.value.set(n, TIDE.HALF, COAST.rise); if (SHORE.sheet.value) SHORE.sheet.value.dispose(); const x = SHORE.sheet.value = shoreMesh.material.uniforms.sheet.value = new V.DataTexture(new Float32Array(n * n * 4), n, n, V.RGBAFormat, V.FloatType); x.minFilter = x.magFilter = V.NearestFilter; x.generateMipmaps = false; }
         const d = SHORE.sheet.value.image.data; for (let q = 0, k = 0; q < n * n; q++, k += 4) { d[k] = t.land[q]; 
           let y = t.level[q]; if (!t.wet[q]) { let most = -1e9; if (q % n && t.wet[q - 1]) most = t.level[q - 1]; if (q % n < n - 1 && t.wet[q + 1]) most = Math.max(most, t.level[q + 1]); if (q >= n && t.wet[q - n]) most = Math.max(most, t.level[q - n]); if (q < n * n - n && t.wet[q + n]) most = Math.max(most, t.level[q + n]); if (most > -1e8 && most < t.land[q]) y = most; } // the water's surface runs on level into a slope, so that its edge is smooth
@@ -4091,7 +4103,7 @@ if(s.z<0.&&fract((atan(q.x,q.y)-turn)/6.2831853+.375)>-s.z)discard;
 float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-smoothstep(.25,1.,r))*max(s.z,0.);float o=smoothstep(.75,1.15,n);a*=o;h*=o;if(max(a,h)<.004)discard;gl_FragColor=vec4(c.rgb*step(.004,a),max(a,h));}` }), DM); dm.frustumCulled = false; dm.renderOrder = order; scene.add(dm);
         const mark = (x, y, r, col, alpha, line, fill = 0, shade = 0, up = 0) => { if (shown.tide) up += tideTop(shown, x, y); if (tripFit) { const k = tripFit(x, y); if (k < .02) return; alpha *= k; fill *= k; shade *= k; } if (!shows(x, y, up, r * 1.42, 4)) return; if (dm.count >= DM) return overflow('floor marks'); M4.makeScale(r, 1, r); M4.setPosition(x, up, y); dm.setMatrixAt(dm.count, M4); TC.set(col); dc.setXYZW(dm.count, TC.r, TC.g, TC.b, alpha); ds.setXYZ(dm.count++, line / r, fill, shade); };
         return { mark, clear() { dm.count = 0; }, done() { if (dm.visible = dm.count > 0) send(dm.count, dm.instanceMatrix, dc, ds); } }; };
-      const TC = new V.Color(), floorMarks = markSet(700, 2, false), highMarks = markSet(60, 4.5, true), mark = floorMarks.mark;
+      const TC = new V.Color(), floorMarks = markSet(900, 2, false), highMarks = markSet(60, 4.5, true), mark = floorMarks.mark;
       // currents: one glowing band per loop, its streaks moving at the speed of the food
       const band = (n, m, fill) => { const f = [], ix = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { f.push(...fill(i, j / m * 2 - 1)); if (i < n && j < m) { const a = i * (m + 1) + j, b = a + m + 1; ix.push(a, a + 1, b, b, a + 1, b + 1); } } const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.setIndex(ix); return g; };
       const glow = { transparent: true, depthTest: false, depthWrite: false, side: V.DoubleSide, blending: V.CustomBlending, blendSrc: V.OneFactor, blendDst: V.OneMinusSrcAlphaFactor };
@@ -4100,9 +4112,9 @@ float a=max((1.-smoothstep(w*.5,w,abs(r-(1.-w))))*c.a,step(r,1.-w)*s.y),h=(1.-sm
         if (bands.has(st.key)) return bands.get(st.key);
         const n = st.pts.length, g = band(n, 8, (i, a) => { const q = st.pts[i % n]; return [q.x - Math.sin(q.a) * a * STREAM_HALF, 0, q.y + Math.cos(q.a) * a * STREAM_HALF]; });
         const uv = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= 8; j++) uv.push(i / n * st.length, j / 4 - 1); g.setAttribute('uv', new V.Float32BufferAttribute(uv, 2));
-        const m = add(g, new V.ShaderMaterial({ ...glow, uniforms: uni({ flow, len: { value: st.length }, speed: { value: st.speed } }), vertexShader: WARP + LENS + `
+        const m = st.pave ? paved(st, g) : add(g, new V.ShaderMaterial({ ...glow, uniforms: uni({ flow, len: { value: st.length }, speed: { value: st.speed }, ink: { value: new V.Color(st.ink || '#6bedE0') } }), vertexShader: WARP + LENS + `
 varying vec2 q;varying float n;void main(){q=uv;n=distance(position.xz,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(warp(lens(position)),1.);}`, fragmentShader: `
-uniform float flow,len,speed,beat,cyc;varying vec2 q;varying float n;
+uniform float flow,len,speed,beat,cyc;uniform vec3 ink;varying vec2 q;varying float n;
 float h1(float x){return fract(sin(x*91.7)*437.5);}
 // streaks repeat a whole number of times round the loop, so there is no seam; back holds them that far behind their usual place
 float streak(float lanes,float size,float seed,float back){float c=floor((q.y*.5+.5)*lanes),k=floor(len/size+.5),x=(q.x+back-flow*speed)/len*k+h1(c+seed)*9.,id=mod(floor(x),k),f=fract(x),y=fract((q.y*.5+.5)*lanes)*2.-1.;
@@ -4112,7 +4124,7 @@ void main(){float e=abs(q.y),body=1.-smoothstep(.55,1.,e),rim=smoothstep(.62,.86
 // slow time: beside the hole the streaks fall behind, at the pace of the food there. Two layers take turns, so the lost ground never piles up
 float k=clamp((n*.884-1.)/${(TUNING.SLOW_REACH_RADII - 1).toFixed(3)},0.,1.),lost=${(1 - TUNING.SLOW_AT_RIM).toFixed(3)}*(1.-k*k*(3.-2.*k))*speed*cyc,s=streaks(lost*beat);if(lost>.01)s=mix(s,streaks(lost*fract(beat+.5)),abs(beat*2.-1.));
 float a=body*.20+rim*.20+s*(1.-smoothstep(.75,1.,e));a*=smoothstep(.8,1.5,n);
-gl_FragColor=vec4(vec3(.42,.93,.88)*a,a*.55);}` }), 1.5);
+gl_FragColor=vec4(ink*a,a*.55);}` }), 1.5);
         bands.set(st.key, m); return m;
       };
       // threads from the deep-sea boss to its anchors: they show the way, and draw back when an anchor is eaten
@@ -4267,6 +4279,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
         }
         const L = s.chain.links, tail = L[L.length - 1]; if (tail && tail.state === 'idle' && eatable(p, tail)) { const u = (s.timeElapsed * 1.1) % 1; mark(tail.x, tail.y, tail.radius * (1.15 + .7 * u), '#ffb02e', 1 - u, 4.5); }
       };
+/*FAR_LOOKS*/
       let last = 0, slow = 0, seen = 0, ratio = 0; // eases the picture's sharpness down if the device can't keep up
       // On a phone it does so sooner, and takes it back for good if that made no difference: then something else sets the pace, such as a phone saving power
       let spent = 0, tried = null, settled = false;
@@ -4297,7 +4310,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
         pass(s, v, speck = 1) { // speck: how much of the tiny reef is shown; it comes up as the real one fades
           const deep = s.level === 'deep', p = s.player, b = s.boss, dt = Math.max(0, Math.min(.1, s.timeElapsed - lastT)); lastT = s.timeElapsed; if (s.timeElapsed < .05) armOut.fill(1);
           U.T.value = performance.now() / 1000; U.hp.value.set(v.x, 0, v.y); U.hr.value = v.r * .884; // the hole as it is drawn on the board
-          drawShore(s); shown = s; U.edgeAt.value = s.tide ? TIDE.WORLD : s.places ? WIDE.HALF : WORLD_HALF; U.dusk.value = s.tide ? 1 : 0; lookFor(deep); G.map.value = floorTex[s.level] || floorTex.reef; G.deep.value = deep ? 1 : 0; G.boss.value.set(s.bossHome.x, s.bossHome.y); G.far.value = v.far;
+          drawShore(s); shown = s; U.edgeAt.value = s.half; U.dusk.value = s.tide ? 1 : s.far ? FAR[s.level].DUSK || 0 : 0; lookFor(deep); G.map.value = floorTex[s.level] || floorTex.reef; G.deep.value = deep ? 1 : 0; G.boss.value.set(s.bossHome.x, s.bossHome.y); G.far.value = v.far;
           const u = v.zoom * ISO_SCALE;
           cam.left = -canvasW / 2 / u; cam.right = canvasW / 2 / u; cam.top = canvasH * .52 / u; cam.bottom = -canvasH * .48 / u; cam.updateProjectionMatrix();
           dir.set(Math.cos(orbit.tilt) * Math.sin(orbit.turn), Math.sin(orbit.tilt), Math.cos(orbit.tilt) * Math.cos(orbit.turn)); U.turn.value = orbit.turn - HOME.turn;
@@ -4314,8 +4327,8 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
           GROOVE.trail.value.forEach((v, i) => { const q = s.trail[Math.min(i, s.trail.length - 1)]; if (!q) { v.set(0, 0, 0); return; } const a = Math.max(0, Math.min(1, (q.age / TUNING.TRAIL_SECONDS - .3) / .7)); v.set(q.x, q.y, q.w * (1 - a * a * (3 - 2 * a))); });
           floorMarks.clear(); highMarks.clear(); drawRibbons(s);
           for (const m of s.mucusPatches) mark(m.x, m.y, m.radius * (1 + Math.sin(s.timeElapsed * 1.6 + m.phase) * .025), LEVELS.reef.zoneColor, .5, 3, .20);
-          drawReflection(s); drawRemnants(s, v); drawLife(s, v); drawCrowd(s); const under = lockUnder(s);
-          for (const o of [...s.objects, ...(s.tide ? [] : [b]), ...(s.twin ? [s.twin] : [])]) {
+          drawFar(s, v, dt); drawReflection(s); drawRemnants(s, v); drawLife(s, v); drawCrowd(s); const under = lockUnder(s);
+          for (const o of [...s.objects, ...(s.tide || s.far ? [] : [b]), ...(s.twin ? [s.twin] : [])]) {
             const boss = o === b || o === s.twin; if (speck < 1 && o.kind === SPECK[s.level]) continue; if (boss ? o.state === 'eaten' || o.state === 'tipping' : o.state !== 'idle') continue;
             if (o.up < .5 || o.kind === 'pearl') continue; // under the floor, or with a sign of its own
             mark(o.x, o.y, o.radius * 1.15, '#000000', 0, .1, 0, .62, o.kind === 'bile' ? .01 : 0);
@@ -4358,14 +4371,14 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
             }
             if (o.state === 'tipping' && tearFor(s, o, k, yaw, size, o.isBile ? 2 : 1)) continue; // torn: drawn below
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
-            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
+            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' || s.far ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
               ...leanOf(o), fall);
           }
           drawTorn(s, v); floorMarks.done(); highMarks.done();
           if (deep && b.state !== 'eaten') { // its threads are drawn with the currents
             const ready = b.state !== 'anchored' && ripe(s), gone = b.state === 'tipping' ? Math.max(.01, Math.min(1, b.tipProgress)) : 0;
             put('siphon', gone ? b.startX : b.x, gone ? b.startY : b.y, 0, Math.PI * 1.25, b.radius * 1.9 * (1 + Math.sin(b.pulsePhase) * .03), ready ? 1 : .6, b.tipDirX, b.tipDirY, Math.min(b.tipAngle, .4), gone);
-          } else if (s.tide) drawMoon(s); else if (!deep) drawCell(s, dt);
+          } else if (s.far) drawFarBoss(s, v, dt); else if (s.tide) drawMoon(s); else if (!deep) drawCell(s, dt);
           else if (b.state !== 'eaten') {
             const ready = b.state !== 'anchored' && ripe(s), z = b.radius * 3 * (1 + Math.sin(b.pulsePhase) * .025) , gone = b.state === 'tipping' ? Math.max(.01, Math.min(1, b.tipProgress)) : 0, bx = gone ? b.startX : b.x, by = gone ? b.startY : b.y;
             put('boss', bx, by, 0, 0, z, ready ? 1 : .6, b.tipDirX, b.tipDirY, Math.min(b.tipAngle, .4), gone);
@@ -4393,7 +4406,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
       c.strokeStyle = 'rgba(255, 190, 205, 0.55)'; c.lineWidth = 1.5 * k; c.stroke(); c.fillStyle = '#fdf2f4'; c.font = `700 ${11 * k}px sans-serif`; c.fillText(`S${o.tier}`, x, y + .5 * k);
     }
     for (const b of [s.boss, s.twin]) {
-    if (!b || s.tide && b.state === 'aloft' || b.state === 'eaten' || b.state === 'tipping') continue;
+    if (!b || (s.tide || s.far) && b.state === 'aloft' || b.state === 'eaten' || b.state === 'tipping') continue;
     const ready = b.state === 'vulnerable' && ripe(s), { x, y } = s.level === 'deep' ? at(b, b.radius * 2.2, 0) : at(b, b.height, 26);
     if (x < -220 || x > canvasW + 220 || y < -40 || y > canvasH + 40) continue; // it is out of the picture
     c.fillStyle = ready ? '#ffd166' : '#f5d0fe'; c.strokeStyle = 'rgba(20,8,16,.8)'; c.lineWidth = 4 * k; c.font = `700 ${14 * k}px sans-serif`;
@@ -5239,9 +5252,8 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     const L = LEVELS[key];
     document.body.classList.toggle('deep', key === 'deep');
     document.body.classList.toggle('tide', key === 'tide');
-    btnReef.classList.toggle('active-mode', key === 'reef');
-    btnDeep.classList.toggle('active-mode', key === 'deep');
-    btnTide.classList.toggle('active-mode', key === 'tide');
+    document.body.classList.toggle('far', Boolean(FAR[key]));
+    btnPlaces.forEach((b, i) => { const on = b.dataset.place === key; b.hidden = b.dataset.place === 'galaxy' && !FAR.galaxy; b.classList.toggle('active-mode', on); b.textContent = on ? `${i + 1} · ${L.name}` : i + 1; });
     bossTitleEl.textContent = L.boss;
     legendZoneEl.textContent = L.zone;
     document.getElementById('legendZoneDot').style.background = L.zoneColor;
@@ -5307,7 +5319,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     restartGame(true);
   });
 
-  for (const [btn, level] of [[btnReef, 'reef'], [btnDeep, 'deep'], [btnTide, 'tide'], [btnBackToReef, 'reef']]) {
+  for (const [btn, level] of [...btnPlaces.map(b => [b, b.dataset.place]), [btnBackToReef, 'reef']]) {
     btn.addEventListener('click', () => {
       sound.unlock();
       restartGame(true, level);

@@ -6,7 +6,7 @@ def swap(a, b):
     global s
     assert s.count(a) == 1, (a[:70], s.count(a)); s = s.replace(a, b)
 swap('    <button class="btn" id="btnMouse"', '    <button class="btn" id="btnMap" type="button" title="Change between the wide maps and the usual ones">Map: Wide</button>\n    <button class="btn" id="btnMouse"')
-swap("build: 'main, three places',", "build: s.places ? 'wide maps' : 'usual maps',")
+swap("build: 'main, five places',", "build: s.places ? 'wide maps' : 'usual maps',")
 swap("  // Boot\n", """  document.getElementById('btnMap').addEventListener('click', e => {
     wideHost = wideTide = wideDeep = !wideDeep; e.target.textContent = wideDeep ? 'Map: Wide' : 'Map: Usual'; sound.unlock(); travel = null; restartGame(true); showToast(wideDeep ? 'The wide maps' : 'The usual maps');
   });

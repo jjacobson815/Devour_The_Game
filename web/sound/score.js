@@ -27,6 +27,21 @@
       bars: [[36, 52, 55, 59, 62], [47, 50, 57, 62, 66], [45, 52, 55, 60, 71], [38, 54, 60, 64, 71], [43, 54, 57, 59, 62], [40, 55, 59, 62, 66], [45, 52, 55, 60, 71], [38, 55, 60, 62, 64]],
       tune: [[[0, 4, 1], [3, 3, 1], [4, 2, 1], [6, 3, 1]], [[2, 2, 1], [5, 3, 0]], [[0, 3, 1], [3, 2, 1], [5, 1, 1]], [[4, 2, 1], [6, 3, 0]], [[1, 4, 1], [3, 3, 1], [6, 2, 1]], [[2, 4, 1], [4, 3, 1]], [[0, 3, 1], [3, 2, 1], [6, 1, 1]], []],
       kick: '9000002070000000', snare: '0000600000006000', hat: '5131513151315133'
+    },
+    orbit: { // high over the planet: tin and glass, unhurried
+      bpm: 77.5, swing: .14, muffle: 5600, room: [2.4, 4200, .45], keys: 'rhodes', lead: 'bell', bite: 'tin',
+      bars: [[43, 55, 59, 62, 66], [40, 55, 59, 62, 67], [48, 55, 59, 64, 67], [38, 54, 57, 62, 66]], tune: [[[2, 4, 1], [5, 3, 1]], [], [[1, 3, 1], [4, 2, 1]], [[6, 3, 1]]],
+      kick: '9000000070000000', snare: '0000600000006000', hat: '4020402040204021'
+    },
+    star: { // among the kites: warm, plucked, a breeze
+      bpm: 87, swing: .16, muffle: 7200, room: [1.7, 5000, .38], keys: 'rhodes', lead: 'nylon', bite: 'driftwood',
+      bars: [[36, 52, 55, 60, 64], [41, 53, 57, 60, 64], [43, 55, 59, 62, 65], [36, 52, 55, 59, 64]], tune: [[[0, 3, 1], [3, 4, 1]], [[2, 2, 1], [5, 3, 1]], [[1, 4, 1], [4, 3, 1]], []],
+      kick: '9000003070000000', snare: '0000600000006000', hat: '5131513151315131'
+    },
+    galaxy: { // the last place: slow and wide, and somewhere in it the first one
+      bpm: 67.5, swing: .1, muffle: 4800, room: [4.2, 3400, .7], keys: 'glass', lead: 'kalimba', bite: 'bubble',
+      bars: [[41, 53, 56, 60, 63], [37, 53, 56, 60, 65], [44, 55, 60, 63, 67], [39, 55, 58, 63, 65]], tune: [[[2, 4, 1], [5, 3, 1]], [], [[1, 2, 1], [4, 4, 1]], []],
+      kick: '8000000005000000', snare: '0000000060000000', hat: '2000300020003010'
     }
   };
 
@@ -81,7 +96,14 @@
       driftwood: { of: 9, make: i => { const z = Math.floor(i / 3), f = [560, 330, 172][z] * (1 + (i % 3) * .11), k = sieve(), q = sieve(), drops = bubbles(Array.from({ length: [2, 4, 8][z] }, () => ({ at: .02 + rnd() * [.06, .14, .35][z], f: 900 + rnd() * 1500, rise: .8, long: .012 + rnd() * .012, vol: .1 + rnd() * .12 }))), d = [.03, .05, .1][z];
         return level(wave([.32, .55, 1.1][z], () => t => Math.sin(TAU * f * t) * fade(t, .001, d * 1.3) + .5 * Math.sin(TAU * f * 2.71 * t) * Math.exp(-t / (d * .6)) + .25 * Math.sin(TAU * f * 5.15 * t) * Math.exp(-t / (d * .3)) + drops(t) + k(noise(), [2600, 1900, 1300][z], .9).b * [.2, .32, .5][z] * fade(t, .012, d * 2) + (z === 2 ? q(noise(), 260, .8).l * .9 * fade(t, .03, .2) : 0)), .85); } },
 
+      tin: { of: 9, make: i => { const z = Math.floor(i / 3), f = [1180, 640, 300][z] * (1 + (i % 3) * .13), k = sieve(), d = [.035, .07, .16][z];
+        return level(wave([.35, .6, 1.2][z], () => t => Math.sin(TAU * f * t) * fade(t, .001, d) + .55 * Math.sin(TAU * f * 1.51 * t) * Math.exp(-t / (d * .8)) + .3 * Math.sin(TAU * f * 2.66 * t) * Math.exp(-t / (d * .5)) + k(noise(), [1500, 900, 480][z], 1).b * [.4, .6, .9][z] * fade(t, .008, d) + (z ? [0, .7, 1.2][z] * Math.sin(TAU * ([0, 110, 62][z] - 20 * t) * t) * fade(t, .01, [0, .09, .24][z]) : 0)), .85); } },
+
       // -- the rest of what happens
+      whistle: { make: () => { let a = 0; const k = sieve(); return level(wave(1.1, () => t => { a += TAU * (560 + 760 * Math.exp(-t / .24) + 14 * Math.sin(TAU * 5.5 * t)) / R; return (Math.sin(a) + .12 * Math.sin(2 * a)) * fade(t, .035, .28) + k(noise(), 1500, 3).b * .18 * fade(t, .03, .2); }), .7); } },
+      latch: { make: () => { const k = sieve(); return level(wave(.6, () => t => { const u = t - .055; let v = k(noise(), 3000, 1.4).b * .9 * Math.exp(-t / .005) + .5 * Math.sin(TAU * 880 * t) * Math.exp(-t / .012); if (u > 0) v += Math.sin(TAU * (150 - 90 * u) * u) * fade(u, .002, .09) + .4 * Math.sin(TAU * 1240 * u) * Math.exp(-u / .03); return v; }), .85); } },
+      twang: { make: () => { let a = 0; const k = sieve(); return level(wave(.8, () => t => { a += TAU * (240 + 420 * Math.exp(-t / .035) + 12 * Math.sin(TAU * 21 * t) * Math.exp(-t / .2)) / R; return (Math.sin(a) + .5 * Math.sin(2 * a) + .25 * Math.sin(3 * a)) * fade(t, .001, .11) + k(noise(), 3400, 1).b * .9 * Math.exp(-t / .006); }), .85); } },
+      cork: { make: () => { let a = 0; const k = sieve(); return level(wave(.5, () => t => { a += TAU * (260 + 520 * Math.min(1, t / .05)) / R; return Math.sin(a) * fade(t, .002, .035) + k(noise(), 1100, 3).b * .7 * Math.exp(-t / .02) + .5 * Math.sin(TAU * 95 * t) * fade(t, .004, .07); }), .85); } },
       sub: { make: () => { let a = 0; return level(wave(2.4, () => t => { a += TAU * (34 + 70 * Math.exp(-t / .22)) / R; return Math.tanh(1.7 * Math.sin(a)) * fade(t, .01, .62); }), .9); } },
       rise: { make: () => { const s = [sieve(), sieve()]; return level(wave(1.1, c => t => s[c](noise(), 300 + 4200 * (t / 1.1) ** 2, 1.6).b * (t / 1.1) ** 2.4 * (t > 1 ? (1.1 - t) * 10 : 1), 2), .6); } },
       snap: { make: () => { const k = sieve(); let a = 0; return level(wave(1, () => t => { a += TAU * (96 + 160 * Math.exp(-t / .06) + 9 * Math.sin(TAU * 17 * t) * Math.exp(-t / .3)) / R; return k(noise(), 2400, 1).b * 1.3 * Math.exp(-t / .011) + (Math.sin(a) + .5 * Math.sin(2.02 * a) + .25 * Math.sin(3.05 * a)) * .7 * fade(t, .002, .2); }), .85); } },
@@ -99,7 +121,7 @@
     constructor() {
       this.ctx = null; this.muted = false; this.quiet = false; this.key = 'reef'; this.tier = 1; this.made = new Map(); this.step = 0; this.next = 0; this.chain = 0; this.busy = []; this.dice = createRng(90210);
       // The recordings are made a few at a time while the page is idle, the first place's first
-      this.todo = []; for (const k of ['reef', 'deep', 'tide']) { const P = SCORE[k]; for (const n of [P.bite, 'kick', 'heart', P.keys, 'bass', P.lead, 'snare', 'rim', 'hat', 'shaker', 'dust', 'water', 'sub', 'rise', 'snap', 'crack', 'sick', 'pad', 'buoy', 'whale']) for (let i = 0; i < this.count(n); i++) this.todo.push([n, i]); }
+      this.todo = []; for (const k of ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy']) { const P = SCORE[k]; for (const n of [P.bite, 'kick', 'heart', P.keys, 'bass', P.lead, 'snare', 'rim', 'hat', 'shaker', 'dust', 'water', 'sub', 'rise', 'snap', 'crack', 'sick', 'pad', 'buoy', 'whale', 'whistle', 'latch', 'twang', 'cork']) for (let i = 0; i < this.count(n); i++) this.todo.push([n, i]); }
       const work = () => { const t = performance.now(); while (this.todo.length && performance.now() - t < 8) this.get(...this.todo.shift()); if (this.todo.length) setTimeout(work, 24); };
       setTimeout(work, 400);
     }
@@ -141,8 +163,8 @@
       this.tone.frequency.setTargetAtTime(P.muffle, t, .3); this.step = 0; this.next = t + (first ? .15 : .9); this.chord = P.bars[0]; this.slow = 0;
       for (const o of this.loops || []) { o.g.gain.setTargetAtTime(0, t, .25); o.n.stop(t + 1.5); }
       const loop = (name, vol, to, rate = 1) => { const n = c.createBufferSource(), g = c.createGain(), b = this.get(name); n.buffer = b; n.loop = true; if (b.loopTo) n.loopEnd = b.loopTo; n.playbackRate.value = rate; g.gain.value = 0; g.gain.setTargetAtTime(vol, t, .8); n.connect(g); g.connect(to); n.start(t); return { n, g }; };
-      this.loops = [loop('dust', .24, this.music), loop('water', { reef: .5, deep: .75, tide: .55 }[this.key], this.swellGain, { reef: .7, deep: .5, tide: 1.5 }[this.key])];
-      this.around.gain.setTargetAtTime(SCORE.AROUND, t, .6); this.air.frequency.setTargetAtTime({ reef: 260, deep: 210, tide: 1700 }[this.key], t, .4);
+      this.loops = [loop('dust', .24, this.music), loop('water', { reef: .5, deep: .75, tide: .55, orbit: .4, star: .4, galaxy: .6 }[this.key], this.swellGain, { reef: .7, deep: .5, tide: 1.5, orbit: .4, star: 1.2, galaxy: .35 }[this.key])];
+      this.around.gain.setTargetAtTime(SCORE.AROUND, t, .6); this.air.frequency.setTargetAtTime({ reef: 260, deep: 210, tide: 1700, orbit: 240, star: 900, galaxy: 200 }[this.key], t, .4);
       this.swellGain.gain.cancelScheduledValues(t); this.swellGain.gain.setTargetAtTime(this.key === 'tide' ? .35 : 1, t, .3);
       this.band.gain.cancelScheduledValues(t); this.band.gain.setTargetAtTime(TRACKS[this.key] ? 0 : 1, t, .1); this.thread(first);
     }
@@ -243,7 +265,7 @@
 
     playAnchorSnap() {
       if (!this.on) return; const t = this.ctx.currentTime, C = this.chord; this.dip(.55, .25, .35);
-      this.say(this.key === 'reef' ? 'snap' : this.key === 'deep' ? 'crack' : 'buoy', t, this.key === 'tide' ? .5 : .75, { far: .5 }, 7); this.say(this.P.bite, t + .05, .6, { i: 6, far: .3 }, 6);
+      this.say(this.key === 'reef' ? 'snap' : this.key === 'deep' ? 'crack' : 'buoy', t, this.key === 'reef' || this.key === 'deep' ? .75 : .5, { far: .5 }, 7); this.say(this.P.bite, t + .05, .6, { i: 6, far: .3 }, 6);
       for (const [i, m] of [C[2], C[4]].entries()) this.say(this.P.lead, t + .12 + i * .11, .26, { note: m + 12, far: .6 }, 6);
     }
 
@@ -265,6 +287,16 @@
       else if (name === 'over') run([C[3] + 12, C[2] + 12, C[1] + 12], .13, .1);
       else { this.dip(.6, .5, .5); run([C[1] + 12, C[2] + 12, C[3] + 12, C[4] + 12, C[1] + 24], .09, .22); } // found: a cyst, a half of the boss
     }
+    // The three far places. whistle: a path is bent (k: the ships' size). latch: a dock comes off (k: which). cut: a string goes. pop: a pearl. host: the first place's own swallow, once more
+    far(name, k = 0) {
+      if (!this.on) return; const t = this.ctx.currentTime, C = this.chord;
+      if (name === 'whistle') { this.say('whistle', t, .34, { rate: 1.25 - .11 * k, far: .5 }, 5); this.say(this.P.lead, t + .05, .16, { note: C[1 + k % 4] + 12, far: .5 }, 3); }
+      else if (name === 'latch') { this.say('latch', t, .7, { rate: 1.12 - k * .025, far: .3, pan: k % 2 ? .3 : -.3 }, 6); this.say('bell', t + .02, .13, { note: C[1 + k % 4] + 12, far: .5 }, 4); }
+      else if (name === 'cut') { this.dip(.7, .15, .3); this.say('twang', t, .7, { rate: 1.15 - .1 * k, far: .35 }, 6); for (let i = 0; i < 6; i++) this.say('driftwood', t + .09 + i * .062, .2, { i: i % 3, rate: 1.1 + i * .06, pan: (i % 2 ? 1 : -1) * .25, far: .2 }, 2); }
+      else if (name === 'pop') { this.say('cork', t, .6, { rate: 1 + k * .12, far: .45 }, 6); this.say('kalimba', t + .04, .24, { note: C[2] + 12 + 12 * (k > 0), far: .6 }, 5); }
+      else if (name === 'host') this.say('membrane', t, .8, { i: 4, far: .5 }, 9);
+    }
+
     // While time runs slow the band does too, as if the tape were being held
     drag(on) { if (Boolean(this.slow) === on) return; this.slow = on ? 1 : 0; this.tone.frequency.setTargetAtTime(on ? 650 : this.P.muffle, this.ctx.currentTime, .35); }
 

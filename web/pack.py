@@ -37,6 +37,25 @@ M['reef']=pack([patch()]+[q for a in [('prop_broken_cell_husk',-.5,-.45,.42),('p
 im=np.asarray(Image.open(R+'tier1/terrain/trabecular_iridescent_albedo.png').convert('RGB').filter(ImageFilter.GaussianBlur(1.2)),float)/255
 g=im.mean(2,keepdims=True);lo,hi=np.array([.150,.262,.318]),np.array([.33,.48,.53]);f=lo+(hi-lo)*np.clip((g-g.mean())*1.25+.42,0,1)
 D=io.BytesIO();Image.fromarray((np.clip(f,0,1)*255).astype('uint8')).save(D,'JPEG',quality=70)
+# --- Far out (levels 4 to 6): the Orbital Grid's hulls, scaled and put side by side, so that no size needs a model of its own. (file, x, y, z, size, turn)
+def ship(*list_):
+    out=[]
+    for f,x,y,z,k,turn in list_:
+        c,d=np.cos(turn),np.sin(turn);T=np.array([[c,0,d],[0,1,0],[-d,0,c]])
+        for q in load(f'{HERE}orbit/{f}.glb'):out.append((q[0],np.zeros(3),(q[2]+q[1])@T.T*k+np.array([x,y,z]),q[3]@T.T,q[4],q[5],q[6],q[7]))
+    return out
+H=np.pi/2
+for k,l in dict(pod_a=[('orbital_satellite_a',0,.3,0,1,0)],pod_b=[('orbital_satellite_b',0,.3,0,1,0)],pod_c=[('orbital_satellite_c',0,.3,0,1,0)],dart=[('fleet_interceptor',0,.3,0,1,H)],
+    twintug=[('fleet_interceptor',0,.3,-.34,.8,H),('fleet_interceptor',0,.3,.34,.8,H),('prop_docking_arm',-.05,.2,0,.62,H)],
+    carrier=[('fleet_interceptor',.1,.42,0,1.25,H),('fleet_interceptor',-.12,.3,-.42,.72,H),('fleet_interceptor',-.12,.3,.42,.72,H),('prop_control_tower',-.28,.44,0,.42,0),('prop_docking_arm',.05,.26,0,.9,H),('orbital_satellite_b',-.5,.4,0,.5,H)]).items():M[k]=pack(ship(*l))
+PIC={}
+for k,f,side,q in [('orbit','orbit-backdrop',1024,80),('star','star-backdrop',1024,82),('galaxy','galaxy-backdrop',1280,72)]:
+    if os.path.exists(HERE+f'far/{f}.jpg'):PIC[k]='data:image/jpeg;base64,'+base64.b64encode(open(HERE+f'far/{f}.jpg','rb').read()).decode()
+for k in ['star','galaxy']:
+    if os.path.exists(HERE+f'far/{k}-road.webp'):PIC[k+'Road']='data:image/webp;base64,'+base64.b64encode(open(HERE+f'far/{k}-road.webp','rb').read()).decode()
 KIT={**json.load(open(HERE+'kit/parts.json')),**json.load(open(HERE+'kit/moon.json'))} # The Last Tide's parts, made in Blender by kit/parts.py and kit/moon.py
-js='const KIT='+json.dumps(KIT,separators=(',',':'))+';const ART='+json.dumps(M,separators=(',',':'))+',FLOOR="data:image/jpeg;base64,'+base64.b64encode(open(HERE+'tissue.jpg','rb').read()).decode()+'",FLOOR_DEEP="data:image/jpeg;base64,'+base64.b64encode(D.getvalue()).decode()+'";'
-s=open(HERE+'src.html',encoding='utf-8').read();assert '/*ART*/' in s;open(HERE+'index.html','w',encoding='utf-8',newline='\n').write(s.replace('/*ART*/',js).replace('/*SCORE*/',open(HERE+'sound/score.js',encoding='utf-8').read()));print(len(js))
+js='const KIT='+json.dumps(KIT,separators=(',',':'))+';const ART='+json.dumps(M,separators=(',',':'))+',FLOOR="data:image/jpeg;base64,'+base64.b64encode(open(HERE+'tissue.jpg','rb').read()).decode()+'",FLOOR_DEEP="data:image/jpeg;base64,'+base64.b64encode(D.getvalue()).decode()+'",FAR_PIC='+json.dumps(PIC)+';'
+s=open(HERE+'src.html',encoding='utf-8').read();read=lambda f:open(HERE+'far/'+f,encoding='utf-8').read()
+for mark,f in [('/*FAR*/','rules.js'),('/*FAR_LEVELS*/','levels.js'),('/*FAR_MODELS*/','models.js'),('/*FAR_LOOKS*/','looks.js')]:
+    assert s.count(mark)==1,mark;s=s.replace(mark,read(f))
+assert '/*ART*/' in s;open(HERE+'index.html','w',encoding='utf-8',newline='\n').write(s.replace('/*ART*/',js).replace('/*SCORE*/',open(HERE+'sound/score.js',encoding='utf-8').read()));print(len(js))
