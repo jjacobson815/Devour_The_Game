@@ -1,0 +1,4 @@
+{
+  "deep": { "layers": [{ "file": "deep.m4a", "from": 1, "vol": 1 }], "loop": [5.68499, 95.68499], "scale": [41, 53, 56, 60, 63] },
+  "tide": { "layers": [{ "file": "tide.m4a", "from": 1, "vol": 1 }], "loop": [33.78701, 104.05454], "scale": [43, 55, 59, 62, 64] }
+}

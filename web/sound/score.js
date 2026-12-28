@@ -30,6 +30,12 @@
     }
   };
 
+  // RECORDED MUSIC. A place that has an entry here plays that instead of the written tune (sound/page.py fills it in from sound/music/).
+  // { layers: [{ from, vol, data }], loop: [start, end], scale }: a layer joins at size `from`, all of them run in step and loop between
+  // the two times. scale: the notes that go with the recording, lowest first (MIDI), for everything the hole plays along with it.
+  const TRACKS = {/*TRACKS*/};
+  const REEL = { VOL: .8, OPEN: [5200, 8500, 14000, 19000], SLOW: .72, JOIN: 1.6 }; // OPEN: how much treble gets through at each size. SLOW: its speed while time is held. JOIN: seconds a layer takes to come in
+
   // ---- THE BENCH: every instrument and noise, worked out as plain numbers -------------------------------------------------------------
   const BENCH = (() => {
     const R = 44100, TAU = Math.PI * 2, hz = m => 440 * 2 ** ((m - 69) / 12), rnd = createRng(4041), noise = () => rnd() * 2 - 1;
@@ -117,6 +123,7 @@
         this.hall = c.createConvolver(); this.hall.normalize = false; this.wet = gain(.5, this.all); this.hall.connect(this.wet); const lift = c.createBiquadFilter(); lift.type = 'highpass'; lift.frequency.value = 190; lift.connect(this.hall); this.send = gain(1, lift); // (no bass in the room: it only muddies)
         this.bandSend = gain(.22, this.send); this.soft.connect(this.bandSend);
         this.fx = gain(SCORE.EFFECTS, this.all); this.fx.connect(gain(.35, this.send));
+        this.reelTone = c.createBiquadFilter(); this.reelTone.type = 'lowpass'; this.reelTone.Q.value = .4; this.reelTone.frequency.value = REEL.OPEN[0]; this.reelTone.connect(this.music);
         this.around = gain(0, this.duck); this.air = c.createBiquadFilter(); this.air.type = 'lowpass'; this.air.frequency.value = 300; this.air.connect(this.around); this.swellGain = gain(1, this.air);
         this.enter(true);
         document.addEventListener('visibilitychange', () => { if (document.hidden) c.suspend().catch(() => {}); else c.resume().catch(() => {}); });
@@ -136,6 +143,18 @@
       this.loops = [loop('dust', .24, this.music), loop('water', { reef: .5, deep: .75, tide: .55 }[this.key], this.swellGain, { reef: .7, deep: .5, tide: 1.5 }[this.key])];
       this.around.gain.setTargetAtTime(SCORE.AROUND, t, .6); this.air.frequency.setTargetAtTime({ reef: 260, deep: 210, tide: 1700 }[this.key], t, .4);
       this.swellGain.gain.cancelScheduledValues(t); this.swellGain.gain.setTargetAtTime(this.key === 'tide' ? .35 : 1, t, .3);
+      this.band.gain.cancelScheduledValues(t); this.band.gain.setTargetAtTime(TRACKS[this.key] ? 0 : 1, t, .1); this.thread(first);
+    }
+
+    // The recorded music of this place, unpacked when you come to it. Until it is ready, or if it fails, the written tune plays
+    async thread(first) {
+      const c = this.ctx, key = this.key, T = TRACKS[key]; if (this.reel) { for (const q of this.reel) { q.g.gain.setTargetAtTime(0, c.currentTime, .35); q.n.stop(c.currentTime + 2.5); } this.reel = null; }
+      if (!T) return;
+      try {
+        const all = await Promise.all(T.layers.map(q => c.decodeAudioData(Uint8Array.from(atob(q.data), x => x.charCodeAt(0)).buffer))); if (key !== this.key || this.reel) return;
+        const at = c.currentTime + .1; this.reel = all.map((b, i) => { const n = c.createBufferSource(), g = c.createGain(); n.buffer = b; n.loop = true; [n.loopStart, n.loopEnd] = T.loop; g.gain.value = 0; n.connect(g); g.connect(this.reelTone); n.start(at, first ? 0 : T.loop[0]); return { n, g, from: T.layers[i].from || 1, vol: T.layers[i].vol || 1 }; });
+        this.band.gain.setTargetAtTime(0, at, .2); this.chord = T.scale;
+      } catch (e) { console.warn('The recording could not be read:', e.message); }
     }
 
     // Plays one recording. note: which pitch, for instruments. far: how much of the room is heard
@@ -154,6 +173,7 @@
       if (!this.ctx) return;
       const t = this.ctx.currentTime; this.tier = tier; this.drag(slow);
       this.all.gain.setTargetAtTime(this.muted ? 0 : 1, t, .03); this.music.gain.setTargetAtTime(this.quiet ? 0 : SCORE.MUSIC, t, .08);
+      if (this.reel) { for (const q of this.reel) { q.g.gain.setTargetAtTime(tier >= q.from ? q.vol * REEL.VOL : 0, t, REEL.JOIN / 3); q.n.playbackRate.setTargetAtTime(slow ? REEL.SLOW : 1, t, .3); } this.reelTone.frequency.setTargetAtTime(slow ? 900 : REEL.OPEN[tier - 1], t, .4); }
       if (this.next < t - .05) this.next = t + .05;
       while (this.next < t + SCORE.AHEAD) this.write();
     }
@@ -162,12 +182,13 @@
     write() {
       const P = this.P, six = 60 / P.bpm / 4 * (this.slow ? 1.5 : 1), s = this.step % 16, bar = Math.floor(this.step / 16), n = bar % P.bars.length, turn = Math.floor(bar / P.bars.length), C = P.bars[n], r = this.dice, tier = this.tier;
       const t = this.next + (s % 4 === 2 ? P.swing * six : s % 2 ? P.swing * six * .5 : 0), late = t + r() * .012, hit = line => +P[line][s] / 9; this.next += six; this.step++;
-      if (s === 0) this.chord = C;
+      const T = TRACKS[this.key]; if (s === 0) this.chord = T ? T.scale : C;
       // keys: the chord on the one, rolled a little, and a quieter push later in the bar
-      const strum = (at, vol, notes) => notes.forEach((m, i) => this.play(P.keys, at + i * (.012 + r() * .012), vol * (.8 + r() * .3), { note: m, pan: (i - 1.5) * .16, to: this.soft, stop: six * 15 }));
+      const strum = (at, vol, notes) => T || notes.forEach((m, i) => this.play(P.keys, at + i * (.012 + r() * .012), vol * (.8 + r() * .3), { note: m, pan: (i - 1.5) * .16, to: this.soft, stop: six * 15 }));
       if (s === 0) strum(late, .2, C.slice(1));
       if (s === 10 && P !== SCORE.deep && (n + turn) % 2 === 0) strum(late, .09, C.slice(2));
       if (s === 6 && P === SCORE.tide) strum(late, .07, C.slice(2, 4));
+      if (!T) {
       if (s === 0 && (P === SCORE.deep || tier >= 3) && n % 2 === 0) for (const m of [C[1], C[3]]) this.play('pad', t, P === SCORE.deep ? .1 : .05, { note: m, to: this.soft });
       // the bass from the start in the heart's place, elsewhere from Size 2
       if (s === 0 || (s === 7 && n % 2 && P !== SCORE.deep) || (s === 10 && P !== SCORE.deep)) if (tier >= 2 || P === SCORE.reef) this.play('bass', late, s ? .17 : .25, { note: s === 7 ? C[0] + 7 : C[0], to: this.band, stop: six * (s ? 3 : 6) });
@@ -177,9 +198,10 @@
       const h = hit('hat'); if (h && (tier >= 3 || tier === 2 && s % 4 === 2)) this.play(P === SCORE.tide ? 'shaker' : 'hat', late, (P === SCORE.tide ? .3 : .26) * h * (.75 + r() * .4), { i: Math.floor(r() * 3), to: this.band, pan: -.22 });
       // the tune: from Size 2, resting every other time round until Size 4
       if (s % 2 === 0 && tier >= 2 && (tier === 4 || turn % 2 === 0 || n > 3)) for (const [at, i, up] of P.tune[n]) if (at * 2 === s) this.play(P.lead, late, .21 * (.8 + r() * .35), { note: C[i] + 12 * up, to: this.soft, far: .3, pan: .2 });
+      }
       // and now and then something far away
-      if (s === 4 && P === SCORE.deep && bar % 6 === 3) this.play('whale', t, .1, { rate: 2 ** ((C[3] % 12 - 7) / 12) * .75, far: 1, to: this.air, pan: r() - .5 });
-      if (s === 8 && P === SCORE.tide && bar % 7 === 4) this.play('buoy', t, .035, { rate: 2 ** (((C[2] % 12) - 2) / 12), far: .5, pan: r() > .5 ? .6 : -.6 });
+      if (s === 4 && P === SCORE.deep && bar % 6 === 3) this.play('whale', t, .1, { rate: 2 ** ((this.chord[3] % 12 - 7) / 12) * .75, far: 1, to: this.air, pan: r() - .5 });
+      if (s === 8 && P === SCORE.tide && bar % 7 === 4) this.play('buoy', t, .035, { rate: 2 ** (((this.chord[2] % 12) - 2) / 12), far: .5, pan: r() > .5 ? .6 : -.6 });
       if (P === SCORE.deep && s % 4 === 1 && r() < .1) this.play('bubble', t, .06, { i: Math.floor(r() * 3), rate: .7 + r() * .5, far: .6, pan: r() * 1.4 - .7 });
       if (P === SCORE.reef && (s === 0 || s === 3)) { const g = this.swellGain.gain; g.setTargetAtTime(s ? 1.15 : 1.5, t, .06); g.setTargetAtTime(.7, t + .18, .22); } // blood, on the beat
       if (P === SCORE.tide && s === 0 && bar % 2 === 0) { const g = this.swellGain.gain; g.setTargetAtTime(.75, t + .2, 1); g.setTargetAtTime(.22, t + 2.6, 1.1); } // a wave comes in and goes out
@@ -227,7 +249,7 @@
     playBileSquelch() { if (!this.on) return; this.dip(.7, .2, .3); this.say('sick', this.ctx.currentTime, .7, { far: .3 }, 5); }
 
     playWin() {
-      if (!this.on) return; const t = this.ctx.currentTime, P = this.P, C = P.bars[P === SCORE.tide ? 4 : 0]; this.dip(.12, 2.6, 1.2); this.say('sub', t, .85, { rate: .8 }, 9); this.say(P.bite, t, .85, { i: 7, rate: .7, far: .8 }, 9);
+      if (!this.on) return; const t = this.ctx.currentTime, P = this.P, C = TRACKS[this.key] ? this.chord : P.bars[P === SCORE.tide ? 4 : 0]; this.dip(.12, 2.6, 1.2); this.say('sub', t, .85, { rate: .8 }, 9); this.say(P.bite, t, .85, { i: 7, rate: .7, far: .8 }, 9);
       [0, 1, 2, 3, 4].forEach(i => this.say(P.keys, t + .5 + i * .05, .32, { note: C[i] + (i ? 0 : 12), far: .8 }, 9)); [1, 2, 3, 4, 2, 4].forEach((i, k) => this.say(P.lead, t + .75 + k * .15, .28, { note: C[i] + (k > 3 ? 24 : 12), far: .8, pan: k % 2 ? .35 : -.35 }, 9));
     }
 
