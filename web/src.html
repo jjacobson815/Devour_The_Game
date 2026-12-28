@@ -1000,6 +1000,11 @@
 
 /*SCORE*/
   const sound = TUNING.SOUND_MIX === 'score' ? new Score() : new SoundEngine();
+  // Sound is an extra: a fault in it is written to the console once, and never stops the game or a button
+  for (let from = Object.getPrototypeOf(sound); from !== Object.prototype; from = Object.getPrototypeOf(from)) for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(from))) {
+    if (k === 'constructor' || typeof d.value !== 'function' || Object.hasOwn(sound, k)) continue;
+    let told = false; const run = d.value; sound[k] = (...a) => { try { return run.apply(sound, a); } catch (e) { if (!told) console.warn('Sound:', k, e.message); told = true; } };
+  }
 
   // =========================================================================
   // DOM REFERENCES
@@ -5342,9 +5347,9 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     if (!lastTime) lastTime = ts;
     const dt = Math.min(0.05, (ts - lastTime) / 1000);
     lastTime = ts;
+    requestAnimationFrame(loop); // asked for first: a fault in one frame must not be the last frame
     update(dt);
     render();
-    requestAnimationFrame(loop);
   }
 
   // Boot
