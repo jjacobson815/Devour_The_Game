@@ -579,6 +579,7 @@
       'Swallow the Leviathan!'
     ],
     TIER_MASS_THRESHOLDS: [0, 32, 96, 200, 360], // Mass needed to reach Tiers 1, 2, 3, 4, and Max
+    GROWTH_NEEDED: .75, // Share of the growth below that each size really asks for, in every place on CHALLENGE 'normal'. 1: the full amount, as before Dec 27
     CLIMB: { // The same on CHALLENGE 'normal', where each size takes real work. Lower numbers make a size shorter
       reef: [0, 78, 310, 590, 785],
       deep: [0, 112, 390, 735, 940]
@@ -1810,6 +1811,7 @@
     const nx = o.x + Math.cos(o.heading) * o.swim * dt, ny = o.y + Math.sin(o.heading) * o.swim * dt; if (o.stuck || fits(nx, ny) || !fits(o.x, o.y)) { o.x = nx; o.y = ny; } else o.swim *= .5;
   }
 
+  function climb(steps) { return steps.map(m => Math.round(m * TUNING.GROWTH_NEEDED)); }
   function buildTide(timerEnabled) {
     const rng = createRng(11), n = TIDE.N, cell = 2 * TIDE.HALF / (n - 1), land = new Float32Array(n * n), wet = new Float32Array(n * n), level = new Float32Array(n * n), calm = new Uint8Array(n * n), line = [];
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) land[j * n + i] = landAt(i * cell - TIDE.HALF, j * cell - TIDE.HALF);
@@ -1863,7 +1865,7 @@
     }
     const r0 = TUNING.HOLE_RADIUS_BY_TIER[0];
     return {
-      level: 'tide', streams: [], bossHome: { x: 5e4, y: 5e4 }, timeElapsed: 0, timerEnabled, timeRemaining: TUNING.LEVEL_TIMER_SECONDS, status: 'playing', schools, steps: TIDE.CLIMB,
+      level: 'tide', streams: [], bossHome: { x: 5e4, y: 5e4 }, timeElapsed: 0, timerEnabled, timeRemaining: TUNING.LEVEL_TIMER_SECONDS, status: 'playing', schools, steps: climb(TIDE.CLIMB),
       player: { ...start, vx: 0, vy: 0, mass: 0, tier: 1, radius: r0, targetRadius: r0, rimPulse: 0, inMucus: false }, camera: { ...start, zoom: TIDE.ZOOM[0] },
       boss: { x: 0, y: 0, z: 0, radius: 58, targetRadius: 58, height: 60, anchorsRemaining: 1, vesiclesRemaining: 0, state: 'aloft', round: -1.35, tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0, startX: 0, startY: 0, pulsePhase: 0 },
       objects, mucusPatches: [], vessels: [], ripples: [], particles: [], trail: [], eatenCount: 0, totalEdible: objects.filter(o => !o.scenery).length + 1, waypointPulse: 0,
@@ -1978,7 +1980,7 @@
     if (level === 'tide') return buildTide(timerEnabled);
     const s = level === 'deep' ? buildDeep(timerEnabled) : buildReef(timerEnabled);
     s.steps = TUNING.TIER_MASS_THRESHOLDS;
-    if (TUNING.CHALLENGE === 'normal') { s.steps = level === 'reef' ? REEF.CLIMB : wide ? WIDE.CLIMB : TUNING.CLIMB[level]; if (level === 'reef') { s.garden = { ...REEF.GARDEN }; openVeins(s); } enliven(s); if (s.garden) enrich(s); }
+    if (TUNING.CHALLENGE === 'normal') { s.steps = climb(level === 'reef' ? REEF.CLIMB : wide ? WIDE.CLIMB : TUNING.CLIMB[level]); if (level === 'reef') { s.garden = { ...REEF.GARDEN }; openVeins(s); } enliven(s); if (s.garden) enrich(s); }
     return s;
   }
 
