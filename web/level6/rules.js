@@ -4,7 +4,8 @@ const Level6 = (() => {
   const T = {
     HALF: 1476, SPEED: [100, 110, 122, 136], RADIUS: [24, 37, 52, 70],
     ZOOM: [1.18, 1, .85, .72], CLIMB: [0, 25, 87, 192, 265],
-    RIDE: .55, RIDE_STAYS: 1, PEARL: 29, BAND: .42
+    RIDE: .55, RIDE_STAYS: 1, PEARL: 29, BAND: .42,
+    SECONDS: { reveal: 8, breath: 3.8, beats: 2.6, swallow: 6.5, specks: 4.5 }
   };
   const clamp = (n, a, b) => Math.max(a, Math.min(n, b));
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -40,7 +41,8 @@ const Level6 = (() => {
   }
   function build(seed = 6) {
     const rng = random(seed), start = board(0, 1740);
-    const boss = { ...ring(0, -1550, 286, Math.PI / 2), state: 'anchored' };
+    const boss = { ...ring(0, -1550, 286, Math.PI / 2), state: 'anchored', tipProgress: 0 };
+    boss.spots = [0, 1, 2].map(i => at(boss, -Math.PI / 2 + i*TAU/3, 192));
     const system = { ...food(board(0, 1550), 1, 0), kind: 'system', radius: 28, mass: 2 };
     const objects = [system], streams = [];
     const first = { ...ring(0, 1110, 192, Math.PI / 2), arm: 0, index: 0 };
@@ -83,6 +85,7 @@ const Level6 = (() => {
     return o.state === 'idle' && o.tier <= s.player.tier && (s.eatenCount > 0 || o.kind === 'system');
   }
   function ready(s, q) {
+    if (q === s.boss) return s.phase === 'lap';
     return s.objects.some(o => edible(s, o) && distance(q, o) < q.radius);
   }
   function aim(s) {
@@ -91,6 +94,8 @@ const Level6 = (() => {
       const { q, arc } = s.net;
       return at(q, q.start + Math.sign(arc || 1) * Math.min(TAU, Math.abs(arc) + .85));
     }
+    if (s.phase === 'lap') return s.boss.pearl;
+    if (s.phase !== 'play') return null;
     if (s.player.tier === 4) return s.boss;
     let to = null, best = Infinity;
     for (const q of s.places) {
@@ -163,7 +168,7 @@ const Level6 = (() => {
     const p = s.player;
     if (s.release && distance(p, s.release.pearl) > T.PEARL * 1.6) s.release = null;
     if (!s.net) {
-      for (const q of s.places) {
+      for (const q of s.phase === 'lap' ? [s.boss] : s.places) {
         if (s.release === q || distance(p, q.pearl) > T.PEARL || !ready(s, q)) continue;
         s.net = { q, arc: 0, off: 0 };
         Object.assign(p, q.pearl, { vx: 0, vy: 0 });
@@ -187,6 +192,7 @@ const Level6 = (() => {
     s.release = q;
     q.closed++;
     s.pulse = { q, age: 0 };
+    if (q === s.boss) return;
     for (const o of s.objects) {
       if (edible(s, o) && distance(o, q) < q.radius) eat(s, o, true);
     }
@@ -225,12 +231,66 @@ const Level6 = (() => {
     p.y = clamp(p.y + p.vy * dt, -T.HALF, T.HALF);
     netStep(s);
   }
+  function enter(s, phase) {
+    s.phase = phase;
+    s.elapsed = 0;
+    s.input.targetWorld = s.input.stick = null;
+    s.player.vx = s.player.vy = 0;
+    s.ride = s.rideLeft = 0;
+    s.release = null;
+    s.trail.length = 0;
+  }
+  function ending(s, dt) {
+    const p = s.player, b = s.boss, c = s.camera;
+    if (s.phase === 'lap') {
+      move(s, dt);
+      if (b.closed) {
+        b.state = 'tipping';
+        enter(s, 'swallow');
+        return;
+      }
+      // If the hole wanders, keep the way back to the pearl in sight.
+      const ease = 1 - Math.exp(-4 * dt);
+      const follow = clamp((distance(b, p) - 470) / 600, 0, 1);
+      c.x += (b.x + (p.x - b.x) * follow - c.x) * ease;
+      c.y += (b.y + (p.y - b.y) * follow - c.y) * ease;
+      return;
+    }
+    const f = Math.min(1, s.elapsed / T.SECONDS[s.phase]);
+    if (s.phase === 'reveal') {
+      const k = f*f*(3-2*f);
+      const rest = at(b, b.start, 490);
+      p.x = s.arrival.x + (rest.x - s.arrival.x) * k;
+      p.y = s.arrival.y + (rest.y - s.arrival.y) * k;
+      const pan = Math.sin(Math.PI * k);
+      c.x = (s.arrival.camera.x * (1-k) + b.x*k) * (1-pan);
+      c.y = (s.arrival.camera.y * (1-k) + b.y*k) * (1-pan);
+      if (f === 1) enter(s, 'breath');
+    } else if (s.phase === 'breath' && f === 1) enter(s, 'beats');
+    else if (s.phase === 'beats' && f === 1) {
+      b.state = 'vulnerable';
+      enter(s, 'lap');
+    } else if (s.phase === 'swallow') {
+      b.tipProgress = f;
+      if (f === 1) {
+        b.state = 'eaten';
+        enter(s, 'specks');
+      }
+    } else if (s.phase === 'specks' && f === 1) {
+      enter(s, 'done');
+      s.status = 'won';
+    }
+  }
   function step(s, dt) {
     if (dt <= 0) return;
     s.timeElapsed += dt;
     s.elapsed += dt;
     const p = s.player, c = s.camera;
     if (s.pulse && (s.pulse.age += dt) > 1.35) s.pulse = null;
+    if (s.phase !== 'play') {
+      ending(s, dt);
+      return;
+    }
     current(s, dt);
     move(s, dt);
     for (const o of s.objects) {
@@ -238,6 +298,11 @@ const Level6 = (() => {
       if (o.state === 'tipping' && (o.tipProgress += dt / o.duration) >= 1) o.state = 'eaten';
     }
     grow(p, dt);
+    if (p.tier === 4 && !s.net && distance(p, s.boss) < 445) {
+      s.arrival = { x: p.x, y: p.y, camera: { ...c } };
+      enter(s, 'reveal');
+      return;
+    }
     s.trail.push({ x: p.x, y: p.y, time: s.timeElapsed });
     while (s.trail[0].time < s.timeElapsed - .85) s.trail.shift();
     const ease = 1 - Math.exp(-4.8 * dt);
