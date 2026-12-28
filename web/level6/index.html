@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Three Pale Spots · Accretion</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:radial-gradient(ellipse at 26% 40%,#0f3947,transparent 62%),#0b0921; color:#efffff; font:16px system-ui; user-select:none; overflow:hidden }
+canvas { position:fixed; inset:0; width:100%; height:100%; touch-action:none }
+button { position:fixed; top:24px; right:24px; padding:12px 18px; background:#091e3099; border:1px solid #c6ffff66; border-radius:36px; color:inherit; cursor:pointer; font:inherit }
+#stick { position:fixed; width:100px; height:100px; border-radius:50%; border:1px solid #efffffa8; transform:translate(-50%,-50%); background:#071d323d; pointer-events:none }
+#stick div { position:absolute; left:32px; top:32px; width:34px; height:34px; border-radius:50%; background:#ddfffb8c }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<canvas id="ink" aria-label="Three Pale Spots"></canvas>
+<div id="stick" hidden><div></div></div>
+<button id="restart" type="button">Restart</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="rules.js"></script>
+<script src="draw.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const ink = $('ink'), pad = $('stick'), view = makeView($('sky'), ink);
+let state, finger, last = 0;
+
+function release() {
+  state.input.stick = null;
+  finger = null;
+  pad.hidden = true;
+}
+function restart() {
+  state = Level6.build();
+  release();
+  paint();
+}
+$('restart').onclick = restart;
+function drag(e) {
+  if (!finger || e.pointerId !== finger.id) return;
+  if (e.pointerType === 'mouse') {
+    state.input.targetWorld = view.pick(e.clientX, e.clientY);
+    return;
+  }
+  const dx = e.clientX - finger.x, dy = e.clientY - finger.y;
+  const len = Math.hypot(dx, dy), k = Math.min(1, 46 / (len || 1));
+  pad.firstElementChild.style.transform = 'translate(' + dx * k + 'px,' + dy * k + 'px)';
+  if (len > 7) finger.dragged = true;
+  const v = Level6.board(dx, dy * 2);
+  const f = Math.max(0, Math.min(1, (len - 5) / 31)) / (Math.hypot(v.x, v.y) || 1);
+  state.input.stick = { x: v.x * f, y: v.y * f };
+}
+ink.onpointerdown = e => {
+  if (e.button !== 0 || finger) return;
+  ink.setPointerCapture(e.pointerId);
+  finger = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  state.input.targetWorld = null;
+  if (e.pointerType !== 'mouse') {
+    pad.style.left = e.clientX + 'px';
+    pad.style.top = e.clientY + 'px';
+    pad.hidden = false;
+  }
+  drag(e);
+};
+ink.onpointermove = drag;
+ink.onpointerup = e => {
+  if (finger?.id !== e.pointerId) return;
+  if (!finger.dragged && e.pointerType !== 'mouse') state.input.targetWorld = view.pick(e.clientX, e.clientY);
+  release();
+};
+ink.onpointercancel = ink.onlostpointercapture = e => {
+  if (finger?.id === e.pointerId) release();
+};
+window.addEventListener('blur', release);
+function paint() { view.draw(state); }
+function frame(now) {
+  let left = Math.min(.1, (now - last) / 1000);
+  last = now;
+  while (left > 0) {
+    const dt = Math.min(1 / 60, left);
+    Level6.step(state, dt);
+    left -= dt;
+  }
+  paint();
+  requestAnimationFrame(frame);
+}
+restart();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
