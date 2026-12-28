@@ -536,6 +536,7 @@
     WORLD_HALF_SIZE: 660,
     TILE_SIZE: 72,
     WIDE_DEEP: true,               // Jerry's choice after trying it (false: the usual, smaller map): Deep Sea with five times the ground, its creatures in groups to travel to, the boss at the far end
+    WIDE_HOST: false,              // On trial (wide.py): the same for The Host, see THE WIDE HOST
 
     // Movement & calm steering (zero knockback, predictable easing)
     BASE_MOVE_SPEED: 205,          // World units/sec at Size 1
@@ -1108,14 +1109,16 @@
 
   function buildReef(timerEnabled) {
     const rng = createRng(20261224);
-    const half = TUNING.WORLD_HALF_SIZE;
+    const half = TUNING.WORLD_HALF_SIZE, W = wideHost && WIDE_HOST, places = W && hostPlaces(), G = W ? hostCyst() : REEF.GARDEN, start = W ? wideSpot(0, 0) : { x: 220, y: 220 };
+    const homes = size => places.flatMap(q => Array(q[size] || 0).fill(q)), within = q => { const a = rng() * Math.PI * 2, d = Math.sqrt(rng()) * q.r; return [q.x + Math.cos(a) * d, q.y + Math.sin(a) * d]; }; // on the wide map: whose place each thing belongs to
+    const mids = W && homes('mid'), bigs = W && homes('big'), giants = W && homes('giant');
     const objects = [];
     const mucusPatches = [];
     const vessels = [];
     let nextId = 1;
 
     // Decorative sub-membrane capillary vessels
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < (W ? 64 : 14); i++) {
       const x1 = (rng() - 0.5) * half * 1.8;
       const y1 = (rng() - 0.5) * half * 1.8;
       const angle = rng() * Math.PI * 2;
@@ -1128,7 +1131,7 @@
     }
 
     // Mucus
-    const sloughCoords = [
+    const sloughCoords = W ? W.MUCUS.map(([on, side, r]) => ({ ...wideSpot(on, side), r })) : [
       { x: -240, y: 80, r: 95 },
       { x: 250, y: 120, r: 88 },
       TUNING.MUCUS_SLOWS_CREATURES ? { x: -28, y: -270, r: 82 } : { x: 40, y: -280, r: 82 } // across the path of the boss's company, so there is something for it to slow
@@ -1138,14 +1141,14 @@
     }
 
     // Boss position in upper-north basin
-    const bossPos = { x: -180, y: -220 };
+    const bossPos = W ? wideSpot(WIDE.BOSS, 0) : { x: -180, y: -220 };
 
     function isClear(x, y, minDist, excludeBossDist = 145) {
-      if (Math.hypot(x - REEF.GARDEN.x, y - REEF.GARDEN.y) < REEF.GARDEN.r + 45 + minDist) return false;
+      if (Math.hypot(x - G.x, y - G.y) < G.r + 45 + minDist) return false;
       if (Math.abs(x) > half - 55 || Math.abs(y) > half - 55) return false;
       if (Math.hypot(x - bossPos.x, y - bossPos.y) < excludeBossDist) return false;
       // Keep spawn point (220, 220) welcoming and open
-      if (Math.hypot(x - 220, y - 220) < 55) return false;
+      if (Math.hypot(x - start.x, y - start.y) < 55) return false;
       for (const o of objects) {
         if (Math.hypot(x - o.x, y - o.y) < minDist + o.radius * 0.75) return false;
       }
@@ -1192,7 +1195,7 @@
     starterRibbon.forEach(([x, y], idx) => {
       const isLipid = idx % 3 === 1;
       addObj({
-        x, y,
+        x: x - 220 + start.x, y: y - 220 + start.y,
         tier: 1,
         kind: isLipid ? 'lipid' : 'platelet',
         radius: isLipid ? 11 : 13,
@@ -1204,7 +1207,7 @@
     });
 
     // 2) Additional Tier 1 clusters across the reef (Micro: ~70 more items)
-    const t1Clusters = [
+    const t1Clusters = W ? places.map(q => ({ cx: q.x, cy: q.y, n: q.small || 0, r: q.r })) : [
       { cx: 360, cy: 260, n: 10 },
       { cx: 340, cy: -60, n: 10 },
       { cx: -40, cy: 360, n: 11 },
@@ -1217,7 +1220,7 @@
       for (let i = 0; i < c.n; i++) {
         for (let tries = 0; tries < 20; tries++) {
           const ang = rng() * Math.PI * 2;
-          const dist = 16 + rng() * 110;
+          const dist = c.r ? c.r * Math.sqrt(rng()) : 16 + rng() * 110;
           const x = c.cx + Math.cos(ang) * dist;
           const y = c.cy + Math.sin(ang) * dist;
           if (isClear(x, y, 22)) {
@@ -1240,10 +1243,9 @@
     }
 
     // 3) Tier 2 items (Cellular: Vesicle Pods & Tendon Buds — ~34 items)
-    for (let i = 0; i < 34; i++) {
-      for (let tries = 0; tries < 35; tries++) {
-        const x = (rng() - 0.5) * (half * 1.75);
-        const y = (rng() - 0.5) * (half * 1.75);
+    for (let i = 0; i < (W ? mids.length : 34); i++) {
+      for (let tries = 0; tries < (W ? 300 : 35); tries++) {
+        const [x, y] = W ? within(mids[i]) : [(rng() - 0.5) * (half * 1.75), (rng() - 0.5) * (half * 1.75)];
         if (isClear(x, y, 38)) {
           const isBud = rng() < 0.45;
           addObj({
@@ -1262,10 +1264,9 @@
     }
 
     // 4) Tier 3 items (Vascular: tall Collagen Struts & Villus Fronds — ~20 items)
-    for (let i = 0; i < 20; i++) {
-      for (let tries = 0; tries < 45; tries++) {
-        const x = (rng() - 0.5) * (half * 1.7);
-        const y = (rng() - 0.5) * (half * 1.7);
+    for (let i = 0; i < (W ? bigs.length : 20); i++) {
+      for (let tries = 0; tries < (W ? 300 : 45); tries++) {
+        const [x, y] = W ? within(bigs[i]) : [(rng() - 0.5) * (half * 1.7), (rng() - 0.5) * (half * 1.7)];
         if (isClear(x, y, 56)) {
           const isStrut = rng() < 0.55;
           addObj({
@@ -1284,10 +1285,9 @@
     }
 
     // 5) Tier 4 items (Organ: Marrow Bulbs & Gland Pillars — ~11 items)
-    for (let i = 0; i < 11; i++) {
-      for (let tries = 0; tries < 50; tries++) {
-        const x = (rng() - 0.5) * (half * 1.62);
-        const y = (rng() - 0.5) * (half * 1.62);
+    for (let i = 0; i < (W ? giants.length : 11); i++) {
+      for (let tries = 0; tries < (W ? 300 : 50); tries++) {
+        const [x, y] = W ? within(giants[i]) : [(rng() - 0.5) * (half * 1.62), (rng() - 0.5) * (half * 1.62)];
         if (isClear(x, y, 78, 180)) {
           const isGland = rng() < 0.5;
           addObj({
@@ -1306,7 +1306,7 @@
     }
 
     // 6) Three viruses
-    const bileSpots = [
+    const bileSpots = W ? W.VIRUS.map(([on, side]) => wideSpot(on, side)) : [
       { x: -120, y: 200 },
       { x: 260, y: -170 },
       { x: -340, y: 120 }
@@ -1367,7 +1367,7 @@
 
     // 8) Some of the loose food above rides on big hosts instead. Nothing is added, and nothing else has moved.
     const hosts = [];
-    for (const h of objects.filter(o => PERCH[o.kind]).sort((a, b) => Math.hypot(a.x - 220, a.y - 220) - Math.hypot(b.x - 220, b.y - 220))) {
+    for (const h of objects.filter(o => PERCH[o.kind]).sort((a, b) => Math.hypot(a.x - start.x, a.y - start.y) - Math.hypot(b.x - start.x, b.y - start.y))) {
       if (hosts.length < TUNING.RIDER_HOSTS && hosts.every(q => Math.hypot(q.x - h.x, q.y - h.y) > 170)) hosts.push(h);
     }
     const loose = objects.filter(o => o.tier === 1 && !o.isBile && !o.isBossVesicle).slice(starterRibbon.length); // the ribbon stays
@@ -1390,14 +1390,15 @@
     return {
       level: 'reef',
       streams: [],
+      places: places || null,
       bossHome: bossPos,
       timeElapsed: 0,
       timerEnabled,
       timeRemaining: TUNING.LEVEL_TIMER_SECONDS,
       status: 'playing', // 'playing' | 'won' | 'timeout'
       player: {
-        x: 220,
-        y: 220,
+        x: start.x,
+        y: start.y,
         vx: 0,
         vy: 0,
         mass: 0,
@@ -1408,8 +1409,8 @@
         inMucus: false
       },
       camera: {
-        x: 220, // the spot on the ground it looks at
-        y: 220,
+        x: start.x, // the spot on the ground it looks at
+        y: start.y,
         zoom: TUNING.CAM_ZOOM_BY_TIER[0]
       },
       boss: {
@@ -1502,6 +1503,29 @@
     ]
   };
   let wideDeep = TUNING.WIDE_DEEP; // which of the two Deep Seas is played
+
+  // THE WIDE HOST (TUNING.WIDE_HOST): the same ground, and the boss in the same far corner, but one great artery runs all the way there and back,
+  // and each of the four hunts has places of its own along it. small, mid, big, giant: how much of each size rests there
+  const WIDE_HOST = {
+    CLIMB: [0, 125, 430, 850, 1370], // About a seventh less than on the usual map
+    PLACES: [
+      { name: 'Platelet Shallows', on: 520, side: 0, r: 220, small: 13, mid: 2, shoals: 1 },
+      { name: 'Pearl Valves', on: 760, side: -880, r: 230, small: 11, mid: 3, shoals: 1, pods: 1 },
+      { name: 'Twin Valves', on: 760, side: 880, r: 230, small: 11, mid: 3, shoals: 1, pods: 1 },
+      { name: 'Burrow Field', on: 1260, side: 0, r: 290, small: 6, mid: 7, big: 1, shoals: 1, moles: 4 },
+      { name: 'Mite Hollow', on: 1500, side: -1160, r: 270, small: 5, mid: 8, big: 3, shoals: 1, herds: [2, 2], moles: 2 },
+      { name: 'Tendon Beds', on: 1500, side: 1160, r: 270, small: 5, mid: 8, big: 3, shoals: 1, herds: [2, 2], moles: 2 },
+      { name: 'Centipede Run', on: 1960, side: 0, r: 300, mid: 2, big: 6, giant: 2, herds: [3], chain: true },
+      { name: 'Villus Forest', on: 2230, side: -970, r: 290, big: 7, giant: 6, herds: [3] },
+      { name: 'The Cyst', on: 2230, side: 970, r: 290, big: 3, giant: 4, herds: [3], garden: true }
+    ],
+    ARTERY: { on: 1290, half: 1110, side: 590, speed: 74, cells: 44 },
+    LANE: { x: -700, y: 330, r: 470 },   // where the lanterns come down once the cyst has burst
+    MUCUS: [[1010, 420, 100], [1010, -420, 100], [1720, 700, 110], [1720, -700, 110], [2620, 330, 95]],
+    VIRUS: [[560, 590], [1300, -780], [1300, 780], [2600, -480]]
+  };
+  let wideHost = TUNING.WIDE_HOST;
+  const hostPlaces = () => WIDE_HOST.PLACES.map(q => ({ ...q, ...wideSpot(q.on, q.side) })), hostCyst = () => { const q = WIDE_HOST.PLACES.find(q => q.garden); return { ...wideSpot(q.on, q.side), r: REEF.GARDEN.r }; };
   const wideSpot = (on, side) => ({ x: WIDE.CORNER - (on + side) * Math.SQRT1_2, y: WIDE.CORNER - (on - side) * Math.SQRT1_2 });
 
   // Two long loops, one before the other, the first of them starting where you do
@@ -1514,10 +1538,11 @@
 
   // Which place has the most to eat for its distance; at the end, the anchors that are left and then the boss
   function wideAim(s) {
+    if (s.garden && !s.garden.open && s.player.tier >= 4) return { to: { x: s.garden.x, y: s.garden.y }, name: 'Sealed cyst', more: 'Its wall fits now: break in', color: '#ffd166' };
     const p = s.player, fits = o => o.state === 'idle' && !o.isBile && o.tier <= p.tier && !o.isBossVesicle, far = q => Math.hypot(q.x - p.x, q.y - p.y);
     if (ripe(s) || s.boss.state === 'vulnerable' && p.tier >= 4) {
-      const left = s.objects.filter(o => o.isBossAnchor && fits(o)); if (left.length) return { to: left.reduce((a, o) => far(o) < far(a) ? o : a), name: 'An anchor', more: 'Glide along its thread to open it', color: '#ffd166' };
-      if (ripe(s)) return { to: s.boss, name: LEVELS.deep.boss, more: 'It fits now: swallow it', color: '#ffd166' };
+      const left = s.objects.filter(o => o.isBossAnchor && fits(o)); if (left.length) return { to: left.reduce((a, o) => far(o) < far(a) ? o : a), name: 'An anchor', more: s.garden ? 'Draw the white cells away from it' : 'Glide along its thread to open it', color: '#ffd166' };
+      if (ripe(s)) return { to: s.boss, name: LEVELS[s.level].boss, more: 'It fits now: swallow it', color: '#ffd166' };
     }
     let close = 0; for (const o of s.objects) if (fits(o) && !o.shut && far(o) < 330) close++;
     if (close >= WIDE.SIGN_LEFT) { s.aim = null; return null; }
@@ -1527,7 +1552,8 @@
       let most = 0; s.aim = null;
       for (const q of s.places) { const m = worth(q), v = m && m / (far(q.next) + 350); if (v > most) { most = v; s.aim = q; } }
     }
-    return s.aim && { to: s.aim.next, name: s.aim.name, more: 'Food your size', color: '#7ff0dd' };
+    if (!s.aim) { let to = null; for (const o of s.objects) if (fits(o) && !o.shut && !o.stream && (!to || far(o) < far(to))) to = o; return to && { to, name: 'More food', more: 'What is left is this way', color: '#7ff0dd' }; }
+    return { to: s.aim.next, name: s.aim.name, more: 'Food your size', color: '#7ff0dd' };
   }
 
   function drawWideSign(s, c) {
@@ -1973,12 +1999,12 @@
 
   const WORLD_HALF = TUNING.WORLD_HALF_SIZE, PREY_REACH = TUNING.PREY_REACH; // the first two places' own
   function buildLevel(level, timerEnabled) {
-    const wide = level === 'deep' && wideDeep;
+    const wide = level === 'deep' ? wideDeep : level === 'reef' && wideHost;
     TUNING.WORLD_HALF_SIZE = level === 'tide' ? TIDE.WORLD : wide ? WIDE.HALF : WORLD_HALF; TUNING.PREY_REACH = level === 'tide' ? TIDE.PREY : wide ? WIDE.HALF - 62 : PREY_REACH;
     if (level === 'tide') return buildTide(timerEnabled);
     const s = level === 'deep' ? buildDeep(timerEnabled) : buildReef(timerEnabled);
     s.steps = TUNING.TIER_MASS_THRESHOLDS;
-    if (TUNING.CHALLENGE === 'normal') { s.steps = level === 'reef' ? REEF.CLIMB : wide ? WIDE.CLIMB : TUNING.CLIMB[level]; if (level === 'reef') { s.garden = { ...REEF.GARDEN }; openVeins(s); } enliven(s); if (s.garden) enrich(s); }
+    if (TUNING.CHALLENGE === 'normal') { s.steps = level === 'reef' ? (wide ? WIDE_HOST : REEF).CLIMB : wide ? WIDE.CLIMB : TUNING.CLIMB[level]; if (level === 'reef') { s.garden = wide ? hostCyst() : { ...REEF.GARDEN }; openVeins(s); } enliven(s); if (s.garden) enrich(s); }
     return s;
   }
 
@@ -2647,10 +2673,11 @@
       isBile: false, isBossAnchor: false, isBossVesicle: false, orbitAngle: 0, orbitDist: 0, state: 'idle', tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0,
       id: 7001 + list.length, x, y, z: 0, startX: x, startY: y, wobblePhase: rng() * 6.28, wobbleAmp: 0, phase: rng() * 6.28, kind, tier, mass, radius, height, color, highlight, ...more }; list.push(o); return o; };
     // The roomiest of many spots; `size` is how much room it needs, `where` narrows it down
-    const spot = (size, apart, taken, where) => {
+    const homes = key => (s.places || []).flatMap(q => Array(Number(q[key]) || 0).fill(q)), podsAt = homes('pods'), molesAt = homes('moles');
+    const spot = (size, apart, taken, where, home) => { // home: the place it belongs to, on the wide map
       let best = null;
       for (let i = 0; i < 700; i++) {
-        const x = (rng() - .5) * 1120, y = (rng() - .5) * 1120; if (where && !where(x, y)) continue;
+        let x = (rng() - .5) * 1120, y = (rng() - .5) * 1120; if (home) { x = home.x + x / 1120 * 2 * home.r; y = home.y + y / 1120 * 2 * home.r; } else if (where && !where(x, y)) continue;
         let room = Math.min(T.PREY_REACH - Math.max(Math.abs(x), Math.abs(y)), Math.hypot(x - s.boss.x, y - s.boss.y) - 230, Math.hypot(x - G.x, y - G.y) - G.r - 50);
         for (const st of s.streams) room = Math.min(room, offStream(st, x, y).d - STREAM_HALF);
         for (const o of list) if (o.tier >= 2 || o.isBile) room = Math.min(room, Math.hypot(x - o.x, y - o.y) - o.radius);
@@ -2663,7 +2690,7 @@
     // Size 1. The first group lies a short way from the start
     s.pods = []; const groups = [];
     for (let g = 0; g < REEF.PODS; g++) {
-      const c = spot(120, 420, groups, (x, y) => { const d = Math.hypot(x - p.x, y - p.y); return g ? d > 330 : d > 170 && d < 330; });
+      const c = spot(120, 420, groups, (x, y) => { const d = Math.hypot(x - p.x, y - p.y); return g ? d > 330 : d > 170 && d < 330; }, podsAt[g]);
       for (let i = list.length - 1; i >= 0; i--) { const o = list[i]; if (o.tier === 1 && !o.isBile && !o.school && o.state === 'idle' && !o.isBossVesicle && Math.hypot(o.x - c.x, o.y - c.y) < REEF.POD_APART + 45) { o.x += (o.x - c.x) * .1; if ([0, 1, 2].some(k => Math.hypot(o.x - c.x - Math.cos(k * 2.0944) * REEF.POD_APART, o.y - c.y - Math.sin(k * 2.0944) * REEF.POD_APART) < 46)) list.splice(i, 1); } } // crumbs make way
       for (let k = 0; k < 3; k++) {
         const x = c.x + Math.cos(k * 2.0944) * REEF.POD_APART, y = c.y + Math.sin(k * 2.0944) * REEF.POD_APART;
@@ -2673,16 +2700,16 @@
     }
     // Size 2
     const holes = [];
-    s.moles = Array.from({ length: REEF.MOLES }, () => { const c = spot(60, 330, holes, (x, y) => Math.hypot(x - p.x, y - p.y) > 200); return add('mole', c.x, c.y, 2, REEF.MOLE_MASS, 22, 24, '#e08a5b', '#ffd2ae', { alive: true, heading: rng() * 6.28, turn: 0, up: 1, mode: 'up', t: 9, dives: 0 }); });
+    s.moles = Array.from({ length: REEF.MOLES }, (_, i) => { const c = spot(60, 330, holes, (x, y) => Math.hypot(x - p.x, y - p.y) > 200, molesAt[i]); return add('mole', c.x, c.y, 2, REEF.MOLE_MASS, 22, 24, '#e08a5b', '#ffd2ae', { alive: true, heading: rng() * 6.28, turn: 0, up: 1, mode: 'up', t: 9, dives: 0 }); });
     // Size 3. The head finds its own way about and the rest follow exactly where it went
-    const c = spot(90, 0, [], (x, y) => Math.hypot(x - p.x, y - p.y) > 420), links = [];
+    const c = spot(90, 0, [], (x, y) => Math.hypot(x - p.x, y - p.y) > 420, homes('chain')[0]), links = [];
     for (let i = 0; i < REEF.LINKS; i++) links.push(add(i ? 'link' : 'linkHead', c.x, c.y, 3, i ? REEF.LINK_MASS : REEF.HEAD_MASS, i ? 25 : 31, 26, i ? '#c9553f' : '#ffb347', '#ffd9b0', { alive: true, chain: true, quiet: true, shut: true, heading: rng() * 6.28, turn: 0, swim: 0, wind: 1 }));
-    s.chain = { links, trail: [{ x: c.x, y: c.y, a: links[0].heading }], goal: null, t: 0, spurt: 0, plate: 0 };
+    s.chain = { links, trail: [{ x: c.x, y: c.y, a: links[0].heading }], goal: null, t: 0, spurt: 0, plate: 0, home: homes('chain')[0] || { x: 0, y: 0 } };
     // Size 4
     for (let i = 0; i < REEF.WALLS; i++) { const a = i / REEF.WALLS * Math.PI * 2 + .2; add('wall', G.x + Math.cos(a) * G.r, G.y + Math.sin(a) * G.r, 4, REEF.WALL_MASS, 42, 66, '#b56576', '#f8c8d4', { wall: true, quiet: true, shut: true, phase: Math.PI / 2 - a }); }
     for (let i = 0; i < REEF.CORALS; i++) { const a = i * 2.4, d = 24 * Math.sqrt(i + .3); add('treat', G.x + Math.cos(a) * d, G.y + Math.sin(a) * d, 3, REEF.CORAL_MASS, 20, 34, '#ff9f7a', '#ffe0b8', { treat: true, quiet: true, shut: true }); }
-    s.lane = makeStream('lap', 0, 0, 500, [0, 0, 0, 0], 1, 0);
-    const door = Math.atan2(G.y, G.x) / (Math.PI * 2) * s.lane.length;
+    const lap = s.places ? WIDE_HOST.LANE : { x: 0, y: 0, r: 500 }; s.lane = makeStream('lap', lap.x, lap.y, lap.r, [0, 0, 0, 0], 1, 0);
+    const door = Math.atan2(G.y - lap.y, G.x - lap.x) / (Math.PI * 2) * s.lane.length;
     s.lamps = Array.from({ length: REEF.LAMPS }, (_, i) => {
       const a = i * 2.4 + 1, d = 22 * Math.sqrt(i + .5), k = i % 3, trio = Math.floor(i / 3), n = REEF.LAMPS / 3;
       return add('lamp', G.x + Math.cos(a) * d * .95, G.y + Math.sin(a) * d * .95, 3, REEF.LAMP_MASS, 19, 40, '#8fe8ff', '#dffaff', { treat: true, quiet: true, shut: true, alive: true, heading: a, lift: 13, lamp: { along: door + ((trio + .5) / n) * s.lane.length + (k - 1) * 34, off: k === 1 ? -26 : 18, wait: .1 + .08 * i, t: 0, x0: 0, y0: 0 } });
@@ -2755,7 +2782,7 @@
     C.spurt = Math.max(0, C.spurt - dt); C.plate = Math.max(0, C.plate - dt0); C.t -= dt;
     if (!C.goal || C.t <= 0 || Math.hypot(C.goal.x - h.x, C.goal.y - h.y) < 70) {
       let best = null; for (let i = 0; i < 12; i++) { // on ahead rather than back the way it came, and clear of the boss and the garden
-        const x = (s.dice() - .5) * 1000, y = (s.dice() - .5) * 1000, d = Math.hypot(x - h.x, y - h.y), score = Math.min(d, 420) + 170 * Math.cos(Math.atan2(y - h.y, x - h.x) - h.heading) - 5 * Math.max(0, 260 - Math.hypot(x - s.boss.x, y - s.boss.y)) - 5 * Math.max(0, 230 - Math.hypot(x - s.garden.x, y - s.garden.y));
+        const x = C.home.x + (s.dice() - .5) * 1000, y = C.home.y + (s.dice() - .5) * 1000, d = Math.hypot(x - h.x, y - h.y), score = Math.min(d, 420) + 170 * Math.cos(Math.atan2(y - h.y, x - h.x) - h.heading) - 5 * Math.max(0, 260 - Math.hypot(x - s.boss.x, y - s.boss.y)) - 5 * Math.max(0, 230 - Math.hypot(x - s.garden.x, y - s.garden.y));
         if (!best || score > best.score) best = { x, y, score };
       }
       C.goal = best; C.t = 8;
@@ -2798,7 +2825,7 @@
 
   // At Size 4 a sign shows the way to the garden until its wall is broken, like the one over a power-up
   function drawGuide(s, c) {
-    const G = s.garden, p = s.player; if (!G || G.open || p.tier < 4 || Math.hypot(p.x - G.x, p.y - G.y) < G.r + 130 || s.news || s.status !== 'playing' || (s.remnants || []).some(r => r.state === 'waiting')) return false;
+    const G = s.garden, p = s.player; if (!G || s.places || G.open || p.tier < 4 || Math.hypot(p.x - G.x, p.y - G.y) < G.r + 130 || s.news || s.status !== 'playing' || (s.remnants || []).some(r => r.state === 'waiting')) return false;
     const low = hudBottom(), small = canvasW < 600, W = small ? 184 : 220, H = small ? 46 : 54, q = project(G.x, G.y, 60), off = q.x < 0 || q.x > canvasW || q.y < low || q.y > canvasH;
     const x = Math.max(16 + W / 2, Math.min(canvasW - 16 - W / 2, q.x)), y = Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, off ? q.y : q.y - 110 * viewZoom() - H / 2));
     c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -2868,10 +2895,17 @@
 
   // Two loops of slow blood. Whatever stood in their way moves over, and the nearest loose crumbs are carried along
   function openVeins(s) {
-    const list = s.objects;
-    TISSUE.VEINS.forEach((v, i) => {
-      const st = makeStream('vein' + i, v.x, v.y, v.r, [.07, i * 2, .05, 1 + i], v.turn, TISSUE.VEIN_PACE); s.streams.push(st);
-      for (const o of list) if (o.state === 'idle' && !o.isBossAnchor && !o.isBossVesicle && !o.stream) { const q = offStream(st, o.x, o.y), room = STREAM_HALF + o.radius * (o.tier > 1 ? 1 : .4); if (q.d < room) { const a = Math.atan2(o.y - v.y, o.x - v.x), inn = Math.hypot(o.x - v.x, o.y - v.y) < v.r ? -1 : 1, by = (room - q.d + 6) * inn; for (const w of [o, ...(o.riders || [])]) { w.x += Math.cos(a) * by; w.y += Math.sin(a) * by; w.startX = w.x; w.startY = w.y; } } }
+    const list = s.objects, A = s.places && WIDE_HOST.ARTERY;
+    (A ? [{ ...wideSpot(A.on, 0), cells: A.cells }] : TISSUE.VEINS).forEach((v, i) => {
+      const st = A ? makeStream('artery', 0, 0, 1, [0, 0, 0, 0], 1, A.speed, t => wideSpot(A.on - Math.cos(t) * A.half, A.side * Math.sin(t) * (1 + .09 * Math.cos(4 * t)))) : makeStream('vein' + i, v.x, v.y, v.r, [.07, i * 2, .05, 1 + i], v.turn, TISSUE.VEIN_PACE); s.streams.push(st);
+      if (A) v.inside = o => { const on = (2 * WIDE.CORNER - o.x - o.y) * Math.SQRT1_2 - A.on, side = (o.y - o.x) * Math.SQRT1_2; return (on / A.half) ** 2 + (side / A.side) ** 2 < 1; };
+      for (const o of list) if (o.state === 'idle' && !o.isBossAnchor && !o.isBossVesicle && !o.stream) { const q = offStream(st, o.x, o.y), room = STREAM_HALF + o.radius * (o.tier > 1 ? 1 : .4); if (q.d < room) { const a = Math.atan2(o.y - v.y, o.x - v.x), inn = (v.inside ? v.inside(o) : Math.hypot(o.x - v.x, o.y - v.y) < v.r) ? -1 : 1, by = (room - q.d + 6) * inn; for (const w of [o, ...(o.riders || [])]) { w.x += Math.cos(a) * by; w.y += Math.sin(a) * by; w.startX = w.x; w.startY = w.y; } } }
+      if (A) { // blood of its own, and here and there something bigger that it washes along
+        const of = k => list.find(o => o.tier === k && o.state === 'idle' && !o.isBile && !o.isBossAnchor && !o.isBossVesicle && !o.riders), like = [0, 1, 2, 3].map(k => k && of(k));
+        for (let k = 0; k < v.cells; k++) { const t = k % 11 === 7 ? 3 : k % 4 === 2 ? 2 : 1, along = (k + .25 * Math.sin(k * 5)) / v.cells * st.length, off = t === 1 ? Math.sin(k * 2.3) * STREAM_HALF * .45 : 0, q = streamAt(st, along), x = q.x - Math.sin(q.a) * off, y = q.y + Math.cos(q.a) * off;
+          if (Math.hypot(x - s.player.x, y - s.player.y) > 120) list.push({ ...like[t], kind: t === 1 ? 'platelet' : like[t].kind, id: 9001 + k, x, y, startX: x, startY: y, stream: st, along, off, heading: q.a, phase: k * 1.7 }); }
+        return;
+      }
       list.filter(o => o.tier === 1 && o.state === 'idle' && !o.isBile && !o.isBossVesicle && !o.school && !o.shy && !o.alive && !o.stream && Math.hypot(o.x - s.player.x, o.y - s.player.y) > 170).sort((a, b) => offStream(st, a.x, a.y).d - offStream(st, b.x, b.y).d).slice(0, TISSUE.VEIN_CELLS)
         .forEach((o, k) => { o.kind = 'platelet'; o.stream = st; o.along = (k + .3 * Math.sin(k * 5)) / TISSUE.VEIN_CELLS * st.length; o.off = Math.sin(k * 2.3) * STREAM_HALF * .45; const q = streamAt(st, o.along); o.x = q.x - Math.sin(q.a) * o.off; o.y = q.y + Math.cos(q.a) * o.off; o.heading = q.a; });
     });
@@ -3201,12 +3235,12 @@
     const baseSpeed = (TUNING.BASE_MOVE_SPEED + (p.tier - 1) * TUNING.SPEED_PER_TIER_BONUS) *
       (p.inMucus ? TUNING.MUCUS_SLOW_MULTIPLIER : 1.0) * (1 - TISSUE.WHITE_HOLD * (s.crowd || 0)) * (1 + WIDE.RIDE * (s.ride || 0));
 
-    // The wide deep sea: going with a current is quicker. Going across it, against it or resting in it is as ever
+    // The wide maps: going with a current is quicker. Going across it, against it or resting in it is as ever
     if (s.places) {
       const v = Math.hypot(p.vx, p.vy); let ride = 0;
       if (v > 60) for (const st of s.streams) if (nearStream(st, p.x, p.y, STREAM_HALF)) { const q = offStream(st, p.x, p.y); if (q.d < STREAM_HALF * 1.15) ride = Math.max(ride, (p.vx * Math.cos(q.a) + p.vy * Math.sin(q.a)) / v); }
       s.ride = (s.ride || 0) + (Math.max(0, ride) - (s.ride || 0)) * (1 - Math.exp(-3 * dt));
-      if (!s.rode && s.ride > .8) { s.rode = true; showToast('The current speeds you along'); }
+      if (!s.rode && s.ride > .8) { s.rode = true; showToast(s.level === 'reef' ? 'The blood carries you along' : 'The current speeds you along'); }
     }
 
     // Compute desired velocity from keyboard, touch joystick OR point-and-click waypoint
