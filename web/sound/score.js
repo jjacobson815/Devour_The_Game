@@ -294,6 +294,7 @@
       else if (name === 'latch') { this.say('latch', t, .7, { rate: 1.12 - k * .025, far: .3, pan: k % 2 ? .3 : -.3 }, 6); this.say('bell', t + .02, .13, { note: C[1 + k % 4] + 12, far: .5 }, 4); }
       else if (name === 'cut') { this.dip(.7, .15, .3); this.say('twang', t, .7, { rate: 1.15 - .1 * k, far: .35 }, 6); for (let i = 0; i < 6; i++) this.say('driftwood', t + .09 + i * .062, .2, { i: i % 3, rate: 1.1 + i * .06, pan: (i % 2 ? 1 : -1) * .25, far: .2 }, 2); }
       else if (name === 'pop') { this.say('cork', t, .6, { rate: 1 + k * .12, far: .45 }, 6); this.say('kalimba', t + .04, .24, { note: C[2] + 12 + 12 * (k > 0), far: .6 }, 5); }
+      else if (name === 'flutter') for (let i = 0, n = Math.round(k / .042); i < n; i++) this.say('shaker', t + i * .042, .34, { rate: 1.5 + .5 * i / n, far: .15 }, 2); // a sprinter's kick: it stops when the coasting begins (k: seconds)
       else if (name === 'host') this.say('membrane', t, .8, { i: 4, far: .5 }, 9);
       // the ending of the last place, step by step: a breath, two beats with nothing round them, the lap, the swallow, three specks
       else if (name === 'reveal') { this.dip(.55, 3.4, 1); this.say('rise', t + .4, .2, { rate: .5, far: .8 }, 6); this.say('sub', t + 2.6, .4, { rate: .7, far: .4 }, 7); }

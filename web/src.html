@@ -586,6 +586,7 @@
       'Swallow the Leviathan!'
     ],
     TIER_MASS_THRESHOLDS: [0, 32, 96, 200, 360], // Mass needed to reach Tiers 1, 2, 3, 4, and Max
+    CHASE_KINDS: true, // The Host's prey flees in two ways, see chase/rules.js. false: all alike, as before Dec 28
     GROWTH_NEEDED: .75, // Share of the growth below that each size really asks for, in every place on CHALLENGE 'normal'. 1: the full amount, as before Dec 27
     CLIMB: { // The same on CHALLENGE 'normal', where each size takes real work. Lower numbers make a size shorter
       reef: [0, 78, 310, 590, 785],
@@ -1759,12 +1760,16 @@
     }
     // The bigger prey keeps in twos and threes: worth more than what lies about, for whoever gets close
     for (const tier of [2, 3]) for (const [i, n] of L.shy[tier].herds.entries()) {
-      const apart = L.shy[tier].radius * 1.9, at = roomiest(260, apart + 40, 230, hides(tier)[i]), a0 = rng() * 6.28;
+      const apart = L.shy[tier].radius * 1.9, at = roomiest(260, apart + 40, 230, hides(tier)[i]), a0 = rng() * 6.28, mouth = twoKinds(s) ? openMouth(s, at) : null;
       for (let k = 0; k < n; k++) {
         const b = a0 + k / n * Math.PI * 2, lim = v => Math.max(-T.PREY_REACH + 40, Math.min(T.PREY_REACH - 40, v)), a = rng() * 6.28; let x, y, far = apart;
         do { x = lim(at.x + Math.cos(b) * far); y = lim(at.y + Math.sin(b) * far); far -= 8; } while (far > 0 && s.streams.some(st => offStream(st, x, y).d < STREAM_HALF + L.shy[tier].radius + 26)); // not in a current
-        add(x, y, L.shy[tier], { tier, mass: T.SHY_MASS[tier], heading: a, shy: { mode: 'graze', t: 0, wary: 0, home: { x, y }, a } });
+        add(x, y, L.shy[tier], { tier, mass: T.SHY_MASS[tier], heading: a, shy: { mode: 'graze', t: k * .23, wary: 0, home: { x, y }, a, mouth } });
       }
+    }
+    if (twoKinds(s)) for (const name of s.places ? CHASE.SMALL.places : [null]) { // a pair of small sprinters, early on
+      const S = CHASE.SMALL, at = roomiest(170, 70, 330, s.places && s.places.find(q => q.name === name)), mouth = openMouth(s, at);
+      for (let k = 0; k < S.count; k++) { const x = at.x + (k ? 24 : -24), y = at.y + (k ? -14 : 14); add(x, y, S.look, { tier: 1, mass: S.mass, heading: 0, shy: { mode: 'graze', t: k * .23, wary: 0, home: { x, y }, a: k * 3, mouth } }); }
     }
     s.totalEdible = list.filter(o => !o.isBile).length + 1;
     if (s.level === 'reef') for (const o of list) { if (o.isBossVesicle) Object.assign(o, { guard: true, keeper: true, spin: 0, radius: 21, heading: o.orbitAngle + Math.PI / 2 }); }
@@ -2126,7 +2131,7 @@
     o.swim += (go - o.swim) * (1 - Math.exp(-(go > o.swim ? 6 : 4.5) * dt));
     const v = barred(list, { x: Math.cos(o.heading) * o.swim, y: Math.sin(o.heading) * o.swim }, 30 + o.swim * .18), keep = mucusPace(s, o) * dt;
     for (const b of list) if (b.room < 0) { const out = Math.min(40, -b.room * 3); v.x += b.x * out; v.y += b.y * out; } // something came to lie on it: it eases clear
-    if (o.vel) { const dx = v.x - o.vel.x, dy = v.y - o.vel.y, k = Math.min(1, 1100 * dt / (Math.hypot(dx, dy) || 1)); v.x = o.vel.x + dx * k; v.y = o.vel.y + dy * k; } // never a jump of pace, also when what was in its way is suddenly gone
+    if (o.vel) { const dx = v.x - o.vel.x, dy = v.y - o.vel.y, k = Math.min(1, (o.quick || 1100) * dt / (Math.hypot(dx, dy) || 1)); v.x = o.vel.x + dx * k; v.y = o.vel.y + dy * k; } // never a jump of pace, also when what was in its way is suddenly gone
     const far = TUNING.PREY_REACH + 6, ease = (at, v) => Math.max(-(far + at) * 8, Math.min((far - at) * 8, v)); // at the very edge it runs out softly
     v.x = ease(o.x, v.x); v.y = ease(o.y, v.y); o.vel = v;
     o.x = Math.max(-far, Math.min(far, o.x + v.x * keep));
@@ -2172,9 +2177,9 @@
       const shun = 40 * soft01((p.radius + 26 - d) / 24); want.x += dx / d * shun; want.y += dy / d * shun;
       for (const q of c.fish) if (q !== o) { const ex = o.x - q.x, ey = o.y - q.y, e = Math.hypot(ex, ey) || 1, k = 34 * soft01((o.radius * 1.8 - e) / 13); want.x += ex / e * k; want.y += ey / e * k; }
       // fleeing: away, and to whichever side of the hole's way it is on, so the school parts
-      const side = Math.tanh((p.vx * dy - p.vy * dx) / v / 14), ax = dx / d * .6 - p.vy / v * side, ay = dy / d * .6 + p.vx / v * side, a = Math.hypot(ax, ay) || 1;
+      const side = twoKinds(s) ? 0 : Math.tanh((p.vx * dy - p.vy * dx) / v / 14), ax = dx / d * .6 - p.vy / v * side, ay = dy / d * .6 + p.vx / v * side, a = Math.hypot(ax, ay) || 1;
       const list = barriers(s, o, 75), open = Math.min(1, Math.hypot(...Object.values(barred(list, { x: dx / d, y: dy / d }, 60)))); // 0: something bars the way straight off, and it dithers there
-      const pace = T.SCHOOL_PACE * fullSpeed(p) * (T.TIRED_PACE + (1 - T.TIRED_PACE) * soft01(o.wind / .5)) * (.2 + .8 * open * open);
+      const pace = fullSpeed(p) * (twoKinds(s) ? CHASE.STEADY : T.SCHOOL_PACE * (T.TIRED_PACE + (1 - T.TIRED_PACE) * soft01(o.wind / .5))) * (.2 + .8 * open * open);
       const met = f * soft01((-(Math.cos(o.heading) * dx + Math.sin(o.heading) * dy) / d + .1) / .6); // swimming right at the hole that cut it off, it balks and has to come round first
       o.wind = Math.max(0, Math.min(1, o.wind + (f > .3 ? -f / T.SCHOOL_TIRE_SEC : .22) * dt));
       want.x += (ax / a * pace - want.x) * f; want.y += (ay / a * pace - want.y) * f;
@@ -2183,7 +2188,9 @@
     }
   }
 
+/*CHASE*/
   function stepShy(s, o, dt) {
+    if (o.shy.mouth) { stepRunner(s, o, dt); return; }
     const T = TUNING, p = s.player, m = o.shy, dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1, gap = d - p.radius - o.radius;
     const rush = eatable(p, o) ? rushAt(p, o.x, o.y) * soft01((T.SHY_NOTICE[o.tier] + 50 - gap) / 50) : 0;
     m.wary = Math.max(0, Math.min(1, m.wary + (rush > .05 ? rush / T.SHY_NOTICE_SEC : -1 / 1.2) * dt));
@@ -2738,7 +2745,7 @@
       for (let i = 0; i < 700; i++) {
         let x = (rng() - .5) * 1120, y = (rng() - .5) * 1120; if (home) { x = home.x + x / 1120 * 2 * home.r; y = home.y + y / 1120 * 2 * home.r; } else if (where && !where(x, y)) continue;
         let room = Math.min(T.PREY_REACH - Math.max(Math.abs(x), Math.abs(y)), Math.hypot(x - s.boss.x, y - s.boss.y) - 230, Math.hypot(x - G.x, y - G.y) - G.r - 50);
-        for (const st of s.streams) room = Math.min(room, offStream(st, x, y).d - STREAM_HALF);
+        for (const st of s.streams) room = Math.min(room, offStream(st, x, y).d - STREAM_HALF); for (const m of s.mouths || []) room = Math.min(room, Math.hypot(x - m.x, y - m.y) - 70);
         for (const o of list) if (o.tier >= 2 || o.isBile) room = Math.min(room, Math.hypot(x - o.x, y - o.y) - o.radius);
         const score = Math.min(room, size) + .5 * Math.min(apart, ...taken.map(q => Math.hypot(x - q.x, y - q.y)));
         if (!best || score > best.score) best = { x, y, score };
@@ -3906,6 +3913,8 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
           for (const [name, size] of [['position', 3], ['normal', 3], ['ink', 4], ['fx', 4]]) { const A = all[0][0].attributes[name], to = new A.array.constructor(n * size); let k = 0; for (const [g, a] of all) { const f = g.attributes[name].array, c = Math.cos(a), d = Math.sin(a); for (let i = 0; i < f.length; i += size, k += size) { for (let j = 0; j < size; j++) to[k + j] = f[i + j]; if (size === 3) { to[k] = f[i] * c + f[i + 2] * d; to[k + 2] = f[i + 2] * c - f[i] * d; } } } out.setAttribute(name, new V.BufferAttribute(to, size, A.normalized)); }
           out.setIndex(ix); out.reach = Math.max(...all.map(([g]) => g.reach)); return out; } };
         SWAY.beast = .4;
+        make('mouth', .35, () => { const lip = new V.TorusGeometry(.72, .3, 12, 34).rotateX(Math.PI / 2), P = lip.attributes.position; for (let i = 0; i < P.count; i++) { const a = Math.atan2(P.getZ(i), P.getX(i)), k = 1 + .07 * Math.sin(a * 5); P.setXYZ(i, P.getX(i) * k, P.getY(i) * (.9 + .12 * Math.sin(a * 3)), P.getZ(i) * k); }
+          return [[lip, '#c2406f', .2, .9, .3, .2, put3(0, .16, 0)], [new V.CylinderGeometry(.62, .3, .2, 26), '#3b0a26', 0, .3, 0, 0, put3(0, .06, 0)], [cord([[.8, .12, 0], [1.25, .16, .1], [1.75, .04, -.06], [2.2, -.22, 0]], .34, .16, 10), '#d85a86', .16, .9, .45, .15], [cord([[.95, .4, .06], [1.4, .38, .12], [1.8, .2, 0]], .06, .03, 6), '#ffb3d2', .5, .7, .2, .15]]; });
 /*FAR_MODELS*/
       }
       const MAX = 220, meshes = {}, full = new Set(); // room for more than either place holds; says so if it ever isn't
@@ -4262,7 +4271,9 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
         });
       };
       const drawLife = (s, v) => {
-        dome.visible = false; if (!s.garden) return;
+        dome.visible = false; for (const m of s.mouths || []) { // the mouths of small veins, for which the sprinters run; blood slips into them
+          m.stir = Math.max(0, (m.stir || 0) - .012); put('mouth', m.x, m.y, 0, -m.face, 36 * (1 + .03 * Math.sin(s.timeElapsed * 2 + m.x) + .1 * m.stir), .78 + .5 * m.stir); for (let i = 0; i < 2; i++) { const u = (s.timeElapsed * .45 + i / 2 + m.x * .01) % 1; mark(m.x, m.y, 62 - 34 * u, '#ff9ed0', .55 * Math.sin(u * Math.PI), 2.6); } }
+        if (!s.garden) return;
         const p = s.player, G = s.garden, burst = G.open ? (s.timeElapsed - G.at) / .7 : 0;
         if (burst < 1 && shows(G.x, G.y, 0, G.r * 1.6)) { dome.visible = true; const k = G.r * (.93 + .5 * burst); dome.position.set(G.x, 0, G.y); dome.scale.set(k, k * .72, k); dome.material.uniforms.k.value = 1 - burst; }
         mark(G.x, G.y, G.r * .95, p.tier >= 4 ? '#ffd166' : '#ff9eb5', .5, 4, G.open ? .1 : .2);
@@ -4360,7 +4371,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
           const wp = clickMark(s); if (wp) mark(wp.x, wp.y, 14 * (1 + Math.sin(s.waypointPulse) * .14), '#ffd166', .8, 2.4);
           for (const o of s.objects) {
             if (o.state === 'eaten' || (!speck && o.kind === SPECK[s.level]) || o.up < .04 || o.kind === 'pearl' && o.shut) continue;
-            const L = PICK[o.kind === 'shell' && o.state !== 'idle' ? 'clam' : o.kind], [k, w, face] = L[o.id % L.length], size = (o.body || o.radius) * w * (o.up === undefined ? 1 : .25 + .75 * o.up) * (o.open === undefined ? 1 : .72 + .28 * soft01(o.open)); slowCue(meshes[k], o); // a melting virus keeps its scale and changes shape instead
+            const L = PICK[o.kind === 'shell' && o.state !== 'idle' ? 'clam' : o.kind], [k, w, face] = L[o.id % L.length], size = (o.body || o.radius) * w * (o.bunch ? 1 - o.bunch * (o.bunch > 0 ? .26 : .1) : 1) * (o.up === undefined ? 1 : .25 + .75 * o.up) * (o.open === undefined ? 1 : .72 + .28 * soft01(o.open)); slowCue(meshes[k], o); // a melting virus keeps its scale and changes shape instead
             const yaw = o.kind === 'reef' ? 0 : o.keeper ? -o.heading : face !== undefined && (o.stream || o.alive || o.isBossVesicle) ? face - (o.stream || o.alive ? o.heading : o.orbitAngle + Math.PI / 2) : o.stream && !o.isBossAnchor ? o.phase + (s.timeElapsed - (o.lag || 0)) * .25 : o.isBossVesicle ? -o.orbitAngle - Math.PI / 2 : deep && o.isBossAnchor ? Math.atan2(o.x - b.x, o.y - b.y) : o.isBossAnchor ? -Math.atan2(o.startY - b.y, o.startX - b.x) : o.phase;
             if (o.state === 'riding' || o.state === 'tumbling' || o.state === 'pulled') { // up on its host, leaning with it, or turning over once on the way down
               let x = o.x, y = o.y, z = o.z, tx = o.tipDirX, ty = o.tipDirY, tip = o.tipAngle;
@@ -4372,7 +4383,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
             }
             if (o.state === 'tipping' && tearFor(s, o, k, yaw, size, o.isBile ? 2 : 1)) continue; // torn: drawn below
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
-            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' || s.far ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
+            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : s.mouths && o.school && !fall ? 5 + Math.sin(s.timeElapsed * 2.6 + o.slot.x * .03) * 4 : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' || s.far ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
               ...leanOf(o), fall);
           }
           drawTorn(s, v); floorMarks.done(); highMarks.done();

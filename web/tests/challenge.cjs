@@ -34,12 +34,12 @@ const file = path.resolve(args[0] || path.join(__dirname, '..', 'index.html'));
   const prey = async (...a) => page.evaluate(a => alone(...a), a), n1 = x => x.toFixed(1);
   { const [chase, slow, cut, edge] = [await prey('reef', 1, 'behind'), await prey('reef', 1, 'slow'), await prey('reef', 1, 'ahead'), await prey('reef', 1, 'rush', 'edge')];
     check('a school, three seconds from 320 away: slowly, cut off or against the edge brings in far more than chasing it', Math.min(slow.caught, cut.caught) >= chase.caught * 1.6 && edge.caught >= chase.caught * 1.3, `of 8, chased ${n1(chase.caught)}, slowly ${n1(slow.caught)}, cut off ${n1(cut.caught)}, against the edge ${n1(edge.caught)}`); }
-  for (const size of [2, 3]) { const [rush, slow, edge] = [await prey('reef', size, 'behind'), await prey('reef', size, 'slow'), await prey('reef', size, 'rush', 'edge')];
+  for (const size of [2, 3]) { const [rush, slow, edge] = [await prey('deep', size, 'behind'), await prey('deep', size, 'slow'), await prey('deep', size, 'rush', 'edge')];
     check(`a shy creature of size ${size}: chasing it works but takes longest`, rush.caught > .99 && slow.seconds < rush.seconds - .3 && edge.seconds < rush.seconds - .3, `chased ${n1(rush.seconds)} s, slowly ${n1(slow.seconds)} s, against the edge ${n1(edge.seconds)} s`); }
   { const r = await page.evaluate(() => { N.restartGame(false, 'reef'); const s = N.s, p = s.player, m = s.objects.find(o => o.shy && o.tier === 3); s.objects = [m]; s.schools = []; p.x = m.x > 0 ? m.x - 300 : m.x + 300; p.y = m.y; const modes = new Set(); for (let i = 0; i < 150; i++) { players.go(m.x, m.y); N.update(1 / 60); modes.add(m.shy.mode); } return [...modes].join(); });
     check('a creature too big to eat takes no notice', r === 'graze', r); }
 
-  { const r = [await prey('reef', 1, 'hops'), await prey('reef', 1, 'behind'), await prey('reef', 2, 'hops'), await prey('reef', 2, 'behind')]; // what a hand can do: a click close ahead, three times a second
+  { const r = [await prey('reef', 1, 'hops'), await prey('reef', 1, 'behind'), await prey('deep', 2, 'hops'), await prey('deep', 2, 'behind')]; // what a hand can do: a click close ahead, three times a second
     check('coming in short clicks pays as well', r[0].caught >= r[1].caught * 1.6 && r[2].seconds < r[3].seconds, `of a school in three seconds ${n1(r[0].caught)}, chased ${n1(r[1].caught)}; a shy creature ${n1(r[2].seconds)} s, chased ${n1(r[3].seconds)} s`); }
   { const r = await page.evaluate(() => ['reef', 'deep'].map(level => { N.restartGame(false, level); const s = N.s, p = s.player; let i = 0; for (; i < 60 * 90 && p.tier === 1; i++) { let b = null; for (const o of s.objects) if (players.fits(s, o) && !o.alive && (!b || players.far(o, p) < players.far(b, p))) b = o; if (!b) break; players.go(b.x, b.y); N.update(1 / 60); } return { level, size: p.tier, seconds: Math.round(i / 60), mass: Math.round(p.mass), of: s.steps[1] }; }));
     // The Host is longer, and wants a few creatures caught as well
@@ -58,7 +58,7 @@ const file = path.resolve(args[0] || path.join(__dirname, '..', 'index.html'));
   // 3) Many starts
   await page.evaluate(() => { window.watch = () => { const was = new Map(), w = { out: 0, turn: 0, jerk: 0, flips: 0, fast: 0, edge: 0, edgeFor: 0, steps: 0 };
     return { w, each: s => { const p = s.player; w.steps++; let atEdge = 0;
-      for (const o of s.objects) { if (!(o.alive || o.guard) || o.mode || o.chain || o.lamp || o.state !== 'idle') { // (The Host's burrowers, chain and spores have ways of their own: host.cjs)
+      for (const o of s.objects) { if (!(o.alive || o.guard) || o.mode || o.shy && o.shy.mouth || o.chain || o.lamp || o.state !== 'idle') { // (The Host's burrowers, chain and spores have ways of their own: host.cjs; its sprinters: chase.cjs)
           was.delete(o); continue; }
         const q = was.get(o), v = { x: o.x, y: o.y, h: o.heading }; was.set(o, v); const m = Math.max(Math.abs(o.x), Math.abs(o.y)); w.out = Math.max(w.out, m); if (m > 585) atEdge++;
         if (!q) continue; v.vx = (o.x - q.x) * 60; v.vy = (o.y - q.y) * 60; v.w = Math.atan2(Math.sin(o.heading - q.h), Math.cos(o.heading - q.h)) * 60; w.turn = Math.max(w.turn, Math.abs(v.w)); w.fast = Math.max(w.fast, Math.hypot(v.vx, v.vy) / players.V(s));
