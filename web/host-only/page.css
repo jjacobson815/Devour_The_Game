@@ -1,0 +1,18 @@
+  /* THE HOST ON ITS OWN: the title page and the words at the end */
+  #soloStart { background: radial-gradient(circle at 50% 46%, rgba(16, 6, 12, 0.35), rgba(16, 6, 12, 0.9) 70%); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .solo { max-width: 460px; text-align: center; }
+  .solo-label { display: inline-block; padding: 5px 12px; border: 1px solid var(--gold); border-radius: 999px; color: var(--gold); font-size: 14px; font-weight: 700; }
+  .solo h1 { margin: 14px 0 10px; font-size: clamp(48px, 13vw, 84px); line-height: 1; letter-spacing: -0.02em; color: var(--text); }
+  .solo p { margin: 0 auto 22px; font-size: 17px; line-height: 1.45; color: var(--text); text-wrap: balance; }
+  .solo .btn { min-height: 52px; min-width: 160px; font-size: 18px; justify-content: center; }
+  .solo .solo-how { margin: 18px auto 0; font-size: 14px; color: var(--muted); }
+  @media (max-height: 460px) { .solo h1 { margin: 8px 0 6px; font-size: 46px; } .solo p { margin-bottom: 12px; font-size: 15px; } .solo .solo-how { margin-top: 10px; } }
+  #soloEnd { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; padding: 60px 20px calc(24px + env(safe-area-inset-bottom)); text-align: center; background: linear-gradient(transparent, rgba(4, 16, 24, 0.88) 45%); opacity: 0; visibility: hidden; transition: opacity 0.8s, visibility 0s 0.8s; }
+  #soloEnd.visible { opacity: 1; visibility: visible; transition: opacity 0.8s; }
+  #soloEnd h2 { margin: 0 0 6px; font-size: 28px; color: #fff; }
+  #soloEnd p { margin: 0 0 16px; font-size: 17px; color: #d5eef4; }
+  #soloEnd .btn { min-height: 48px; padding: 10px 20px; font-size: 16px; text-decoration: none; }
+  #soloMore[href=""] { display: none; }
+  @media (max-height: 460px) { #soloEnd { padding-top: 30px; padding-bottom: 12px; } #soloEnd h2 { font-size: 22px; } #soloEnd p { margin-bottom: 8px; } }
+  body.ending :is(.hud-top, .hud-bottom, .hint-pill, #powerTray, #powerGlow, #toast) { display: none !important; }
+  body:has(#soloStart.visible) :is(.hud-top, .hud-bottom, .hint-pill, #powerTray, #toast) { display: none !important; }
