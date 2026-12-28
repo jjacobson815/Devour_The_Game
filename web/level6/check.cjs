@@ -5,6 +5,7 @@ const dt = 1 / 60;
 function until(s, done, seconds, label) {
   for (let i = 0; i < seconds / dt; i++) {
     if (done()) return;
+    if (s.player.tier < 4) assert.ok(s.objects.some(o => L.edible(s,o)), 'out of food during ' + label);
     L.step(s, dt);
   }
   assert.ok(done(), 'Timed out ' + label + ' at ' + s.timeElapsed.toFixed(1) + 's, arc ' + s.net?.arc);
@@ -13,9 +14,10 @@ function go(s, point, done, label) {
   s.input.targetWorld = { x: point.x, y: point.y };
   until(s, done, 50, label);
 }
-function lap(s, q, dir = 1, test = false) {
+function lap(s, q, dir = 1, test = false, capture) {
   go(s, q.pearl, () => s.net?.q === q, 'touching pearl');
   const n = q.closed;
+  if (capture) capture(s, 'ordinary-net');
   const arcTo = a => go(s, L.at(q, q.start + dir * a), () => s.net?.arc * dir >= a - .01, 'following lane');
   if (test) {
     arcTo(1.4);
@@ -44,7 +46,7 @@ function route(seed, arm, capture = () => {}) {
   for (const q of s.places.filter(q => !q.arm || q.arm === arm)) {
     if (s.player.tier < 4) assert.ok(L.ready(s, q), 'no reachable food at ' + q.index);
     if (q.index === 9) capture(s, 'size-4');
-    lap(s, q, arm);
+    lap(s, q, arm, false, q.index === 0 ? capture : null);
     if (!sizes.includes(s.player.tier)) sizes.push(s.player.tier);
   }
   assert.deepEqual(sizes, [1,2,3,4]);
@@ -72,9 +74,10 @@ function play(seed, arm, capture = () => {}) {
   capture(s,'specks');
   until(s, () => s.status === 'won', 6, 'fading');
   capture(s,'done');
+  const finish = s.timeElapsed;
   for (let i=0;i<1800;i++) L.step(s,dt);
   assert.equal(s.phase,'done');
-  console.log('Seed',seed, arm < 0 ? 'left' : 'right','won in',(s.timeElapsed-30).toFixed(1),'s after missed lap and retry');
+  console.log('Seed',seed, arm < 0 ? 'left' : 'right','won in',finish.toFixed(1),'s, food available through growth, missed lap retried');
   return s;
 }
 
@@ -169,7 +172,7 @@ async function browserCheck(browser, touch, frames) {
     assert.ok(await page.evaluate(()=>JSON.stringify(state)===JSON.stringify(Level6.build()) && $('back').hidden && pad.hidden));
   }
   await checkReset();
-  const steps = {'size-4':78,reveal:222,breath:105,beats:78,lap:170,partial:1,swallow:207,specks:72,done:120};
+  const steps = {'ordinary-net':50,'size-4':115,reveal:222,breath:105,beats:78,lap:170,partial:1,swallow:207,specks:72,done:120};
   for (const [phase, saved] of Object.entries(frames)) {
     await page.evaluate(s=>{ state=s; },saved);
     await advance(steps[phase]);
@@ -186,8 +189,15 @@ async function browserCheck(browser, touch, frames) {
     await checkReset();
   }
   assert.deepEqual(errors,[]);
+  // Verify the destination without starting the other game or its soundtrack.
+  const host = require('node:url').pathToFileURL(path.join(__dirname,'..','index.html')).href;
+  await page.route(host, route => route.fulfill({contentType:'text/html',body:'<title>Host</title>'}));
+  await page.evaluate(done=>{ state=done; paint(); },frames.done);
+  const back = page.getByRole('button',{name:'Back to The Host'});
+  if (touch) await back.tap(); else await back.click();
+  await page.waitForURL(host,{timeout:5000});
   await page.close();
-  console.log(label,touch?'touch joystick':'mouse','lap, Restart during play and every ending phase, delayed return button, no page errors');
+  console.log(label,touch?'touch joystick':'mouse','lap, Restart during play and every ending phase, delayed return and Host destination, no page errors');
 }
 
 async function main() {

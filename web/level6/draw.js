@@ -114,7 +114,8 @@ function makeView(sky, ink) {
           float twinkle = .8+.2*sin(tick*1.8+position.x*17.);
           float shine = twinkle*specs.z*(1.-f)*(1.+curl*arm+f*3.);
           light = vec4(tint,shine);
-          gl_PointSize = pixel*specs.y*(1.-f*.6)*(1.+fog*curl*.24);
+          // Keep the glow proportional to the island on a phone during the reveal.
+          gl_PointSize = max(1., pixel*specs.y*(1.-f*.6)*(1.+fog*curl*.24));
           gl_Position = projectionMatrix*modelViewMatrix*vec4(p,1.);
         }`,
       fragmentShader: `
@@ -307,6 +308,12 @@ function makeView(sky, ink) {
             flare(px,py,13,'#ffffff');
           }
         }
+      }
+      if (q===s.boss && !active && s.elapsed<2) {
+        g.save();
+        g.globalAlpha *= 1-s.elapsed/2;
+        line(...project(q.pearl),15+45*s.elapsed,'#95fff7',2,1);
+        g.restore();
       }
       if (!dormant) pearl(...project(q.pearl), Math.max(9, z * (q===s.boss?20:13)));
     }
@@ -502,7 +509,7 @@ function makeView(sky, ink) {
     uniforms.curl.value = curl;
     uniforms.gulp.value = gulp;
     uniforms.tick.value = time;
-    uniforms.pixel.value = ratio;
+    uniforms.pixel.value = ratio*Math.min(1,z/.42);
     uniforms.scale.value = 1 + .09*inhale;
     uniforms.center.value.set(boss.x,0,boss.y);
     uniforms.mouth.value.set(player.x,0,player.y);
@@ -517,7 +524,8 @@ function makeView(sky, ink) {
     const edge = (i, side) => {
       const p = points[i], b = points[i+1] || p, a = points[i-1] || p;
       const dx = b.x-a.x, dy = b.y-a.y;
-      const w = (102*(1-i/80)**.82 + 6) * side / Math.hypot(dx,dy);
+      const taper = gulp > 0 ? smooth((last-i)/9) : 1;
+      const w = (102*(1-i/80)**.82 + 6) * side * taper / Math.hypot(dx,dy);
       return [p.x - w*dy, p.y + w*dx];
     };
     g.save();
@@ -530,7 +538,7 @@ function makeView(sky, ink) {
       g.fillStyle = color;
       g.fill();
     }
-    for (let i=6;i<=last;i+=3) {
+    for (let i=6;i<=last-(gulp ? 5 : 0);i+=3) {
       const [x,y] = edge(i,.69), r = 19*(1-i/80)+3;
       disc(x,y,r,'#e49fac',1.35);
       disc(x,y,r*.58,'#45245d',1.35);

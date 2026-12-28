@@ -166,7 +166,12 @@ const Level6 = (() => {
   }
   function netStep(s) {
     const p = s.player;
-    if (s.release && distance(p, s.release.pearl) > T.PEARL * 1.6) s.release = null;
+    if (s.release) {
+      const t = s.release.pearl;
+      // Even a slip just outside the lane can be retried by turning back.
+      const returning = (t.x-p.x)*p.vx + (t.y-p.y)*p.vy > 0;
+      if (distance(p,t) > T.PEARL || returning) s.release = null;
+    }
     if (!s.net) {
       for (const q of s.phase === 'lap' ? [s.boss] : s.places) {
         if (s.release === q || distance(p, q.pearl) > T.PEARL || !ready(s, q)) continue;
@@ -185,6 +190,7 @@ const Level6 = (() => {
     }
     // Count actual signed travel. Doubling back unwinds the string.
     s.net.arc += wrap(angle(q, p) - q.start - arc);
+    // Snap the last few units to the pearl, only after traversing its far side.
     if (Math.abs(s.net.arc) < TAU - .045 || distance(p, q.pearl) > T.PEARL) return;
     Object.assign(p, q.pearl, { vx: 0, vy: 0 });
     s.input.targetWorld = null;
@@ -259,7 +265,7 @@ const Level6 = (() => {
     const f = Math.min(1, s.elapsed / T.SECONDS[s.phase]);
     if (s.phase === 'reveal') {
       const k = f*f*(3-2*f);
-      const rest = at(b, b.start, 490);
+      const rest = at(b, b.start, 644);
       p.x = s.arrival.x + (rest.x - s.arrival.x) * k;
       p.y = s.arrival.y + (rest.y - s.arrival.y) * k;
       const pan = Math.sin(Math.PI * k);
