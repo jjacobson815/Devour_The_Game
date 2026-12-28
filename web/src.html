@@ -266,6 +266,21 @@
   }
 
   #powerGlow { position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: 0; transition: opacity 0.3s; box-shadow: inset 0 0 0 5px currentColor, inset 0 0 70px currentColor; }
+  #powerTray { position: fixed; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 6; display: flex; gap: 10px; pointer-events: none; }
+  #powerTray .slot { pointer-events: auto; position: relative; display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 6px 12px 6px 9px; border: 2px solid var(--c); border-radius: 14px; background: rgba(20, 8, 16, 0.9); color: #fdf2f4; font: 700 14px sans-serif; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; }
+  #powerTray .slot[hidden] { display: none; }
+  #powerTray .slot:hover { background: rgba(60, 30, 52, 0.95); }
+  #powerTray .slot:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  #powerTray .slot.wait { opacity: 0.5; }
+  #powerTray .slot b { color: var(--c); font-size: 15px; }
+  #powerTray .slot b:empty { display: none; }
+  #powerTray .slot kbd { min-width: 24px; padding: 2px 6px; border-radius: 6px; background: var(--c); color: #14080f; font: 700 14px sans-serif; text-align: center; }
+  #powerTray .slot i { width: 28px; height: 28px; border-radius: 50%; flex: none; }
+  #powerTray .slot i.horizon { background: radial-gradient(circle, #000 42%, var(--c) 48%, transparent 72%); }
+  #powerTray .slot i.time { background: conic-gradient(var(--c) 0 25%, transparent 0) center / 100% 100%, radial-gradient(circle, transparent 60%, var(--c) 63%); }
+  #powerTray .slot i.surge { background: repeating-radial-gradient(circle, var(--c) 0 2px, transparent 3px 6px); }
+  @media (pointer: coarse) { #powerTray { left: auto; right: max(12px, env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); transform: none; flex-direction: column; align-items: flex-end; } #powerTray .slot { min-height: 58px; min-width: 58px; border-radius: 18px; padding: 8px 14px 8px 10px; } #powerTray .slot kbd { display: none; } #powerTray .slot i { width: 34px; height: 34px; } }
+  @media (pointer: coarse) and (orientation: landscape) and (max-height: 560px) { #powerTray { flex-direction: row; } }
   #powerGlow.on { opacity: 0.75; }
   #powerGlow.cold { background: rgba(60, 150, 255, 0.2); }
   .bar-track { position: relative; }
@@ -467,6 +482,7 @@
 </div>
 
 <div id="powerGlow"></div>
+<div id="powerTray" role="group" aria-label="Kept power-ups"></div>
 <div id="toast"></div>
 
 <div class="hud-bottom">
@@ -520,6 +536,7 @@
     // World geometry (world-space units; projected 2:1 isometric)
     WORLD_HALF_SIZE: 660,
     TILE_SIZE: 72,
+    WIDE_DEEP: true,               // Jerry's choice after trying it (false: the usual, smaller map): Deep Sea with five times the ground, its creatures in groups to travel to, the boss at the far end
 
     // Movement & calm steering (zero knockback, predictable easing)
     BASE_MOVE_SPEED: 205,          // World units/sec at Size 1
@@ -1438,15 +1455,15 @@
   const STREAM_HALF = 48; // half the width of a current
 
   // A closed loop, sampled at even steps so that everything in it moves at one steady speed
-  function makeStream(key, cx, cy, radius, wobble, turn, speed) {
+  function makeStream(key, cx, cy, radius, wobble, turn, speed, shape) { // shape: another outline, a spot for each angle
     const raw = [];
     for (let i = 0; i < 720; i++) {
       const t = turn * i / 720 * Math.PI * 2, r = radius * (1 + wobble[0] * Math.cos(2 * t + wobble[1]) + wobble[2] * Math.cos(3 * t + wobble[3]));
-      raw.push({ x: cx + Math.cos(t) * r, y: cy + Math.sin(t) * r });
+      raw.push(shape ? shape(t) : { x: cx + Math.cos(t) * r, y: cy + Math.sin(t) * r });
     }
     const at = [0];
     for (let i = 0; i < 720; i++) at.push(at[i] + Math.hypot(raw[(i + 1) % 720].x - raw[i].x, raw[(i + 1) % 720].y - raw[i].y));
-    const length = at[720], n = 240, pts = [];
+    const length = at[720], n = shape ? 480 : 240, pts = [];
     for (let i = 0, j = 0; i < n; i++) {
       const d = i / n * length;
       while (at[j + 1] < d) j++;
@@ -1462,18 +1479,97 @@
     return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, a: a.a };
   }
 
+  // -------------------------------------------------------------------------
+  // THE WIDE DEEP SEA (TUNING.WIDE_DEEP). You start at the near corner and the boss waits at the far one. What lives here keeps to nine
+  // places on the way, with open water between them, and two great currents run past them all: they are the paths, and quick along their flow.
+  // -------------------------------------------------------------------------
+  const WIDE = {
+    HALF: 1476,              // 660 x 2.236: five times the ground
+    RIDE: .55,               // Moving with a current adds this share of the hole's own pace. It never moves a hole at rest, nor holds one back
+    BOSS: 3080, CORNER: 1100, // How far the boss is from the start, and how far out in that corner you start
+    CLIMB: [0, 98, 335, 625, 800], // Growth needed for each size: about a seventh less than on the usual map, since the way there takes time too
+    SIGN_LEFT: 5,            // A sign shows the way on once fewer bites than this are close by
+    // on: units from the start toward the boss; side: to the left (below 0) or right of that line. What rests there, and which hunts live there
+    PLACES: [
+      { name: 'Krill Meadow', on: 330, side: 0, r: 200, food: { krill: 7, crumb: 9 }, shoals: 1 },
+      { name: 'Shoal Flats', on: 760, side: -900, r: 240, food: { krill: 2, crumb: 9, grazer: 3 }, shoals: 2 },
+      { name: 'Drifting Garden', on: 760, side: 900, r: 240, food: { krill: 4, crumb: 9, grazer: 3 }, shoals: 2 },
+      { name: 'Snail Hollow', on: 930, side: 0, r: 230, food: { crumb: 4, grazer: 6, anchor2: 1 }, shoals: 1, herds: [2] },
+      { name: 'Crinoid Field', on: 1400, side: -1180, r: 260, food: { crumb: 2, grazer: 7, coral: 2, anchor2: 1 }, shoals: 1, herds: [2, 2] },
+      { name: 'Spider Rocks', on: 1400, side: 1180, r: 260, food: { crumb: 2, grazer: 6, coral: 3, anchor3: 1 }, shoals: 1, herds: [2, 2] },
+      { name: 'Coral Terrace', on: 2100, side: 0, r: 260, food: { grazer: 2, coral: 6, giant: 2, anchor3: 1 }, herds: [3, 3] },
+      { name: 'Vent Ridge', on: 2150, side: -1010, r: 270, food: { coral: 4, giant: 4, anchor4: 1 }, herds: [3] },
+      { name: 'Whale Fall', on: 2150, side: 1010, r: 270, food: { coral: 4, giant: 4, anchor4: 1 }, herds: [3] }
+    ],
+    // Their middle on that line, and how far they reach along it and to the sides
+    CURRENTS: [
+      { key: 'near', on: 720, half: 720, side: 630, turn: 1, speed: 74, brings: 'reef krill krill crumb krill grazer krill crumb krill krill grazer crumb krill grazer krill coral krill crumb krill grazer krill crumb krill -' },
+      { key: 'far', on: 2095, half: 590, side: 690, turn: -1, speed: 74, brings: 'grazer krill coral krill grazer giant krill coral grazer krill coral krill grazer giant krill coral grazer krill coral krill' }
+    ]
+  };
+  let wideDeep = TUNING.WIDE_DEEP; // which of the two Deep Seas is played
+  const wideSpot = (on, side) => ({ x: WIDE.CORNER - (on + side) * Math.SQRT1_2, y: WIDE.CORNER - (on - side) * Math.SQRT1_2 });
+
+  // Two long loops, one before the other, the first of them starting where you do
+  function wideStreams() {
+    return WIDE.CURRENTS.map(c => {
+      const o = wideSpot(c.on, 0), st = makeStream(c.key, 0, 0, 1, [0, 0, 0, 0], c.turn, c.speed, t => wideSpot(c.on - Math.cos(t) * c.half, Math.sin(t) * c.side * (1 + .10 * Math.cos(3 * t))));
+      return Object.assign(st, { home: o });
+    });
+  }
+
+  // Which place has the most to eat for its distance; at the end, the anchors that are left and then the boss
+  function wideAim(s) {
+    const p = s.player, fits = o => o.state === 'idle' && !o.isBile && o.tier <= p.tier && !o.isBossVesicle, far = q => Math.hypot(q.x - p.x, q.y - p.y);
+    if (ripe(s) || s.boss.state === 'vulnerable' && p.tier >= 4) {
+      const left = s.objects.filter(o => o.isBossAnchor && fits(o)); if (left.length) return { to: left.reduce((a, o) => far(o) < far(a) ? o : a), name: 'An anchor', more: 'Glide along its thread to open it', color: '#ffd166' };
+      if (ripe(s)) return { to: s.boss, name: LEVELS.deep.boss, more: 'It fits now: swallow it', color: '#ffd166' };
+    }
+    let close = 0; for (const o of s.objects) if (fits(o) && !o.shut && far(o) < 330) close++;
+    if (close >= WIDE.SIGN_LEFT) { s.aim = null; return null; }
+    // What a place still has for you, and the nearest of it: that is where the sign points, so it always leads to a bite
+    const worth = q => { let m = 0; q.next = null; for (const o of s.objects) if (!o.stream && fits(o) && !o.shut && Math.hypot(o.x - q.x, o.y - q.y) < q.r + 80) { m += o.mass; if (!q.next || far(o) < far(q.next)) q.next = o; } return m; };
+    if (!s.aim || !(worth(s.aim) > 0)) {
+      let most = 0; s.aim = null;
+      for (const q of s.places) { const m = worth(q), v = m && m / (far(q.next) + 350); if (v > most) { most = v; s.aim = q; } }
+    }
+    return s.aim && { to: s.aim.next, name: s.aim.name, more: 'Food your size', color: '#7ff0dd' };
+  }
+
+  function drawWideSign(s, c) {
+    if (!s.places || s.news || s.status !== 'playing' || s.boss.state === 'tipping') return false;
+    const low = hudBottom(), small = canvasW < 600, seen = q => q.x > 20 && q.x < canvasW - 20 && q.y > low && q.y < canvasH - 40;
+    if (!s.lookedAt || s.timeElapsed - s.lookedAt > .25 || s.timeElapsed < s.lookedAt) { s.lookedAt = s.timeElapsed; s.sign = wideAim(s); }
+    const to = s.sign; let any = false; c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
+    const arrow = (x, y, a, W, H, color, size) => { const k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a)))); c.save(); c.translate(x + Math.cos(a) * k, y + Math.sin(a) * k); c.rotate(a); c.fillStyle = color; c.beginPath(); c.moveTo(12 * size, 0); c.lineTo(-4 * size, -10 * size); c.lineTo(-4 * size, 10 * size); c.fill(); c.restore(); };
+    // A sign sits where the line from the middle of the picture to its goal meets the edge
+    const place = (q, W, H) => { const mx = canvasW / 2, my = (low + canvasH - 44) / 2, a = Math.atan2(q.y - my, q.x - mx), k = Math.min((mx - 24 - W / 2) / Math.max(.01, Math.abs(Math.cos(a))), ((canvasH - 44 - low) / 2 - 18 - H / 2) / Math.max(.01, Math.abs(Math.sin(a)))); return { x: mx + Math.cos(a) * k, y: my + Math.sin(a) * k, a }; };
+    if (to) {
+      const q = project(to.to.x, to.to.y, 0), W = small ? 190 : 232, H = small ? 46 : 54;
+      if (!seen(q)) { const { x, y, a } = place(q, W, H); any = true;
+        arrow(x, y, a, W, H, to.color, 1); c.fillStyle = 'rgba(6, 22, 32, 0.88)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = to.color; c.lineWidth = 2.5; c.strokeRect(x - W / 2, y - H / 2, W, H);
+        c.fillStyle = to.color; c.font = `700 ${small ? 16 : 18}px sans-serif`; c.fillText(to.name, x, y - H * .18); c.fillStyle = '#eef6ff'; c.font = `${small ? 13 : 14.5}px sans-serif`; c.fillText(to.more, x, y + H * .23); }
+    }
+    if (!to || to.to !== s.boss) { // and always, small: where the boss is
+      const q = project(s.boss.x, s.boss.y, 0), W = 58, H = 26;
+      if (!seen(q)) { let { x, y, a } = place(q, W, H); if (any) { const t = place(project(to.to.x, to.to.y, 0), small ? 190 : 232, small ? 46 : 54), gap = (small ? 95 : 116) + 50; if (Math.abs(t.x - x) < gap && Math.abs(t.y - y) < 62) x = t.x + (t.x > canvasW / 2 ? -gap : gap); }
+        any = true; arrow(x, y, a, W, H, '#d3a6ff', .8); c.fillStyle = 'rgba(24, 12, 40, 0.86)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = '#d3a6ff'; c.lineWidth = 1.5; c.strokeRect(x - W / 2, y - H / 2, W, H); c.fillStyle = '#ecdcff'; c.font = '700 14px sans-serif'; c.fillText('Boss', x, y + 1); }
+    }
+    c.restore(); return any;
+  }
+
   function buildDeep(timerEnabled) {
     const rng = createRng(20261225), half = TUNING.WORLD_HALF_SIZE, objects = [], L = LEVELS.deep;
-    const bossPos = { x: -345, y: -345 };
+    const wide = wideDeep, places = wide && WIDE.PLACES.map(q => ({ ...q, ...wideSpot(q.on, q.side) })), bossPos = wide ? wideSpot(WIDE.BOSS, 0) : { x: -345, y: -345 };
     // Three loops that almost touch, so you can cross from one to the next
     const south = makeStream('south', 280, 285, 262, [.07, .6, .05, 1], 1, 52);
     const west = makeStream('west', -300, 270, 238, [.09, 2.2, .05, 0], -1, 46);
     const east = makeStream('east', 265, -300, 236, [.10, 1.0, .06, 2], -1, 58);
-    const streams = [south, west, east];
+    const streams = wide ? wideStreams() : [south, west, east], first = streams[0];
     // You start in the south current where it passes the middle of the board, facing what it brings
     let from = 0;
-    south.pts.forEach((q, i) => { if (q.x + q.y < south.pts[from].x + south.pts[from].y) from = i; });
-    const start = { x: south.pts[from].x, y: south.pts[from].y }, startAlong = from / south.pts.length * south.length;
+    if (!wide) south.pts.forEach((q, i) => { if (q.x + q.y < south.pts[from].x + south.pts[from].y) from = i; });
+    const start = { x: first.pts[from].x, y: first.pts[from].y }, startAlong = from / first.pts.length * first.length;
 
     const KIND = {
       reef: { tier: 1, radius: 21, height: 14, mass: 2, highlight: '#ffb3c8' },
@@ -1500,9 +1596,12 @@
       if (gap < 80) console.warn('Current is too crowded:', st.key, gap);
       list.forEach((name, i) => { if (name === '-') return; const along = ((head - i * gap) % st.length + st.length) % st.length, q = streamAt(st, along); place(name, q.x, q.y, { stream: st, along, heading: q.a }); });
     };
+    if (wide) streams.forEach((st, i) => carry(st, i ? 0 : startAlong - 112, WIDE.CURRENTS[i].brings.split(' ')));
+    else {
     carry(south, startAlong - 112, 'reef krill krill crumb krill grazer krill crumb krill anchor2 krill grazer crumb krill grazer krill coral krill -'.split(' ')); // '-' leaves a gap where you start
     carry(west, 0, 'krill grazer krill crumb coral krill grazer krill anchor3 krill crumb grazer krill coral krill grazer krill'.split(' '));
     carry(east, 0, 'krill grazer krill giant krill grazer crumb krill coral krill anchor4 krill grazer krill coral krill'.split(' '));
+    }
 
     // 2) Everything resting on the sea floor keeps out of the currents and away from the boss
     const isClear = (x, y, r, gap) => {
@@ -1521,6 +1620,10 @@
     const near = (x, y, r) => () => { const a = rng() * Math.PI * 2, d = Math.sqrt(rng()) * r; return [x + Math.cos(a) * d, y + Math.sin(a) * d]; };
     const anywhere = () => [(rng() - .5) * half * 1.9, (rng() - .5) * half * 1.9];
 
+    if (wide) {
+      for (const q of places) for (const name of Object.keys(q.food).sort((a, b) => KIND[b].radius - KIND[a].radius)) settle(name, q.food[name], near(q.x, q.y, q.r), 14);
+      for (const [on, side] of [[620, 380], [1440, -640], [1440, 640], [2560, -620]]) { const q = wideSpot(on, side); settle('virus', 1, near(q.x, q.y, 90), 20); }
+    } else {
     settle('anchor2', 1, near(-20, -330, 60));   // toward the east loop
     settle('anchor3', 1, near(280, 300, 70));    // inside the south loop
     settle('anchor4', 1, near(-300, 275, 60));   // inside the west loop
@@ -1529,6 +1632,7 @@
     settle('coral', 14, anywhere, 10);
     settle('grazer', 20, anywhere, 10);
     for (const [x, y] of [[250, 250], [-280, 250], [260, -270], [0, 0], [0, 560], [560, 0], [-60, -420]]) { settle('krill', 3, near(x, y, 170)); settle('crumb', 4, near(x, y, 170)); }
+    }
 
     // 3) Small company circling the boss
     for (let i = 0; i < TUNING.BOSS_VESICLE_COUNT; i++) {
@@ -1539,7 +1643,7 @@
 
     const r0 = TUNING.HOLE_RADIUS_BY_TIER[0];
     return {
-      level: 'deep', streams, bossHome: bossPos, timeElapsed: 0, timerEnabled, timeRemaining: TUNING.LEVEL_TIMER_SECONDS, status: 'playing',
+      level: 'deep', streams, places: places || null, bossHome: bossPos, timeElapsed: 0, timerEnabled, timeRemaining: TUNING.LEVEL_TIMER_SECONDS, status: 'playing',
       player: { x: start.x, y: start.y, vx: 0, vy: 0, mass: 0, tier: 1, radius: r0, targetRadius: r0, rimPulse: 0, inMucus: false },
       camera: { x: start.x, y: start.y, zoom: TUNING.CAM_ZOOM_BY_TIER[0] },
       boss: {
@@ -1571,7 +1675,7 @@
       else if (o.kind === 'krill') o.kind = 'crumb';
     }
     // Some of the food that keeps still makes room for the prey, but none near the start and nothing that is ridden on
-    for (const tier of [1, 2, 3]) {
+    if (!s.places) for (const tier of [1, 2, 3]) {
       const of = list.filter(o => o.tier === tier && o.state === 'idle' && !o.stream && !o.isBile && !o.isBossAnchor && !o.isBossVesicle && !o.riders && Math.hypot(o.x - p.x, o.y - p.y) > 260);
       for (let n = L.fewer[tier]; n > 0 && of.length; n--) list.splice(list.indexOf(of.splice(Math.floor(rng() * of.length), 1)[0]), 1);
     }
@@ -1582,10 +1686,13 @@
       for (const st of s.streams) r = Math.min(r, offStream(st, x, y).d - STREAM_HALF);
       return Math.min(r, Math.hypot(x - s.boss.x, y - s.boss.y) - 235);
     };
-    const roomiest = (apart, enough, fromStart) => {
+    // Where things live in places of their own: which of them each shoal and herd belongs to
+    const homes = (s.places || []).flatMap(q => Array(q.shoals || 0).fill(q)), hides = tier => (s.places || []).flatMap(q => (q.herds || []).filter(t => t === tier).map(() => q));
+    const roomiest = (apart, enough, fromStart, home) => {
       let best = null;
       for (let i = 0; i < 500; i++) {
-        const x = (rng() - .5) * 2 * T.PREY_REACH, y = (rng() - .5) * 2 * T.PREY_REACH;
+        let x = (rng() - .5) * 2 * T.PREY_REACH, y = (rng() - .5) * 2 * T.PREY_REACH;
+        if (home) { const a = rng() * 6.283, d = Math.sqrt(rng()) * (home.r + 60); x = home.x + Math.cos(a) * d; y = home.y + Math.sin(a) * d; }
         if (Math.hypot(x - p.x, y - p.y) < fromStart || s.garden && Math.hypot(x - s.garden.x, y - s.garden.y) < s.garden.r + 130) continue;
         const near = Math.min(1e3, ...mine.map(q => Math.hypot(x - q.x, y - q.y)));
         const score = Math.min(room(x, y), enough) + Math.min(near, apart) * .5;
@@ -1602,7 +1709,7 @@
 
     s.schools = [];
     for (let i = 0; i < L.schools; i++) {
-      const at = roomiest(330, 95, 250), beat = Math.max(26, Math.min(70, at.room - 30)), dir = i % 2 ? 1 : -1, a = rng() * 6.28;
+      const at = roomiest(330, 95, 250, homes[i]), beat = Math.max(26, Math.min(70, at.room - 30)), dir = i % 2 ? 1 : -1, a = rng() * 6.28;
       const c = { home: { x: at.x, y: at.y }, beat, dir, a, x: at.x + Math.cos(a) * beat, y: at.y + Math.sin(a) * beat, heading: a + dir * Math.PI / 2, alarm: 0, fish: [] };
       for (let k = 0; k < T.SCHOOL_SIZE; k++) { // places in the school: a loose, slightly long pattern
         const q = k * 2.4, d = L.wide * Math.sqrt(k + .4), slot = { x: Math.cos(q) * d * 1.35, y: Math.sin(q) * d }, cs = Math.cos(c.heading), sn = Math.sin(c.heading);
@@ -1612,8 +1719,8 @@
       s.schools.push(c);
     }
     // The bigger prey keeps in twos and threes: worth more than what lies about, for whoever gets close
-    for (const tier of [2, 3]) for (const n of L.shy[tier].herds) {
-      const apart = L.shy[tier].radius * 1.9, at = roomiest(260, apart + 40, 230), a0 = rng() * 6.28;
+    for (const tier of [2, 3]) for (const [i, n] of L.shy[tier].herds.entries()) {
+      const apart = L.shy[tier].radius * 1.9, at = roomiest(260, apart + 40, 230, hides(tier)[i]), a0 = rng() * 6.28;
       for (let k = 0; k < n; k++) {
         const b = a0 + k / n * Math.PI * 2, lim = v => Math.max(-T.PREY_REACH + 40, Math.min(T.PREY_REACH - 40, v)), a = rng() * 6.28; let x, y, far = apart;
         do { x = lim(at.x + Math.cos(b) * far); y = lim(at.y + Math.sin(b) * far); far -= 8; } while (far > 0 && s.streams.some(st => offStream(st, x, y).d < STREAM_HALF + L.shy[tier].radius + 26)); // not in a current
@@ -1872,11 +1979,12 @@
 
   const WORLD_HALF = TUNING.WORLD_HALF_SIZE, PREY_REACH = TUNING.PREY_REACH; // the first two places' own
   function buildLevel(level, timerEnabled) {
-    TUNING.WORLD_HALF_SIZE = level === 'tide' ? TIDE.WORLD : WORLD_HALF; TUNING.PREY_REACH = level === 'tide' ? TIDE.PREY : PREY_REACH;
+    const wide = level === 'deep' && wideDeep;
+    TUNING.WORLD_HALF_SIZE = level === 'tide' ? TIDE.WORLD : wide ? WIDE.HALF : WORLD_HALF; TUNING.PREY_REACH = level === 'tide' ? TIDE.PREY : wide ? WIDE.HALF - 62 : PREY_REACH;
     if (level === 'tide') return buildTide(timerEnabled);
     const s = level === 'deep' ? buildDeep(timerEnabled) : buildReef(timerEnabled);
     s.steps = TUNING.TIER_MASS_THRESHOLDS;
-    if (TUNING.CHALLENGE === 'normal') { s.steps = level === 'reef' ? REEF.CLIMB : TUNING.CLIMB[level]; if (level === 'reef') { s.garden = { ...REEF.GARDEN }; openVeins(s); } enliven(s); if (s.garden) enrich(s); }
+    if (TUNING.CHALLENGE === 'normal') { s.steps = level === 'reef' ? REEF.CLIMB : wide ? WIDE.CLIMB : TUNING.CLIMB[level]; if (level === 'reef') { s.garden = { ...REEF.GARDEN }; openVeins(s); } enliven(s); if (s.garden) enrich(s); }
     return s;
   }
 
@@ -1894,7 +2002,7 @@
     let d = 1e9, at = null;
     for (const q of st.pts) { const e = (x - q.x) ** 2 + (y - q.y) ** 2; if (e < d) { d = e; at = q; } }
     d = Math.sqrt(d);
-    return { d, x: (x - at.x) / (d || 1), y: (y - at.y) / (d || 1) };
+    return { d, x: (x - at.x) / (d || 1), y: (y - at.y) / (d || 1), a: at.a };
   }
 
   // False only if a spot is certainly further than `most` from a current: a look at every eighth point rules out most of them
@@ -2078,7 +2186,7 @@
   }
 
   // Where a thread runs: t is 0 at the boss and 1 at its anchor. The picture bends it by the same rule.
-  const threadBow = (s, i) => (i % 2 ? 1 : -1) * .09 + (s.threads ? TUNING.THREAD_DRIFT * Math.sin(s.timeElapsed * .35 + i * 1.9) : 0);
+  const threadBow = (s, i) => (i % 2 ? 1 : -1) * .09 + (s.threads ? TUNING.THREAD_DRIFT * (s.places ? .35 : 1) * Math.sin(s.timeElapsed * .35 + i * 1.9) : 0);
   function threadSpot(s, th, t) {
     const b = s.boss, dx = th.o.x - b.x, dy = th.o.y - b.y, k = Math.sin(t * Math.PI) * threadBow(s, th.i);
     return { x: b.x + dx * t - dy * k, y: b.y + dy * t + dx * k };
@@ -2109,7 +2217,8 @@
 
   // =========================================================================
   // POWER-UPS (think tank decisions D-04, D-05 step 1, D-06 and D-08). Three remnants turn up in the first place, one at a time.
-  // The hole takes one by touching it, and something big happens around it. Nothing here moves the hole or changes how it steers.
+  // The hole keeps one by touching it, and uses it when the player says so: keys 1 to 3, or a tap on it. Then something big happens around it.
+  // What is not used goes along to the next place. Nothing here moves the hole or changes how it steers.
   // =========================================================================
   const REMNANT = {
     SECONDS: 15,            // The two effects that last, last this long
@@ -2121,6 +2230,7 @@
     DRIFT_PACE: [35, 85],   // World units/sec. The slowest hole does 205
     HURRY: 2,               // It flickers for the last of them
     LOOKS: 36,              // Radius as it is drawn: larger than the prey around it
+    HOLDS: 3,               // How many of each kind can be kept
     TOUCH: 14,              // It is taken once its middle is this close to the hole's rim
     WAVES_SEC: 2.4,         // How long space ripples from it
     FREEZE_REACH: 340,      // Time dilation: everything this near stands almost still
@@ -2227,6 +2337,37 @@
   function take(s, r) {
     const p = s.player, P = POWERS[r.key];
     Object.assign(r, { state: 'taken', t: 0, taken: s.played });
+    s.bank[r.key] = Math.min(REMNANT.HOLDS, (s.bank[r.key] || 0) + 1);
+    s.waves = { x: p.x, y: p.y, at: s.timeElapsed, color: P.color };
+    addBurst(s, p.x, p.y, P.color, 24);
+    announce(s, P.name + ' kept', TOUCH ? 'Tap it whenever you want it' : `Press ${SLOTS.indexOf(r.key) + 1} whenever you want it`, P.color, 2.4);
+    chime([392, 587.33], .09, 'sine', .6);
+  }
+
+  // The kept ones, each with its own key and its own button
+  const SLOTS = ['horizon', 'time', 'surge'], trayEl = document.getElementById('powerTray'), slotEls = SLOTS.map((key, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'slot'; b.style.setProperty('--c', POWERS[key].color); b.title = POWERS[key].does; b.setAttribute('aria-label', `Use ${POWERS[key].name}: ${POWERS[key].does}`);
+    b.innerHTML = `<i class="${key}"></i><span>${POWERS[key].name}</span><b></b><kbd>${i + 1}</kbd>`; trayEl.append(b);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); usePower(state, key); });
+    b.addEventListener('click', e => { if (e.detail === 0) usePower(state, key); }); // (chosen with the keyboard)
+    return b;
+  });
+  let trayWas = '';
+  function showTray(s) {
+    const now = s && s.status === 'playing' && !travel ? SLOTS.map(k => s.bank[k] || 0).join() + (s.power ? '!' : '') : '0,0,0'; if (now === trayWas) return; trayWas = now;
+    SLOTS.forEach((k, i) => { const n = now === '0,0,0' ? 0 : s.bank[k] || 0; slotEls[i].hidden = !n; slotEls[i].classList.toggle('wait', Boolean(s && s.power)); slotEls[i].querySelector('b').textContent = n > 1 ? '×' + n : ''; });
+  }
+
+  function usePower(s, key) {
+    if (!s || s.status !== 'playing' || travel || !(s.bank[key] > 0)) return;
+    if (s.power) { showToast(`${POWERS[s.power.key].name} is still going`); return; }
+    if (key === 'horizon' && s.player.tier >= 4) { showToast('Nothing is a size above you now. Keep it for the next place'); return; }
+    s.bank[key]--; s.used = [...(s.used || []), { key, at: Math.round((s.played || 0) * 10) / 10 }];
+    unleash(s, { key });
+  }
+
+  function unleash(s, r) {
+    const p = s.player, P = POWERS[r.key];
     s.power = { key: r.key, left: lasts(r.key) };
     s.ending = null;
     s.waves = { x: p.x, y: p.y, at: s.timeElapsed, color: P.color };
@@ -2273,7 +2414,7 @@
     for (const c of s.schools || []) { if (c.alarm >= .95) c.scared = true; else if (c.scared && c.alarm < .5) { c.scared = false; if (c.fish.length >= 5) c.escaped = true; } } // it was rushed, and most of it got away
     const waiting = s.remnants.find(r => r.state === 'waiting');
     s.quiet = waiting || s.power ? 0 : (s.quiet || 0) + dt;
-    if (!waiting && !s.power && s.boss.anchorsRemaining > 0 && s.quiet > (s.remnants.length ? REMNANT.GAP : 0)) { const n = nextRemnant(s); if (n) showRemnant(s, n); }
+    if (s.level !== 'deep' && !waiting && !s.power && s.boss.anchorsRemaining > 0 && s.quiet > (s.remnants.length ? REMNANT.GAP : 0)) { const n = nextRemnant(s); if (n) showRemnant(s, n); }
     for (const r of s.remnants) {
       r.t += dt;
       if (r.state !== 'waiting') continue;
@@ -2385,7 +2526,7 @@
   let writing = Promise.resolve();
   function keepPlay(s) {
     if (!s || !s.sizes || s.played < CLOCK.KEEP_SEC) return;
-    const one = v => Math.round(v * 10) / 10, play = { build: 'main, three places', level: s.level, began: s.began, status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), pearls: s.pods ? s.pods.filter(q => q.pearl.state === 'eaten').length : 0, moles: s.moles ? s.moles.filter(o => o.state === 'eaten').length : 0, links: s.chain ? REEF.LINKS - s.chain.links.length : 0, garden: Boolean(s.garden && s.garden.open), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), far: Math.round(r.far), stays: one(r.stays), taken: r.taken === undefined ? null : one(r.taken) })) };
+    const one = v => Math.round(v * 10) / 10, play = { build: 'main, three places', level: s.level, began: s.began, status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), pearls: s.pods ? s.pods.filter(q => q.pearl.state === 'eaten').length : 0, moles: s.moles ? s.moles.filter(o => o.state === 'eaten').length : 0, links: s.chain ? REEF.LINKS - s.chain.links.length : 0, garden: Boolean(s.garden && s.garden.open), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), far: Math.round(r.far), stays: one(r.stays), taken: r.taken === undefined ? null : one(r.taken) })), used: s.used || [], brought: s.brought || {}, wide: Boolean(s.places) };
     try { const all = JSON.parse(localStorage.getItem('accretion-plays') || '{}'); all[s.playId] = play; localStorage.setItem('accretion-plays', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-60)))); } catch (e) { /* not allowed here */ }
     if (store) writing = writing.then(() => store.doc('plays/' + s.playId).set(play)).catch(() => {}); // one at a time
   }
@@ -2817,7 +2958,7 @@
     from.ripples.length = from.particles.length = 0;
     snapHome();
     orbit.keys.clear();
-    restartGame(true, NEXT[from.level]);
+    restartGame(true, NEXT[from.level], true);
     if (!gfx) return;
     travel = { t: 0, from, to: state };
     showHint(`You burst out of ${LEVELS[from.level].name} in ${formatClock(from.played)} · Click or tap to skip`);
@@ -2839,7 +2980,7 @@
   // Where the hole and the camera are in each place's own coordinates, a fraction t of the way out
   function travelViews({ t, from, to }) {
     const mix = (a, b, k) => a + (b - a) * k, smooth = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
-    const e = smooth(0, 1, t), half = WORLD_HALF, speck = to.objects.find(o => o.kind === SPECK[to.level]), K = speck.radius / half; // K: one unit of the place left behind, in the next one's
+    const e = smooth(0, 1, t), half = from.places ? WIDE.HALF : WORLD_HALF, speck = to.objects.find(o => o.kind === SPECK[to.level]), K = speck.radius / half; // K: one unit of the place left behind, in the next one's
     const p = from.player, q = to.player, z0 = from.camera.zoom, z1 = to.camera.zoom * K, zoom = z0 * Math.pow(z1 / z0, e);
     const r = mix(p.radius * z0, q.radius * to.camera.zoom, e) / zoom; // the hole's size barely changes on screen
     // the middle of the reef, seen from the hole: it starts where it is, slides clear, and ends one step upstream
@@ -2851,7 +2992,7 @@
     const lx = (eye.x - lag.x) * (1 - e) + gap.x * lean, ly = (eye.y - lag.y) * (1 - e) + gap.y * lean;
     const view = (x, y, r, zoom, lx, ly, far) => { const c = worldToIso(x, y), at = isoToWorld(c.x + lx, c.y + ly); return { x, y, r, zoom, cx: at.x, cy: at.y, far }; };
     return {
-      fade: smooth(.12, .72, t), k: e, round: smooth(0, .3, t), swap: smooth(.66, .97, t),
+      fade: smooth(.12, .72, t), big: half / WORLD_HALF, k: e, round: smooth(0, .3, t), swap: smooth(.66, .97, t),
       from: view(-ox, -oy, r, zoom, lx, ly, Math.max(2600, Math.hypot(ox, oy) + 1200)),
       to: view(speck.x - ox * K, speck.y - oy * K, r * K, zoom / K, lx * K, ly * K, 2600)
     };
@@ -3029,6 +3170,7 @@
     const s = state;
     stepView(dt);
     if (s) sound.tick(s.player.tier, Boolean(s.power) && s.power.key === 'time');
+    showTray(s);
     if (travel) { stepTravel(dt); return; }
     if (s && s.status === 'won' && NEXT[s.level]) { // let the last ripples play and the view come back, then pull out
       stepEffects(s, dt);
@@ -3065,7 +3207,15 @@
     }
 
     const baseSpeed = (TUNING.BASE_MOVE_SPEED + (p.tier - 1) * TUNING.SPEED_PER_TIER_BONUS) *
-      (p.inMucus ? TUNING.MUCUS_SLOW_MULTIPLIER : 1.0) * (1 - TISSUE.WHITE_HOLD * (s.crowd || 0));
+      (p.inMucus ? TUNING.MUCUS_SLOW_MULTIPLIER : 1.0) * (1 - TISSUE.WHITE_HOLD * (s.crowd || 0)) * (1 + WIDE.RIDE * (s.ride || 0));
+
+    // The wide deep sea: going with a current is quicker. Going across it, against it or resting in it is as ever
+    if (s.places) {
+      const v = Math.hypot(p.vx, p.vy); let ride = 0;
+      if (v > 60) for (const st of s.streams) if (nearStream(st, p.x, p.y, STREAM_HALF)) { const q = offStream(st, p.x, p.y); if (q.d < STREAM_HALF * 1.15) ride = Math.max(ride, (p.vx * Math.cos(q.a) + p.vy * Math.sin(q.a)) / v); }
+      s.ride = (s.ride || 0) + (Math.max(0, ride) - (s.ride || 0)) * (1 - Math.exp(-3 * dt));
+      if (!s.rode && s.ride > .8) { s.rode = true; showToast('The current speeds you along'); }
+    }
 
     // Compute desired velocity from keyboard, touch joystick OR point-and-click waypoint
     let desiredVx = 0;
@@ -3128,7 +3278,7 @@
     const pullRad = p.radius * TUNING.PULL_RIM_MULTIPLIER;
     const swallowRad = p.radius * TUNING.SWALLOW_CORE_MULTIPLIER;
     stepClock(s, speed, dt);
-    if (s.level === 'reef' || s.tide) stepRemnants(s, dt);
+    stepRemnants(s, dt); // (none turn up in the deep sea, but those brought along work there)
     if (s.level === 'tide') stepTide(s, dt); else stepLife(s, dt);
     if (s.level === 'reef') stepCrowd(s, dt);
     paceDrifters(s, dt); // slow time near the hole
@@ -3734,7 +3884,7 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         if (o.tense > .01) { const k = o.tense * (.46 + .05 * Math.sin(state.timeElapsed * 26)), x = o.tipDirX * o.tipAngle + o.awayX * k, y = o.tipDirY * o.tipAngle + o.awayY * k, a = Math.hypot(x, y); return [x / (a || 1), y / (a || 1), Math.min(a, .5)]; } // rearing back from the hole
         return [o.tipDirX || (wob ? 1 : 0), o.tipDirY, Math.min(o.tipAngle, .5) + wob]; };
       const floorTex = {}; for (const [k, src] of [['reef', FLOOR], ['deep', FLOOR_DEEP]]) { const t = floorTex[k] = new V.TextureLoader().load(src); t.wrapS = t.wrapT = V.RepeatWrapping; t.anisotropy = 4; }
-      const G = { map: { value: floorTex.reef }, boss: { value: new V.Vector2() }, deep: { value: 0 }, far: { value: 2600 }, trip: { value: new V.Vector2() } }; // trip: on the way out, how far the reef has closed up into a round patch, and how far it has given way to the speck it becomes; what the ground looks like in the place being drawn
+      const G = { map: { value: floorTex.reef }, boss: { value: new V.Vector2() }, deep: { value: 0 }, far: { value: 2600 }, trip: { value: new V.Vector2() }, trip_: { value: 1 } }; // trip: on the way out, how far the reef has closed up into a round patch, and how far it has given way to the speck it becomes; what the ground looks like in the place being drawn
       const add = (g, m, order) => { const q = new V.Mesh(g, m); q.frustumCulled = false; q.renderOrder = order; scene.add(q); return q; };
       const uni = more => ({ ...U, ...more }), der = { derivatives: true }; Object.assign(U, GROOVE);
       const FADE = Object.fromEntries(Object.entries({ from: 50, to: 500, dimFrom: -70, dimTo: 85, dim: .36, rough: 40, veins: 260, round: 500, roundTo: 260 }).map(([k, v]) => [k, v.toFixed(3)])); // world units past the edge
@@ -3748,13 +3898,13 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         finer = () => rings(110, 144); // the coast is hilly
         ground = add(rings(72, 96), new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, extensions: der, uniforms: uni(G), vertexShader: WARP + DENT + LENS + `
 uniform float far;varying vec2 g,vG;varying float vY,d,over;void main(){float r=hr*.12*pow(far/(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);d=r/hr;over=lensIn(d);g=unlens(w.xz);vG=dent(w.xz);w=warp(w);vY=w.y;w=sink(w,vG.x);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
-uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss,trip;uniform sampler2D map;varying vec2 g,vG;varying float vY,d,over; // g: the spot of ground seen here; d: hole radii from the centre as drawn
+uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss,trip;uniform float trip_;uniform sampler2D map;varying vec2 g,vG;varying float vY,d,over; // g: the spot of ground seen here; d: hole radii from the centre as drawn
 uniform vec2 waves;uniform float wavesT;
 float wave(vec2 p,vec2 c){if(wavesT>${REMNANT.WAVES_SEC.toFixed(2)})return 0.;float d=distance(p,c),s=0.;for(int i=0;i<3;i++){float t=wavesT-float(i)*.38;if(t>0.){float e=(d-t*165.)/17.;s+=exp(-e*e)*(1.-smoothstep(.7,1.6,t));}}return s;}
 uniform vec3 waveA;
 float past(vec2 p){vec2 e=abs(p)-edgeAt;return length(max(e,0.))+min(max(e.x,e.y),0.);} // how far outside the playable area (below 0: inside)
 void main(){vec3 c=texture2D(map,g/mix(635.,430.,deep)).rgb;
-float off=mix(past(g),length(g)-${FADE.round},trip.x),lum=dot(c,vec3(.3,.5,.2)),rough=sin(g.x*.0131+2.*sin(g.y*.0073+1.))+sin(g.y*.0157+1.7*sin(g.x*.0091)); // rough: -2 to 2, broad and uneven, so the fade follows no line
+float off=mix(past(g),length(g)-${FADE.round}*trip_,trip.x),lum=dot(c,vec3(.3,.5,.2)),rough=sin(g.x*.0131+2.*sin(g.y*.0073+1.))+sin(g.y*.0157+1.7*sin(g.x*.0091)); // rough: -2 to 2, broad and uneven, so the fade follows no line
 off+=rough*${FADE.rough}*smoothstep(-40.,320.,off);
 if(deep<.5){
 float lit=dot(c,vec3(.3,.5,.2)),open_=smoothstep(-.75,.9,sin(g.x*.0104+1.3*sin(g.y*.0061+2.))+sin(g.y*.0118+1.5*sin(g.x*.0073+.6)));
@@ -4061,13 +4211,13 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
         travel(tr) {
           const v = travelViews(tr); ren.autoClear = false; ren.setClearColor(0, 0); ren.clear();
           bh.visible = false; this.pass(tr.to, v.to, v.swap); veil.material.uniforms.a.value = v.fade; ren.render(veilScene, cam); ren.clearDepth();
-          G.trip.value.set(v.round, v.swap); tripFit = (x, y) => { const k = Math.max(0, Math.min(1, (Math.hypot(x, y) - 470) / 130)); return (1 - v.round * k * k * (3 - 2 * k)) * (1 - v.swap); };
+          G.trip.value.set(v.round, v.swap); G.trip_.value = v.big; tripFit = (x, y) => { const k = Math.max(0, Math.min(1, (Math.hypot(x, y) / v.big - 470) / 130)); return (1 - v.round * k * k * (3 - 2 * k)) * (1 - v.swap); };
           bh.visible = true; this.pass(tr.from, v.from); G.trip.value.set(0, 0); tripFit = null;
         },
         pass(s, v, speck = 1) { // speck: how much of the tiny reef is shown; it comes up as the real one fades
           const deep = s.level === 'deep', p = s.player, b = s.boss, dt = Math.max(0, Math.min(.1, s.timeElapsed - lastT)); lastT = s.timeElapsed; if (s.timeElapsed < .05) armOut.fill(1);
           U.T.value = performance.now() / 1000; U.hp.value.set(v.x, 0, v.y); U.hr.value = v.r * .884; // the hole as it is drawn on the board
-          drawShore(s); shown = s; U.edgeAt.value = s.tide ? TIDE.WORLD : WORLD_HALF; U.dusk.value = s.tide ? 1 : 0; lookFor(deep); G.map.value = floorTex[s.level] || floorTex.reef; G.deep.value = deep ? 1 : 0; G.boss.value.set(s.bossHome.x, s.bossHome.y); G.far.value = v.far;
+          drawShore(s); shown = s; U.edgeAt.value = s.tide ? TIDE.WORLD : s.places ? WIDE.HALF : WORLD_HALF; U.dusk.value = s.tide ? 1 : 0; lookFor(deep); G.map.value = floorTex[s.level] || floorTex.reef; G.deep.value = deep ? 1 : 0; G.boss.value.set(s.bossHome.x, s.bossHome.y); G.far.value = v.far;
           const u = v.zoom * ISO_SCALE;
           cam.left = -canvasW / 2 / u; cam.right = canvasW / 2 / u; cam.top = canvasH * .52 / u; cam.bottom = -canvasH * .48 / u; cam.updateProjectionMatrix();
           dir.set(Math.cos(orbit.tilt) * Math.sin(orbit.turn), Math.sin(orbit.tilt), Math.cos(orbit.tilt) * Math.cos(orbit.turn)); U.turn.value = orbit.turn - HOME.turn;
@@ -4385,7 +4535,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
       top.restore();
     }
 
-    for (const draw of [drawSurge, drawTideSign, drawRemnantSign, drawNews, drawGains]) if (draw(s, top)) topUsed = true;
+    for (const draw of [drawSurge, drawTideSign, drawWideSign, drawRemnantSign, drawNews, drawGains]) if (draw(s, top)) topUsed = true;
     ctx.restore();
   }
 
@@ -4982,6 +5132,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
         aimKeys();
       }
     } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      const slot = /^(Digit|Numpad)([123])$/.exec(e.code); if (slot && !e.repeat) { sound.unlock(); usePower(state, SLOTS[slot[2] - 1]); }
       if (e.code === 'KeyQ' || e.code === 'KeyE') orbit.keys.add(e.code);
       if ((e.code === 'KeyR' || e.code === 'Home') && canLook()) lookHome();
     }
@@ -5022,7 +5173,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     sound.setPlace(L);
   }
 
-  function restartGame(keepTimerMode = true, level = state ? state.level : 'reef') {
+  function restartGame(keepTimerMode = true, level = state ? state.level : 'reef', travel_ = false) { // travel_: come from the place before
     const useTimer = keepTimerMode && state ? state.timerEnabled : TUNING.DEFAULT_TIMER_ENABLED;
     input.pointerDown = false;
     input.targetWorld = null;
@@ -5030,7 +5181,8 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     endOverlay.classList.remove('visible');
     travel = null;
     keepPlay(state);
-    state = buildLevel(level, useTimer);
+    const brought = travel_ ? { ...state.bank } : state && state.level === level ? state.brought : {}; // a restart gives back what you arrived with
+    state = buildLevel(level, useTimer); state.brought = brought; state.bank = { ...brought };
     showPlace(level);
     syncToggleButtons();
     updateHud(state);

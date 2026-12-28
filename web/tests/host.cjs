@@ -4,7 +4,7 @@
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path'), GAMES = +process.argv[2] || 8;
 const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('Hook not found: ' + a.slice(0, 50)); return s.split(a).join(b); };
 let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-html = swap(html, '  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, T: TUNING, R: REMNANT, REEF, threadSpot, eatable, ripe, full, take };\n  // Boot\n  resize();');
+html = swap(html, '  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, T: TUNING, R: REMNANT, REEF, threadSpot, eatable, ripe, full, usePower };\n  // Boot\n  resize();');
 html = swap(html, 'requestAnimationFrame(loop);\n})();', '})();');
 let players = require('./players.cjs');
 players = swap(players, 'o.tier <= s.player.tier && !o.guard && !o.covered && !o.shut;', 'N.eatable(s.player, o);');
@@ -19,7 +19,8 @@ players = swap(players, 'o.tier <= s.player.tier && !o.guard && !o.covered && !o
     const step = N.update; let steer = null; const upd = dt => { if (steer && steer.state === 'waiting') N.input.targetWorld = { x: steer.x, y: steer.y }; step(dt); };
     Object.defineProperty(N, 'update', { value: upd, configurable: true });
     const r = players.play('reef', how, { seed: 3 + g, limit: 420, each: s => {
-      const p = s.player; steer = takes ? s.remnants.find(q => q.state === 'waiting') : null;
+      const p = s.player; for (const k in s.bank) N.usePower(s, k); // (used as soon as it is kept)
+      steer = takes ? s.remnants.find(q => q.state === 'waiting') : null;
       for (const o of s.objects) {
         if (!Number.isFinite(o.x + o.y)) bad.add('lost its place: ' + o.kind);
         if (o.state === 'eaten' || ate.has(o)) continue;

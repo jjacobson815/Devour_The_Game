@@ -4,7 +4,7 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
 (async () => {
   let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const swap = (a, b) => { if (!html.includes(a)) throw new Error('Hook not found, update tests/tide.cjs: ' + a.slice(0, 50)); html = html.replace(a, () => b); };
-  swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, inland, across, onCoast, onMap, moonAt, TIDE, COAST, T: TUNING };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
+  swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, inland, across, onCoast, onMap, moonAt, TIDE, COAST, T: TUNING, usePower };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
   const browser = await chromium.launch(), bad = [];
   const player = () => {
     const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), at = (d, v) => N.onCoast(d, v);
@@ -30,7 +30,7 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
           }
           if (to) { const e = seed ? (rnd() - .5) * .35 : 0, dx = to.x - p.x, dy = to.y - p.y; N.input.targetWorld = { x: p.x + dx - dy * e, y: p.y + dy + dx * e }; }
         }
-        N.update(1 / 60); for (const o of s.objects) if (o.state === 'eaten' && !eaten.has(o)) { eaten.add(o); (byKind[p.tier] ||= {})[o.kind] = (byKind[p.tier][o.kind] || 0) + 1; }
+        for (const k in s.bank) N.usePower(s, k); N.update(1 / 60); for (const o of s.objects) if (o.state === 'eaten' && !eaten.has(o)) { eaten.add(o); (byKind[p.tier] ||= {})[o.kind] = (byKind[p.tier][o.kind] || 0) + 1; }
         if (s.eatenCount !== was) { was = s.eatenCount; last = s.timeElapsed; } idle = Math.max(idle, s.timeElapsed - last);
         for (const o of s.objects) if (o.state === 'idle' && !(Math.abs(o.x) < 900 && Math.abs(o.y) < 900)) throw new Error(o.kind + ' left the board');
       }
