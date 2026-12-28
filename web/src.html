@@ -392,6 +392,9 @@
     #toast { top: 222px; font-size: 13px; }
   }
 
+  #btnMenu { display: none; width: 44px; height: 44px; padding: 0; place-items: center; pointer-events: auto; }
+  #btnMenu i { width: 18px; height: 14px; background: linear-gradient(currentColor 0 0) 0 0 / 100% 2px, linear-gradient(currentColor 0 0) 0 50% / 100% 2px, linear-gradient(currentColor 0 0) 0 100% / 100% 2px; background-repeat: no-repeat; }
+
   /* Phones and tablets. A computer never gets here. Everything sits at the top, clear of notches and of the thumbs; only the
      buttons catch a finger, so steering can start anywhere else. No blur behind the panels: it is worked out anew for every frame. */
   @media (pointer: coarse) {
@@ -411,35 +414,38 @@
     .modal { margin: auto; }
     .modal .btn { min-height: 44px; }
   }
-  @media (pointer: coarse) and (max-width: 640px) {
-    .growth-card, .boss-card, .hint-pill { flex: 1 1 100%; max-width: none; }
-    .controls-card { flex: 1 1 100%; }
-    .controls-card .places { flex: 2.2 1 auto; }
-    .controls-card .btn { flex: 1 1 auto; font-size: 12.5px; padding: 6px 5px; }
-    #toast { top: calc(var(--safe-t) + 290px); }
-    .timer-pill { position: absolute; top: 5px; left: 50%; transform: translateX(-50%); padding: 3px 8px; min-width: 56px; } /* in the free middle of the growth panel */
+  /* A phone, either way up: one slim row. The two bars stay, the buttons and the longer texts wait behind the menu button. */
+  @media (pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 560px) {
+    #btnMenu { display: grid; order: 1; }
+    .growth-card, .boss-card { flex: 1 1 0; min-width: 0; max-width: 300px; min-height: 44px; padding: 6px 9px; }
+    .growth-card .row-between, .boss-card .row-between { gap: 6px; white-space: nowrap; }
+    .tier-badge, .boss-title { font-size: 12px; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; }
+    .boss-title { font-size: 11px; }
+    .boss-card .row-between .boss-status { font-size: 12px; flex: none; }
+    .bar-track { height: 7px; margin: 6px 0 2px; }
+    .controls-card { order: 2; flex: 1 1 100%; }
+    .controls-card .places { flex: 1 1 100%; }
+    .controls-card .btn { flex: 1 1 auto; font-size: 13px; padding: 6px 5px; }
+    .controls-card #btnMouse { display: none; } /* (there is no mouse) */
+    body:not(.menu) .controls-card { display: contents; }
+    .swallow-count { display: none; }
+    body:not(.menu) :is(.controls-card .btn, .controls-card .places, .next-label, #bossHint) { display: none !important; }
+    .timer-pill { position: fixed; top: calc(var(--safe-t) + 50px); left: 50%; transform: translateX(-50%); padding: 3px 9px; min-width: 56px; }
+    body.menu .timer-pill { position: static; transform: none; }
+    .hint-pill { position: fixed; bottom: var(--safe-b); left: var(--safe-l); width: max-content; max-width: min(400px, calc(100vw - 104px)); } /* clear of the power-ups on the right */
+    #toast { top: calc(var(--safe-t) + 78px); }
   }
-  @media (pointer: coarse) and (max-width: 380px) {
-    .controls-card .btn { font-size: 12px; padding: 6px 2px; }
-  }
-  @media (pointer: coarse) and (max-width: 640px) and (max-height: 740px) and (orientation: portrait) {
-    .hint-pill { position: fixed; bottom: var(--safe-b); left: 50%; transform: translateX(-50%); width: max-content; max-width: 78vw; text-align: center; }
-    #toast { top: auto; bottom: calc(var(--safe-b) + 106px); }
-  }
-  @media (pointer: coarse) and (orientation: landscape) and (max-height: 560px) {
-    .hud-top { display: grid; grid-template: auto 1fr / minmax(0, max-content) max-content; justify-content: space-between; align-items: start; }
-    .growth-card { grid-area: 1 / 1; min-width: 0; max-width: none; }
-    .controls-card { grid-area: 2 / 1; justify-self: start; }
-    .timer-pill { position: absolute; top: 5px; left: 150px; transform: none; padding: 3px 8px; min-width: 56px; }
-    .hint-pill { position: fixed; bottom: var(--safe-b); left: 50%; transform: translateX(-50%); width: max-content; max-width: 400px; text-align: center; } /* between the thumbs */
-    .boss-card { grid-area: 1 / 2 / 3 / 3; width: 236px; min-width: 0; }
+  @media (pointer: coarse) and (max-height: 560px) {
+    .hud-top { justify-content: flex-start; }
+    .growth-card { margin-right: auto; } /* the middle stays open */
+    .controls-card { flex: 0 1 100%; }
+    .controls-card .places { flex: none; }
     #toast { top: auto; bottom: calc(var(--safe-b) + 72px); }
     .modal { padding: 16px 22px; }
     .modal h1 { font-size: 22px; }
     .modal p { margin-bottom: 12px; }
     .stats-grid { margin-bottom: 14px; }
   }
-  @media (pointer: coarse) and (orientation: landscape) and (max-width: 620px) { .boss-card { width: 184px; } .controls-card .btn { font-size: 12.5px; padding: 6px 5px; } }
 </style>
 </head>
 <body>
@@ -466,6 +472,8 @@
     <div class="bar-track"><div class="boss-bar-fill" id="bossBar"></div></div>
     <div class="boss-status" id="bossHint">Eat its glowing anchors to weaken it</div>
   </div>
+
+  <button class="btn hud-card" id="btnMenu" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
 
   <div class="hud-card controls-card">
     <span class="places" role="group" aria-label="Place">
@@ -5185,7 +5193,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   }
 
   canvas.addEventListener('pointerdown', (e) => {
-    sound.unlock();
+    sound.unlock(); openMenu(false);
     if (e.button === 2) startLooking(e);
     if (e.button !== 0) return;
     const skip = Boolean(travel); // a click or a tap skips the trip
@@ -5272,6 +5280,10 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   // =========================================================================
   // UI BUTTON HANDLERS
   // =========================================================================
+  // On a phone the buttons wait behind one: see the last rules of the style sheet
+  const btnMenu = document.getElementById('btnMenu'), openMenu = on => { if (document.body.classList.toggle('menu', on) !== (btnMenu.getAttribute('aria-expanded') === 'true')) { btnMenu.setAttribute('aria-expanded', on); hudFor = ''; } };
+  btnMenu.addEventListener('click', () => { sound.unlock(); openMenu(!document.body.classList.contains('menu')); });
+
   function syncToggleButtons() {
     btnTimerMode.textContent = state.timerEnabled ? 'Timer: On' : 'Timer: Off';
     btnTimerMode.classList.toggle('active-mode', state.timerEnabled);
@@ -5304,7 +5316,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     input.targetWorld = null;
     handsOff();
     endOverlay.classList.remove('visible');
-    travel = null;
+    travel = null; openMenu(false);
     keepPlay(state);
     const brought = travel_ ? { ...state.bank } : state && state.level === level ? state.brought : {}; // a restart gives back what you arrived with
     state = buildLevel(level, useTimer); state.brought = brought; state.bank = { ...brought };
