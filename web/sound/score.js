@@ -296,11 +296,11 @@
       else if (name === 'pop') { this.say('cork', t, .6, { rate: 1 + k * .12, far: .45 }, 6); this.say('kalimba', t + .04, .24, { note: C[2] + 12 + 12 * (k > 0), far: .6 }, 5); }
       else if (name === 'host') this.say('membrane', t, .8, { i: 4, far: .5 }, 9);
       // the ending of the last place, step by step: a breath, two beats with nothing round them, the lap, the swallow, three specks
-      else if (name === 'reveal') { this.dip(.55, 7, 1.5); this.say('rise', t + 5, .16, { rate: .5, far: .8 }, 6); this.say('sub', t + 6, .4, { rate: .7, far: .4 }, 7); }
-      else if (name === 'breath') { this.dip(.12, 6.6, 1.4); this.say('whale', t + .3, .3, { rate: .5, far: .9 }, 8); }
+      else if (name === 'reveal') { this.dip(.55, 3.4, 1); this.say('rise', t + .4, .2, { rate: .5, far: .8 }, 6); this.say('sub', t + 2.6, .4, { rate: .7, far: .4 }, 7); }
+      else if (name === 'breath') { this.dip(.12, 5, 1.2); this.say('whale', t + .3, .3, { rate: .5, far: .9 }, 8); }
       else if (name === 'beats') for (const at of [.35, 1.55]) this.say('heart', t + at, .95, { rate: .8, far: .3 }, 9);
       else if (name === 'lap') { this.say('cork', t, .4, { far: .6 }, 6); this.say('bell', t + .1, .2, { note: C[2] + 12, far: .8 }, 6); }
-      else if (name === 'swallow') { this.dip(.3, 5.5, 1); this.say('rise', t + 3.2, .4, { rate: .4, far: .5 }, 8); this.say('sub', t + 4.2, .95, { rate: .55 }, 9); this.say('whale', t + 1, .25, { rate: .7, far: .9 }, 7); }
+      else if (name === 'swallow') { this.dip(.3, 5, 1); this.say('rise', t + 2.2, .4, { rate: .4, far: .5 }, 8); this.say('sub', t + 3.4, .95, { rate: .55 }, 9); this.say('whale', t + 1, .25, { rate: .7, far: .9 }, 7); }
       else if (name === 'specks') { this.dip(.12, 6, 3); [2, 3, 4].forEach((i, k) => this.say('bell', t + .5 + k * .5, .16, { note: C[i] + 12, far: .9 }, 7)); }
     }
 

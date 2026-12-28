@@ -47,7 +47,7 @@ if(vq.z>0.){float f=fract((vq.x-T*vq.w)/vq.z);a*=smoothstep(0.,.12,f)*(1.-smooth
       Object.assign(CELLS, Object.fromEntries(Object.entries(SEA).filter(([k]) => !(k in CELLS))));
       const FARLOOK = {};
       const drawFar = (s, v, dt) => {
-        const on = Boolean(s.far); voidMesh.visible = on; lineMesh.visible = false; if (!on) return; lineN = 0;
+        const on = Boolean(s.far); voidMesh.visible = on; lineMesh.visible = false; if (s.level !== 'galaxy') { beast.visible = false; for (const m of specks) m.visible = false; voidMesh.material.depthWrite = true; } if (!on) return; lineN = 0;
         const L = FARLOOK[s.level]; VOID.sky.value = farPic(s.level); VOID.ink1.value.set(FAR[s.level].ink); VOID.dial.value = 0; VOID.bright.value = 1; VOID.rich.value = .5; VOID.tint.value.setRGB(1, 1, 1); VOID.wide.value = 3400; if (tripFit) VOID.drift.value.set(s.player.x, s.player.y); else VOID.drift.value.set(v.x, v.y);
         L.draw(s, v, dt); lineMesh.visible = lineN > 1; if (lineN > 1) { lineGeo.setDrawRange(0, (lineN - 1) * 6); for (const a of [lp, lq, lc]) { a.updateRange.count = lineN * 2 * a.itemSize; a.needsUpdate = true; } }
       };
@@ -99,6 +99,46 @@ if(vq.z>0.){float f=fract((vq.x-T*vq.w)/vq.z);a*=smoothstep(0.,.12,f)*(1.-smooth
 varying vec2 q;varying float n;void main(){q=uv;n=distance(position.xz,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(warp(lens(position)),1.);}`, fragmentShader: `
 uniform float flow,len,speed,fade;uniform sampler2D pic;varying vec2 q;varying float n;void main(){float k=floor(len/620.+.5),x=(q.x-flow*speed)/len*k;vec4 c=texture2D(pic,vec2(x,q.y*.5+.5));float e=1.-smoothstep(.8,1.,abs(q.y));gl_FragColor=vec4(c.rgb*1.1,c.a*fade*e*smoothstep(.8,1.6,n));}` }), 1.4);
       const farRoad = k => { if (farTex[k]) return farTex[k]; const t = farTex[k] = new V.TextureLoader().load(FAR_PIC[k]); t.wrapS = V.RepeatWrapping; t.anisotropy = 4; return t; };
-      // 6. Three Pale Spots: seen here only on the way there. Once you are in it, it draws itself (galaxy.js)
-      CELLS.system = SEA.system = [['system', 1.5]];
-      FARLOOK.galaxy = { draw() { VOID.bright.value = 1.5; VOID.rich.value = .5; VOID.ink1.value.set(0); VOID.wide.value = 3600; }, boss() {} };
+      // 6. Three Pale Spots: rings of light, the web that closes in them, and the creature the galaxy turns out to be
+      Object.assign(CELLS, { system: [['system', 1.5]], sunlet: [['sunA', 1.12, 0], ['sunB', 1.12, 0], ['sunC', 1.12, 0]], pair: [['pairA', 1.02, 0], ['pairB', 1.02, 0]], cluster: [['clusterA', 1.05, 0], ['clusterB', 1.05, 0]], nebula: [['nebulaA', 1.05, 0], ['nebulaB', 1.05, 0]] }); for (const k of ['system', 'sunlet', 'pair', 'cluster', 'nebula']) SEA[k] = CELLS[k];
+      // It is the sea beast of the deep sea, drawn in stars: points alone at first, then its edges light up from the tips of the arms inward, and then its own colours come through.
+      // It lies just under the plane you move on. On the way in it goes arms first
+      const BEASTU = { at: { value: new V.Vector3() }, size: { value: 1 }, reach: { value: 1 }, lit: { value: 0 }, skin: { value: 0 }, breath: { value: 0 }, gulp: { value: 0 }, dust: { value: 1 }, yaw: { value: .5 } };
+      const beast = (() => { const g = ART.beast.make().toNonIndexed(), P = g.attributes.position, n = P.count, b = new Float32Array(n * 3); let far = 0, low = 1e9, high = -1e9; for (let i = 0; i < n; i++) { b[i * 3 + i % 3] = 1; far = Math.max(far, Math.hypot(P.getX(i), P.getZ(i))); low = Math.min(low, P.getY(i)); high = Math.max(high, P.getY(i)); } g.setAttribute('corner', new V.BufferAttribute(b, 3)); BEASTU.reach.value = far; BEASTU.high = high;
+        return add(g, new V.ShaderMaterial({ transparent: true, depthWrite: true, side: V.DoubleSide, extensions: { derivatives: true }, uniforms: uni(BEASTU), vertexShader: `
+uniform float T,size,reach,breath,gulp,yaw;uniform vec3 hp,at;attribute vec3 corner;attribute vec4 ink;varying vec3 vb,vn,vc;varying float vr,vg;
+void main(){vb=corner;vc=ink.rgb;float r=length(position.xz)/reach;vr=r;float c=cos(yaw),s=sin(yaw);mat2 m=mat2(c,s,-s,c);vec3 p=position/reach;p.xz=m*p.xz;vn=vec3(0.);vn.xz=m*normal.xz;vn.y=normal.y;
+float a=.16*sin(T*.5+r*3.)*r*(1.-gulp);p.xz=mat2(cos(a),sin(a),-sin(a),cos(a))*p.xz;p*=1.+breath*.055;p.y*=.62;vec3 w=vec3(at.x+p.x*size,at.y+p.y*size,at.z+p.z*size);
+float t=clamp(gulp*1.55-(1.-r)*.55,0.,1.);t=t*t*(3.-2.*t);vg=t;vec2 o=w.xz-hp.xz;float k=(1.-r*.4)*t*2.4;o=mat2(cos(k),sin(k),-sin(k),cos(k))*o;w.xz=hp.xz+o*(1.-t);w.y=mix(w.y,-30.,t);
+gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
+uniform float T,lit,skin,dust;uniform vec3 eye;varying vec3 vb,vn,vc;varying float vr,vg;
+void main(){vec3 f=fwidth(vb);vec3 q=smoothstep(vec3(0.),f*1.15,vb);float edge=1.-min(min(q.x,q.y),q.z),point=smoothstep(.90,1.,max(max(vb.x,vb.y),vb.z)),on=smoothstep(0.,.22,lit*1.25-(1.-vr));
+vec3 n=normalize(vn+vec3(0.,.001,0.));float shade=.45+.55*max(dot(n,normalize(vec3(-.3,.8,.5))),0.),rim=pow(1.-abs(dot(n,eye)),2.);vec3 sea=mix(vec3(.05,.34,.40),vec3(.32,.24,.62),smoothstep(.15,.95,vr));
+vec3 body=mix(sea*shade+vec3(.25,.85,.80)*rim*.55,vc*1.55*shade+vec3(.30,.75,.80)*rim*.45,skin);float tw=.6+.4*sin(T*2.+vr*40.+vb.x*3.);
+vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*tw*mix(.45*dust,1.,on);float al=max(on*mix(.62,.97,skin),max(edge*on*mix(.8,.2,skin),point*tw*.5*dust));al*=1.-smoothstep(.93,1.,vg);if(al<.01)discard;gl_FragColor=vec4(c,al);}` }), 1.2); })(); beast.visible = false;
+      const specks = [0, 1, 2].map(() => { const m = add(new V.SphereGeometry(1, 20, 14), new V.MeshBasicMaterial({ color: '#eafff8', transparent: true, depthTest: false, depthWrite: false }), 9); m.visible = false; return m; });
+      const arcOf = (R, a, long, n, r = R.r) => Array.from({ length: n + 1 }, (_, i) => { const t = a + long * i / n; return [R.x + Math.cos(t) * r, R.y + Math.sin(t) * r]; });
+      const drawRing = (s, R, T) => {
+        const F = s.far, L = F.lap && F.lap.R === R ? F.lap : null, own = R.beast, ready = fitsIn(s, R) && !(R.rest > 0); if (own ? F.phase !== 'lap' : !s.objects.some(o => o.ring === R && o.state === 'idle')) return; if (!inView(R.x, R.y, R.r + 60)) return;
+        const wide = own ? 2.2 : 1, col = ready || L ? '#8ff5e6' : '#7d8fc4', dir = L ? L.dir : -R.turn; let round = arcOf(R, R.a, Math.PI * 2 * dir, 72);
+        line(round, 9 * wide, col, L ? .3 : ready ? .22 : .08); line(round, (ready ? 2.6 : 1.8) * wide, ready || L ? '#d9fffa' : col, ready || L ? .85 : .4, own ? 46 : 26, L ? 190 : ready ? 60 : 0);
+        if (L) { const n = Math.max(2, Math.ceil(L.arc / .09)), wake = arcOf(R, R.a, L.dir * L.arc, n); line(wake, 7 * wide, '#ffffff', .95, 0, 0, 4); line(wake, 20 * wide, '#7fe8dc', .35, 0, 0, 3);
+          for (let i = 1; i * .5 < L.arc; i++) { const a = R.a + L.dir * i * .5, b = a + L.dir * Math.min(2.2, (L.arc - i * .5) * .9); if (Math.abs(b - a) < .3) continue; const q = ringAt(R, a), e = ringAt(R, b), m = [(q.x + e.x) / 2 + (R.x - (q.x + e.x) / 2) * .12, (q.y + e.y) / 2 + (R.y - (q.y + e.y) / 2) * .12]; line([[q.x, q.y], m, [e.x, e.y]], 1.5 * wide, '#bff9ef', .6, 0, 0, 5); } }
+        const c = R.pearl, k = own ? 30 : 15, beat = .5 + .5 * Math.sin(T * 4 + R.id); if (inView(c.x, c.y, 90)) { put('netpearl', c.x, c.y, 2 + (ready ? 2 * beat : 0), 0, k * (ready || L ? 1 + .1 * beat : .8), ready || L ? 1 : .2); if (ready && !L) { mark(c.x, c.y, k * (1.7 + .25 * beat), '#ffe082', .95, 3.4); const u = (T * .7 + R.id * .3) % 1; mark(c.x, c.y, k * (1.7 + 2 * u), '#dffff8', .7 * (1 - u), 2.4); } }
+      };
+      FARLOOK.galaxy = {
+        draw(s, v, dt) {
+          VOID.bright.value = .95; VOID.rich.value = .55; VOID.wide.value = 3300; const F = s.far, p = s.player, T = s.timeElapsed, b = s.boss;
+          for (const R of F.rings) drawRing(s, R, T); drawRing(s, F.own, T);
+          if (F.shut) { const k = (T - F.shut.at) / .55, R = F.shut.R; if (k < 1) { const e = k * k, c = { x: R.x + (p.x - R.x) * e, y: R.y + (p.y - R.y) * e, r: R.r * (1 - e) }; line(arcOf(c, 0, Math.PI * 2, 60), 6, '#ffffff', .95 * (1 - e), 0, 0, 5); for (let i = 0; i < 9; i++) { const q = ringAt(c, i * .7), w = ringAt(c, i * .7 + 2.3); line([[q.x, q.y], [w.x, w.y]], 1.8, '#bff9ef', .8 * (1 - e), 0, 0, 5); } } else F.shut = null; }
+          for (const o of s.objects) if (o.net && o.state === 'idle' && inView(o.x, o.y, 200)) line([[p.x, p.y], [o.x, o.y]], 1.6, '#c9fff2', .55, 0, 0, 8);
+          // the three spots, and what they are on
+          const near = Math.max(0, 1 - Math.hypot(p.x - b.x, p.y - b.y) / 2600), gulp = b.state === 'tipping' ? Math.min(1, b.tipProgress) : 0, on = b.state !== 'eaten', ph = F.phase; beast.visible = on && inView(b.x, b.y, GALAXY.REACH * 1.2);
+          BEASTU.at.value.set(b.state === 'tipping' ? b.startX : b.x, -BEASTU.high / BEASTU.reach.value * GALAXY.REACH * .62 - 12, b.state === 'tipping' ? b.startY : b.y); { const d = -BEASTU.at.value.y * Math.cos(orbit.tilt) / Math.sin(orbit.tilt) * .55; BEASTU.at.value.x -= Math.sin(orbit.turn) * d; BEASTU.at.value.z -= Math.cos(orbit.turn) * d; } // it lies lower, so it is moved up the screen by as much as that shows
+          BEASTU.size.value = GALAXY.REACH; BEASTU.lit.value = ph === 'play' ? 0 : ph === 'reveal' ? soft01(F.since / GALAXY.SHOW.reveal) : 1; BEASTU.skin.value = ph === 'play' || ph === 'reveal' ? 0 : ph === 'breath' ? .8 * soft01(F.since / GALAXY.SHOW.breath) : .8 + .2 * gulp; BEASTU.breath.value = ph === 'breath' ? Math.sin(Math.min(1, F.since / GALAXY.SHOW.breath) * Math.PI) : ph === 'lap' ? .12 * Math.sin(T * 1.2) : 0; BEASTU.gulp.value = gulp; BEASTU.dust.value = .35 + .65 * near;
+          voidMesh.material.depthWrite = false;
+          if (on) SPOTS.forEach((q, i) => { const k = soft01(gulp * 1.5 - .5), a = k * 1.6, c = Math.cos(a), d = Math.sin(a), dx = q.x - p.x, dy = q.y - p.y, x = p.x + (dx * c - dy * d) * (1 - k), y = p.y + (dx * d + dy * c) * (1 - k), beat = .5 + .5 * Math.sin(T * 1.3 - i * .5), r = 44 * (1 - .85 * k) * (1 + .06 * BEASTU.breath.value); if (k < 1) { put('palespot', x, y, 0, i, r, .8 + .2 * beat); for (let j = 0; j < 3; j++) mark(x, y, r * (1.35 + j * .5 + .12 * beat), '#d8fff4', (.34 - j * .1) * (1 - k), 4, .16 - j * .045); } });
+          // and at the very end: three pale specks, held inside the hole, and gone
+          const since = s.status === 'won' ? F.since : -1; specks.forEach((m, i) => { const k = since < 0 ? 0 : soft01((since - .3 - i * .35) / .8) * (1 - soft01((since - 4.6) / 1.6)); if (m.visible = k > .01) { const r = p.radius * .884, u = (i - 1) * .3 * r, w = (i === 1 ? .02 : .12) * r + r * .22; m.position.set(v.x + Math.cos(orbit.turn) * u, w * Math.cos(orbit.tilt), v.y - Math.sin(orbit.turn) * u).addScaledVector(dir, 200); m.scale.setScalar(r * .075 * (1 + .1 * Math.sin(T * 2 + i))); m.material.opacity = k; } });
+        }, boss() {}
+      };

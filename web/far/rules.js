@@ -7,7 +7,7 @@
   const farSound = (name, k) => { if (sound.far) sound.far(name, k); };
   const FAR = {};
   // What the panel at the end says
-  const L_END = { orbit: 'The yard came round to you, one dock after another, and the reactor went last. One weld is still glowing.', star: 'You cut the string, and the sun came down with its planets behind it. The golden bow is all that is left.', galaxy: '' };
+  const L_END = { orbit: 'The yard came round to you, one dock after another, and the reactor went last. One weld is still glowing.', star: 'You cut the string, and the sun came down with its planets behind it. The golden bow is all that is left.', galaxy: 'It came in arms first. The three pale spots went last.' };
 
   // What all three share: things, food in places, roads, and the state the rest of the game expects
   function farLevel(level, timerEnabled, seed, start, zoom) {
@@ -207,3 +207,107 @@
     say(bossHintEl, 'textContent', b.state === 'eaten' ? 'Your rim is gold' : !s.far.kites[0].tied ? 'Hold still: it is coming to you' : s.player.tier < 4 ? 'The big ones hang nearest the head' : 'Cross the golden bow');
   };
   FAR.star.aim = s => { if (s.player.tier < 4 || s.boss.state !== 'aloft') return null; if (!s.far.kites[0].tied) return false; const v = Math.max(-200, Math.min(200, (-s.player.x - s.player.y) * Math.SQRT1_2)); return { to: at(STAR.BOW - bowBend(v), v), name: 'The Sun Kite', more: 'Cross its golden bow', color: '#ffd166' }; };
+
+  // -------------------------------------------------------------------------
+  // 6. THREE PALE SPOTS. Shoals of stars swim inside rings of light. Touch the pearl on a ring and its current sweeps you round; back at the
+  // pearl the net closes, and everything inside that fits you comes in. The two arms of the galaxy lead up to three pale spots, and to what they are on.
+  // -------------------------------------------------------------------------
+  const GALAXY = FAR.galaxy = {
+    CLIMB: [0, 120, 470, 1250, 1900], ZOOM: [1.08, .94, .8, .68], ink: '#7fe8dc', RIDE: 'The milky road carries you along', MARK: 'Spots', GULP: 5.2, REST: 7600,
+    START: at(0, -1690), BEAST: at(0, 930), EYE: at(0, 1010), REACH: 640, // where the creature lies, and how far its arms go
+    NEAR: 800,        // It shows itself to a full-grown hole this close to it
+    LAP: 1.5,         // Seconds a lap takes, and one more for every 260 units of the ring's radius
+    PEARL: 20,        // How near the rim of the hole has to come to a pearl
+    FLEE: [0, 150, 135, 95, 60], // How fast a star gets out of the hole's way, by size: catching them by hand is slower than the net, not hopeless
+    SHOW: { reveal: 3.4, breath: 2.6, beats: 2.3 }, // seconds: its outline lights up, it breathes, and nothing happens for a moment
+    last: s => s.boss.state === 'eaten' ? 1 : { play: .15, reveal: .4, breath: .55, beats: .65, lap: .8 }[s.far.phase]
+  };
+  const SPOTS = [at(-118, 948), at(0, 992), at(118, 948)]; // in a row, a little bent, as on the creature's back
+  const ringAt = (R, a) => ({ x: R.x + Math.cos(a) * R.r, y: R.y + Math.sin(a) * R.r });
+
+  FAR.galaxy.build = timerEnabled => {
+    const { s, rng, place, scatter, road, done } = farLevel('galaxy', timerEnabled, 6061, GALAXY.START), F = s.far, few = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+    const SUN = { kind: 'sunlet', tier: 1, radius: 13, height: 16, mass: 2.1, color: '#fff0c4', highlight: '#fffbe8' }, PAIR = { kind: 'pair', tier: 2, radius: 22, height: 22, mass: 8, color: '#8fd8ff', highlight: '#eafaff' }, CLUSTER = { kind: 'cluster', tier: 3, radius: 34, height: 40, mass: 23, color: '#ffc8ea', highlight: '#fff0fa' }, NEBULA = { kind: 'nebula', tier: 4, radius: 56, height: 74, mass: 60, color: '#9f8cff', highlight: '#e9e2ff' };
+    const S = GALAXY.START, q0 = at(0, 92); place('system', { x: S.x + q0.x, y: S.y + q0.y }, { tier: 1, radius: 27, height: 30, mass: 4, color: '#ffc04a', highlight: '#fff0c4', alwaysOn: true }); // the solar system you came from, with its bow
+    // The two arms: long bent loops, up one side of the galaxy and back along it
+    const arm = side => t => { const a = (71 - 57 * Math.cos(t)) * Math.PI / 180, r = 985 + 205 * Math.sin(t); return at(side * Math.sin(a) * r, -270 - Math.cos(a) * r); };
+    const mix = (n, pattern) => few(n, i => ({ s: SUN, p: PAIR, c: CLUSTER, '-': null })[pattern[i % pattern.length]]);
+    s.streams = [road('milk1', arm(-1), 92, mix(40, 'ss-sp-s-pc')), road('milk2', arm(1), 92, mix(40, 'ss-sp-s-pc'))]; for (const st of s.streams) st.pave = 'galaxyRoad';
+    // The rings: where, how wide, and what swims inside them
+    const rings = F.rings = [], ring = (u, v, r, suns, pairs, clusters, nebulae, name) => {
+      const c = at(u, v), way = Math.atan2(S.y - c.y, S.x - c.x), R = { ...c, r, a: way + (u < 0 ? -.35 : u > 0 ? .35 : 0), turn: u < 0 ? 1 : -1, clock: rng() * 9, closed: 0, id: rings.length }; R.pearl = ringAt(R, R.a);
+      const list = [...few(nebulae, () => NEBULA), ...few(clusters, () => CLUSTER), ...few(pairs, () => PAIR), ...few(suns, () => SUN)], most = r - 24; let used = 0; const area = list.reduce((n, q) => n + (q.radius + 5) ** 2, 0);
+      list.forEach((q, i) => { used += (q.radius + 5) ** 2 / 2; const d = Math.min(most - q.radius, Math.sqrt(used / area) * most), a = i * 2.39996 + rng() * .3; used += (q.radius + 5) ** 2 / 2; place(q.kind, { x: c.x + Math.cos(a) * d, y: c.y + Math.sin(a) * d }, { ...q, ring: R, d, a, alive: true, ox: 0, oy: 0, heading: a }); });
+      s.places.push({ name, r: r + 40, ...c }); rings.push(R); return R; };
+    ring(0, -1330, 128, 12, 0, 0, 0, 'First Light');
+    for (const k of [-1, 1]) { const n = (l, r) => k < 0 ? l : r;
+      ring(k * 545, -1060, 126, 11, 2, 0, 0, n('West Shallows', 'East Shallows')); ring(k * 905, -640, 130, 6, 5, 0, 0, n('Western Shoal', 'Eastern Shoal')); ring(k * 975, -90, 134, 3, 5, 3, 0, n('Western Bend', 'Eastern Bend'));
+      ring(k * 480, -560, 150, 6, 6, 1, 0, n('Lantern Bay', 'Lantern Sound')); ring(k * 520, -80, 162, 0, 6, 4, 0, n('Pearl Deep', 'Pearl Sound')); ring(k * 1090, 560, 165, 0, 4, 4, 1, n('Western Reach', 'Eastern Reach')); }
+    ring(0, -830, 140, 7, 4, 0, 0, 'The Narrows'); ring(0, -330, 176, 0, 4, 5, 1, 'The Dark Gulf');
+    // And stars on their own, between them
+    for (const [u, v, r, suns, pairs, clusters, nebulae] of [[-215, -1420, 130, 7, 0, 0, 0], [215, -1420, 130, 7, 0, 0, 0], [0, -1090, 110, 6, 0, 0, 0], [-270, -960, 120, 5, 1, 0, 0], [270, -960, 120, 5, 1, 0, 0], [-700, -330, 130, 3, 3, 0, 0], [700, -330, 130, 3, 3, 0, 0], [-250, -560, 90, 3, 2, 0, 0], [250, -560, 90, 3, 2, 0, 0], [-270, -90, 90, 0, 3, 1, 0], [270, -90, 90, 0, 3, 1, 0], [-1290, 60, 150, 0, 4, 2, 0], [1290, 60, 150, 0, 4, 2, 0], [-780, 330, 120, 0, 2, 2, 1], [780, 330, 120, 0, 2, 2, 1], [0, 60, 150, 0, 3, 2, 1]]) {
+      const c = at(u, v); scatter('sunlet', suns, c, r, SUN); scatter('pair', pairs, c, r, PAIR); scatter('cluster', clusters, c, r, CLUSTER); scatter('nebula', nebulae, c, r, NEBULA); }
+    // What the arms lead to. Its ring goes round the three spots; nothing swims in it
+    const B = GALAXY.BEAST, own = F.own = { ...B, r: 300, a: Math.atan2(S.y - B.y, S.x - B.x), turn: 1, clock: 0, closed: 0, beast: true }; own.pearl = ringAt(own, own.a); own.a0 = own.a;
+    Object.assign(s.boss, B, { radius: 150, targetRadius: 150, height: 90 }); Object.assign(F, { phase: 'play', since: 0, lap: null, nets: 0 }); return done();
+  };
+
+  const fitsIn = (s, R) => R.beast ? s.far.phase === 'lap' && s.boss.state === 'aloft' : s.objects.some(o => o.ring === R && o.state === 'idle' && !o.net && eatable(s.player, o));
+  // Being swept round. A push toward or away from the middle, or a click somewhere off the ring, lets go of it
+  FAR.galaxy.steer = (s, vx, vy, speed, dt) => {
+    const F = s.far, L = F.lap, p = s.player; if (F.phase === 'swallow') return [0, 0]; if (!L) return [vx, vy]; const R = L.R, out = Math.atan2(p.y - R.y, p.x - R.x), v = Math.hypot(vx, vy), t = input.targetWorld;
+    let away = false; if (!v) L.free = true; else if (t && !input.pointerDown) { if (Math.abs(Math.hypot(t.x - R.x, t.y - R.y) - R.r) > 60) away = true; else input.targetWorld = null; }
+    else { const h = Math.atan2(vy, vx); if (!L.free && !input.pointerDown && Math.abs(turnTo(h - L.held)) > 1) L.free = true; if (L.free && Math.abs(Math.cos(h - out)) > .82) L.push = (L.push || 0) + dt; else L.push = 0; away = L.push > .28; }
+    if (away) { F.lap = null; R.rest = 1.1; farSound('pop', -2); return [vx, vy]; }
+    const long = GALAXY.LAP + R.r / 260, soft = Math.min(1, (L.t + dt) / .35); L.t += dt; L.arc = Math.min(Math.PI * 2, L.arc + dt * Math.PI * 2 / long * (.35 + .65 * soft));
+    const q = ringAt(R, R.a + L.dir * L.arc), k = 1 - soft * soft * (3 - 2 * soft); q.x += L.ox * k; q.y += L.oy * k;
+    p.vx = (q.x - p.x) / dt; p.vy = (q.y - p.y) / dt; return [p.vx, p.vy]; // (both the same, so that nothing eases it off the ring)
+  };
+  function closeNet(s, L) {
+    const F = s.far, R = L.R, p = s.player, a = R.a + L.dir * Math.PI / 2, out = L.dir * 190; F.lap = null; R.rest = 2.4; R.closed = s.timeElapsed; F.nets++; F.shut = { R, at: s.timeElapsed }; p.vx = Math.cos(a) * 190; p.vy = Math.sin(a) * 190; farSound('pop', 1);
+    if (R.beast) { const b = s.boss; b.state = 'tipping'; b.tipProgress = 0; b.startX = b.x; b.startY = b.y; F.phase = 'swallow'; p.vx = p.vy = 0; input.targetWorld = null; farSound('swallow'); addRipple(s, p.x, p.y, 200, '#dffcf4'); return; }
+    const got = s.objects.filter(o => o.ring === R && o.state === 'idle' && eatable(p, o)); got.forEach((o, i) => { o.net = { t: 0, long: .55 + .5 * i / got.length, x: o.x, y: o.y }; o.ring = null; });
+    addRipple(s, R.x, R.y, R.r * .7, '#aef5e8'); if (F.nets === 1) announce(s, 'The net closes', `All ${got.length} come in at once`, '#c9fff2', 2.6); else showToast(`${got.length} in one net`);
+  }
+  function showBeast(s, dt) { // from the first line of light to the lit pearl. You can go on moving and eating all the while
+    const F = s.far, p = s.player, b = s.boss; F.since += dt; const next = phase => { F.phase = phase; F.since = 0; if (phase !== 'lap') farSound(phase); };
+    if (F.phase === 'play') { if (p.tier >= 4 && !F.lap && Math.hypot(p.x - b.x, p.y - b.y) < GALAXY.NEAR) { next('reveal'); announce(s, 'Three pale spots', '', '#eafff8', 3); } }
+    else if (F.phase === 'reveal') { if (F.since > GALAXY.SHOW.reveal) next('breath'); }
+    else if (F.phase === 'breath') { if (F.since > GALAXY.SHOW.breath) next('beats'); }
+    else if (F.phase === 'beats' && F.since > GALAXY.SHOW.beats) { next('lap'); farSound('lap'); const R = F.own, a = Math.atan2(p.y - R.y, p.x - R.x); R.a = a; R.pearl = ringAt(R, a); if (Math.hypot(R.pearl.x - p.x, R.pearl.y - p.y) < 130) { R.a = a + .7; R.pearl = ringAt(R, R.a); } } // the pearl lights on the side where you are
+  }
+  FAR.galaxy.step = (s, dt) => {
+    const p = s.player, F = s.far, b = s.boss; if (b.state === 'tipping') { F.since += dt; return; } showBeast(s, dt);
+    // The stars: each shoal goes round inside its ring, gets out of the way of the hole, and huddles up once the net is being drawn
+    const drawn = F.lap ? F.lap.arc / (Math.PI * 2) : 0;
+    for (const R of F.rings) { R.clock += dt * frozenAt(p, R.x, R.y); if (R.rest > 0) R.rest -= dt; }
+    for (const o of s.objects) {
+      if (o.state !== 'idle') continue;
+      if (o.net) { const n = o.net; n.t += dt; const k = Math.min(1, n.t / n.long), e = k * k * (3 - 2 * k), dx = n.x - p.x, dy = n.y - p.y, a = 1.5 * e, c = Math.cos(a), d = Math.sin(a); o.x = p.x + (dx * c - dy * d) * (1 - e); o.y = p.y + (dx * d + dy * c) * (1 - e); o.heading += dt * 7; continue; }
+      const R = o.ring; if (!R) { if (!o.stream && o.kind !== 'system') o.heading += dt * .5 * frozenAt(p, o.x, o.y); continue; }
+      const ice = frozenAt(p, o.x, o.y), mine = F.lap && F.lap.R === R, a = o.a + R.turn * R.clock * .34, d = o.d * (1 - (mine ? .3 * drawn : 0)) + 4 * Math.sin(R.clock * 1.7 + o.phase); let x = R.x + Math.cos(a) * d, y = R.y + Math.sin(a) * d;
+      const dx = x + o.ox - p.x, dy = y + o.oy - p.y, l = Math.hypot(dx, dy) || 1, reach = p.radius * 1.3 + o.radius + 34, scared = !mine && !eatable(p, o) ? 0 : l < reach ? 1 - l / reach : 0, step = GALAXY.FLEE[o.tier] * ice * dt;
+      if (scared) { o.ox += dx / l * step * Math.min(1, scared * 4); o.oy += dy / l * step * Math.min(1, scared * 4); } else if (ice > .2) { const k = Math.exp(-1.1 * dt * ice); o.ox *= k; o.oy *= k; }
+      x += o.ox; y += o.oy; const ex = x - R.x, ey = y - R.y, e = Math.hypot(ex, ey), most = R.r - 8 - o.radius * .6; if (e > most) { x = R.x + ex / e * most; y = R.y + ey / e * most; o.ox = x - (R.x + Math.cos(a) * d); o.oy = y - (R.y + Math.sin(a) * d); }
+      const h = Math.hypot(x - o.x, y - o.y) > 1e-3 ? Math.atan2(y - o.y, x - o.x) : o.heading; o.heading = turnTo(o.heading + turnTo(h - o.heading) * (1 - Math.exp(-6 * dt))); if (ice > .02) { o.x = x; o.y = y; }
+    }
+    // Touching a pearl, and coming back to it
+    if (F.lap) { if (F.lap.arc >= Math.PI * 2 - 1e-6) closeNet(s, F.lap); return; }
+    for (const R of F.phase === 'lap' ? [F.own, ...F.rings] : F.rings) {
+      if (R.rest > 0 || Math.hypot(p.x - R.pearl.x, p.y - R.pearl.y) > p.radius + GALAXY.PEARL || !fitsIn(s, R)) continue;
+      const a = R.a, cross = Math.cos(a) * p.vy - Math.sin(a) * p.vx, going = Math.hypot(p.vx, p.vy); F.lap = { R, arc: 0, t: 0, dir: Math.abs(cross) > going * .25 && going > 20 ? Math.sign(cross) : -R.turn, ox: p.x - R.pearl.x, oy: p.y - R.pearl.y, held: Math.atan2(p.vy, p.vx), free: false };
+      if (!input.pointerDown) input.targetWorld = null; farSound('pop', 0); if (!F.told) { F.told = true; announce(s, 'Its current has you', 'Once round, and the net closes', '#c9fff2', 2.4); } break;
+    }
+  };
+  // What the camera looks at, and how far out, while the creature shows itself; and at the very end, the hole with the three specks in it
+  const beastZoom = () => Math.min(canvasW / (GALAXY.REACH * 2.35), canvasH / (GALAXY.REACH * 1.75)) / ISO_SCALE;
+  FAR.galaxy.focus = s => {
+    const F = s.far, p = s.player, b = s.boss; if (F.phase === 'play') { F.zoom = 0; return p; } F.zoom = Math.min(GALAXY.ZOOM[3], beastZoom()); F.still = F.phase !== 'lap';
+    const c = GALAXY.EYE, far = Math.hypot(p.x - GALAXY.BEAST.x, p.y - GALAXY.BEAST.y), k = soft01((far - 560) / 500); if (F.phase === 'lap' && k > .6) F.still = false; return { x: c.x + (p.x - c.x) * k, y: c.y + (p.y - c.y) * k };
+  };
+  FAR.galaxy.after = (s, dt) => { const F = s.far, p = s.player, c = s.camera; if (F.phase !== 'specks') { F.phase = 'specks'; F.since = 0; farSound('specks'); setTimeout(() => { if (state === s) farSound('host'); }, 5600); } F.since += dt; const k = 1 - Math.exp(-1.5 * dt), z = 1.5; p.targetRadius = 78; p.radius += (p.targetRadius - p.radius) * k; c.x += (p.x - c.x) * k; c.y += (p.y - c.y) * k; c.zoom += (z - c.zoom) * k; };
+  FAR.galaxy.hud = s => {
+    const F = s.far, b = s.boss; say(bossBarEl.style, 'width', `${b.state === 'eaten' ? 0 : b.state === 'tipping' ? Math.round((1 - b.tipProgress) * 100) : 100}%`); say(bossAnchorTextEl, 'textContent', b.state === 'eaten' ? 'Swallowed!' : F.nets === 1 ? '1 net closed' : `${F.nets} nets closed`);
+    say(bossHintEl, 'textContent', b.state === 'eaten' ? 'Three pale specks are left' : b.state === 'tipping' ? 'It is coming in' : F.phase === 'lap' ? 'Its own pearl is lit: once round the spots' : F.phase !== 'play' ? 'It has been here all along' : s.player.tier < 4 ? 'Touch a lit pearl and ride its ring round' : 'Go up to the three pale spots');
+  };
+  FAR.galaxy.aim = s => s.player.tier < 4 ? null : s.far.phase === 'play' ? { to: s.boss, name: 'Three pale spots', more: 'Go and see what they are', color: '#d8fff4' } : s.far.phase === 'lap' ? { to: s.far.own.pearl, name: 'The pearl', more: 'Once round the three spots', color: '#d8fff4' } : false;

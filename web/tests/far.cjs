@@ -3,7 +3,7 @@
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 (async () => {
   let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'); const swap = (a, b) => { if (!html.includes(a)) throw new Error('Hook not found, update tests/far.cjs: ' + a.slice(0, 50)); html = html.replace(a, () => b); };
-  swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, Level6, FAR, shipAt, at, T: TUNING, usePower };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
+  swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, FAR, shipAt, at, T: TUNING, usePower };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
   // seed 0 aims well, others less well. lazy: only ever goes to the nearest worthwhile thing, and never uses what the place is about on purpose
   const play = (level, seed, lazy) => {
     N.restartGame(false, level); const s = N.s, p = s.player, sizes = [], seen = new Set(), bad = []; let r = seed * 7919 + 1, last = 0, idle = 0, was = 0;
@@ -18,6 +18,11 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
         const K = s.far.kites[0]; if (p.tier >= 4) return K.tied ? N.at((p.x - p.y) * Math.SQRT1_2 < 1000 && Math.abs(p.x + p.y) > 300 ? 1050 : 1230, 0) : s.boss.state === 'vulnerable' ? s.boss : p;
         let best = { worth: 0 }; for (const o of idles(s.objects)) if (!o.shut && !o.reel && o.tier <= p.tier) best = better(best, o, o.mass / (far(o, p) / pace() + .4));
         if (!lazy) for (const K of s.far.kites) if (!K.sun) { let i = K.beads.length; while (i > 0 && K.beads[i - 1].tier <= p.tier) i--; const l = K.beads.slice(i); if (l.length > 1) { const spot = { x: (l[0].x + l[1].x) / 2, y: (l[0].y + l[1].y) / 2 }; best = better(best, spot, l.reduce((m, o) => m + o.mass, 0) / (far(spot, p) / pace() + 1.5)); } } return best.to;
+      },
+      galaxy() {
+        const F = s.far; if (F.lap) return null; if (p.tier >= 4) return F.phase === 'lap' ? F.own.pearl : s.boss;
+        let best = { worth: 0 }; for (const o of idles(s.objects)) if (!o.net && o.tier <= p.tier) best = better(best, o, o.mass / (far(o, p) / pace() + (o.ring ? 1.2 : .4)));
+        if (!lazy) for (const R of F.rings) if (!(R.rest > 0)) best = better(best, R.pearl, idles(s.objects).filter(o => o.ring === R && o.tier <= p.tier).reduce((m, o) => m + o.mass, 0) / (far(R.pearl, p) / pace() + 2.2)); return best.to;
       }
     }[level];
     for (let i = 0; i < 60 * 300 && s.status === 'playing'; i++) {
@@ -47,18 +52,18 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
       if (!small.every(o => o.state === 'eaten')) bad.push(kind + ': not all that fits came in'); if (!big.every(o => o.state === 'idle') || K.head !== a) bad.push(kind + ': something too big came off');
     } return { cut: out, bad };
   };
-  // Three Pale Spots up one arm through the game's own steering, by click or by a held direction, to the end of its ending (its own rules: level6/check.cjs)
-  const spots = (arm, held) => {
-    N.restartGame(false, 'galaxy'); const s = N.s, six = s.six, bad = [], sizes = []; for (let i = 0; i < 60 * 300 && s.status === 'playing'; i++) {
-      sizes[s.player.tier - 1] ??= +s.timeElapsed.toFixed(1); const open = six.phase === 'play' || six.phase === 'lap';
-      const to = six.net ? N.Level6.at(six.net.q, six.net.q.start + six.net.arc + arm * .5) : !six.eatenCount ? six.objects[0] : six.phase === 'lap' ? six.boss.pearl : six.player.tier === 4 ? six.boss : six.places.find(q => (!q.arm || q.arm === arm) && !q.closed).pearl, l = Math.hypot(to.x - s.player.x, to.y - s.player.y) || 1;
-      if (held) N.input.keyDir = open ? { x: (to.x - s.player.x) / l, y: (to.y - s.player.y) / l } : null; else N.input.targetWorld = { x: to.x, y: to.y }; N.update(1 / 60); if (!open && N.input.targetWorld) bad.push('a click counts during ' + six.phase);
-    }
-    N.input.keyDir = null; if (s.status !== 'won' || s.boss.state !== 'eaten') bad.push('not won'); return { level: 'galaxy', arm, held, seconds: +s.timeElapsed.toFixed(1), sizes, eaten: `${s.eatenCount}/${s.totalEdible}`, bad: [...new Set(bad)] };
+  // Round a ring once: all that fits comes in and what is too big stays. A push away from the ring lets go of it, and nothing comes in
+  const net = () => {
+    const bad = [], out = {}; for (const how of ['round', 'away']) {
+      N.restartGame(false, 'galaxy'); const s = N.s, p = s.player, F = s.far, R = F.rings.find(R => s.objects.filter(o => o.ring === R && o.tier === 2).length > 3 && s.objects.some(o => o.ring === R && o.tier === 3)), mine = s.objects.filter(o => o.ring === R); for (const o of s.objects) if (o.ring !== R) o.state = 'eaten';
+      Object.assign(p, { tier: 2, mass: 100, radius: 38, targetRadius: 38, x: R.pearl.x + (R.pearl.x - R.x) * .5, y: R.pearl.y + (R.pearl.y - R.y) * .5 }); for (let i = 0; i < 120 && !F.lap; i++) { N.input.targetWorld = { x: R.pearl.x, y: R.pearl.y }; N.update(1 / 60); } if (!F.lap) { bad.push('the pearl does not start its ring'); continue; }
+      let off = 0; N.input.targetWorld = null; for (let i = 0; i < 60 * 8; i++) { if (how === 'away' && i === 40) N.input.targetWorld = { x: R.x + (p.x - R.x) * 2.5, y: R.y + (p.y - R.y) * 2.5 }; N.update(1 / 60); if (F.lap && i > 25) off = Math.max(off, Math.abs(Math.hypot(p.x - R.x, p.y - R.y) - R.r)); }
+      const small = mine.filter(o => o.tier <= 2), big = mine.filter(o => o.tier > 2), eaten = small.filter(o => o.state === 'eaten').length; out[how] = `${eaten}/${small.length} small, ${big.filter(o => o.state === 'idle').length}/${big.length} big left, ${off.toFixed(1)} off the ring`;
+      if (how === 'round' ? eaten < small.length : F.nets) bad.push(how + ': wrong catch'); if (big.some(o => o.state !== 'idle')) bad.push(how + ': something too big came in'); if (off > 3) bad.push(how + ': off the ring');
+    } return { net: out, bad };
   };
   const browser = await chromium.launch(), all = [], only = process.argv[2];
   const run = async (fn, ...args) => { const page = await browser.newPage(); page.on('pageerror', e => all.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); const got = await page.evaluate(`(${fn})(...${JSON.stringify(args)})`); await page.close(); console.log(JSON.stringify(got)); all.push(...got.bad); };
-  for (const level of ['orbit', 'star']) if (!only || only === level) { for (const [seed, lazy] of [[0, false], [1, false], [2, false], [0, true]]) await run(play, level, seed, lazy); await run(level === 'orbit' ? loop : cut); }
-  if (!only || only === 'galaxy') for (const [arm, held] of [[-1, false], [1, true]]) await run(spots, arm, held);
+  for (const level of ['orbit', 'star', 'galaxy']) if (!only || only === level) { for (const [seed, lazy] of [[0, false], [1, false], [2, false], [0, true]]) await run(play, level, seed, lazy); await run({ orbit: loop, star: cut, galaxy: net }[level]); }
   await browser.close(); console.log(all.length ? 'Failed: ' + all.join('; ') : 'All good'); process.exit(all.length ? 1 : 0);
 })();

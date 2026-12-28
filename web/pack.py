@@ -56,8 +56,6 @@ for k in ['star','galaxy']:
 KIT={**json.load(open(HERE+'kit/parts.json')),**json.load(open(HERE+'kit/moon.json'))} # The Last Tide's parts, made in Blender by kit/parts.py and kit/moon.py
 js='const KIT='+json.dumps(KIT,separators=(',',':'))+';const ART='+json.dumps(M,separators=(',',':'))+',FLOOR="data:image/jpeg;base64,'+base64.b64encode(open(HERE+'tissue.jpg','rb').read()).decode()+'",FLOOR_DEEP="data:image/jpeg;base64,'+base64.b64encode(D.getvalue()).decode()+'",FAR_PIC='+json.dumps(PIC)+';'
 s=open(HERE+'src.html',encoding='utf-8').read();read=lambda f:open(HERE+'far/'+f,encoding='utf-8').read()
-sixth=lambda f:open(HERE+'level6/'+f,encoding='utf-8').read().replace("if (typeof module !== 'undefined') module.exports = Level6;\n",'')
-s=s.replace('/*FAR*/','/*FAR*/\n'+sixth('rules.js')+sixth('draw.js')+read('galaxy.js'))
 for mark,f in [('/*FAR*/','rules.js'),('/*FAR_LEVELS*/','levels.js'),('/*FAR_MODELS*/','models.js'),('/*FAR_LOOKS*/','looks.js')]:
     assert s.count(mark)==1,mark;s=s.replace(mark,read(f))
 assert '/*ART*/' in s;open(HERE+'index.html','w',encoding='utf-8',newline='\n').write(s.replace('/*ART*/',js).replace('/*SCORE*/',open(HERE+'sound/score.js',encoding='utf-8').read()));print(len(js))

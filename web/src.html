@@ -173,6 +173,7 @@
     color: #fca5a5;
     background: rgba(239, 68, 68, 0.22);
   }
+  .btn[hidden] { display: none; }
   .btn {
     appearance: none;
     border: 1px solid rgba(255, 210, 220, 0.24);
@@ -213,11 +214,7 @@
 
   .places { display: inline-flex; gap: 4px; }
   @media (pointer: fine) and (min-width: 900px) and (max-width: 1480px) { .controls-card { gap: 4px; padding: 8px; } .controls-card .btn { font-size: 12px; padding: 7px 8px; } .controls-card .timer-pill { min-width: 48px; padding: 5px 7px; } } /* three places and all buttons in one row */
-  body.tide .legend-pill, body.far .legend-pill { display: none; }
-  /* the sixth place: its two sheets come up over the others, and during its ending everything else steps back */
-  .sixth-sheet { opacity: 0; } body.sixth .sixth-sheet { opacity: 1; transition: opacity 0.9s; }
-  body.sixth #powerTray, body.sixth #powerGlow { display: none; }
-  .hud-card, #hintPill, .legend-pill { transition: opacity 1s; } body.sixth-end .growth-card, body.sixth-end .boss-card, body.sixth-end #hintPill, body.sixth-end #toast { opacity: 0; } body.sixth-end .controls-card { opacity: 0.25; } body.sixth-end .controls-card:hover, body.sixth-end .controls-card:focus-within { opacity: 1; } /* nothing on the coast needs it */
+  body.tide .legend-pill, body.far .legend-pill { display: none; } /* nothing on the coast needs it */
   body.deep .bar-fill { background: linear-gradient(90deg, #49c9d6, #ffd166); }
   body.deep .boss-bar-fill { background: linear-gradient(90deg, #7c5cff, #cdb0ff); }
   body.deep #toast { background: rgba(6, 26, 38, 0.92); }
@@ -450,8 +447,6 @@
 <canvas id="gameCanvas" aria-label="Accretion Isometric Playfield"></canvas>
 <canvas id="glCanvas" class="layer" aria-hidden="true"></canvas>
 <canvas id="topCanvas" class="layer" aria-hidden="true"></canvas>
-<canvas id="sixSky" class="layer sixth-sheet" aria-hidden="true"></canvas>
-<canvas id="sixInk" class="layer sixth-sheet" aria-hidden="true"></canvas>
 
 <div class="hud-top">
   <div class="hud-card growth-card">
@@ -784,7 +779,7 @@
   const handsOff = () => { hands.at.clear(); hands.pair = hands.before = hands.lifted = stick.id = stick.to = null; };
 
   // The camera only turns when there is a 3D picture, and not once a place that leads on is won, or during the trip
-  const canLook = () => Boolean(gfx && state && !state.six && !travel && !(state.status === 'won' && NEXT[state.level]));
+  const canLook = () => Boolean(gfx && state && !travel && !(state.status === 'won' && NEXT[state.level]));
 
   function lookBy(turn, tilt, zoom) {
     if (!canLook()) return;
@@ -1046,7 +1041,7 @@
   const btnPlayAgain = document.getElementById('btnPlayAgain');
   const btnContinueRelaxed = document.getElementById('btnContinueRelaxed');
   const btnBackToReef = document.getElementById('btnBackToReef');
-  const btnPlaces = [...document.querySelectorAll('[data-place]')];
+  const btnPlaces = [...document.querySelectorAll('[data-place]')]; // (a place that is not in yet has no button: see showPlace)
   const bossTitleEl = document.getElementById('bossTitle');
   const legendZoneEl = document.getElementById('legendZone');
   const hintPillEl = document.getElementById('hintPill');
@@ -2442,7 +2437,7 @@
   }
 
   function usePower(s, key) {
-    if (!s || s.status !== 'playing' || travel || s.six || !(s.bank[key] > 0)) return;
+    if (!s || s.status !== 'playing' || travel || !(s.bank[key] > 0)) return;
     if (s.power) { showToast(`${POWERS[s.power.key].name} is still going`); return; }
     if (key === 'horizon' && s.player.tier >= 4) { showToast('Nothing is a size above you now. Keep it for the next place'); return; }
     s.bank[key]--; s.used = [...(s.used || []), { key, at: Math.round((s.played || 0) * 10) / 10 }];
@@ -3042,7 +3037,7 @@
   // =========================================================================
   // FROM ONE PLACE OUT TO THE NEXT: one steady pull-out, no cut. A click skips it. The place you leave becomes a speck in the next one.
   // =========================================================================
-  const TRAVEL_SECONDS = 4.6, NEXT = { reef: 'deep', deep: 'tide', tide: 'orbit', orbit: 'star', star: 'galaxy' }, SPECK = { deep: 'reef', tide: 'trench', orbit: 'planet', star: 'crownring', galaxy: 'system' }; // SPECK: the thing in a place that is the whole place before it
+  const TRAVEL_SECONDS = 4.6, NEXT = { reef: 'deep', deep: 'tide', tide: 'orbit', orbit: 'star', star: FAR.galaxy && 'galaxy' }, SPECK = { deep: 'reef', tide: 'trench', orbit: 'planet', star: 'crownring', galaxy: 'system' }; // SPECK: the thing in a place that is the whole place before it
 
   function startTravel(from) {
     for (const o of from.objects) if (o.state === 'tipping') o.state = 'eaten';
@@ -3286,8 +3281,6 @@
       }
     }
 
-    if (s.six) { stepSixth(s, dt, input.keyDir || stick.to); updateHud(s); return; }
-
     const p = s.player;
 
     // Mucus slows the hole only if its new rule is switched off
@@ -3363,8 +3356,9 @@
 
     // Update camera smoothly (follow + dynamic zoom-out)
     const cAlpha = 1 - Math.exp(-TUNING.CAM_FOLLOW_EASE * dt);
-    s.camera.x += (p.x - s.camera.x) * cAlpha;
-    s.camera.y += (p.y - s.camera.y) * cAlpha;
+    const watched = s.far && FAR[s.level].focus ? FAR[s.level].focus(s) : p;
+    s.camera.x += (watched.x - s.camera.x) * cAlpha;
+    s.camera.y += (watched.y - s.camera.y) * cAlpha;
 
     const targetZoom = s.far ? s.far.zoom || FAR[s.level].ZOOM[p.tier - 1] : s.level === 'tide' ? TIDE.ZOOM[Math.min(3, p.tier - 1)] : TUNING.CAM_ZOOM_BY_TIER[Math.min(3, p.tier - 1)];
     const wide = s.remnants ? remnantZoom(s, targetZoom) : null, zAlpha = 1 - Math.exp(-(wide ? 5 : TUNING.CAM_ZOOM_EASE) * dt);
@@ -3509,7 +3503,7 @@
         s.status = 'won';
         if (!NEXT[s.level]) setTimeout(() => { // the others go on to the next place instead
           if (state === s) openEndModal(true);
-        }, 2400);
+        }, s.far && FAR[s.level].REST || 2400);
       }
     }
 
@@ -3660,10 +3654,10 @@
     statTime.textContent = formatClock(s.played);
     showTimes(s);
     statEaten.textContent = `${pct}%`;
-    const all = s.remnants || []; statMode.textContent = s.six ? '–' : `${all.filter(r => r.taken !== undefined).length} of ${all.length}`;
+    const all = s.remnants || []; statMode.textContent = `${all.filter(r => r.taken !== undefined).length} of ${all.length}`;
 
     if (won) {
-      modalTitle.textContent = s.six ? LEVELS.galaxy.name : `${LEVELS[s.level].name} Swallowed`;
+      modalTitle.textContent = `${LEVELS[s.level].name} Swallowed`;
       modalDesc.textContent = s.far ? L_END[s.level] || '' : s.tide ? 'You drew the sea over the land, drained three inland seas, and swallowed the moon. The water lies flat.' : 'You calmly grew across all four scales, ate every anchor, and swallowed the ' + LEVELS[s.level].boss + (s.split ? ', both halves of it.' : ' whole.');
       btnContinueRelaxed.style.display = 'none';
     } else {
@@ -4382,6 +4376,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
               ...leanOf(o), fall);
           }
           drawTorn(s, v); floorMarks.done(); highMarks.done();
+          if (deep) { const o = s.objects.find(o => o.kind === 'reef'); if (o && o.state === 'idle') for (let i = -1; i < 2; i++) put('palespot', o.x + i * o.radius * .55 * Math.SQRT1_2, o.y - i * o.radius * .55 * Math.SQRT1_2, o.radius * .74, i, o.radius * .17 * speck, 1, ...leanOf(o)); } // the three pale spots by which it can be known again (D-20)
           if (deep && b.state !== 'eaten') { // its threads are drawn with the currents
             const ready = b.state !== 'anchored' && ripe(s), gone = b.state === 'tipping' ? Math.max(.01, Math.min(1, b.tipProgress)) : 0;
             put('siphon', gone ? b.startX : b.x, gone ? b.startY : b.y, 0, Math.PI * 1.25, b.radius * 1.9 * (1 + Math.sin(b.pulsePhase) * .03), ready ? 1 : .6, b.tipDirX, b.tipDirY, Math.min(b.tipAngle, .4), gone);
@@ -4516,7 +4511,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   let backdrop = '', topUsed = true; // what is painted under the 3D picture, and whether anything is on the layer over it
   function render() {
     const s = state;
-    if (!s || drawSixth(s)) return;
+    if (!s) return;
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -5058,7 +5053,6 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   // =========================================================================
   // The spot on the ground under a place on the screen: project() backwards
   function screenToWorld(clientX, clientY) {
-    if (SIXTH.on) return SIXTH.view.pick(clientX, clientY);
     const rect = canvas.getBoundingClientRect(), c = state.camera, k = viewZoom() * ISO_SCALE;
     const right = (clientX - rect.left - canvasW * 0.5) / k, down = (clientY - rect.top - canvasH * 0.52) / (k * Math.sin(orbit.tilt));
     const sn = Math.sin(orbit.turn), cs = Math.cos(orbit.turn);
@@ -5261,13 +5255,12 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     document.body.classList.toggle('deep', key === 'deep');
     document.body.classList.toggle('tide', key === 'tide');
     document.body.classList.toggle('far', Boolean(FAR[key]));
-    btnPlaces.forEach((b, i) => { const on = b.dataset.place === key; b.classList.toggle('active-mode', on); b.textContent = on ? `${i + 1} · ${L.name}` : i + 1; });
+    btnPlaces.forEach((b, i) => { const on = b.dataset.place === key; b.hidden = b.dataset.place === 'galaxy' && !FAR.galaxy; b.classList.toggle('active-mode', on); b.textContent = on ? `${i + 1} · ${L.name}` : i + 1; });
     bossTitleEl.textContent = L.boss;
     legendZoneEl.textContent = L.zone;
     document.getElementById('legendZoneDot').style.background = L.zoneColor;
     document.getElementById('legendVirus').textContent = TUNING.VIRUS_MELTS ? 'Virus (pause beside it to melt it)' : TUNING.VIRUS_BUMP_IS_FREE ? 'Virus (harmless)' : 'Virus (shrinks you)';
-    if (key === 'galaxy') snapHome(); // it is always seen from the same side
-    const look = !gfx || key === 'galaxy' ? '' : TOUCH ? ' · Two fingers: pinch, twist or slide to look around, double-tap to go back' : matchMedia('(any-hover: hover)').matches ? ' · Right-drag to look around' : '';
+    const look = !gfx ? '' : TOUCH ? ' · Two fingers: pinch, twist or slide to look around, double-tap to go back' : matchMedia('(any-hover: hover)').matches ? ' · Right-drag to look around' : '';
     const CLICK = 'Click, hold, or drag to glide', how = TOUCH ? 'Slide a thumb anywhere to steer, lift it to stop' : mouseStick ? 'Hold and drag anywhere to steer, let go to stop' : '';
     const tip = (TUNING.CHALLENGE === 'normal' ? L.lively : L).tip;
     showHint((!how ? tip : tip.includes(CLICK) ? tip.replace(CLICK, how) : key === 'reef' ? how + ' · ' + tip : tip) + look);
