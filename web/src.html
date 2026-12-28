@@ -1723,6 +1723,7 @@
     const mine = [], room = (x, y) => {
       let r = T.PREY_REACH - Math.max(Math.abs(x), Math.abs(y));
       for (const o of list) if (!o.stream && !o.isBile && o.tier >= 2) r = Math.min(r, Math.hypot(x - o.x, y - o.y) - o.radius);
+      if (s.bend) r = Math.min(r, Math.hypot(x - s.bend.x - Math.cos(s.bend.face) * 70, y - s.bend.y - Math.sin(s.bend.face) * 70) - 290);
       for (const st of s.streams) r = Math.min(r, offStream(st, x, y).d - STREAM_HALF);
       return Math.min(r, Math.hypot(x - s.boss.x, y - s.boss.y) - 235);
     };
@@ -1746,6 +1747,7 @@
       id: 5001 + list.length, x, y, z: 0, startX: x, startY: y, wobblePhase: rng() * 6.28, wobbleAmp: 0, phase: rng() * 6.28, kind: look.kind, radius: look.radius, height: look.height, color: look.color, highlight: look.highlight,
       alive: true, heading: 0, turn: 0, swim: 0, wind: 1, ...more // wind: how fresh it is, 1 down to 0
     });
+    if (twoKinds(s)) openBend(s, add);
 
     s.schools = [];
     for (let i = 0; i < L.schools; i++) {
@@ -2981,6 +2983,7 @@
     if (!s.schools) return;
     if (s.tide || s.far) { /* nothing is guarded here */ } else if (s.threads) stepThreads(s, dt); else { stepGuards(s, dt); stepGuardHint(s, dt); }
     const p = s.player; // Time dilation: whoever is held lives through less time
+    stepBend(s, dt);
     for (const c of s.schools) stepSchool(s, c, dt * frozenSchool(p, c));
     for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt * frozenAt(p, o.x, o.y));
   }
@@ -3306,6 +3309,7 @@
     if (s.places) {
       const v = Math.hypot(p.vx, p.vy); let ride = 0;
       if (v > 60) for (const st of s.streams) if (nearStream(st, p.x, p.y, STREAM_HALF)) { const q = offStream(st, p.x, p.y); if (q.d < STREAM_HALF * 1.15) ride = Math.max(ride, (p.vx * Math.cos(q.a) + p.vy * Math.sin(q.a)) / v); }
+      if (s.bend && v > 60) ride = Math.max(ride, bendRide(s, v));
       if (ride > .3) s.rideLeft = WIDE.RIDE_STAYS; else if (s.rideLeft > 0) { s.rideLeft -= dt; ride = Math.max(ride, s.ride); }
       s.ride = (s.ride || 0) + (Math.max(0, ride) - (s.ride || 0)) * (1 - Math.exp(-3 * dt));
       if (!s.rode && s.ride > .8) { s.rode = true; showToast(s.level === 'reef' ? 'The blood carries you along' : s.far ? FAR[s.level].RIDE : 'The current speeds you along'); }
@@ -4270,7 +4274,9 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
           });
         });
       };
+/*CHASE_LOOKS*/
       const drawLife = (s, v) => {
+        drawBend(s);
         dome.visible = false; for (const m of s.mouths || []) { // the mouths of small veins, for which the sprinters run; blood slips into them
           m.stir = Math.max(0, (m.stir || 0) - .012); put('mouth', m.x, m.y, 0, -m.face, 36 * (1 + .03 * Math.sin(s.timeElapsed * 2 + m.x) + .1 * m.stir), .78 + .5 * m.stir); for (let i = 0; i < 2; i++) { const u = (s.timeElapsed * .45 + i / 2 + m.x * .01) % 1; mark(m.x, m.y, 62 - 34 * u, '#ff9ed0', .55 * Math.sin(u * Math.PI), 2.6); } }
         if (!s.garden) return;
@@ -4383,7 +4389,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
             }
             if (o.state === 'tipping' && tearFor(s, o, k, yaw, size, o.isBile ? 2 : 1)) continue; // torn: drawn below
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
-            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : s.mouths && o.school && !fall ? 5 + Math.sin(s.timeElapsed * 2.6 + o.slot.x * .03) * 4 : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' || s.far ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
+            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.state === 'piped' ? BEND.UP - size * .55 : s.mouths && o.school && !fall ? 5 + Math.sin(s.timeElapsed * 2.6 + o.slot.x * .03) * 4 : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' || s.far ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
               ...leanOf(o), fall);
           }
           drawTorn(s, v); floorMarks.done(); highMarks.done();

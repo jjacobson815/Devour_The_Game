@@ -2039,6 +2039,7 @@
     const mine = [], room = (x, y) => {
       let r = T.PREY_REACH - Math.max(Math.abs(x), Math.abs(y));
       for (const o of list) if (!o.stream && !o.isBile && o.tier >= 2) r = Math.min(r, Math.hypot(x - o.x, y - o.y) - o.radius);
+      if (s.bend) r = Math.min(r, Math.hypot(x - s.bend.x - Math.cos(s.bend.face) * 70, y - s.bend.y - Math.sin(s.bend.face) * 70) - 290);
       for (const st of s.streams) r = Math.min(r, offStream(st, x, y).d - STREAM_HALF);
       return Math.min(r, Math.hypot(x - s.boss.x, y - s.boss.y) - 235);
     };
@@ -2062,6 +2063,7 @@
       id: 5001 + list.length, x, y, z: 0, startX: x, startY: y, wobblePhase: rng() * 6.28, wobbleAmp: 0, phase: rng() * 6.28, kind: look.kind, radius: look.radius, height: look.height, color: look.color, highlight: look.highlight,
       alive: true, heading: 0, turn: 0, swim: 0, wind: 1, ...more // wind: how fresh it is, 1 down to 0
     });
+    if (twoKinds(s)) openBend(s, add);
 
     s.schools = [];
     for (let i = 0; i < L.schools; i++) {
@@ -2832,7 +2834,7 @@
     BRACE_SEC: .24,         // They bunch up for this long, turning to where they will go
     TRIP: 74, HOP_SEC: 1.9, HOP_PACE: 135, // At rest: how far toward the mouth they go, how often they hop, how fast
     MOUTH: [235, 310],      // How far from where they live the mouth is: near enough to be seen together
-    SMALL: { count: 2, places: ['Platelet Shallows', 'Burrow Field'], look: { kind: 'mite', radius: 15, height: 16, color: '#d977a6', highlight: '#fbcfe8' }, mass: 6 } // the first ones you meet
+    SMALL: { count: 2, places: ['Twin Valves', 'Burrow Field'], look: { kind: 'mite', radius: 15, height: 16, color: '#d977a6', highlight: '#fbcfe8' }, mass: 6 } // the first ones you meet
   };
   const twoKinds = s => TUNING.CHASE_KINDS && s.level === 'reef';
 
@@ -2842,6 +2844,7 @@
     for (let i = 0; i < 32; i++) for (const d of CHASE.MOUTH) {
       const a = i / 32 * Math.PI * 2, x = c.x + Math.cos(a) * d, y = c.y + Math.sin(a) * d; let room = T.PREY_REACH - 40 - Math.max(Math.abs(x), Math.abs(y)); room = Math.min(room, Math.hypot(x - s.boss.x, y - s.boss.y) - 300, Math.hypot(x - s.player.x, y - s.player.y) - 170);
       if (s.garden) room = Math.min(room, Math.hypot(x - s.garden.x, y - s.garden.y) - s.garden.r - 90); for (const m of s.mouths) room = Math.min(room, Math.hypot(x - m.x, y - m.y) - 130);
+      if (s.bend) room = Math.min(room, Math.hypot(x - s.bend.x, y - s.bend.y) - 420);
       let vein = 1e4, va = a; for (const st of s.streams) { const q = offStream(st, x, y); if (q.d < vein) { vein = q.d; va = Math.atan2(-q.y, -q.x); } } room = Math.min(room, vein - STREAM_HALF - 52);
       for (const o of s.objects) if (o.state === 'idle' && !o.stream && !o.school && (o.tier >= 2 || o.isBile)) { const along = Math.max(0, Math.min(1, ((o.x - c.x) * (x - c.x) + (o.y - c.y) * (y - c.y)) / (d * d))), off = Math.hypot(c.x + (x - c.x) * along - o.x, c.y + (y - c.y) * along - o.y); if (Math.hypot(o.x - c.x, o.y - c.y) > 70) room = Math.min(room, off - o.radius - 24); } // and the way there
       const score = Math.min(room, 60) * 3 - vein * .12; if (!best || score > best.score) best = { x, y, score, face: va };
@@ -2862,14 +2865,77 @@
     } else if (m.mode === 'brace') {
       face = Math.atan2(hy, hx); most = 9; bunch = 1; const off = face - o.heading; // it goes once it has turned that way
       if (m.t >= C.BRACE_SEC && (Math.cos(off) > .9 || m.t > .7)) { to('kick'); m.gone = 0; if (gap < 420) farSound('flutter', C.KICK_LONG * p.radius / (C.KICK * full)); }
+    } else if (m.mode === 'spill') { // out of the far mouth, slow and dizzy: to where it will live now
+      const gx = m.home.x - o.x, gy = m.home.y - o.y, g = Math.hypot(gx, gy) || 1, pace = C.COAST * full * .75; want = { x: gx / g * pace, y: gy / g * pace }; most = 2; if (g < 26 || m.t > 6) { m.spent = gap < notice * 2; to(m.spent ? 'coast' : 'graze'); }
     } else if (m.mode === 'kick') {
       const pace = C.KICK * full; want = { x: hx / h * pace, y: hy / h * pace }; most = 5; bunch = -1; o.quick = 5200; o.swim = Math.max(o.swim, pace * .9); m.gone += o.swim * dt; M.stir = 1;
       if (m.gone >= C.KICK_LONG * p.radius || m.t > 1.6 || h < 30) { m.spent = true; to('coast'); }
     } else { // coasting: to the mouth, and there slower still
+      if (M.bend && h < 34 && enterBend(s, o, M)) return;
       const pace = h > 40 ? C.COAST * full : 9; want = { x: hx / h * pace, y: hy / h * pace }; most = 2.4; if (h <= 40) { const a = m.a + s.timeElapsed * .5; want = { x: Math.cos(a) * 16, y: Math.sin(a) * 16 }; }
       if (gap > notice * 2 && m.t > 1.5) { m.spent = false; m.wary = 0; to('graze'); }
     }
     o.bunch = (o.bunch || 0) + (bunch - (o.bunch || 0)) * (1 - Math.exp(-14 * dt)); swim(s, o, want, most, list, dt, face);
+  }
+
+  // THE DRINKING STRAW (D-25), one bend on trial: a short vein bent double, both mouths on one screen. A clutch runs into the near mouth and is
+  // seen going round. The hole crosses the narrow gap, where the blood helps it along, and covers the far mouth: they all slide into it.
+  // Nobody there, and they spill out slowly; from then on they live at that end.
+  const BEND = {
+    GAP: 190, LEG: 235, R: 19, UP: 17,   // Between the mouths, how long each leg is, how thick the vein, how high its middle
+    PACE: 300, DRAWN: 2.1, APART: 44,    // How fast they go round, how much faster once the far mouth is covered, and how far behind each other
+    LIVE: 205, CLUTCH: 6, MASS: 5, NEAR: 'Platelet Shallows'
+  };
+  const bendLong = 2 * BEND.LEG + Math.PI * BEND.GAP / 2;
+  const bendAt = (b, u) => { // the spot this far along, from mouth 0 to mouth 1
+    const B = BEND, r = B.GAP / 2, turn = Math.PI * r, k = Math.max(0, Math.min(bendLong, u)); let on, side, a;
+    if (k < B.LEG) { on = k; side = r; a = 0; } else if (k < B.LEG + turn) { const t = (k - B.LEG) / r; on = B.LEG + Math.sin(t) * r; side = Math.cos(t) * r; a = -t; } else { on = bendLong - k; side = -r; a = -Math.PI; }
+    const c = Math.cos(b.face), d = Math.sin(b.face); return { x: b.x + c * on - d * side, y: b.y + d * on + c * side, a: b.face + a };
+  };
+
+  function openBend(s, add) {
+    const B = BEND, T = TUNING, q = s.places && s.places.find(q => q.name === B.NEAR); if (!q) return; let best = null; s.mouths = s.mouths || [];
+    for (let i = 0; i < 900; i++) { // the roomiest spot around, for the vein itself and for those who will live beside it
+      const a = i * 2.39996, d = 60 + 620 * Math.sqrt(i / 900), b = { x: q.x + Math.cos(a) * d, y: q.y + Math.sin(a) * d, face: i * 1.7 % (Math.PI * 2) }; let room = 200;
+      const spots = [0, .15, .3, .4, .5, .6, .7, .85, 1].map(u => [bendAt(b, u * bendLong), 0]); for (const k of [-1, 0, 1]) spots.push([{ x: b.x - Math.cos(b.face) * B.LIVE - Math.sin(b.face) * k * 100, y: b.y - Math.sin(b.face) * B.LIVE + Math.cos(b.face) * k * 100 }, 0]);
+      for (const [e] of spots) {
+        room = Math.min(room, T.PREY_REACH - 60 - Math.max(Math.abs(e.x), Math.abs(e.y)), Math.hypot(e.x - s.player.x, e.y - s.player.y) - 190, Math.hypot(e.x - s.boss.x, e.y - s.boss.y) - 330); if (best && room <= best.room) break;
+        for (const st of s.streams) room = Math.min(room, offStream(st, e.x, e.y).d - STREAM_HALF - 40); for (const m of s.mucusPatches) room = Math.min(room, Math.hypot(e.x - m.x, e.y - m.y) - m.radius - 20);
+        for (const o of s.objects) if (o.tier >= 2 || o.isBile) room = Math.min(room, Math.hypot(e.x - o.x, e.y - o.y) - o.radius - 34);
+      }
+      if (!best || room > best.room) best = { ...b, room };
+    }
+    const b = s.bend = { x: best.x, y: best.y, face: best.face, dir: 1, drawn: 0, room: best.room }, c = Math.cos(b.face), d = Math.sin(b.face);
+    b.ends = [0, 1].map(i => { const e = bendAt(b, i * bendLong), m = { x: e.x, y: e.y, face: b.face, stir: 0, bend: b, end: i }; s.mouths.push(m); return m; });
+    for (const o of s.objects) if (o.tier === 1 && o.state === 'idle' && !o.stream) for (let i = 0; i <= 24; i++) { // crumbs in the way move aside
+      const e = bendAt(b, i / 24 * bendLong), dx = o.x - e.x, dy = o.y - e.y, l = Math.hypot(dx, dy) || 1; if (l < 46) { const by = 48 - l; for (const w of [o, ...(o.riders || [])]) { w.x += dx / l * by; w.y += dy / l * by; w.startX = w.x; w.startY = w.y; } } }
+    for (let k = 0; k < B.CLUTCH; k++) { const h = bendHome(b, 0, k); add(h.x, h.y, CHASE.SMALL.look, { tier: 1, mass: B.MASS, heading: b.face, shy: { mode: 'graze', t: k * .23, wary: 0, home: h, a: k, mouth: b.ends[0], clutch: k } }); }
+  }
+  // Where each of the clutch lives beside a mouth: straight out from it, and a little away from the other one
+  const bendHome = (b, end, k) => { const m = b.ends[end], c = Math.cos(b.face), d = Math.sin(b.face), out = BEND.LIVE - 26 + (k % 3) * 27, side = (end ? -1 : 1) * (34 + (k % 2 ? 40 : 0)); return { x: m.x - c * out - d * side, y: m.y - d * out + c * side }; };
+
+  function enterBend(s, o, M) { // true once it is inside
+    if (s.objects.some(q => q.state === 'piped' && q.pipe.from === M.end && q.pipe.u < BEND.APART)) return false;
+    o.state = 'piped'; o.pipe = { from: M.end, u: 0 }; M.bend.dir = M.end ? -1 : 1; M.stir = 1; o.wobbleAmp = o.tipAngle = o.bunch = 0; farSound('pop', -2); return true;
+  }
+
+  function stepBend(s, dt) {
+    const b = s.bend, B = BEND, p = s.player; if (!b) return; const inside = s.objects.filter(o => o.state === 'piped');
+    const cover = m => Math.hypot(p.x - m.x, p.y - m.y) < p.radius + 22; if (!inside.length) { b.count = 0; b.missed = false; } let drawn = 0;
+    for (const o of inside) {
+      const to = b.ends[1 - o.pipe.from], held = cover(to), q = o.pipe; drawn = Math.max(drawn, held ? 1 : 0); q.fast = (q.fast || 1) + ((held ? B.DRAWN : 1) - (q.fast || 1)) * (1 - Math.exp(-7 * dt));
+      q.u += B.PACE * q.fast * frozenAt(p, o.x, o.y) * dt; const e = bendAt(b, q.from ? bendLong - q.u : q.u); o.x = e.x; o.y = e.y; o.heading = q.from ? e.a + Math.PI : e.a; if (q.u < bendLong) continue;
+      o.state = 'idle'; o.pipe = null; to.stir = 1; o.shy.mouth = to; o.shy.home = bendHome(b, to.end, o.shy.clutch || 0); o.shy.spent = true; o.shy.wary = 0; o.shy.mode = 'spill'; o.shy.t = 0; o.swim = 30; o.heading = b.face + Math.PI;
+      if (held) { o.x = p.x + (to.x - p.x) * .25; o.y = p.y + (to.y - p.y) * .25; farSound('pop', b.count = (b.count || 0) + 1); if (b.count === 3) addRipple(s, p.x, p.y, p.radius * 1.5, '#ffb3d2'); }
+      else farSound('pop', -1.5);
+    }
+    b.drawn += (drawn - b.drawn) * (1 - Math.exp(-8 * dt)); b.inside = inside;
+  }
+
+  // Across the gap, the way they are going round: how much the blood helps the hole along (1: all the way with it)
+  function bendRide(s, v) {
+    const b = s.bend, p = s.player; if (!b) return 0; const c = Math.cos(b.face), d = Math.sin(b.face), dx = p.x - b.x, dy = p.y - b.y, on = dx * c + dy * d, side = dx * -d + dy * c;
+    return on > -80 && on < 70 && Math.abs(side) < BEND.GAP / 2 + 10 ? (p.vx * d - p.vy * c) * b.dir / v : 0;
   }
 
   function stepShy(s, o, dt) {
@@ -3664,6 +3730,7 @@
     if (!s.schools) return;
     if (s.tide || s.far) { /* nothing is guarded here */ } else if (s.threads) stepThreads(s, dt); else { stepGuards(s, dt); stepGuardHint(s, dt); }
     const p = s.player; // Time dilation: whoever is held lives through less time
+    stepBend(s, dt);
     for (const c of s.schools) stepSchool(s, c, dt * frozenSchool(p, c));
     for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt * frozenAt(p, o.x, o.y));
   }
@@ -3989,6 +4056,7 @@
     if (s.places) {
       const v = Math.hypot(p.vx, p.vy); let ride = 0;
       if (v > 60) for (const st of s.streams) if (nearStream(st, p.x, p.y, STREAM_HALF)) { const q = offStream(st, p.x, p.y); if (q.d < STREAM_HALF * 1.15) ride = Math.max(ride, (p.vx * Math.cos(q.a) + p.vy * Math.sin(q.a)) / v); }
+      if (s.bend && v > 60) ride = Math.max(ride, bendRide(s, v));
       if (ride > .3) s.rideLeft = WIDE.RIDE_STAYS; else if (s.rideLeft > 0) { s.rideLeft -= dt; ride = Math.max(ride, s.ride); }
       s.ride = (s.ride || 0) + (Math.max(0, ride) - (s.ride || 0)) * (1 - Math.exp(-3 * dt));
       if (!s.rode && s.ride > .8) { s.rode = true; showToast(s.level === 'reef' ? 'The blood carries you along' : s.far ? FAR[s.level].RIDE : 'The current speeds you along'); }
@@ -5016,7 +5084,29 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
           });
         });
       };
+      // THE BENT VEIN of The Host (chase/rules.js): clear skin that swells where someone passes, and the blood that crosses its gap
+      const SWELL = Array.from({ length: 6 }, () => new V.Vector2(-999, 0)), bendU = { bulge: { value: SWELL }, dir: { value: 1 }, drawn: { value: 0 }, long: { value: 1 } }; let bendFor = null;
+      const bendSkin = add(new V.BufferGeometry(), new V.ShaderMaterial({ ...blend, side: V.FrontSide, uniforms: uni(bendU), vertexShader: WARP + STAND + `uniform vec2 bulge[6];uniform float drawn;varying vec3 n;varying float u,b;
+void main(){u=uv.x;b=0.;for(int i=0;i<6;i++){float e=(uv.x-bulge[i].x)/24.;b+=bulge[i].y*exp(-e*e);}b=min(b,1.);n=normal;gl_Position=projectionMatrix*viewMatrix*vec4(stand(position+normal*(b*11.-drawn*2.5)),1.);}`, fragmentShader: `
+uniform float T,dir,drawn;uniform vec3 eye;varying vec3 n;varying float u,b;void main(){vec3 m=normalize(n);float rim=pow(1.-abs(dot(m,eye)),1.7),flow=smoothstep(.55,1.,sin(u*.075-T*(6.+9.*drawn)*dir+m.y*1.4)),shine=pow(max(0.,dot(m,normalize(vec3(-.3,.85,.45)))),26.);
+float al=clamp(.15+.7*rim+.13*flow+.12*b,0.,.86);vec3 c=mix(vec3(.80,.22,.42),vec3(1.,.66,.80),rim)+vec3(1.,.55,.72)*flow*.22+vec3(1.,.8,.62)*b*.25;gl_FragColor=vec4(c*al+shine*.55,al);}` }), 4.6);
+      const bendFlow = add(new V.PlaneGeometry(1, 1, 24, 6), new V.ShaderMaterial({ ...glow, uniforms: uni({ dir: bendU.dir, drawn: bendU.drawn }), vertexShader: WARP + STAND + 'varying vec2 q;void main(){q=uv;gl_Position=projectionMatrix*viewMatrix*vec4(stand((modelMatrix*vec4(position,1.)).xyz),1.);}', fragmentShader: `
+uniform float T,dir;varying vec2 q;float h(float x){return fract(sin(x*91.7)*437.5);}
+void main(){float r=floor(q.y*9.),k=h(r),x=fract(q.x*1.3-T*dir*(.55+.35*k)+k),a=smoothstep(0.,.5,x)*(1.-smoothstep(.55,.95,x))*exp(-pow((fract(q.y*9.)-.5)*3.4,2.))*smoothstep(0.,.16,q.x)*smoothstep(1.,.84,q.x)*smoothstep(0.,.25,q.y)*smoothstep(1.,.75,q.y)*1.1;gl_FragColor=vec4(vec3(1.,.45,.62)*a,a*.35);}` }), 1.7);
+      bendSkin.visible = bendFlow.visible = false;
+      const drawBend = s => {
+        const b = s.bend, B = BEND; bendSkin.visible = bendFlow.visible = false; if (!b || tripFit || !shows(b.x + Math.cos(b.face) * 150, b.y + Math.sin(b.face) * 150, 0, 300)) return;
+        if (bendFor !== b) { bendFor = b; const N = 110, K = 20, pos = [], nor = [], uv = [], ix = [];
+          for (let i = 0; i <= N; i++) { const u = i / N * bendLong, e = bendAt(b, u), nx = -Math.sin(e.a), nz = Math.cos(e.a); for (let j = 0; j <= K; j++) { const t = j / K * Math.PI * 2, c = Math.cos(t), d = Math.sin(t); pos.push(e.x + nx * c * B.R, B.UP + d * B.R * .92, e.y + nz * c * B.R); nor.push(nx * c, d, nz * c); uv.push(u, j / K); } }
+          for (let i = 0; i < N; i++) for (let j = 0; j < K; j++) { const a = i * (K + 1) + j, c = a + K + 1; ix.push(a, c, a + 1, c, c + 1, a + 1); }
+          const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new V.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new V.Float32BufferAttribute(uv, 2)); g.setIndex(ix); bendSkin.geometry.dispose(); bendSkin.geometry = g;
+          const m = new V.Matrix4().makeBasis(new V.Vector3(Math.sin(b.face), 0, -Math.cos(b.face)), new V.Vector3(Math.cos(b.face), 0, Math.sin(b.face)), new V.Vector3(0, 1, 0)); bendFlow.quaternion.setFromRotationMatrix(m); }
+        bendFlow.position.set(b.x - Math.cos(b.face) * 5, 1.5, b.y - Math.sin(b.face) * 5); bendFlow.scale.set(B.GAP - 30, 130, 1);
+        bendU.dir.value = b.dir; bendU.drawn.value = b.drawn; SWELL.forEach((v, i) => { const o = (b.inside || [])[i]; if (o && o.state === 'piped') v.set(o.pipe.from ? bendLong - o.pipe.u : o.pipe.u, 1); else v.set(-999, 0); }); bendSkin.visible = bendFlow.visible = true;
+      };
+
       const drawLife = (s, v) => {
+        drawBend(s);
         dome.visible = false; for (const m of s.mouths || []) { // the mouths of small veins, for which the sprinters run; blood slips into them
           m.stir = Math.max(0, (m.stir || 0) - .012); put('mouth', m.x, m.y, 0, -m.face, 36 * (1 + .03 * Math.sin(s.timeElapsed * 2 + m.x) + .1 * m.stir), .78 + .5 * m.stir); for (let i = 0; i < 2; i++) { const u = (s.timeElapsed * .45 + i / 2 + m.x * .01) % 1; mark(m.x, m.y, 62 - 34 * u, '#ff9ed0', .55 * Math.sin(u * Math.PI), 2.6); } }
         if (!s.garden) return;
@@ -5273,7 +5363,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
             }
             if (o.state === 'tipping' && tearFor(s, o, k, yaw, size, o.isBile ? 2 : 1)) continue; // torn: drawn below
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
-            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : s.mouths && o.school && !fall ? 5 + Math.sin(s.timeElapsed * 2.6 + o.slot.x * .03) * 4 : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' || s.far ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
+            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.state === 'piped' ? BEND.UP - size * .55 : s.mouths && o.school && !fall ? 5 + Math.sin(s.timeElapsed * 2.6 + o.slot.x * .03) * 4 : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' || s.far ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
               ...leanOf(o), fall);
           }
           drawTorn(s, v); floorMarks.done(); highMarks.done();
