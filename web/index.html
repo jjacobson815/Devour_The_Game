@@ -1767,6 +1767,7 @@
   const WIDE = {
     HALF: 1476,              // 660 x 2.236: five times the ground
     RIDE: .55,               // Moving with a current adds this share of the hole's own pace. It never moves a hole at rest, nor holds one back
+    RIDE_STAYS: 1,           // Seconds the hole keeps that pace after it has left the current, whichever way it goes: time to catch what flees
     BOSS: 3080, CORNER: 1100, // How far the boss is from the start, and how far out in that corner you start
     CLIMB: [0, 98, 335, 625, 800], // Growth needed for each size: about a seventh less than on the usual map, since the way there takes time too
     SIGN_LEFT: 5,            // A sign shows the way on once fewer bites than this are close by
@@ -3564,6 +3565,7 @@
     if (s.places) {
       const v = Math.hypot(p.vx, p.vy); let ride = 0;
       if (v > 60) for (const st of s.streams) if (nearStream(st, p.x, p.y, STREAM_HALF)) { const q = offStream(st, p.x, p.y); if (q.d < STREAM_HALF * 1.15) ride = Math.max(ride, (p.vx * Math.cos(q.a) + p.vy * Math.sin(q.a)) / v); }
+      if (ride > .3) s.rideLeft = WIDE.RIDE_STAYS; else if (s.rideLeft > 0) { s.rideLeft -= dt; ride = Math.max(ride, s.ride); }
       s.ride = (s.ride || 0) + (Math.max(0, ride) - (s.ride || 0)) * (1 - Math.exp(-3 * dt));
       if (!s.rode && s.ride > .8) { s.rode = true; showToast(s.level === 'reef' ? 'The blood carries you along' : 'The current speeds you along'); }
     }
