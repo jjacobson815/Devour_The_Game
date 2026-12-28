@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Three Pale Spots · Accretion</title>
+<style>
+* { box-sizing:border-box }
+body { margin:0; background:radial-gradient(ellipse at 26% 40%,#0f3947,transparent 62%),#0b0921; color:#efffff; font:16px system-ui; user-select:none; overflow:hidden }
+canvas { position:fixed; inset:0; width:100%; height:100%; touch-action:none }
+body:before { content:""; position:fixed; inset:0; z-index:1; pointer-events:none; background:linear-gradient(#030b20b0,transparent 17%,transparent 84%,#030b20af); transition:opacity .8s }
+body.ending:before { opacity:0 }
+header, #growth, button, #stick { z-index:2 }
+header, #growth { position:fixed; pointer-events:none; text-shadow:0 2px 15px #000; transition:opacity 1s }
+header { top:max(30px,env(safe-area-inset-top)); left:3.1vw }
+#label { display:flex; align-items:center; gap:10px; color:#a4e2df; font:600 11px system-ui; letter-spacing:3.4px }
+#label:before { content:""; height:1px; width:25px; background:#a4e2dfaa }
+h1 { margin:7px 0; font:normal clamp(24px,2.35vw,36px) Georgia,serif; letter-spacing:.02em }
+#growth { left:50%; bottom:max(34px,env(safe-area-inset-bottom)); transform:translateX(-50%); text-align:center; padding:9px 24px 20px }
+#level { font:500 12px system-ui; letter-spacing:.24em; text-transform:uppercase }
+#meter { background:#d7fcff38; height:2px; width:min(51vw,260px); margin-top:16px; display:flex; justify-content:space-between; align-items:center; position:relative }
+#fill { position:absolute; inset:0; background:#b1fff3; transform-origin:left; transition:transform .38s; box-shadow:0 0 7px #a6f7ff }
+i { width:9px; height:9px; background:#0e2035; border:1px solid #84b8be; transform:rotate(45deg) }
+i.on { background:#e1fffa; box-shadow:0 0 10px #bafcff; border:1px solid white }
+body.ending header,body.ending #growth { opacity:0 }
+button { touch-action:manipulation; display:flex; align-items:center; gap:9px; position:fixed; top:24px; right:24px; padding:12px 18px; background:#091e3099; border:1px solid #c6ffff66; border-radius:36px; color:inherit; cursor:pointer; font:500 14px system-ui; letter-spacing:.035em; backdrop-filter:blur(10px) }
+button:hover,button:focus-visible { background:#235563b8; border-color:#d0fffc }
+[hidden] { display:none }
+#back { top:79%; right:50%; transform:translateX(50%); padding:14px 26px; white-space:nowrap; background:#153744d9 }
+@media(max-width:600px){ header { left:21px } #label { font-size:9px; letter-spacing:2.3px } button { top:30px; right:16px; padding:11px 14px; font-size:13px } }
+#stick { position:fixed; width:100px; height:100px; border-radius:50%; border:1px solid #efffffa8; transform:translate(-50%,-50%); background:#071d323d; pointer-events:none }
+#stick div { position:absolute; left:32px; top:32px; width:34px; height:34px; border-radius:50%; background:#ddfffb8c }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<canvas id="ink" aria-label="Three Pale Spots"></canvas>
+<div id="stick" hidden><div></div></div>
+<header><div id="label">ACCRETION &nbsp; / &nbsp; 06</div><h1>Three Pale Spots</h1></header>
+<div id="growth">
+  <span id="level"></span>
+  <div id="meter"><div id="fill"></div><i></i><i></i><i></i><i></i></div>
+</div>
+<button id="restart" type="button"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a7.2 7.2 0 1 1 1 6M3 3v5h5"/></svg>Restart</button>
+<button id="back" type="button" hidden>Back to The Host</button>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="rules.js"></script>
+<script src="draw.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const ink = $('ink'), pad = $('stick'), view = makeView($('sky'), ink);
+let state, finger, last = 0;
+
+function release() {
+  state.input.stick = null;
+  finger = null;
+  pad.hidden = true;
+}
+function restart() {
+  state = Level6.build();
+  release();
+  paint();
+}
+function activate(button, action) {
+  // A tap immediately following a joystick drag may have no synthetic click.
+  button.onpointerup = e => {
+    if (e.pointerType === 'touch' && button.contains(document.elementFromPoint(e.clientX,e.clientY))) action();
+  };
+  button.onclick = e => { if (e.pointerType !== 'touch') action(); };
+}
+activate($('restart'), restart);
+function drag(e) {
+  if (!finger || e.pointerId !== finger.id) return;
+  if (e.pointerType === 'mouse') {
+    state.input.targetWorld = view.pick(e.clientX, e.clientY);
+    return;
+  }
+  const dx = e.clientX - finger.x, dy = e.clientY - finger.y;
+  const len = Math.hypot(dx, dy), k = Math.min(1, 46 / (len || 1));
+  pad.firstElementChild.style.transform = 'translate(' + dx * k + 'px,' + dy * k + 'px)';
+  if (len > 7) finger.dragged = true;
+  const v = Level6.board(dx, dy * 2);
+  const f = Math.max(0, Math.min(1, (len - 5) / 31)) / (Math.hypot(v.x, v.y) || 1);
+  state.input.stick = { x: v.x * f, y: v.y * f };
+}
+ink.onpointerdown = e => {
+  if (e.button !== 0 || finger || !['play','lap'].includes(state.phase)) return;
+  ink.setPointerCapture(e.pointerId);
+  finger = { x: e.clientX, y: e.clientY, id: e.pointerId };
+  state.input.targetWorld = null;
+  if (e.pointerType !== 'mouse') {
+    pad.style.left = e.clientX + 'px';
+    pad.style.top = e.clientY + 'px';
+    pad.hidden = false;
+  }
+  drag(e);
+};
+ink.onpointermove = drag;
+ink.onpointerup = e => {
+  if (finger?.id !== e.pointerId) return;
+  if (!finger.dragged && e.pointerType !== 'mouse') state.input.targetWorld = view.pick(e.clientX, e.clientY);
+  release();
+};
+ink.onpointercancel = ink.onlostpointercapture = e => {
+  if (finger?.id === e.pointerId) release();
+};
+window.addEventListener('blur', release);
+activate($('back'), () => { location.href = '../index.html'; });
+const marks = document.querySelectorAll('#meter i');
+let shownMass = -1;
+function paint() {
+  view.draw(state);
+  const { mass, tier } = state.player, th = Level6.T.CLIMB;
+  if (shownMass !== mass) {
+    shownMass = mass;
+    $('level').textContent = 'Size ' + tier;
+    const f = (mass-th[tier-1])/(th[tier]-th[tier-1]);
+    $('fill').style.transform = 'scaleX(' + Math.min(1,(tier-1+f)/3) + ')';
+    marks.forEach((m,i) => m.classList.toggle('on', i<tier));
+  }
+  document.body.classList.toggle('ending', state.phase !== 'play');
+  $('back').hidden = state.phase !== 'done';
+  if (finger && !['play','lap'].includes(state.phase)) release();
+}
+function frame(now) {
+  let left = Math.min(.1, (now - last) / 1000);
+  last = now;
+  while (left > 0) {
+    const dt = Math.min(1 / 60, left);
+    Level6.step(state, dt);
+    left -= dt;
+  }
+  paint();
+  requestAnimationFrame(frame);
+}
+restart();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

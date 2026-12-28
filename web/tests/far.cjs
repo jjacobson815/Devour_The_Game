@@ -1,9 +1,9 @@
-// Plays the far places (The Long Way Round, Kite Season) with scripted players, without their pictures, at 60 steps a second, and checks their rules.
-// Usage: node web/tests/far.cjs [orbit|star]   (needs playwright)
+// Plays the far places (The Long Way Round, Kite Season, Three Pale Spots) with scripted players, without their pictures, at 60 steps a second, and checks their rules.
+// Usage: node web/tests/far.cjs [orbit|star|galaxy]   (needs playwright)
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 (async () => {
   let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'); const swap = (a, b) => { if (!html.includes(a)) throw new Error('Hook not found, update tests/far.cjs: ' + a.slice(0, 50)); html = html.replace(a, () => b); };
-  swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, FAR, shipAt, at, T: TUNING, usePower };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
+  swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, Level6, FAR, shipAt, at, T: TUNING, usePower };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
   // seed 0 aims well, others less well. lazy: only ever goes to the nearest worthwhile thing, and never uses what the place is about on purpose
   const play = (level, seed, lazy) => {
     N.restartGame(false, level); const s = N.s, p = s.player, sizes = [], seen = new Set(), bad = []; let r = seed * 7919 + 1, last = 0, idle = 0, was = 0;
@@ -47,8 +47,18 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
       if (!small.every(o => o.state === 'eaten')) bad.push(kind + ': not all that fits came in'); if (!big.every(o => o.state === 'idle') || K.head !== a) bad.push(kind + ': something too big came off');
     } return { cut: out, bad };
   };
+  // Three Pale Spots up one arm through the game's own steering, by click or by a held direction, to the end of its ending (its own rules: level6/check.cjs)
+  const spots = (arm, held) => {
+    N.restartGame(false, 'galaxy'); const s = N.s, six = s.six, bad = [], sizes = []; for (let i = 0; i < 60 * 300 && s.status === 'playing'; i++) {
+      sizes[s.player.tier - 1] ??= +s.timeElapsed.toFixed(1); const open = six.phase === 'play' || six.phase === 'lap';
+      const to = six.net ? N.Level6.at(six.net.q, six.net.q.start + six.net.arc + arm * .5) : !six.eatenCount ? six.objects[0] : six.phase === 'lap' ? six.boss.pearl : six.player.tier === 4 ? six.boss : six.places.find(q => (!q.arm || q.arm === arm) && !q.closed).pearl, l = Math.hypot(to.x - s.player.x, to.y - s.player.y) || 1;
+      if (held) N.input.keyDir = open ? { x: (to.x - s.player.x) / l, y: (to.y - s.player.y) / l } : null; else N.input.targetWorld = { x: to.x, y: to.y }; N.update(1 / 60); if (!open && N.input.targetWorld) bad.push('a click counts during ' + six.phase);
+    }
+    N.input.keyDir = null; if (s.status !== 'won' || s.boss.state !== 'eaten') bad.push('not won'); return { level: 'galaxy', arm, held, seconds: +s.timeElapsed.toFixed(1), sizes, eaten: `${s.eatenCount}/${s.totalEdible}`, bad: [...new Set(bad)] };
+  };
   const browser = await chromium.launch(), all = [], only = process.argv[2];
   const run = async (fn, ...args) => { const page = await browser.newPage(); page.on('pageerror', e => all.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); const got = await page.evaluate(`(${fn})(...${JSON.stringify(args)})`); await page.close(); console.log(JSON.stringify(got)); all.push(...got.bad); };
   for (const level of ['orbit', 'star']) if (!only || only === level) { for (const [seed, lazy] of [[0, false], [1, false], [2, false], [0, true]]) await run(play, level, seed, lazy); await run(level === 'orbit' ? loop : cut); }
+  if (!only || only === 'galaxy') for (const [arm, held] of [[-1, false], [1, true]]) await run(spots, arm, held);
   await browser.close(); console.log(all.length ? 'Failed: ' + all.join('; ') : 'All good'); process.exit(all.length ? 1 : 0);
 })();

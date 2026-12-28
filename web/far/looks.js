@@ -99,4 +99,6 @@ if(vq.z>0.){float f=fract((vq.x-T*vq.w)/vq.z);a*=smoothstep(0.,.12,f)*(1.-smooth
 varying vec2 q;varying float n;void main(){q=uv;n=distance(position.xz,hp.xz)/hr;gl_Position=projectionMatrix*viewMatrix*vec4(warp(lens(position)),1.);}`, fragmentShader: `
 uniform float flow,len,speed,fade;uniform sampler2D pic;varying vec2 q;varying float n;void main(){float k=floor(len/620.+.5),x=(q.x-flow*speed)/len*k;vec4 c=texture2D(pic,vec2(x,q.y*.5+.5));float e=1.-smoothstep(.8,1.,abs(q.y));gl_FragColor=vec4(c.rgb*1.1,c.a*fade*e*smoothstep(.8,1.6,n));}` }), 1.4);
       const farRoad = k => { if (farTex[k]) return farTex[k]; const t = farTex[k] = new V.TextureLoader().load(FAR_PIC[k]); t.wrapS = V.RepeatWrapping; t.anisotropy = 4; return t; };
-/*LOOKS_GALAXY*/
+      // 6. Three Pale Spots: seen here only on the way there. Once you are in it, it draws itself (galaxy.js)
+      CELLS.system = SEA.system = [['system', 1.5]];
+      FARLOOK.galaxy = { draw() { VOID.bright.value = 1.5; VOID.rich.value = .5; VOID.ink1.value.set(0); VOID.wide.value = 3600; }, boss() {} };

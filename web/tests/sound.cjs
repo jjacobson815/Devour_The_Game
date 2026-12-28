@@ -13,7 +13,7 @@ const { chromium } = require('playwright'), fs = require('fs');
     await page.route('**/three.min.js', r => r.abort()); await page.route('http://x.test/', r => r.fulfill({ body: html, contentType: 'text/html' })); await page.goto('http://x.test/');
     await page.mouse.click(640, 500); await page.waitForTimeout(400);
     if (rate !== 'broken') check(`${rate}: the first place's recording plays`, await page.waitForFunction(() => N.sound.reel && N.sound.reel.length, null, { timeout: 15000 }).then(() => true, () => false));
-    for (const to of ['deep', 'tide', 'orbit', 'star']) {
+    for (const to of ['deep', 'tide', 'orbit', 'star', 'galaxy']) {
       await page.evaluate(() => { N.s.player.mass = N.s.steps[4] + 9; N.s.status = 'won'; N.sound.playWin(); });
       const there = await page.waitForFunction(to => N.s.level === to && !N.travel && N.s.timeElapsed > .2, to, { timeout: 15000 }).then(() => true, () => false); check(`${rate}: a win leads on to ${to}`, there);
       if (rate !== 'broken') check(`${rate}: its recording plays`, await page.waitForFunction(() => N.sound.reel && N.sound.reel.length, null, { timeout: 15000 }).then(() => true, () => false));
