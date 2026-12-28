@@ -537,6 +537,8 @@
     WORLD_HALF_SIZE: 660,
     TILE_SIZE: 72,
     WIDE_DEEP: true,               // Jerry's choice after trying it (false: the usual, smaller map): Deep Sea with five times the ground, its creatures in groups to travel to, the boss at the far end
+    WIDE_TIDE: false,              // ...and for The Last Tide, see THE WIDE COAST
+    WIDE_HOST: false,              // On trial (wide.py): the same for The Host, see THE WIDE HOST
 
     // Movement & calm steering (zero knockback, predictable easing)
     BASE_MOVE_SPEED: 205,          // World units/sec at Size 1
@@ -1387,14 +1389,16 @@
 
   function buildReef(timerEnabled) {
     const rng = createRng(20261224);
-    const half = TUNING.WORLD_HALF_SIZE;
+    const half = TUNING.WORLD_HALF_SIZE, W = wideHost && WIDE_HOST, places = W && hostPlaces(), G = W ? hostCyst() : REEF.GARDEN, start = W ? wideSpot(0, 0) : { x: 220, y: 220 };
+    const homes = size => places.flatMap(q => Array(q[size] || 0).fill(q)), within = q => { const a = rng() * Math.PI * 2, d = Math.sqrt(rng()) * q.r; return [q.x + Math.cos(a) * d, q.y + Math.sin(a) * d]; }; // on the wide map: whose place each thing belongs to
+    const mids = W && homes('mid'), bigs = W && homes('big'), giants = W && homes('giant');
     const objects = [];
     const mucusPatches = [];
     const vessels = [];
     let nextId = 1;
 
     // Decorative sub-membrane capillary vessels
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < (W ? 64 : 14); i++) {
       const x1 = (rng() - 0.5) * half * 1.8;
       const y1 = (rng() - 0.5) * half * 1.8;
       const angle = rng() * Math.PI * 2;
@@ -1407,7 +1411,7 @@
     }
 
     // Mucus
-    const sloughCoords = [
+    const sloughCoords = W ? W.MUCUS.map(([on, side, r]) => ({ ...wideSpot(on, side), r })) : [
       { x: -240, y: 80, r: 95 },
       { x: 250, y: 120, r: 88 },
       TUNING.MUCUS_SLOWS_CREATURES ? { x: -28, y: -270, r: 82 } : { x: 40, y: -280, r: 82 } // across the path of the boss's company, so there is something for it to slow
@@ -1417,14 +1421,14 @@
     }
 
     // Boss position in upper-north basin
-    const bossPos = { x: -180, y: -220 };
+    const bossPos = W ? wideSpot(WIDE.BOSS, 0) : { x: -180, y: -220 };
 
     function isClear(x, y, minDist, excludeBossDist = 145) {
-      if (Math.hypot(x - REEF.GARDEN.x, y - REEF.GARDEN.y) < REEF.GARDEN.r + 45 + minDist) return false;
+      if (Math.hypot(x - G.x, y - G.y) < G.r + 45 + minDist) return false;
       if (Math.abs(x) > half - 55 || Math.abs(y) > half - 55) return false;
       if (Math.hypot(x - bossPos.x, y - bossPos.y) < excludeBossDist) return false;
       // Keep spawn point (220, 220) welcoming and open
-      if (Math.hypot(x - 220, y - 220) < 55) return false;
+      if (Math.hypot(x - start.x, y - start.y) < 55) return false;
       for (const o of objects) {
         if (Math.hypot(x - o.x, y - o.y) < minDist + o.radius * 0.75) return false;
       }
@@ -1471,7 +1475,7 @@
     starterRibbon.forEach(([x, y], idx) => {
       const isLipid = idx % 3 === 1;
       addObj({
-        x, y,
+        x: x - 220 + start.x, y: y - 220 + start.y,
         tier: 1,
         kind: isLipid ? 'lipid' : 'platelet',
         radius: isLipid ? 11 : 13,
@@ -1483,7 +1487,7 @@
     });
 
     // 2) Additional Tier 1 clusters across the reef (Micro: ~70 more items)
-    const t1Clusters = [
+    const t1Clusters = W ? places.map(q => ({ cx: q.x, cy: q.y, n: q.small || 0, r: q.r })) : [
       { cx: 360, cy: 260, n: 10 },
       { cx: 340, cy: -60, n: 10 },
       { cx: -40, cy: 360, n: 11 },
@@ -1496,7 +1500,7 @@
       for (let i = 0; i < c.n; i++) {
         for (let tries = 0; tries < 20; tries++) {
           const ang = rng() * Math.PI * 2;
-          const dist = 16 + rng() * 110;
+          const dist = c.r ? c.r * Math.sqrt(rng()) : 16 + rng() * 110;
           const x = c.cx + Math.cos(ang) * dist;
           const y = c.cy + Math.sin(ang) * dist;
           if (isClear(x, y, 22)) {
@@ -1519,10 +1523,9 @@
     }
 
     // 3) Tier 2 items (Cellular: Vesicle Pods & Tendon Buds — ~34 items)
-    for (let i = 0; i < 34; i++) {
-      for (let tries = 0; tries < 35; tries++) {
-        const x = (rng() - 0.5) * (half * 1.75);
-        const y = (rng() - 0.5) * (half * 1.75);
+    for (let i = 0; i < (W ? mids.length : 34); i++) {
+      for (let tries = 0; tries < (W ? 300 : 35); tries++) {
+        const [x, y] = W ? within(mids[i]) : [(rng() - 0.5) * (half * 1.75), (rng() - 0.5) * (half * 1.75)];
         if (isClear(x, y, 38)) {
           const isBud = rng() < 0.45;
           addObj({
@@ -1541,10 +1544,9 @@
     }
 
     // 4) Tier 3 items (Vascular: tall Collagen Struts & Villus Fronds — ~20 items)
-    for (let i = 0; i < 20; i++) {
-      for (let tries = 0; tries < 45; tries++) {
-        const x = (rng() - 0.5) * (half * 1.7);
-        const y = (rng() - 0.5) * (half * 1.7);
+    for (let i = 0; i < (W ? bigs.length : 20); i++) {
+      for (let tries = 0; tries < (W ? 300 : 45); tries++) {
+        const [x, y] = W ? within(bigs[i]) : [(rng() - 0.5) * (half * 1.7), (rng() - 0.5) * (half * 1.7)];
         if (isClear(x, y, 56)) {
           const isStrut = rng() < 0.55;
           addObj({
@@ -1563,10 +1565,9 @@
     }
 
     // 5) Tier 4 items (Organ: Marrow Bulbs & Gland Pillars — ~11 items)
-    for (let i = 0; i < 11; i++) {
-      for (let tries = 0; tries < 50; tries++) {
-        const x = (rng() - 0.5) * (half * 1.62);
-        const y = (rng() - 0.5) * (half * 1.62);
+    for (let i = 0; i < (W ? giants.length : 11); i++) {
+      for (let tries = 0; tries < (W ? 300 : 50); tries++) {
+        const [x, y] = W ? within(giants[i]) : [(rng() - 0.5) * (half * 1.62), (rng() - 0.5) * (half * 1.62)];
         if (isClear(x, y, 78, 180)) {
           const isGland = rng() < 0.5;
           addObj({
@@ -1585,7 +1586,7 @@
     }
 
     // 6) Three viruses
-    const bileSpots = [
+    const bileSpots = W ? W.VIRUS.map(([on, side]) => wideSpot(on, side)) : [
       { x: -120, y: 200 },
       { x: 260, y: -170 },
       { x: -340, y: 120 }
@@ -1646,7 +1647,7 @@
 
     // 8) Some of the loose food above rides on big hosts instead. Nothing is added, and nothing else has moved.
     const hosts = [];
-    for (const h of objects.filter(o => PERCH[o.kind]).sort((a, b) => Math.hypot(a.x - 220, a.y - 220) - Math.hypot(b.x - 220, b.y - 220))) {
+    for (const h of objects.filter(o => PERCH[o.kind]).sort((a, b) => Math.hypot(a.x - start.x, a.y - start.y) - Math.hypot(b.x - start.x, b.y - start.y))) {
       if (hosts.length < TUNING.RIDER_HOSTS && hosts.every(q => Math.hypot(q.x - h.x, q.y - h.y) > 170)) hosts.push(h);
     }
     const loose = objects.filter(o => o.tier === 1 && !o.isBile && !o.isBossVesicle).slice(starterRibbon.length); // the ribbon stays
@@ -1669,14 +1670,15 @@
     return {
       level: 'reef',
       streams: [],
+      places: places || null,
       bossHome: bossPos,
       timeElapsed: 0,
       timerEnabled,
       timeRemaining: TUNING.LEVEL_TIMER_SECONDS,
       status: 'playing', // 'playing' | 'won' | 'timeout'
       player: {
-        x: 220,
-        y: 220,
+        x: start.x,
+        y: start.y,
         vx: 0,
         vy: 0,
         mass: 0,
@@ -1687,8 +1689,8 @@
         inMucus: false
       },
       camera: {
-        x: 220, // the spot on the ground it looks at
-        y: 220,
+        x: start.x, // the spot on the ground it looks at
+        y: start.y,
         zoom: TUNING.CAM_ZOOM_BY_TIER[0]
       },
       boss: {
@@ -1781,6 +1783,29 @@
     ]
   };
   let wideDeep = TUNING.WIDE_DEEP; // which of the two Deep Seas is played
+
+  // THE WIDE HOST (TUNING.WIDE_HOST): the same ground, and the boss in the same far corner, but one great artery runs all the way there and back,
+  // and each of the four hunts has places of its own along it. small, mid, big, giant: how much of each size rests there
+  const WIDE_HOST = {
+    CLIMB: [0, 125, 430, 850, 1370], // About a seventh less than on the usual map
+    PLACES: [
+      { name: 'Platelet Shallows', on: 520, side: 0, r: 220, small: 13, mid: 2, shoals: 1 },
+      { name: 'Pearl Valves', on: 760, side: -880, r: 230, small: 11, mid: 3, shoals: 1, pods: 1 },
+      { name: 'Twin Valves', on: 760, side: 880, r: 230, small: 11, mid: 3, shoals: 1, pods: 1 },
+      { name: 'Burrow Field', on: 1260, side: 0, r: 290, small: 6, mid: 7, big: 1, shoals: 1, moles: 4 },
+      { name: 'Mite Hollow', on: 1500, side: -1160, r: 270, small: 5, mid: 8, big: 3, shoals: 1, herds: [2, 2], moles: 2 },
+      { name: 'Tendon Beds', on: 1500, side: 1160, r: 270, small: 5, mid: 8, big: 3, shoals: 1, herds: [2, 2], moles: 2 },
+      { name: 'Centipede Run', on: 1960, side: 0, r: 300, mid: 2, big: 6, giant: 2, herds: [3], chain: true },
+      { name: 'Villus Forest', on: 2230, side: -970, r: 290, big: 7, giant: 6, herds: [3] },
+      { name: 'The Cyst', on: 2230, side: 970, r: 290, big: 3, giant: 4, herds: [3], garden: true }
+    ],
+    ARTERY: { on: 1290, half: 1110, side: 590, speed: 74, cells: 44 },
+    LANE: { x: -700, y: 330, r: 470 },   // where the lanterns come down once the cyst has burst
+    MUCUS: [[1010, 420, 100], [1010, -420, 100], [1720, 700, 110], [1720, -700, 110], [2620, 330, 95]],
+    VIRUS: [[560, 590], [1300, -780], [1300, 780], [2600, -480]]
+  };
+  let wideHost = TUNING.WIDE_HOST;
+  const hostPlaces = () => WIDE_HOST.PLACES.map(q => ({ ...q, ...wideSpot(q.on, q.side) })), hostCyst = () => { const q = WIDE_HOST.PLACES.find(q => q.garden); return { ...wideSpot(q.on, q.side), r: REEF.GARDEN.r }; };
   const wideSpot = (on, side) => ({ x: WIDE.CORNER - (on + side) * Math.SQRT1_2, y: WIDE.CORNER - (on - side) * Math.SQRT1_2 });
 
   // Two long loops, one before the other, the first of them starting where you do
@@ -1793,10 +1818,11 @@
 
   // Which place has the most to eat for its distance; at the end, the anchors that are left and then the boss
   function wideAim(s) {
+    if (s.garden && !s.garden.open && s.player.tier >= 4) return { to: { x: s.garden.x, y: s.garden.y }, name: 'Sealed cyst', more: 'Its wall fits now: break in', color: '#ffd166' };
     const p = s.player, fits = o => o.state === 'idle' && !o.isBile && o.tier <= p.tier && !o.isBossVesicle, far = q => Math.hypot(q.x - p.x, q.y - p.y);
     if (ripe(s) || s.boss.state === 'vulnerable' && p.tier >= 4) {
-      const left = s.objects.filter(o => o.isBossAnchor && fits(o)); if (left.length) return { to: left.reduce((a, o) => far(o) < far(a) ? o : a), name: 'An anchor', more: 'Glide along its thread to open it', color: '#ffd166' };
-      if (ripe(s)) return { to: s.boss, name: LEVELS.deep.boss, more: 'It fits now: swallow it', color: '#ffd166' };
+      const left = s.objects.filter(o => o.isBossAnchor && fits(o)); if (left.length) return { to: left.reduce((a, o) => far(o) < far(a) ? o : a), name: 'An anchor', more: s.garden ? 'Draw the white cells away from it' : 'Glide along its thread to open it', color: '#ffd166' };
+      if (ripe(s)) return { to: s.boss, name: LEVELS[s.level].boss, more: 'It fits now: swallow it', color: '#ffd166' };
     }
     let close = 0; for (const o of s.objects) if (fits(o) && !o.shut && far(o) < 330) close++;
     if (close >= WIDE.SIGN_LEFT) { s.aim = null; return null; }
@@ -1806,11 +1832,13 @@
       let most = 0; s.aim = null;
       for (const q of s.places) { const m = worth(q), v = m && m / (far(q.next) + 350); if (v > most) { most = v; s.aim = q; } }
     }
-    return s.aim && { to: s.aim.next, name: s.aim.name, more: 'Food your size', color: '#7ff0dd' };
+    if (!s.aim) { let to = null; for (const o of s.objects) if (fits(o) && !o.shut && !o.stream && (!to || far(o) < far(to))) to = o; return to && { to, name: 'More food', more: 'What is left is this way', color: '#7ff0dd' }; }
+    return { to: s.aim.next, name: s.aim.name, more: s.aim.shore ? 'The moon\'s high water lifts the boats' : 'Food your size', color: '#7ff0dd' };
   }
 
   function drawWideSign(s, c) {
     if (!s.places || s.news || s.status !== 'playing' || s.boss.state === 'tipping') return false;
+    if (s.tide && (s.boss.state === 'vulnerable' || s.objects.some(o => o.state === 'idle' && o.kind === [0, 0, 'boat', 'port', 'city'][s.player.tier]))) return false; // the coast's own sign shows the way (drawTideSign)
     const low = hudBottom(), small = canvasW < 600, seen = q => q.x > 20 && q.x < canvasW - 20 && q.y > low && q.y < canvasH - 40;
     if (!s.lookedAt || s.timeElapsed - s.lookedAt > .25 || s.timeElapsed < s.lookedAt) { s.lookedAt = s.timeElapsed; s.sign = wideAim(s); }
     const to = s.sign; let any = false; c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -1826,7 +1854,7 @@
     if (!to || to.to !== s.boss) { // and always, small: where the boss is
       const q = project(s.boss.x, s.boss.y, 0), W = 58, H = 26;
       if (!seen(q)) { let { x, y, a } = place(q, W, H); if (any) { const t = place(project(to.to.x, to.to.y, 0), small ? 190 : 232, small ? 46 : 54), gap = (small ? 95 : 116) + 50; if (Math.abs(t.x - x) < gap && Math.abs(t.y - y) < 62) x = t.x + (t.x > canvasW / 2 ? -gap : gap); }
-        any = true; arrow(x, y, a, W, H, '#d3a6ff', .8); c.fillStyle = 'rgba(24, 12, 40, 0.86)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = '#d3a6ff'; c.lineWidth = 1.5; c.strokeRect(x - W / 2, y - H / 2, W, H); c.fillStyle = '#ecdcff'; c.font = '700 14px sans-serif'; c.fillText('Boss', x, y + 1); }
+        any = true; arrow(x, y, a, W, H, '#d3a6ff', .8); c.fillStyle = 'rgba(24, 12, 40, 0.86)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = '#d3a6ff'; c.lineWidth = 1.5; c.strokeRect(x - W / 2, y - H / 2, W, H); c.fillStyle = '#ecdcff'; c.font = '700 14px sans-serif'; c.fillText(s.tide ? 'Moon' : 'Boss', x, y + 1); }
     }
     c.restore(); return any;
   }
@@ -2033,8 +2061,38 @@
   const COAST = {
     lagoons: [{ at: [104, -90], long: 205, wide: 84 }, { at: [106, 660], long: 180, wide: 84 }, { at: [106, -760], long: 165, wide: 84 }], // hollows behind the sandbar
     inlets: [[[-150, -375], [40, -385], [210, -455], [385, -560]], [[-150, 285], [40, 300], [215, 385], [390, 330]]],
-    seas: [[640, -360], [640, 375], [860, 0]], seaSize: 118, middle: [612, 0] // the three inland seas, and where their dry riverbeds meet
+    seas: [[640, -360], [640, 375], [860, 0]], seaSize: 118, middle: [612, 0], // the three inland seas, and where their dry riverbeds meet
+    rise: 440, moon: [-265, 200, 740], start: [-330, -150], // where the mountains begin; the moon's round: its middle, how far to either side, how far along the coast
+    rocks: [[190, -300, 34], [215, 170, 30], [250, 60, 26], [120, 150, 24], [255, 560, 36], [215, 830, 28], [330, -170, 30], [255, -690, 34], [340, 190, 26], [60, 480, 26], [40, -560, 28]],
+    houses: [[335, -330, 4], [330, 130, 5], [300, 620, 4], [300, -760, 4]]
   };
+
+  // THE WIDE COAST (TUNING.WIDE_TIDE): five times the ground. You start far out at sea, the land is further away and goes further in, and what
+  // floats, swims and lies stranded keeps to places of its own. What is named here takes the place of the same names in TIDE and COAST.
+  const WIDE_TIDE = {
+    TIDE: { N: 215, HALF: 1986, WORLD: 1923, PREY: 1861, CLIMB: [0, 85, 340, 740, 1290], MOON_PACE: 125 },
+    COAST: {
+      lagoons: [-1800, -960, 0, 960, 1830].map((v, i) => ({ at: [105 + i % 2 * 6, v], long: 180, wide: 84 })),
+      inlets: [[[-150, -470], [50, -485], [290, -620], [560, -540], [760, -700], [915, -860]], [[-150, 470], [50, 490], [300, 400], [560, 590], [760, 520], [925, 660]], [[-150, 1390], [60, 1390], [330, 1530], [600, 1400], [830, 1450]]],
+      seas: [[1420, -880], [1420, 880], [2020, 0]], seaSize: 135, middle: [1290, 0], rise: 990, moon: [-300, 230, 1650], start: [-1330, 0],
+      rocks: [[250, -260, 34], [330, 170, 30], [560, 60, 26], [160, 330, 24], [255, 800, 36], [430, 1000, 34], [330, -1300, 30], [480, -1050, 34], [700, 260, 30], [60, 720, 26], [40, -730, 28], [760, -260, 36], [660, 1120, 30], [820, -1250, 34], [300, 1900, 30], [430, -1700, 34], [900, 330, 28]],
+      houses: [[420, -330, 5], [430, 180, 5], [330, 760, 5], [300, -1180, 5], [560, 900, 5], [700, -60, 5], [420, 1780, 4], [600, -1500, 4]]
+    },
+    SEA: [ // [far out, along the coast] and what is there. shoals of fish; herds of yachts and ships
+      { name: 'Driftwood Drift', at: [-1130, 60], r: 230, barrel: 11, raft: 1, shoals: 1 },
+      { name: 'Fishing Grounds', at: [-820, -930], r: 250, barrel: 8, raft: 2, shoals: 2, yachts: [3] },
+      { name: 'Barrel Bay', at: [-820, 980], r: 250, barrel: 8, raft: 2, shoals: 2, yachts: [3] },
+      { name: 'The Regatta', at: [-1640, -640], r: 270, barrel: 2, raft: 3, shoals: 1, yachts: [3, 3] },
+      { name: 'Raft Town', at: [-1640, 640], r: 270, barrel: 3, raft: 5, shoals: 1, yachts: [2] },
+      { name: 'North Roadstead', at: [-560, 1720], r: 250, barrel: 2, raft: 2, ships: [3] },
+      { name: 'South Roadstead', at: [-560, -1720], r: 250, barrel: 2, raft: 2, ships: [3] },
+      { name: 'Shipping Lane', at: [-2130, 0], r: 230, raft: 1, ships: [3, 2] }
+    ],
+    FLATS: [['Dinghy Flats', -230], ['Dinghy Flats', 230], ['Crab Shore', -1330], ['Crab Shore', 760], ['Far Flats', 1620]], DINGHIES: 7
+  };
+  const USUAL_TIDE = Object.fromEntries(Object.keys(WIDE_TIDE.TIDE).map(k => [k, TIDE[k]])), USUAL_COAST = { ...COAST };
+  let wideTide = TUNING.WIDE_TIDE;
+  const layCoast = wide => { Object.assign(TIDE, wide ? WIDE_TIDE.TIDE : USUAL_TIDE); Object.assign(COAST, wide ? WIDE_TIDE.COAST : USUAL_COAST); };
   const across = (x, y) => (x - y) * Math.SQRT1_2, inland = (x, y) => -(x + y) * Math.SQRT1_2, onCoast = (d, v) => ({ x: (v - d) * Math.SQRT1_2, y: (-v - d) * Math.SQRT1_2 });
   const pointing = (d, v) => { const q = onCoast(d, v); return -Math.atan2(q.y, q.x); }; // the turn that points a model along the coast's own directions
   const alongPath = (path, d, v) => { // how far a spot is from a path, and how far along the path that is, 0 to 1
@@ -2044,17 +2102,17 @@
 
   // The lay of the land: the height of the ground
   function landAt(x, y) {
-    const v0 = across(x, y), d0 = inland(x, y), k = (a, b, t) => soft01((t - a) / (b - a)), bump = Math.sin(v0 * .023 + 1) * Math.sin(d0 * .021 + 2), fine = Math.sin(v0 * .06 + d0 * .05) * Math.sin(d0 * .047 - v0 * .02);
+    const v0 = across(x, y), d0 = inland(x, y), k = (a, b, t) => soft01((t - a) / (b - a)), M = COAST.rise, bump = Math.sin(v0 * .023 + 1) * Math.sin(d0 * .021 + 2), fine = Math.sin(v0 * .06 + d0 * .05) * Math.sin(d0 * .047 - v0 * .02);
     const v = v0 + 9 * bump, d = d0 + 15 * Math.sin(v0 * .012 + .6) + 7 * Math.sin(v0 * .031 + 1);
-    let h = d < -130 ? Math.max(-52, (d + 130) * .2) : 8 * k(-150, -25, d) - 0 + 6.5 * k(-32, 8, d) + 15 * k(210, 400, d) + .6 * bump;
+    let h = d < -130 ? Math.max(-52, (d + 130) * .2) : 8 * k(-150, -25, d) - 0 + 6.5 * k(-32, 8, d) + 15 * k(210, M - 40, d) + .6 * bump;
     for (const q of COAST.lagoons) h -= Math.max(0, h - 2 - .6 * fine) * (1 - k(.66, 1.04, Math.hypot((v - q.at[1]) / q.long, (d - q.at[0]) / q.wide) + .05 * fine));
-    h += (34 + 22 * bump + 13 * fine) * k(440, 590, d0 + 20 * bump); // the mountains
+    h += (34 + 22 * bump + 13 * fine) * k(M, M + 150, d0 + 20 * bump); // the mountains
     for (const path of COAST.inlets) {
       const q = alongPath(path, d0 + 6 * fine, v0 + 9 * bump), end = path[path.length - 1], pool = Math.hypot(d0 - end[0], v0 - end[1]) - 48, far = Math.min(q.far, pool), bed = q.at < .33 ? -7 + 7.5 * q.at / .33 : .5 + 7 * (q.at - .33) / .67;
-      h += 11 * k(170, 95, far) * k(-60, 60, d0) * (1 - k(330, 470, d0)); h += (bed - h) * (h > bed ? 1 - k(46, 82, far + 5 * fine) : 0); // a headland on either side, and the channel between
+      h += 11 * k(170, 95, far) * k(-60, 60, d0) * (1 - k(M - 110, M + 30, d0)); h += (bed - h) * (h > bed ? 1 - k(46, 82, far + 5 * fine) : 0); // a headland on either side, and the channel between
     }
     let river = 1e9; for (const q of COAST.seas) river = Math.min(river, alongPath([COAST.middle, q], d0 + 7 * bump, v0 + 9 * fine).far); river = Math.min(river, Math.hypot(d0 - COAST.middle[0], v0 - COAST.middle[1]) - 28);
-    if (d0 > 400) h += (10 + .5 * fine - h) * (1 - k(38, 76, river));
+    if (d0 > M - 40) h += (10 + .5 * fine - h) * (1 - k(38, 76, river));
     for (const q of COAST.seas) { const r = Math.hypot(d0 - q[0], v0 - q[1]) + 9 * bump; h += (Math.max(-34, (r - COAST.seaSize) * .55) - h) * (1 - k(COAST.seaSize + 4, COAST.seaSize + 42, r)); }
     return h;
   }
@@ -2103,38 +2161,42 @@
       startX: 0, startY: 0, wobblePhase: rng() * 6.28, wobbleAmp: 0, phase: rng() * 6.28, vx: 0, vy: 0, lift: 0, heading: 0, turn: 0, swim: 0, wind: 1, ...more }); return objects[objects.length - 1]; };
     const free = (d, v, r) => { const q = onCoast(d, v); return Math.max(Math.abs(q.x), Math.abs(q.y)) < TIDE.WORLD - 40 - r && objects.every(o => Math.hypot(o.x - q.x, o.y - q.y) > o.radius + r + 9); };
     const scatter = (kind, count, spot, fits, more) => { for (let i = 0, tries = 0; i < count && tries < 6000; tries++) { const [d, v] = spot(); if (fits(ground(d, v)) && free(d, v, more.radius)) { place(kind, d, v, more); i++; } } };
-    const start = onCoast(-330, -150), anySea = () => [-170 - rng() * 640, (rng() - .5) * 1700], FLOAT = { floats: true };
+    const W = wideTide && WIDE_TIDE, at0 = COAST.start, start = onCoast(...at0), anySea = () => [-170 - rng() * 640, (rng() - .5) * 1700], FLOAT = { floats: true };
+    const near = q => () => { const a = rng() * 6.283, d = Math.sqrt(rng()) * q.r; return [q.at[0] + Math.cos(a) * d, q.at[1] + Math.sin(a) * d]; }; // on the wide coast: somewhere in its place
+    const afloat = (kind, count, fits, more) => { if (W) for (const q of W.SEA) scatter(kind, q[kind] || 0, near(q), fits, more); else scatter(kind, count, anySea, fits, more); };
 
-    place('trench', -395, -95, { tier: 1, radius: 23, height: 10, mass: 4, color: '#123a78', highlight: '#8fd0ff', alwaysOn: true }); // the deep sea you came from
+    place('trench', at0[0] - 65, at0[1] + 55, { tier: 1, radius: 23, height: 10, mass: 4, color: '#123a78', highlight: '#8fd0ff', alwaysOn: true }); // the deep sea you came from
     // Size 1: what drifts about at sea, and small boats lying all along the mud, which only the moon's high water lifts
-    scatter('barrel', 34, anySea, h => h < -8, { ...FLOAT, tier: 1, radius: 14, height: 14, mass: 1.6, draught: 2, color: '#e0a24a', highlight: '#ffe0a0' });
-    scatter('dinghy', 27, () => [-104 + rng() * 62, (rng() - .5) * 1640], h => h > 2.4 && h < 7.6, { ...FLOAT, tier: 1, radius: 17, height: 14, mass: 3.4, draught: 2.4, color: '#f3c14b', highlight: '#fff0b8' });
+    afloat('barrel', 34, h => h < -8, { ...FLOAT, tier: 1, radius: 14, height: 14, mass: 1.6, draught: 2, color: '#e0a24a', highlight: '#ffe0a0' });
+    for (const v of W ? W.FLATS.map(q => q[1]) : [0]) scatter('dinghy', W ? W.DINGHIES : 27, () => [-104 + rng() * 62, v + (rng() - .5) * (W ? 330 : 1640)], h => h > 2.4 && h < 7.6, { ...FLOAT, tier: 1, radius: 17, height: 14, mass: 3.4, draught: 2.4, color: '#f3c14b', highlight: '#fff0b8' });
     // Size 2: a stranded fleet behind each sandbar, and rafts at sea
     COAST.lagoons.forEach((q, i) => scatter('boat', 6, () => [q.at[0] + (rng() - .3) * q.wide * 1.1, q.at[1] + (rng() - .5) * q.long * 1.5], h => h < 4.5, { ...FLOAT, tier: 2, radius: 30, height: 38, mass: 10, draught: 5, fleet: i, phase: Math.PI / 4 + (rng() - .5) * 1.1 + (rng() < .5 ? Math.PI : 0), color: '#e2574c', highlight: '#ffd9b0' }));
-    scatter('raft', 9, anySea, h => h < -14, { ...FLOAT, tier: 2, radius: 24, height: 16, mass: 5, draught: 3, color: '#c58a4e', highlight: '#ffe0b0' });
+    afloat('raft', 9, h => h < -14, { ...FLOAT, tier: 2, radius: 24, height: 16, mass: 5, draught: 3, color: '#c58a4e', highlight: '#ffe0b0' });
     // Size 3: floating ports, aground at the far end of each inlet
     COAST.inlets.forEach((path, i) => { const [a, b] = path[path.length - 1], [c, e] = path[path.length - 2]; for (const [u, w] of [[0, 0], [.32, 0], [.62, 0]]) place('port', a + (c - a) * u, b + (e - b) * u + w, { ...FLOAT, tier: 3, radius: 40, height: 44, mass: 38, draught: 6, inlet: i, color: '#5f86a8', highlight: '#cfe8ff', phase: pointing(c - a, e - b) }); });
     // Size 4: a floating city on each inland sea, ships left behind in the dry riverbeds, and the wall before the mountains
     for (const q of COAST.seas) place('city', ...q, { ...FLOAT, tier: 4, radius: 60, height: 86, mass: 115, draught: 9, color: '#8fd8e8', highlight: '#e6fbff' });
-    for (const q of COAST.seas) for (const k of q[1] ? [.2, .47] : [.36]) place('wreck', COAST.middle[0] + (q[0] - COAST.middle[0]) * k, COAST.middle[1] + (q[1] - COAST.middle[1]) * k, { ...FLOAT, tier: 4, radius: 46, height: 50, mass: 34, draught: 6, color: '#a34a3c', highlight: '#ffd0b0', phase: pointing(q[0] - COAST.middle[0], q[1] - COAST.middle[1]) });
-    const wall = Array.from({ length: 10 }, (_, i) => place('seawall', 455, -200 + i * 45, { tier: 4, radius: 25, height: 34, mass: 5, wall: i, color: '#d9d2c4', highlight: '#ffffff', phase: Math.PI / 4 }));
-    for (const [d, v, r] of [[190, -300, 34], [215, 170, 30], [250, 60, 26], [120, 150, 24], [255, 560, 36], [215, 830, 28], [330, -170, 30], [255, -690, 34], [340, 190, 26], [60, 480, 26], [40, -560, 28]]) if (free(d, v, r)) place('rock', d, v, { tier: 9, radius: r, height: r, mass: 0, color: '#6c6480', highlight: '#ffffff', shut: true, quiet: true, treat: true, scenery: true });
+    for (const q of COAST.seas) for (const k of W ? q[1] ? [.16, .4, .64] : [.24, .55] : q[1] ? [.2, .47] : [.36]) place('wreck', COAST.middle[0] + (q[0] - COAST.middle[0]) * k, COAST.middle[1] + (q[1] - COAST.middle[1]) * k, { ...FLOAT, tier: 4, radius: 46, height: 50, mass: 34, draught: 6, color: '#a34a3c', highlight: '#ffd0b0', phase: pointing(q[0] - COAST.middle[0], q[1] - COAST.middle[1]) });
+    const wall = Array.from({ length: 10 }, (_, i) => place('seawall', COAST.rise + 15, -200 + i * 45, { tier: 4, radius: 25, height: 34, mass: 5, wall: i, color: '#d9d2c4', highlight: '#ffffff', phase: Math.PI / 4 }));
+    for (const [d, v, r] of COAST.rocks) if (free(d, v, r)) place('rock', d, v, { tier: 9, radius: r, height: r, mass: 0, color: '#6c6480', highlight: '#ffffff', shut: true, quiet: true, treat: true, scenery: true });
 
-    for (const [d, v, k] of [[335, -330, 4], [330, 130, 5], [300, 620, 4], [300, -760, 4]]) for (let i = 0, tries = 0; i < k && tries < 80; tries++) { const a = d + (rng() - .5) * 70, c = v + (rng() - .5) * 190; if (ground(a, c) > 18 && free(a, c, 17)) { place('cottage', a, c, { tier: 9, radius: 15, height: 18, mass: 0, color: '#f0d8b8', highlight: '#ffffff', shut: true, quiet: true, treat: true, scenery: true, phase: Math.PI / 4 + (rng() - .5) * .5 }); i++; } }
+    for (const [d, v, k] of COAST.houses) for (let i = 0, tries = 0; i < k && tries < 80; tries++) { const a = d + (rng() - .5) * 70, c = v + (rng() - .5) * 190; if (ground(a, c) > 18 && free(a, c, 17)) { place('cottage', a, c, { tier: 9, radius: 15, height: 18, mass: 0, color: '#f0d8b8', highlight: '#ffffff', shut: true, quiet: true, treat: true, scenery: true, phase: Math.PI / 4 + (rng() - .5) * .5 }); i++; } }
 
     // What swims and sails by itself, and slips away from a rush (the same rules as in the other places)
     const T = TUNING, schools = [];
-    for (const [d, v, dir] of [[-300, 130, 1], [-520, -240, -1], [-330, -520, 1], [-560, 260, 1], [-330, 520, -1], [-760, 20, -1]]) {
+    for (const [d, v, dir] of W ? W.SEA.flatMap(q => Array.from({ length: q.shoals || 0 }, (_, i) => [q.at[0] + 60, q.at[1] + (q.shoals > 1 ? (i - .5) * 250 : 150), i % 2 ? -1 : 1])) : [[-300, 130, 1], [-520, -240, -1], [-330, -520, 1], [-560, 260, 1], [-330, 520, -1], [-760, 20, -1]]) {
       const home = onCoast(d, v), beat = 58, a = rng() * 6.28, c = { home, beat, dir, a, x: home.x + Math.cos(a) * beat, y: home.y + Math.sin(a) * beat, heading: a + dir * Math.PI / 2, alarm: 0, fish: [] };
       for (let k = 0; k < T.SCHOOL_SIZE; k++) { const q = k * 2.4, r = 13 * Math.sqrt(k + .4), slot = { x: Math.cos(q) * r * 1.35, y: Math.sin(q) * r }; const o = place('fish', 0, 0, { tier: 1, radius: 12, height: 8, mass: 2.4, alive: true, school: c, slot, swim: T.SCHOOL_CRUISE, color: '#7fd6c8', highlight: '#d8fff6' }); o.x = c.x + slot.x; o.y = c.y + slot.y; c.fish.push(o); }
       schools.push(c);
     }
     const herd = (kind, d, v, count, more) => { const a0 = rng() * 6.28; for (let k = 0; k < count; k++) { const b = a0 + k / count * 6.28, o = place(kind, d + Math.cos(b) * more.radius * 1.8, v + Math.sin(b) * more.radius * 1.8, { alive: true, ...more }); o.heading = rng() * 6.28; o.shy = { mode: 'graze', t: 0, wary: 0, home: { x: o.x, y: o.y }, a: rng() * 6.28 }; } };
-    for (const [d, v, k] of [[-430, 420, 3], [-420, -390, 3], [-640, -90, 3], [-260, -720, 2]]) herd('yacht', d, v, k, { tier: 2, radius: 24, height: 44, mass: 12, color: '#f7f3e8', highlight: '#ffffff' });
-    for (const [d, v, k] of [[-680, 330, 2], [-700, -330, 2], [-450, 700, 2], [-880, 0, 2]]) herd('ship', d, v, k, { tier: 3, radius: 36, height: 46, mass: 26, color: '#3f6f9a', highlight: '#cfe8ff' });
+    const herds = kind => W.SEA.flatMap(q => (q[kind] || []).map((k, i) => [q.at[0] - 90, q.at[1] + (q[kind].length > 1 ? (i - .5) * 270 : -40), k]));
+    for (const [d, v, k] of W ? herds('yachts') : [[-430, 420, 3], [-420, -390, 3], [-640, -90, 3], [-260, -720, 2]]) herd('yacht', d, v, k, { tier: 2, radius: 24, height: 44, mass: 12, color: '#f7f3e8', highlight: '#ffffff' });
+    for (const [d, v, k] of W ? herds('ships') : [[-680, 330, 2], [-700, -330, 2], [-450, 700, 2], [-880, 0, 2]]) herd('ship', d, v, k, { tier: 3, radius: 36, height: 46, mass: 26, color: '#3f6f9a', highlight: '#cfe8ff' });
 
     const wild = (kind, d, v, count, wide, den) => { for (let i = 0, tries = 0; i < count && tries < 300; tries++) { const w = WILD[kind], a = d + (rng() - .5) * wide, c = v + (rng() - .5) * wide * 1.6, h = ground(a, c); if (w.mud ? h < w.mud[0] || h > w.mud[1] : h > -w.wants) continue; const o = place(kind, a, c, { tier: w.tier, radius: w.radius, height: w.height, mass: w.mass, alive: true, wild: true, color: '#2fc4b2', highlight: '#d8fff6' }); o.home = { x: o.x, y: o.y }; if (den) o.den = onCoast(den[0] + (rng() - .5) * 40, den[1] + (rng() - .5) * (kind === 'sprat' ? 120 : 30)); o.heading = o.aim = rng() * 6.28; i++; } };
-    for (let i = 0; i < 9; i++) { wild('crab', -70, -760 + i * 185, 2, 60); if (i % 2) wild('skipper', -100, -700 + i * 180, 3, 50); }
+    if (W) for (const [, v] of W.FLATS) { wild('crab', -70, v, 4, 110); wild('skipper', -100, v + 60, 4, 110); }
+    else for (let i = 0; i < 9; i++) { wild('crab', -70, -760 + i * 185, 2, 60); if (i % 2) wild('skipper', -100, -700 + i * 180, 3, 50); }
     for (const q of COAST.lagoons) wild('sprat', -170, q.at[1], 7, 70, q.at);
     for (const path of COAST.inlets) wild('ray', -165, path[0][1], 3, 90, [150, (path[1][1] * 1 + path[2][1] * 2) / 3]);
 
@@ -2143,7 +2205,7 @@
     }
     const r0 = TUNING.HOLE_RADIUS_BY_TIER[0];
     return {
-      level: 'tide', streams: [], bossHome: { x: 5e4, y: 5e4 }, timeElapsed: 0, timerEnabled, timeRemaining: TUNING.LEVEL_TIMER_SECONDS, status: 'playing', schools, steps: climb(TIDE.CLIMB),
+      level: 'tide', streams: [], places: W ? [...W.SEA.map(q => ({ name: q.name, r: q.r, ...onCoast(...q.at) })), ...W.FLATS.map(([name, v]) => ({ name, r: 190, shore: true, ...onCoast(-75, v) }))] : null, bossHome: { x: 5e4, y: 5e4 }, timeElapsed: 0, timerEnabled, timeRemaining: TUNING.LEVEL_TIMER_SECONDS, status: 'playing', schools, steps: climb(TIDE.CLIMB),
       player: { ...start, vx: 0, vy: 0, mass: 0, tier: 1, radius: r0, targetRadius: r0, rimPulse: 0, inMucus: false }, camera: { ...start, zoom: TIDE.ZOOM[0] },
       boss: { x: 0, y: 0, z: 0, radius: 58, targetRadius: 58, height: 60, anchorsRemaining: 1, vesiclesRemaining: 0, state: 'aloft', round: -1.35, tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0, startX: 0, startY: 0, pulsePhase: 0 },
       objects, mucusPatches: [], vessels: [], ripples: [], particles: [], trail: [], eatenCount: 0, totalEdible: objects.filter(o => !o.scenery).length + 1, waypointPulse: 0,
@@ -2158,7 +2220,7 @@
   }
 
   // The moon's round: along the coast, and back over the open sea
-  const moonAt = a => onCoast(-265 + 200 * Math.cos(a), 740 * Math.sin(a));
+  const moonAt = a => onCoast(COAST.moon[0] + COAST.moon[1] * Math.cos(a), COAST.moon[2] * Math.sin(a));
 
   function stepWater(s, dt) {
     const t = s.tide, p = s.player, b = s.boss, { n, cell, land, wet, level, damp, seen, line, calm } = t, over_ = s.status === 'won', held = t.hold;
@@ -2240,7 +2302,7 @@
   // A sign shows the way to what this size is about while none of it is in the picture, and to the moon at the end
   const TIDE_SIGNS = { 1: ['The moon', 'High water travels with it'], 2: ['Stranded boats', 'Bring them water over the bar'], 3: ['Floating port', 'Lead the sea up to it'], 4: ['Floating city', 'Its sea lies in the mountains'], 5: ['The moon', 'Swallow its reflection'] };
   function drawTideSign(s, c) {
-    if (!s.tide || s.news || s.status !== 'playing' || (s.remnants || []).some(r => r.state === 'waiting') || s.boss.state === 'tipping') return false;
+    if (!s.tide || s.places && s.player.tier === 1 || s.news || s.status !== 'playing' || (s.remnants || []).some(r => r.state === 'waiting') || s.boss.state === 'tipping') return false;
     const p = s.player, low = hudBottom(), kind = [0, 0, 'boat', 'port', 'city'][p.tier], is = s.boss.state === 'vulnerable' ? 5 : p.tier, seen = q => q.x > 0 && q.x < canvasW && q.y > low && q.y < canvasH, all = is === 1 || is === 5 ? [s.boss] : s.objects.filter(o => o.kind === kind && o.state === 'idle');
     if (!all.length || all.some(o => seen(project(o.x, o.y, 0)))) return false;
     const to = all.reduce((a, o) => Math.hypot(o.x - p.x, o.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? o : a), q = project(to.x, to.y, 0), small = canvasW < 600, W = small ? 196 : 236, H = small ? 46 : 54, color = is === 5 ? '#ffd166' : '#8fd0ff';
@@ -2253,12 +2315,13 @@
 
   const WORLD_HALF = TUNING.WORLD_HALF_SIZE, PREY_REACH = TUNING.PREY_REACH; // the first two places' own
   function buildLevel(level, timerEnabled) {
-    const wide = level === 'deep' && wideDeep;
+    const wide = level === 'deep' ? wideDeep : level === 'reef' ? wideHost : wideTide;
+    if (level === 'tide') layCoast(wide);
     TUNING.WORLD_HALF_SIZE = level === 'tide' ? TIDE.WORLD : wide ? WIDE.HALF : WORLD_HALF; TUNING.PREY_REACH = level === 'tide' ? TIDE.PREY : wide ? WIDE.HALF - 62 : PREY_REACH;
     if (level === 'tide') return buildTide(timerEnabled);
     const s = level === 'deep' ? buildDeep(timerEnabled) : buildReef(timerEnabled);
     s.steps = TUNING.TIER_MASS_THRESHOLDS;
-    if (TUNING.CHALLENGE === 'normal') { s.steps = climb(level === 'reef' ? REEF.CLIMB : wide ? WIDE.CLIMB : TUNING.CLIMB[level]); if (level === 'reef') { s.garden = { ...REEF.GARDEN }; openVeins(s); } enliven(s); if (s.garden) enrich(s); }
+    if (TUNING.CHALLENGE === 'normal') { s.steps = climb(level === 'reef' ? (wide ? WIDE_HOST : REEF).CLIMB : wide ? WIDE.CLIMB : TUNING.CLIMB[level]); if (level === 'reef') { s.garden = wide ? hostCyst() : { ...REEF.GARDEN }; openVeins(s); } enliven(s); if (s.garden) enrich(s); }
     return s;
   }
 
@@ -2928,10 +2991,11 @@
       isBile: false, isBossAnchor: false, isBossVesicle: false, orbitAngle: 0, orbitDist: 0, state: 'idle', tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0,
       id: 7001 + list.length, x, y, z: 0, startX: x, startY: y, wobblePhase: rng() * 6.28, wobbleAmp: 0, phase: rng() * 6.28, kind, tier, mass, radius, height, color, highlight, ...more }; list.push(o); return o; };
     // The roomiest of many spots; `size` is how much room it needs, `where` narrows it down
-    const spot = (size, apart, taken, where) => {
+    const homes = key => (s.places || []).flatMap(q => Array(Number(q[key]) || 0).fill(q)), podsAt = homes('pods'), molesAt = homes('moles');
+    const spot = (size, apart, taken, where, home) => { // home: the place it belongs to, on the wide map
       let best = null;
       for (let i = 0; i < 700; i++) {
-        const x = (rng() - .5) * 1120, y = (rng() - .5) * 1120; if (where && !where(x, y)) continue;
+        let x = (rng() - .5) * 1120, y = (rng() - .5) * 1120; if (home) { x = home.x + x / 1120 * 2 * home.r; y = home.y + y / 1120 * 2 * home.r; } else if (where && !where(x, y)) continue;
         let room = Math.min(T.PREY_REACH - Math.max(Math.abs(x), Math.abs(y)), Math.hypot(x - s.boss.x, y - s.boss.y) - 230, Math.hypot(x - G.x, y - G.y) - G.r - 50);
         for (const st of s.streams) room = Math.min(room, offStream(st, x, y).d - STREAM_HALF);
         for (const o of list) if (o.tier >= 2 || o.isBile) room = Math.min(room, Math.hypot(x - o.x, y - o.y) - o.radius);
@@ -2944,7 +3008,7 @@
     // Size 1. The first group lies a short way from the start
     s.pods = []; const groups = [];
     for (let g = 0; g < REEF.PODS; g++) {
-      const c = spot(120, 420, groups, (x, y) => { const d = Math.hypot(x - p.x, y - p.y); return g ? d > 330 : d > 170 && d < 330; });
+      const c = spot(120, 420, groups, (x, y) => { const d = Math.hypot(x - p.x, y - p.y); return g ? d > 330 : d > 170 && d < 330; }, podsAt[g]);
       for (let i = list.length - 1; i >= 0; i--) { const o = list[i]; if (o.tier === 1 && !o.isBile && !o.school && o.state === 'idle' && !o.isBossVesicle && Math.hypot(o.x - c.x, o.y - c.y) < REEF.POD_APART + 45) { o.x += (o.x - c.x) * .1; if ([0, 1, 2].some(k => Math.hypot(o.x - c.x - Math.cos(k * 2.0944) * REEF.POD_APART, o.y - c.y - Math.sin(k * 2.0944) * REEF.POD_APART) < 46)) list.splice(i, 1); } } // crumbs make way
       for (let k = 0; k < 3; k++) {
         const x = c.x + Math.cos(k * 2.0944) * REEF.POD_APART, y = c.y + Math.sin(k * 2.0944) * REEF.POD_APART;
@@ -2954,16 +3018,16 @@
     }
     // Size 2
     const holes = [];
-    s.moles = Array.from({ length: REEF.MOLES }, () => { const c = spot(60, 330, holes, (x, y) => Math.hypot(x - p.x, y - p.y) > 200); return add('mole', c.x, c.y, 2, REEF.MOLE_MASS, 22, 24, '#e08a5b', '#ffd2ae', { alive: true, heading: rng() * 6.28, turn: 0, up: 1, mode: 'up', t: 9, dives: 0 }); });
+    s.moles = Array.from({ length: REEF.MOLES }, (_, i) => { const c = spot(60, 330, holes, (x, y) => Math.hypot(x - p.x, y - p.y) > 200, molesAt[i]); return add('mole', c.x, c.y, 2, REEF.MOLE_MASS, 22, 24, '#e08a5b', '#ffd2ae', { alive: true, heading: rng() * 6.28, turn: 0, up: 1, mode: 'up', t: 9, dives: 0 }); });
     // Size 3. The head finds its own way about and the rest follow exactly where it went
-    const c = spot(90, 0, [], (x, y) => Math.hypot(x - p.x, y - p.y) > 420), links = [];
+    const c = spot(90, 0, [], (x, y) => Math.hypot(x - p.x, y - p.y) > 420, homes('chain')[0]), links = [];
     for (let i = 0; i < REEF.LINKS; i++) links.push(add(i ? 'link' : 'linkHead', c.x, c.y, 3, i ? REEF.LINK_MASS : REEF.HEAD_MASS, i ? 25 : 31, 26, i ? '#c9553f' : '#ffb347', '#ffd9b0', { alive: true, chain: true, quiet: true, shut: true, heading: rng() * 6.28, turn: 0, swim: 0, wind: 1 }));
-    s.chain = { links, trail: [{ x: c.x, y: c.y, a: links[0].heading }], goal: null, t: 0, spurt: 0, plate: 0 };
+    s.chain = { links, trail: [{ x: c.x, y: c.y, a: links[0].heading }], goal: null, t: 0, spurt: 0, plate: 0, home: homes('chain')[0] || { x: 0, y: 0 } };
     // Size 4
     for (let i = 0; i < REEF.WALLS; i++) { const a = i / REEF.WALLS * Math.PI * 2 + .2; add('wall', G.x + Math.cos(a) * G.r, G.y + Math.sin(a) * G.r, 4, REEF.WALL_MASS, 42, 66, '#b56576', '#f8c8d4', { wall: true, quiet: true, shut: true, phase: Math.PI / 2 - a }); }
     for (let i = 0; i < REEF.CORALS; i++) { const a = i * 2.4, d = 24 * Math.sqrt(i + .3); add('treat', G.x + Math.cos(a) * d, G.y + Math.sin(a) * d, 3, REEF.CORAL_MASS, 20, 34, '#ff9f7a', '#ffe0b8', { treat: true, quiet: true, shut: true }); }
-    s.lane = makeStream('lap', 0, 0, 500, [0, 0, 0, 0], 1, 0);
-    const door = Math.atan2(G.y, G.x) / (Math.PI * 2) * s.lane.length;
+    const lap = s.places ? WIDE_HOST.LANE : { x: 0, y: 0, r: 500 }; s.lane = makeStream('lap', lap.x, lap.y, lap.r, [0, 0, 0, 0], 1, 0);
+    const door = Math.atan2(G.y - lap.y, G.x - lap.x) / (Math.PI * 2) * s.lane.length;
     s.lamps = Array.from({ length: REEF.LAMPS }, (_, i) => {
       const a = i * 2.4 + 1, d = 22 * Math.sqrt(i + .5), k = i % 3, trio = Math.floor(i / 3), n = REEF.LAMPS / 3;
       return add('lamp', G.x + Math.cos(a) * d * .95, G.y + Math.sin(a) * d * .95, 3, REEF.LAMP_MASS, 19, 40, '#8fe8ff', '#dffaff', { treat: true, quiet: true, shut: true, alive: true, heading: a, lift: 13, lamp: { along: door + ((trio + .5) / n) * s.lane.length + (k - 1) * 34, off: k === 1 ? -26 : 18, wait: .1 + .08 * i, t: 0, x0: 0, y0: 0 } });
@@ -3036,7 +3100,7 @@
     C.spurt = Math.max(0, C.spurt - dt); C.plate = Math.max(0, C.plate - dt0); C.t -= dt;
     if (!C.goal || C.t <= 0 || Math.hypot(C.goal.x - h.x, C.goal.y - h.y) < 70) {
       let best = null; for (let i = 0; i < 12; i++) { // on ahead rather than back the way it came, and clear of the boss and the garden
-        const x = (s.dice() - .5) * 1000, y = (s.dice() - .5) * 1000, d = Math.hypot(x - h.x, y - h.y), score = Math.min(d, 420) + 170 * Math.cos(Math.atan2(y - h.y, x - h.x) - h.heading) - 5 * Math.max(0, 260 - Math.hypot(x - s.boss.x, y - s.boss.y)) - 5 * Math.max(0, 230 - Math.hypot(x - s.garden.x, y - s.garden.y));
+        const x = C.home.x + (s.dice() - .5) * 1000, y = C.home.y + (s.dice() - .5) * 1000, d = Math.hypot(x - h.x, y - h.y), score = Math.min(d, 420) + 170 * Math.cos(Math.atan2(y - h.y, x - h.x) - h.heading) - 5 * Math.max(0, 260 - Math.hypot(x - s.boss.x, y - s.boss.y)) - 5 * Math.max(0, 230 - Math.hypot(x - s.garden.x, y - s.garden.y));
         if (!best || score > best.score) best = { x, y, score };
       }
       C.goal = best; C.t = 8;
@@ -3079,7 +3143,7 @@
 
   // At Size 4 a sign shows the way to the garden until its wall is broken, like the one over a power-up
   function drawGuide(s, c) {
-    const G = s.garden, p = s.player; if (!G || G.open || p.tier < 4 || Math.hypot(p.x - G.x, p.y - G.y) < G.r + 130 || s.news || s.status !== 'playing' || (s.remnants || []).some(r => r.state === 'waiting')) return false;
+    const G = s.garden, p = s.player; if (!G || s.places || G.open || p.tier < 4 || Math.hypot(p.x - G.x, p.y - G.y) < G.r + 130 || s.news || s.status !== 'playing' || (s.remnants || []).some(r => r.state === 'waiting')) return false;
     const low = hudBottom(), small = canvasW < 600, W = small ? 184 : 220, H = small ? 46 : 54, q = project(G.x, G.y, 60), off = q.x < 0 || q.x > canvasW || q.y < low || q.y > canvasH;
     const x = Math.max(16 + W / 2, Math.min(canvasW - 16 - W / 2, q.x)), y = Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, off ? q.y : q.y - 110 * viewZoom() - H / 2));
     c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
@@ -3149,10 +3213,17 @@
 
   // Two loops of slow blood. Whatever stood in their way moves over, and the nearest loose crumbs are carried along
   function openVeins(s) {
-    const list = s.objects;
-    TISSUE.VEINS.forEach((v, i) => {
-      const st = makeStream('vein' + i, v.x, v.y, v.r, [.07, i * 2, .05, 1 + i], v.turn, TISSUE.VEIN_PACE); s.streams.push(st);
-      for (const o of list) if (o.state === 'idle' && !o.isBossAnchor && !o.isBossVesicle && !o.stream) { const q = offStream(st, o.x, o.y), room = STREAM_HALF + o.radius * (o.tier > 1 ? 1 : .4); if (q.d < room) { const a = Math.atan2(o.y - v.y, o.x - v.x), inn = Math.hypot(o.x - v.x, o.y - v.y) < v.r ? -1 : 1, by = (room - q.d + 6) * inn; for (const w of [o, ...(o.riders || [])]) { w.x += Math.cos(a) * by; w.y += Math.sin(a) * by; w.startX = w.x; w.startY = w.y; } } }
+    const list = s.objects, A = s.places && WIDE_HOST.ARTERY;
+    (A ? [{ ...wideSpot(A.on, 0), cells: A.cells }] : TISSUE.VEINS).forEach((v, i) => {
+      const st = A ? makeStream('artery', 0, 0, 1, [0, 0, 0, 0], 1, A.speed, t => wideSpot(A.on - Math.cos(t) * A.half, A.side * Math.sin(t) * (1 + .09 * Math.cos(4 * t)))) : makeStream('vein' + i, v.x, v.y, v.r, [.07, i * 2, .05, 1 + i], v.turn, TISSUE.VEIN_PACE); s.streams.push(st);
+      if (A) v.inside = o => { const on = (2 * WIDE.CORNER - o.x - o.y) * Math.SQRT1_2 - A.on, side = (o.y - o.x) * Math.SQRT1_2; return (on / A.half) ** 2 + (side / A.side) ** 2 < 1; };
+      for (const o of list) if (o.state === 'idle' && !o.isBossAnchor && !o.isBossVesicle && !o.stream) { const q = offStream(st, o.x, o.y), room = STREAM_HALF + o.radius * (o.tier > 1 ? 1 : .4); if (q.d < room) { const a = Math.atan2(o.y - v.y, o.x - v.x), inn = (v.inside ? v.inside(o) : Math.hypot(o.x - v.x, o.y - v.y) < v.r) ? -1 : 1, by = (room - q.d + 6) * inn; for (const w of [o, ...(o.riders || [])]) { w.x += Math.cos(a) * by; w.y += Math.sin(a) * by; w.startX = w.x; w.startY = w.y; } } }
+      if (A) { // blood of its own, and here and there something bigger that it washes along
+        const of = k => list.find(o => o.tier === k && o.state === 'idle' && !o.isBile && !o.isBossAnchor && !o.isBossVesicle && !o.riders), like = [0, 1, 2, 3].map(k => k && of(k));
+        for (let k = 0; k < v.cells; k++) { const t = k % 11 === 7 ? 3 : k % 4 === 2 ? 2 : 1, along = (k + .25 * Math.sin(k * 5)) / v.cells * st.length, off = t === 1 ? Math.sin(k * 2.3) * STREAM_HALF * .45 : 0, q = streamAt(st, along), x = q.x - Math.sin(q.a) * off, y = q.y + Math.cos(q.a) * off;
+          if (Math.hypot(x - s.player.x, y - s.player.y) > 120) list.push({ ...like[t], kind: t === 1 ? 'platelet' : like[t].kind, id: 9001 + k, x, y, startX: x, startY: y, stream: st, along, off, heading: q.a, phase: k * 1.7 }); }
+        return;
+      }
       list.filter(o => o.tier === 1 && o.state === 'idle' && !o.isBile && !o.isBossVesicle && !o.school && !o.shy && !o.alive && !o.stream && Math.hypot(o.x - s.player.x, o.y - s.player.y) > 170).sort((a, b) => offStream(st, a.x, a.y).d - offStream(st, b.x, b.y).d).slice(0, TISSUE.VEIN_CELLS)
         .forEach((o, k) => { o.kind = 'platelet'; o.stream = st; o.along = (k + .3 * Math.sin(k * 5)) / TISSUE.VEIN_CELLS * st.length; o.off = Math.sin(k * 2.3) * STREAM_HALF * .45; const q = streamAt(st, o.along); o.x = q.x - Math.sin(q.a) * o.off; o.y = q.y + Math.cos(q.a) * o.off; o.heading = q.a; });
     });
@@ -3483,12 +3554,12 @@
     const baseSpeed = (TUNING.BASE_MOVE_SPEED + (p.tier - 1) * TUNING.SPEED_PER_TIER_BONUS) *
       (p.inMucus ? TUNING.MUCUS_SLOW_MULTIPLIER : 1.0) * (1 - TISSUE.WHITE_HOLD * (s.crowd || 0)) * (1 + WIDE.RIDE * (s.ride || 0));
 
-    // The wide deep sea: going with a current is quicker. Going across it, against it or resting in it is as ever
+    // The wide maps: going with a current is quicker. Going across it, against it or resting in it is as ever
     if (s.places) {
       const v = Math.hypot(p.vx, p.vy); let ride = 0;
       if (v > 60) for (const st of s.streams) if (nearStream(st, p.x, p.y, STREAM_HALF)) { const q = offStream(st, p.x, p.y); if (q.d < STREAM_HALF * 1.15) ride = Math.max(ride, (p.vx * Math.cos(q.a) + p.vy * Math.sin(q.a)) / v); }
       s.ride = (s.ride || 0) + (Math.max(0, ride) - (s.ride || 0)) * (1 - Math.exp(-3 * dt));
-      if (!s.rode && s.ride > .8) { s.rode = true; showToast('The current speeds you along'); }
+      if (!s.rode && s.ride > .8) { s.rode = true; showToast(s.level === 'reef' ? 'The blood carries you along' : 'The current speeds you along'); }
     }
 
     // Compute desired velocity from keyboard, touch joystick OR point-and-click waypoint
@@ -4199,10 +4270,10 @@ c+=(line*.9+.38)*waveA*wave(g,waves);c+=vec3(1.,.50,.16)*exp(-max(d-.75,0.)*2.1)
 float gone=smoothstep(${FADE.from},mix(${FADE.to},${FADE.roundTo},trip.x),off-(lum-.35)*${FADE.veins}),whole=(1.-smoothstep(2.,5.,d))*(1.-smoothstep(0.,450.,past(hp.xz)));
 c=mix(c,c*${FADE.dim}+mix(vec3(.018,.036,.070),vec3(.030,.085,.110),deep),smoothstep(${FADE.dimFrom},${FADE.dimTo},off)*(1.-trip.x));gl_FragColor=vec4(c,(1.-gone*(1.-whole))*(1.-trip.y));}` }), 0); }
       // THE LAST TIDE: the coast and the sea on it, in one sheet. Its heights come from the game's own two maps (land and water).
-      const SHORE = { sheet: { value: null }, pull: { value: 0 } }; let shoreOf = null;
-      const TIDE_AT = `uniform sampler2D sheet;
-vec3 at_(vec2 i){return texture2D(sheet,(clamp(i,0.,${(TIDE.N - 1).toFixed(1)})+.5)/${TIDE.N.toFixed(1)}).rgb;}
-vec3 shore(vec2 p){vec2 q=(p+${TIDE.HALF.toFixed(1)})/${(2 * TIDE.HALF / (TIDE.N - 1)).toFixed(5)},i=floor(q),f=q-i;return mix(mix(at_(i),at_(i+vec2(1.,0.)),f.x),mix(at_(i+vec2(0.,1.)),at_(i+1.),f.x),f.y);} // land, water, how wet the sand still is
+      const SHORE = { sheet: { value: null }, board: { value: new V.Vector3() }, pull: { value: 0 } }; let shoreOf = null;
+      const TIDE_AT = `uniform sampler2D sheet;uniform vec3 board; // board: squares a side, how far they reach, where the mountains begin
+vec3 at_(vec2 i){return texture2D(sheet,(clamp(i,0.,board.x-1.)+.5)/board.x).rgb;}
+vec3 shore(vec2 p){vec2 q=(p+board.y)*(board.x-1.)/(2.*board.y),i=floor(q),f=q-i;return mix(mix(at_(i),at_(i+vec2(1.,0.)),f.x),mix(at_(i+vec2(0.,1.)),at_(i+1.),f.x),f.y);} // land, water, how wet the sand still is
 float top(vec3 s){return max(s.x,s.y)*${TIDE.LIFE.toFixed(2)};}
 `;
       const tideTop = (s, x, y) => { const d = Math.hypot(x - U.hp.value.x, y - U.hp.value.z) / U.hr.value; return Math.max(-3, Math.max(onMap(s.tide, s.tide.land, x, y), onMap(s.tide, s.tide.level, x, y))) * TIDE.LIFE * soft01((d - 1.1) / 2.6); };
@@ -4222,7 +4293,7 @@ vec3 mud=mix(vec3(.70,.44,.325),vec3(.82,.545,.395),ns(g*.03))+rip*.012,sand=mix
 vec3 c=mix(mud,sand,smoothstep(5.5,11.5,land+(ns(g*.045)-.5)*5.+(ns(g*.16)-.5)*2.));
 // the riverbeds inland: pale salt, cracked into plates
 {vec2 q=g*.052+ns(g*.05)*.6,i=floor(q);float a=9.,b=9.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 o=vec2(float(x),float(y)),k=i+o;float l=length(o+vec2(h2(k),h2(k+7.3))-fract(q));if(l<a){b=a;a=l;}else b=min(b,l);}
-float bed=smoothstep(400.,470.,inl)*(1.-smoothstep(15.,25.,land));c=mix(c,mix(vec3(.95,.90,.84),vec3(.86,.78,.72),ns(g*.03))*mix(.70,1.,smoothstep(.02,.11,b-a)),bed);}
+float bed=smoothstep(board.z-40.,board.z+30.,inl)*(1.-smoothstep(15.,25.,land));c=mix(c,mix(vec3(.95,.90,.84),vec3(.86,.78,.72),ns(g*.03))*mix(.70,1.,smoothstep(.02,.11,b-a)),bed);}
 c=mix(c,grass,smoothstep(29.,37.,land+(ns(g*.07)-.5)*13.));float steep=length(gl);c=mix(c,mix(vec3(.80,.72,.68),vec3(.95,.89,.83),ns(g*vec2(.09,.03))),smoothstep(.42,.75,steep)*smoothstep(9.,17.,land));
 c=mix(c,mix(vec3(.55,.45,.52),vec3(.72,.60,.62),ns(g*.03)),smoothstep(47.,58.,land+(ns(g*.06)-.5)*16.));c=mix(c,vec3(1.,.93,.90),smoothstep(76.,84.,land+(ns(g*.08)-.5)*12.));c+=(grain-.5)*.05;
 float damp=smoothstep(.12,.42,s.z)*(1.-smoothstep(24.,34.,land));c*=mix(vec3(1.),vec3(.58,.47,.50),damp);c+=vec3(.42,.34,.44)*damp*s.z*smoothstep(.45,.8,ns(g*.035+3.))*.45; // where water has been: a dark stain, shining while it is wet
@@ -4252,7 +4323,7 @@ c=mix(c,c*.20+vec3(.37,.285,.45),smoothstep(-90.,120.,off));gl_FragColor=vec4(c,
       shoreMesh.visible = false;
       const drawShore = s => { // hands the two maps to the graphics card
         const on = shoreMesh.visible = s.level === 'tide'; ground.visible = !on; if (!on) return;
-        const t = s.tide, n = t.n; if (shoreOf !== t) { shoreOf = t; if (SHORE.sheet.value) SHORE.sheet.value.dispose(); const x = SHORE.sheet.value = shoreMesh.material.uniforms.sheet.value = new V.DataTexture(new Float32Array(n * n * 4), n, n, V.RGBAFormat, V.FloatType); x.minFilter = x.magFilter = V.NearestFilter; x.generateMipmaps = false; }
+        const t = s.tide, n = t.n; if (shoreOf !== t) { shoreOf = t; shoreMesh.material.uniforms.board.value = SHORE.board.value.set(n, TIDE.HALF, COAST.rise); if (SHORE.sheet.value) SHORE.sheet.value.dispose(); const x = SHORE.sheet.value = shoreMesh.material.uniforms.sheet.value = new V.DataTexture(new Float32Array(n * n * 4), n, n, V.RGBAFormat, V.FloatType); x.minFilter = x.magFilter = V.NearestFilter; x.generateMipmaps = false; }
         const d = SHORE.sheet.value.image.data; for (let q = 0, k = 0; q < n * n; q++, k += 4) { d[k] = t.land[q]; 
           let y = t.level[q]; if (!t.wet[q]) { let most = -1e9; if (q % n && t.wet[q - 1]) most = t.level[q - 1]; if (q % n < n - 1 && t.wet[q + 1]) most = Math.max(most, t.level[q + 1]); if (q >= n && t.wet[q - n]) most = Math.max(most, t.level[q - n]); if (q < n * n - n && t.wet[q + n]) most = Math.max(most, t.level[q + n]); if (most > -1e8 && most < t.land[q]) y = most; } // the water's surface runs on level into a slope, so that its edge is smooth
           d[k + 1] = y; d[k + 2] = t.damp[q]; } SHORE.sheet.value.needsUpdate = true;
