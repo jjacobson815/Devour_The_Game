@@ -8,6 +8,7 @@ const file = path.resolve(args[0] || path.join(__dirname, '..', 'index.html'));
 (async () => {
   const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('Hook not found, update challenge.cjs: ' + a.slice(0, 50)); return s.replace(a, () => b); };
   let html = fs.readFileSync(file, 'utf8');
+  html = swap(swap(html, 'WIDE_HOST: true,', 'WIDE_HOST: false,'), 'WIDE_TIDE: true,', 'WIDE_TIDE: false,');
   html = swap(html, 'WIDE_DEEP: true,', 'WIDE_DEEP: false,'); // the measured rules are laid out for Deep Sea's usual map
   html = swap(html, '  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, T: TUNING, threadSpot };\n  // Boot\n  resize();');
   html = swap(html, 'requestAnimationFrame(loop);\n})();', '})();');

@@ -8,8 +8,9 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
 (async () => {
   const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('Hook not found, update play.cjs: ' + a.slice(0, 50)); return s.replace(a, () => b); };
   let html = fs.readFileSync(file, 'utf8');
-  html = swap(html, 'WIDE_DEEP: true,', 'WIDE_DEEP: false,'); // the measured rules are laid out for Deep Sea's usual map; the wide one is played at the end
-  html = swap(html, '  // Boot\n  resize();', '  window.N = { get s() { return state }, get travel() { return travel }, streamAt, input, update, restartGame, T: TUNING , threadSpot, set wide(on) { wideDeep = on; } };\n  // Boot\n  resize();');
+  html = swap(swap(html, 'WIDE_HOST: true,', 'WIDE_HOST: false,'), 'WIDE_TIDE: true,', 'WIDE_TIDE: false,');
+  html = swap(html, 'WIDE_DEEP: true,', 'WIDE_DEEP: false,'); // the measured rules are laid out for the usual maps; the wide ones are played at the end
+  html = swap(html, '  // Boot\n  resize();', '  window.N = { get s() { return state }, get travel() { return travel }, streamAt, input, update, restartGame, T: TUNING , threadSpot, set wide(on) { wideDeep = wideHost = on; } };\n  // Boot\n  resize();');
   html = swap(html, 'requestAnimationFrame(loop);\n})();', '})();');
   const browser = await chromium.launch(), page = await browser.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -154,9 +155,9 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
   // The rules that both settings share, once more with everything alive
   await use('normal');
   const w2 = await slow(); errors.push(...w2.bad.map(b => 'normal: ' + b)); const v2 = await soft(true); errors.push(...v2.bad.map(b => 'normal: ' + b)); console.log('normal:', JSON.stringify(w2), JSON.stringify(v2));
-  // Deep Sea as the game has it, on its wide map
+  // The Host and Deep Sea as the game has them, on their wide maps
   await page.evaluate(() => { N.wide = true; });
-  for (const how of ['rush', 'clever']) { const a = await page.evaluate(how => JSON.stringify(players.play('deep', how)), how); console.log('wide:', a); if (JSON.parse(a).status !== 'won') errors.push('the wide deep sea was not finished by the player that goes: ' + how); }
+  for (const level of ['reef', 'deep']) for (const how of ['rush', 'clever']) { const a = await page.evaluate(([level, how]) => JSON.stringify(players.play(level, how)), [level, how]); console.log('wide:', a); if (JSON.parse(a).status !== 'won') errors.push(`the wide ${level} was not finished by the player that goes: ${how}`); }
   if (!await leadsFurther()) errors.push('The wide deep sea did not lead on to the coast');
   await browser.close();
   if (errors.length) { console.error('Failed', errors); process.exit(1); }

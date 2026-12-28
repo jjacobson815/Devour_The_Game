@@ -1,10 +1,11 @@
 // Plays The Last Tide, the third place, with scripted players, without its picture, at 60 steps a second, and checks its rules. About a minute.
-// Usage: node web/tests/tide.cjs [seed ...]   (needs playwright)
+// Usage: node web/tests/tide.cjs [--usual] [seed ...]   --usual: on the smaller map, TUNING.WIDE_TIDE off   (needs playwright)
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 (async () => {
   let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const swap = (a, b) => { if (!html.includes(a)) throw new Error('Hook not found, update tests/tide.cjs: ' + a.slice(0, 50)); html = html.replace(a, () => b); };
   swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, inland, across, onCoast, onMap, moonAt, TIDE, COAST, T: TUNING, usePower };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
+  if (process.argv.includes('--usual')) swap('WIDE_TIDE: true,', 'WIDE_TIDE: false,');
   const browser = await chromium.launch(), bad = [];
   const player = () => {
     const far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y), at = (d, v) => N.onCoast(d, v);
@@ -32,7 +33,7 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
         }
         for (const k in s.bank) N.usePower(s, k); N.update(1 / 60); for (const o of s.objects) if (o.state === 'eaten' && !eaten.has(o)) { eaten.add(o); (byKind[p.tier] ||= {})[o.kind] = (byKind[p.tier][o.kind] || 0) + 1; }
         if (s.eatenCount !== was) { was = s.eatenCount; last = s.timeElapsed; } idle = Math.max(idle, s.timeElapsed - last);
-        for (const o of s.objects) if (o.state === 'idle' && !(Math.abs(o.x) < 900 && Math.abs(o.y) < 900)) throw new Error(o.kind + ' left the board');
+        for (const o of s.objects) if (o.state === 'idle' && !(Math.max(Math.abs(o.x), Math.abs(o.y)) < N.TIDE.HALF)) throw new Error(o.kind + ' left the board');
       }
       const end = +(s.timeElapsed - t0).toFixed(1); return { seed, lazy, status: s.status, seconds: end, starts: sizes, ripe, mass: Math.round(p.mass), eaten: s.eatenCount, longestWithoutFood: +idle.toFixed(1), powers: (s.remnants || []).map(q => q.key + (q.taken !== undefined ? '+' : '')).join(' '), byKind };
     };
@@ -44,7 +45,7 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
     const cut = fish.filter(o => o.cut > 0).length, before = fish.filter(o => o.state !== 'idle').length; for (let i = 0; i < 300; i++) { const left = fish.filter(o => o.state === 'idle' && o.cut > 0).sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0]; if (left) N.input.targetWorld = { x: left.x, y: left.y }; N.update(1 / 60); } /* five seconds, always at the nearest one that is cut off */ return { trap: true, school: fish.length, cut, scooped: fish.filter(o => o.state !== 'idle').length - before };
   };
   const run = async (what, ...args) => { const page = await browser.newPage(); page.on('pageerror', e => bad.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); await page.evaluate(player); await page.evaluate(`window.trap = ${trap}`); const got = await page.evaluate(([w, a]) => window[w](...a), [what, args]); await page.close(); return got; };
-  const seeds = process.argv.slice(2).map(Number), list = seeds.length ? seeds.map(q => [q, false]) : [[0, false], [1, false], [2, false], [0, true]];
+  const seeds = process.argv.slice(2).filter(a => a !== '--usual').map(Number), list = seeds.length ? seeds.map(q => [q, false]) : [[0, false], [1, false], [2, false], [0, true]];
   for (const r of await Promise.all(list.map(([q, lazy]) => run('playTide', q, lazy)))) { console.log(JSON.stringify(r)); if (r.lazy ? r.starts.length < 3 : r.status !== 'won') bad.push(`seed ${r.seed}${r.lazy ? ' lazy' : ''} did not get far enough`); } // whoever never moves the water stays at Size 3: that is what this place is about
   const tries = await Promise.all(Array.from({ length: 10 }, () => run('trap'))), mean = k => tries.reduce((n, q) => n + q[k], 0) / tries.length, t = { trap: 'mean of 10', cut: mean('cut'), scooped: mean('scooped'), each: tries.map(q => q.cut + '/' + q.scooped).join(' ') }; console.log(JSON.stringify(t)); if (t.cut < 3 || t.scooped < 3 || tries.some(q => !q.scooped)) bad.push('draining a pool does not catch the school');
   await browser.close(); console.log(bad.length ? 'Failed: ' + bad.join('; ') : 'All good'); process.exit(bad.length ? 1 : 0);
