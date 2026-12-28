@@ -1090,7 +1090,8 @@
       buoy: { make: () => level(wave(3.6, () => t => { let v = 0; for (const [k, g, d] of [[1, 1, 1.2], [2.02, .6, .8], [2.74, .55, .6], [4.1, .3, .3], [5.43, .2, .2]]) v += Math.sin(TAU * 294 * k * t) * g * Math.exp(-t / d); return v * Math.min(1, t / .002); }), .8) },
       whale: { make: () => { let a = 0; return level(wave(4.4, () => t => { const u = t / 4.4; a += TAU * (196 + 70 * Math.sin(Math.PI * u) - 50 * u + 3 * Math.sin(TAU * 4.6 * t)) / R; return (Math.sin(a) + .3 * Math.sin(2 * a) + .12 * Math.sin(3 * a)) * Math.sin(Math.PI * u) ** 1.6; }), .7); } },
       water: { make: () => { const n = 11, s = [sieve(), sieve()], b = wave(n + 1, c => t => s[c](noise(), 700, .7).l, 2); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c), e = R; for (let i = 0; i < e; i++) d[i] = d[i] * Math.sqrt(i / e) + d[n * R + i] * Math.sqrt(1 - i / e); } b.loopTo = n; return level(b, .8); } },
-      hollow: (sec, dark) => { const s = [sieve(), sieve()], b = wave(sec, c => t => s[c](noise(), dark * (.25 + .75 * Math.exp(-t / (sec * .3))), .7).l * Math.exp(-t / (sec * .23)) * Math.min(1, t / .012), 2); let e = 0; for (const v of b.getChannelData(0)) e += v * v; for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= Math.sqrt(dark / 16000 / e); } return b; }
+      // (a room must be made at the rate the sound card runs at: another rate is refused)
+      hollow: (sec, dark, rate) => { const s = [sieve(), sieve()], b = wave(sec, c => t => s[c](noise(), R / rate * dark * (.25 + .75 * Math.exp(-t / (sec * .3))), .7).l * Math.exp(-t / (sec * .23)) * Math.min(1, t / .012), 2, rate); let e = 0; for (const v of b.getChannelData(0)) e += v * v; for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= Math.sqrt(dark / 16000 / e); } return b; }
     };
   })();
 
@@ -1136,7 +1137,7 @@
     // Another place: its own room, air and band. The old tune is faded out first
     enter(first) {
       const c = this.ctx, t = c.currentTime, P = this.P = SCORE[this.key], [sec, dark, wet] = P.room;
-      const n = 'hall' + this.key; if (!this.made.has(n)) this.made.set(n, BENCH.hollow(sec, dark)); this.hall.buffer = this.made.get(n); this.wet.gain.setTargetAtTime(wet, t, .2);
+      const n = 'hall' + this.key; if (!this.made.has(n)) this.made.set(n, BENCH.hollow(sec, dark, c.sampleRate)); this.hall.buffer = this.made.get(n); this.wet.gain.setTargetAtTime(wet, t, .2);
       this.tone.frequency.setTargetAtTime(P.muffle, t, .3); this.step = 0; this.next = t + (first ? .15 : .9); this.chord = P.bars[0]; this.slow = 0;
       for (const o of this.loops || []) { o.g.gain.setTargetAtTime(0, t, .25); o.n.stop(t + 1.5); }
       const loop = (name, vol, to, rate = 1) => { const n = c.createBufferSource(), g = c.createGain(), b = this.get(name); n.buffer = b; n.loop = true; if (b.loopTo) n.loopEnd = b.loopTo; n.playbackRate.value = rate; g.gain.value = 0; g.gain.setTargetAtTime(vol, t, .8); n.connect(g); g.connect(to); n.start(t); return { n, g }; };
@@ -1154,7 +1155,7 @@
         const all = await Promise.all(T.layers.map(q => c.decodeAudioData(Uint8Array.from(atob(q.data), x => x.charCodeAt(0)).buffer))); if (key !== this.key || this.reel) return;
         const at = c.currentTime + .1; this.reel = all.map((b, i) => { const n = c.createBufferSource(), g = c.createGain(); n.buffer = b; n.loop = true; [n.loopStart, n.loopEnd] = T.loop; g.gain.value = 0; n.connect(g); g.connect(this.reelTone); n.start(at, first ? 0 : T.loop[0]); return { n, g, from: T.layers[i].from || 1, vol: T.layers[i].vol || 1 }; });
         this.band.gain.setTargetAtTime(0, at, .2); this.chord = T.scale;
-      } catch (e) { console.warn('The recording could not be read:', e.message); }
+      } catch (e) { console.warn('The recording could not be read:', e.message); if (key === this.key) { delete TRACKS[key]; this.band.gain.setTargetAtTime(1, c.currentTime, .3); } }
     }
 
     // Plays one recording. note: which pitch, for instruments. far: how much of the room is heard
