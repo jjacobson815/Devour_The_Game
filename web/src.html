@@ -460,6 +460,7 @@
     <span class="timer-pill" id="timerDisplay">Relaxed</span>
     <button class="btn" id="btnTimerMode" type="button" title="Switch between Timer and No Timer">Timer: Off</button>
     <button class="btn" id="btnMouse" type="button" title="Hold and drag anywhere like a joystick, or click the spot to go to">Mouse: Click to move</button>
+    <button class="btn" id="btnMusic" type="button" title="Music on or off" style="display:none">Music: On</button>
     <button class="btn" id="btnMute" type="button" title="Toggle Sound">Sound: On</button>
     <button class="btn" id="btnRestart" type="button" title="Restart Level">Restart</button>
   </div>
@@ -685,6 +686,7 @@
     THREAD_DRIFT: 0.07,            // How far it sways to and fro, in lengths of the thread
 
     // Sound master gain
+    SOUND_MIX: 'today',            // On trial: 'score' gives every place its own sounds, and lofi music (sound/score.js)
     SOUND_MASTER_VOLUME: 0.22
   };
 
@@ -864,6 +866,8 @@
       }
     }
 
+    tick() {} // (only the score needs one)
+
     tide(k) {
       if (!this.ctx) return;
       if (!this.wash) { const c = this.ctx, b = c.createBuffer(1, c.sampleRate * 2, c.sampleRate), d = b.getChannelData(0), n = c.createBufferSource(), f = c.createBiquadFilter(), g = this.wash = c.createGain(); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; n.buffer = b; n.loop = true; f.type = 'lowpass'; f.frequency.value = 520; g.gain.value = 0; n.connect(f); f.connect(g); g.connect(this.out); n.start(); }
@@ -974,7 +978,8 @@
     }
   }
 
-  const sound = new SoundEngine();
+/*SCORE*/
+  const sound = TUNING.SOUND_MIX === 'score' ? new Score() : new SoundEngine();
 
   // =========================================================================
   // DOM REFERENCES
@@ -993,6 +998,7 @@
   const btnTimerMode = document.getElementById('btnTimerMode');
   const btnMouse = document.getElementById('btnMouse');
   const btnMute = document.getElementById('btnMute');
+  const btnMusic = document.getElementById('btnMusic');
   const btnRestart = document.getElementById('btnRestart');
   const toastEl = document.getElementById('toast');
 
@@ -2134,7 +2140,8 @@
   const lasts = key => key === 'surge' ? REMNANT.SURGE_SEC + .5 : REMNANT.SECONDS;
 
   // A few soft notes, one after the other
-  function chime(notes, apart, type, long) {
+  function chime(notes, apart, type, long, name = 'found') { // name: what it is for, which is all that the score wants to know
+    if (sound.cue) { sound.cue(name); return; }
     if (sound.muted || !sound.ctx) return;
     const c = sound.ctx;
     notes.forEach((f, i) => {
@@ -2200,7 +2207,7 @@
     s.remnants.push({ key, x: at.x, y: at.y, state: 'waiting', t: 0, shown: s.played, far, left: stays, stays, vx: drift.vx, vy: drift.vy });
     s.waves = { x: at.x, y: at.y, at: s.timeElapsed, color: POWERS[key].color };
     toastEl.classList.remove('show');
-    chime([196, 293.66, 392, 587.33], .11, 'sine', .9);
+    chime([196, 293.66, 392, 587.33], .11, 'sine', .9, 'arrive');
   }
 
   // Large words in the middle of the picture, below the hole. Nothing stops for them
@@ -2214,7 +2221,7 @@
   function lose(s, r) {
     Object.assign(r, { state: 'gone', t: 0 });
     showToast(POWERS[r.key].name + (r.vx || r.vy ? ' drifted away' : ' faded away'));
-    chime([293.66], 0, 'sine', .7);
+    chime([293.66], 0, 'sine', .7, 'lost');
   }
 
   function take(s, r) {
@@ -2227,9 +2234,9 @@
     for (const k of [1.3, 2.2, 3.4]) addRipple(s, p.x, p.y, p.radius * k, P.color);
     sound.playTierUp();
     announce(s, P.name + '!', P.now, P.color, r.key === 'surge' ? 2 : 2.8);
-    if (r.key === 'surge') { chime([98, 82.41, 65.41], .16, 'sawtooth', 1.1); startSurge(s); }
-    if (r.key === 'time') chime([1174.66, 880, 659.25, 440], .09, 'sine', 1.2);
-    if (r.key === 'horizon') chime([130.81, 196, 261.63, 392], .08, 'triangle', 1);
+    if (r.key === 'surge') { chime([98, 82.41, 65.41], .16, 'sawtooth', 1.1, 'surge'); startSurge(s); }
+    if (r.key === 'time') chime([1174.66, 880, 659.25, 440], .09, 'sine', 1.2, 'time');
+    if (r.key === 'horizon') chime([130.81, 196, 261.63, 392], .08, 'triangle', 1, 'horizon');
   }
 
   // Gravity surge: whatever fits, is loose and lies within reach lets go of the floor. The boss, its anchors and its company stay
@@ -2282,7 +2289,7 @@
       s.power = null;
       s.ending = { key: power.key, from: Math.max(0, power.left) / lasts(power.key), t: 0 };
       if (power.key !== 'surge') announce(s, POWERS[power.key].name + ' is over', power.left > 0 ? 'You reached Size 4' : '', POWERS[power.key].color, 1.8);
-      chime([440, 329.63, 220], .13, 'triangle', .5);
+      chime([440, 329.63, 220], .13, 'triangle', .5, 'over');
     }
     if (s.ending && (s.ending.t += dt / REMNANT.END_SEC) >= 1) s.ending = null;
     if (s.news && (s.news.left -= dt) <= 0) s.news = null;
@@ -3021,6 +3028,7 @@
   function update(dt) {
     const s = state;
     stepView(dt);
+    if (s) sound.tick(s.player.tier, Boolean(s.power) && s.power.key === 'time');
     if (travel) { stepTravel(dt); return; }
     if (s && s.status === 'won' && NEXT[s.level]) { // let the last ripples play and the view come back, then pull out
       stepEffects(s, dt);
@@ -3323,9 +3331,9 @@
     } else if (o.isBossVesicle) {
       s.boss.vesiclesRemaining = Math.max(0, s.boss.vesiclesRemaining - 1);
       recomputeBossSize(s);
-      sound.playSwallow(o.tier);
+      sound.playSwallow(o.tier, o.mass);
     } else {
-      sound.playSwallow(o.tier);
+      sound.playSwallow(o.tier, o.mass);
       if (o.kind === 'reef') showToast('That was the creature you grew up in.');
       if (o.kind === 'trench') showToast('That was the whole deep sea.');
     }
@@ -4992,6 +5000,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     btnTimerMode.classList.toggle('active-mode', state.timerEnabled);
     btnMouse.textContent = mouseStick ? 'Mouse: Joystick' : 'Mouse: Click to move';
     btnMute.textContent = sound.muted ? 'Sound: Off' : 'Sound: On';
+    btnMusic.style.display = sound.cue ? '' : 'none'; btnMusic.textContent = sound.quiet ? 'Music: Off' : 'Music: On';
   }
 
   // Everything on the page that depends on which place you are in
@@ -5046,6 +5055,8 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     syncToggleButtons();
     showToast(mouseStick ? 'Hold and drag anywhere to steer, let go to stop' : 'Click or hold where you want to go');
   });
+
+  btnMusic.addEventListener('click', () => { sound.unlock(); sound.quiet = !sound.quiet; syncToggleButtons(); });
 
   btnMute.addEventListener('click', () => {
     sound.unlock();
