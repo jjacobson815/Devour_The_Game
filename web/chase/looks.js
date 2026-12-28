@@ -18,3 +18,8 @@ void main(){float r=floor(q.y*9.),k=h(r),x=fract(q.x*1.3-T*dir*(.55+.35*k)+k),a=
         bendFlow.position.set(b.x - Math.cos(b.face) * 5, 1.5, b.y - Math.sin(b.face) * 5); bendFlow.scale.set(B.GAP - 30, 130, 1);
         bendU.dir.value = b.dir; bendU.drawn.value = b.drawn; SWELL.forEach((v, i) => { const o = (b.inside || [])[i]; if (o && o.state === 'piped') v.set(o.pipe.from ? bendLong - o.pipe.u : o.pipe.u, 1); else v.set(-999, 0); }); bendSkin.visible = bendFlow.visible = true;
       };
+      // The Deep Sea's runners leave bubbles that thin out as they tire; where the two shoals close up, a ring turns
+      const drawBall = s => {
+        if (!s.bubbles) return; for (const q of s.bubbles) mark(q.x, q.y, q.r * (1 + q.t * .5), '#d8fff8', .7 * (1 - q.t / 1.5), 1.3, .12, 0, 6 + q.t * 26);
+        const c = s.schools.find(c => c.mode === 'ball' && c.fish.length); if (c) { const b = c.ball, k = Math.min(1, b.t * 2); mark(b.x, b.y, 58 - 8 * Math.sin(b.a * 1.3), '#9ffcf0', .34 * k, 2.2, .05 * k); mark(b.x, b.y, 10, '#ffe082', .5 * k, 2, .2 * k); }
+      };

@@ -294,6 +294,8 @@
       else if (name === 'latch') { this.say('latch', t, .7, { rate: 1.12 - k * .025, far: .3, pan: k % 2 ? .3 : -.3 }, 6); this.say('bell', t + .02, .13, { note: C[1 + k % 4] + 12, far: .5 }, 4); }
       else if (name === 'cut') { this.dip(.7, .15, .3); this.say('twang', t, .7, { rate: 1.15 - .1 * k, far: .35 }, 6); for (let i = 0; i < 6; i++) this.say('driftwood', t + .09 + i * .062, .2, { i: i % 3, rate: 1.1 + i * .06, pan: (i % 2 ? 1 : -1) * .25, far: .2 }, 2); }
       else if (name === 'pop') { this.say('cork', t, .6, { rate: 1 + k * .12, far: .45 }, 6); this.say('kalimba', t + .04, .24, { note: C[2] + 12 + 12 * (k > 0), far: .6 }, 5); }
+      else if (name === 'ball') { this.say('sub', t, .3, { rate: 1.3 }, 5); for (let i = 0; i < 16; i++) this.say('shaker', t + i * .034, .1 + .26 * Math.sin((i + 1) / 17 * Math.PI), { rate: .42 + i * .012, far: .5, pan: Math.sin(i * .8) * .5 }, 2); } // two shoals close up: a muffled rush
+      else if (name === 'slap') { this.say('cork', t, .34, { rate: .55, far: .4 }, 4); for (let i = 0; i < 5; i++) this.say('shaker', t + .03 + i * .05, .2 - i * .03, { rate: .5, far: .4 }, 2); } // a hull goes over the bar
       else if (name === 'flutter') for (let i = 0, n = Math.round(k / .042); i < n; i++) this.say('shaker', t + i * .042, .34, { rate: 1.5 + .5 * i / n, far: .15 }, 2); // a sprinter's kick: it stops when the coasting begins (k: seconds)
       else if (name === 'host') this.say('membrane', t, .8, { i: 4, far: .5 }, 9);
       // the ending of the last place, step by step: a breath, two beats with nothing round them, the lap, the swallow, three specks

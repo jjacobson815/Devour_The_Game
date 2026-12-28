@@ -1303,6 +1303,8 @@
       else if (name === 'latch') { this.say('latch', t, .7, { rate: 1.12 - k * .025, far: .3, pan: k % 2 ? .3 : -.3 }, 6); this.say('bell', t + .02, .13, { note: C[1 + k % 4] + 12, far: .5 }, 4); }
       else if (name === 'cut') { this.dip(.7, .15, .3); this.say('twang', t, .7, { rate: 1.15 - .1 * k, far: .35 }, 6); for (let i = 0; i < 6; i++) this.say('driftwood', t + .09 + i * .062, .2, { i: i % 3, rate: 1.1 + i * .06, pan: (i % 2 ? 1 : -1) * .25, far: .2 }, 2); }
       else if (name === 'pop') { this.say('cork', t, .6, { rate: 1 + k * .12, far: .45 }, 6); this.say('kalimba', t + .04, .24, { note: C[2] + 12 + 12 * (k > 0), far: .6 }, 5); }
+      else if (name === 'ball') { this.say('sub', t, .3, { rate: 1.3 }, 5); for (let i = 0; i < 16; i++) this.say('shaker', t + i * .034, .1 + .26 * Math.sin((i + 1) / 17 * Math.PI), { rate: .42 + i * .012, far: .5, pan: Math.sin(i * .8) * .5 }, 2); } // two shoals close up: a muffled rush
+      else if (name === 'slap') { this.say('cork', t, .34, { rate: .55, far: .4 }, 4); for (let i = 0; i < 5; i++) this.say('shaker', t + .03 + i * .05, .2 - i * .03, { rate: .5, far: .4 }, 2); } // a hull goes over the bar
       else if (name === 'flutter') for (let i = 0, n = Math.round(k / .042); i < n; i++) this.say('shaker', t + i * .042, .34, { rate: 1.5 + .5 * i / n, far: .15 }, 2); // a sprinter's kick: it stops when the coasting begins (k: seconds)
       else if (name === 'host') this.say('membrane', t, .8, { i: 4, far: .5 }, 9);
       // the ending of the last place, step by step: a breath, two beats with nothing round them, the lap, the swallow, three specks
@@ -1822,7 +1824,7 @@
     PLACES: [
       { name: 'Krill Meadow', on: 330, side: 0, r: 200, food: { krill: 7, crumb: 9 }, shoals: 1 },
       { name: 'Shoal Flats', on: 760, side: -900, r: 240, food: { krill: 2, crumb: 9, grazer: 3 }, shoals: 2 },
-      { name: 'Drifting Garden', on: 760, side: 900, r: 240, food: { krill: 4, crumb: 9, grazer: 3 }, shoals: 2 },
+      { name: 'Drifting Garden', on: 860, side: 1040, r: 240, food: { krill: 4, crumb: 9, grazer: 3 }, shoals: 2 },
       { name: 'Snail Hollow', on: 930, side: 0, r: 230, food: { crumb: 4, grazer: 6, anchor2: 1 }, shoals: 1, herds: [2] },
       { name: 'Crinoid Field', on: 1400, side: -1180, r: 260, food: { crumb: 2, grazer: 7, coral: 2, anchor2: 1 }, shoals: 1, herds: [2, 2] },
       { name: 'Spider Rocks', on: 1400, side: 1180, r: 260, food: { crumb: 2, grazer: 6, coral: 3, anchor3: 1 }, shoals: 1, herds: [2, 2] },
@@ -1833,7 +1835,8 @@
     // Their middle on that line, and how far they reach along it and to the sides
     CURRENTS: [
       { key: 'near', on: 720, half: 720, side: 630, turn: 1, speed: 74, brings: 'reef krill krill crumb krill grazer krill crumb krill krill grazer crumb krill grazer krill coral krill crumb krill grazer krill crumb krill -' },
-      { key: 'far', on: 2095, half: 590, side: 690, turn: -1, speed: 74, brings: 'grazer krill coral krill grazer giant krill coral grazer krill coral krill grazer giant krill coral grazer krill coral krill' }
+      { key: 'far', on: 2095, half: 590, side: 690, turn: -1, speed: 74, brings: 'grazer krill coral krill grazer giant krill coral grazer krill coral krill grazer giant krill coral grazer krill coral krill' },
+      { key: 'fork', on: 480, half: 190, side: 130, off: 748, turn: 1, speed: 74, brings: 'krill - crumb - - krill - -' } // (off: how far its middle lies to the side) it leaves the first one, for the pair of shoals: chase/rules.js
     ]
   };
   let wideDeep = TUNING.WIDE_DEEP; // which of the two Deep Seas is played
@@ -1864,8 +1867,8 @@
 
   // Two long loops, one before the other, the first of them starting where you do
   function wideStreams() {
-    return WIDE.CURRENTS.map(c => {
-      const o = wideSpot(c.on, 0), st = makeStream(c.key, 0, 0, 1, [0, 0, 0, 0], c.turn, c.speed, t => wideSpot(c.on - Math.cos(t) * c.half, Math.sin(t) * c.side * (1 + .10 * Math.cos(3 * t))));
+    return WIDE.CURRENTS.filter(c => !c.off || TUNING.CHASE_KINDS).map(c => {
+      const o = wideSpot(c.on, 0), st = makeStream(c.key, 0, 0, 1, [0, 0, 0, 0], c.turn, c.speed, t => c.off ? wideSpot(c.on - Math.cos(t) * c.half, c.off - Math.sin(t) * c.side) : wideSpot(c.on - Math.cos(t) * c.half, Math.sin(t) * c.side * (1 + .10 * Math.cos(3 * t))));
       return Object.assign(st, { home: o });
     });
   }
@@ -2068,7 +2071,7 @@
     s.schools = [];
     for (let i = 0; i < L.schools; i++) {
       const at = roomiest(330, 95, 250, homes[i]), beat = Math.max(26, Math.min(70, at.room - 30)), dir = i % 2 ? 1 : -1, a = rng() * 6.28;
-      const c = { home: { x: at.x, y: at.y }, beat, dir, a, x: at.x + Math.cos(a) * beat, y: at.y + Math.sin(a) * beat, heading: a + dir * Math.PI / 2, alarm: 0, fish: [] };
+      const c = { place: homes[i] && homes[i].name, home: { x: at.x, y: at.y }, beat, dir, a, x: at.x + Math.cos(a) * beat, y: at.y + Math.sin(a) * beat, heading: a + dir * Math.PI / 2, alarm: 0, fish: [] };
       for (let k = 0; k < T.SCHOOL_SIZE; k++) { // places in the school: a loose, slightly long pattern
         const q = k * 2.4, d = L.wide * Math.sqrt(k + .4), slot = { x: Math.cos(q) * d * 1.35, y: Math.sin(q) * d }, cs = Math.cos(c.heading), sn = Math.sin(c.heading);
         add(c.x + slot.x * cs - slot.y * sn, c.y + slot.x * sn + slot.y * cs, L.fry, { tier: 1, mass: T.SCHOOL_MASS, school: c, slot, heading: c.heading, swim: T.SCHOOL_CRUISE });
@@ -2076,6 +2079,7 @@
       }
       s.schools.push(c);
     }
+    s.bubbles = []; if (TUNING.CHASE_KINDS && s.level === 'deep' && s.places) pairUp(s);
     // The bigger prey keeps in twos and threes: worth more than what lies about, for whoever gets close
     for (const tier of [2, 3]) for (const [i, n] of L.shy[tier].herds.entries()) {
       const apart = L.shy[tier].radius * 1.9, at = roomiest(260, apart + 40, 230, hides(tier)[i]), a0 = rng() * 6.28, mouth = twoKinds(s) ? openMouth(s, at) : null;
@@ -2120,6 +2124,7 @@
     WALL_PACE: 330                 // The sea wall once it has been bitten into
   };
   const COAST = {
+    isles: false,                  // whether the opening pair and the bank with the low bar are there: chase/rules.js
     lagoons: [{ at: [104, -90], long: 205, wide: 84 }, { at: [106, 660], long: 180, wide: 84 }, { at: [106, -760], long: 165, wide: 84 }], // hollows behind the sandbar
     inlets: [[[-150, -375], [40, -385], [210, -455], [385, -560]], [[-150, 285], [40, 300], [215, 385], [390, 330]]],
     seas: [[640, -360], [640, 375], [860, 0]], seaSize: 118, middle: [612, 0], // the three inland seas, and where their dry riverbeds meet
@@ -2133,6 +2138,7 @@
   const WIDE_TIDE = {
     TIDE: { N: 215, HALF: 1986, WORLD: 1923, PREY: 1861, CLIMB: [0, 85, 340, 740, 1290], MOON_PACE: 125 },
     COAST: {
+      isles: TUNING.CHASE_KINDS,
       lagoons: [-1800, -960, 0, 960, 1830].map((v, i) => ({ at: [105 + i % 2 * 6, v], long: 180, wide: 84 })),
       inlets: [[[-150, -470], [50, -485], [290, -620], [560, -540], [760, -700], [915, -860]], [[-150, 470], [50, 490], [300, 400], [560, 590], [760, 520], [925, 660]], [[-150, 1390], [60, 1390], [330, 1530], [600, 1400], [830, 1450]]],
       seas: [[1420, -880], [1420, 880], [2020, 0]], seaSize: 135, middle: [1290, 0], rise: 990, moon: [-300, 230, 1650], start: [-1330, 0],
@@ -2174,6 +2180,7 @@
     }
     let river = 1e9; for (const q of COAST.seas) river = Math.min(river, alongPath([COAST.middle, q], d0 + 7 * bump, v0 + 9 * fine).far); river = Math.min(river, Math.hypot(d0 - COAST.middle[0], v0 - COAST.middle[1]) - 28);
     if (d0 > M - 40) h += (10 + .5 * fine - h) * (1 - k(38, 76, river));
+    if (COAST.isles && d0 < -560) h = Math.max(h, isleAt(d0, v0) + .5 * fine);
     for (const q of COAST.seas) { const r = Math.hypot(d0 - q[0], v0 - q[1]) + 9 * bump; h += (Math.max(-34, (r - COAST.seaSize) * .55) - h) * (1 - k(COAST.seaSize + 4, COAST.seaSize + 42, r)); }
     return h;
   }
@@ -2182,21 +2189,22 @@
   // Once the falling tide has cut them off they stay in the pool or puddle left to them, also for WILD_DAZED seconds after the water has come back
   const WILD_DAZED = 5, WILD = { // pace: share of the hole's own speed. up: how much they like to flee inland. wants: how deep water has to be, or for mud, how high the ground
     crab: { tier: 1, radius: 13, height: 9, mass: 2.2, pace: .62, notice: 70, calm: 16, up: 0, mud: [.6, 9.5] }, skipper: { tier: 1, radius: 14, height: 9, mass: 2.8, pace: .84, notice: 85, calm: 24, up: 0, mud: [-3, 8.5] },
+    paddler: { tier: 1, radius: 13, height: 9, mass: 2.6, pace: 1.02, notice: 84, calm: 15, up: 0, wants: .6, mute: true }, // the opening pair's crabs: quick while the water carries them
     sprat: { tier: 2, radius: 17, height: 12, mass: 5, pace: 1.07, notice: 135, calm: 34, up: .75, wants: 3 }, ray: { tier: 3, radius: 34, height: 12, mass: 17, pace: 1.06, notice: 175, calm: 26, up: .75, wants: 3.5 }
   };
   function stepWild(s, o, dt) {
     const t = s.tide, p = s.player, w = WILD[o.kind], n = t.n, cell = (x, y) => Math.round(Math.max(0, Math.min(n - 1, (y + TIDE.HALF) / t.cell))) * n + Math.round(Math.max(0, Math.min(n - 1, (x + TIDE.HALF) / t.cell)));
     const deepAt = (x, y) => onMap(t, t.level, x, y) - onMap(t, t.land, x, y), deep = deepAt(o.x, o.y);
     if (!w.mud) {
-      if (t.seen[cell(o.x, o.y)] && deep > 1.5) { o.out = 0; o.cut = Math.max(0, (o.cut || 0) - dt); } else if ((o.out = (o.out || 0) + dt) > .3) {
-        if (!(o.cut > 0) && !t.trapped && s.boss.state === 'aloft' && Math.hypot(o.x - p.x, o.y - p.y) < 420) { t.trapped = 1; announce(s, 'Cut off from the sea!', 'They cannot leave the pool. Scoop them up', '#b8fff4', 3); } o.cut = WILD_DAZED; }
+      if (t.seen[cell(o.x, o.y)] && deep > (w.mute ? .5 : 1.5)) { o.out = 0; o.cut = Math.max(0, (o.cut || 0) - dt); } else if ((o.out = (o.out || 0) + dt) > .3) {
+        if (!w.mute && !(o.cut > 0) && !t.trapped && s.boss.state === 'aloft' && Math.hypot(o.x - p.x, o.y - p.y) < 420) { t.trapped = 1; announce(s, 'Cut off from the sea!', 'They cannot leave the pool. Scoop them up', '#b8fff4', 3); } o.cut = WILD_DAZED; }
       o.puddle = (o.puddle || 0) + ((o.cut > 0 && deep < 2 ? 1 : 0) - (o.puddle || 0)) * (1 - Math.exp(-4 * dt));
     }
     const held = o.cut > 0, inn = o.den && !held && t.seen[cell(o.den.x, o.den.y)] && deepAt(o.den.x, o.den.y) > w.wants + 1; if (inn && !o.fed && Math.hypot(o.den.x - o.x, o.den.y - o.y) < 95) o.inside = 9; else if (o.inside > 0 && !held && (o.inside -= dt) <= 0) o.fed = 12; o.fed = Math.max(0, (o.fed || 0) - dt); // once in there they feed for a while, and miss the turn of the tide
     const lured = o.inside > 0 || inn && !o.fed, home = lured ? o.den : o.home; if (!w.mud) o.quiet = !held; // fresh water over the bar or up the inlet draws them in: they are after what it washes loose
     const dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1, near = d < p.radius + w.notice * (lured ? .3 : 1); o.fear = Math.max(0, Math.min(1, (o.fear || 0) + (near ? 5 : -.8) * dt)); const flee = o.fear > .3 && !held;
-    if (flee && near && !w.mud && o.tier <= p.tier && !t.told && s.boss.state === 'aloft' && (t.chase = (t.chase || 0) + dt / 3) > 2) { t.told = 1; announce(s, 'Too quick in open water', 'Chase them up the shallows, then pull the sea away', '#b8fff4', 3.6); }
-    const fits = (x, y) => Math.max(Math.abs(x), Math.abs(y)) < TIDE.WORLD - 30 && (w.mud ? (h => h > w.mud[0] && h < w.mud[1])(onMap(t, t.land, x, y)) && inland(x, y) < 20 : deepAt(x, y) > (held ? 1.5 : w.wants));
+    if (flee && near && !w.mud && !w.mute && o.tier <= p.tier && !t.told && s.boss.state === 'aloft' && (t.chase = (t.chase || 0) + dt / 3) > 2) { t.told = 1; announce(s, 'Too quick in open water', 'Chase them up the shallows, then pull the sea away', '#b8fff4', 3.6); }
+    const fits = (x, y) => Math.max(Math.abs(x), Math.abs(y)) < TIDE.WORLD - 30 && (w.mud ? (h => h > w.mud[0] && h < w.mud[1])(onMap(t, t.land, x, y)) && inland(x, y) < 20 : deepAt(x, y) > (held ? 1.5 : w.wants) && (!w.mute || Math.hypot(x - o.home.x, y - o.home.y) < 62)); // (the opening pair's crabs keep to their flat)
     if ((o.think = (o.think || 0) - dt) <= 0) { // a dozen ways to go: the best one that keeps it where it can live
       o.think = flee ? .07 : .3 + .3 * Math.random(); let best = null, most = -1e9; const hx = home.x - o.x, hy = home.y - o.y, h = Math.hypot(hx, hy) || 1;
       for (let i = 0; i < 12; i++) { const a = o.heading + i * Math.PI / 6, c = Math.cos(a), e = Math.sin(a), far = flee ? 34 : 22, open = fits(o.x + c * far, o.y + e * far) && fits(o.x + c * far * .5, o.y + e * far * .5);
@@ -2251,6 +2259,12 @@
       schools.push(c);
     }
     const herd = (kind, d, v, count, more) => { const a0 = rng() * 6.28; for (let k = 0; k < count; k++) { const b = a0 + k / count * 6.28, o = place(kind, d + Math.cos(b) * more.radius * 1.8, v + Math.sin(b) * more.radius * 1.8, { alive: true, ...more }); o.heading = rng() * 6.28; o.shy = { mode: 'graze', t: 0, wary: 0, home: { x: o.x, y: o.y }, a: rng() * 6.28 }; } };
+    if (COAST.isles) { // the opening pair, and the boats behind the bank
+      const [c, e] = ISLES.PAIR; for (const [a, b] of [[-14, -16], [16, 6], [-8, 24]]) { const o = place('paddler', c[0] + a, c[1] + b, { tier: 1, radius: 13, height: 9, mass: 2.6, alive: true, wild: true, out: -2, color: '#ff8a5c', highlight: '#ffe0c0' }); o.home = { x: o.x, y: o.y }; o.aim = o.heading = rng() * 6.28; }
+      place('dinghy', e[0], e[1], { ...FLOAT, tier: 1, radius: 17, height: 14, mass: 6, draught: 1.5, color: '#f3c14b', highlight: '#fff0b8' });
+      for (let k = 0; k < ISLES.BOATS; k++) { const q = cove(-1, k), o = place('yacht', 0, 0, { tier: 2, radius: 24, height: 44, mass: 12, color: '#f7f3e8', highlight: '#ffffff', alive: true }); o.x = q.x; o.y = q.y; o.heading = -Math.PI * .75; o.fork = { side: -1, k, mode: 'rest', t: 0 }; o.shy = { mode: 'graze', t: 0, wary: 0, home: { x: o.x, y: o.y }, a: 0 }; }
+      for (const v of [-118, 118]) place('cottage', ISLES.BANK.at[0] + 4, v, { tier: 9, radius: 15, height: 18, mass: 0, color: '#f0d8b8', highlight: '#ffffff', shut: true, quiet: true, treat: true, scenery: true, phase: Math.PI / 4 });
+    }
     const herds = kind => W.SEA.flatMap(q => (q[kind] || []).map((k, i) => [q.at[0] - 90, q.at[1] + (q[kind].length > 1 ? (i - .5) * 270 : -40), k]));
     for (const [d, v, k] of W ? herds('yachts') : [[-430, 420, 3], [-420, -390, 3], [-640, -90, 3], [-260, -720, 2]]) herd('yacht', d, v, k, { tier: 2, radius: 24, height: 44, mass: 12, color: '#f7f3e8', highlight: '#ffffff' });
     for (const [d, v, k] of W ? herds('ships') : [[-680, 330, 2], [-700, -330, 2], [-450, 700, 2], [-880, 0, 2]]) herd('ship', d, v, k, { tier: 3, radius: 36, height: 46, mass: 26, color: '#3f6f9a', highlight: '#cfe8ff' });
@@ -2779,6 +2793,7 @@
 
   function stepSchool(s, c, dt) {
     const T = TUNING, p = s.player;
+    if (c.pair && stepRunaways(s, c, dt)) return;
     c.fish = c.fish.filter(o => o.state === 'idle');
     if (!c.fish.length) return;
     let near = c.fish[0], nd = 1e9, mx = 0, my = 0;
@@ -2803,7 +2818,7 @@
       const dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1, f = fear * soft01((p.radius + 240 - d) / 90);
       // to its place in the school
       const tx = c.x + o.slot.x * cs - o.slot.y * sn - o.x, ty = c.y + o.slot.x * sn + o.slot.y * cs - o.y, td = Math.hypot(tx, ty) || 1, home = Math.min(75, td * 1.6) / td;
-      const want = { x: cx + tx * home, y: cy + ty * home };
+      const want = { x: cx + tx * home, y: cy + ty * home }; if (o.stray && c.pair) { const [ex, ey] = strayBy(s, c, o), k = 1 - fear; want.x += ex * k * 1.6; want.y += ey * k * 1.6; }
       // a hole that rests or creeps is only gone round
       const shun = 40 * soft01((p.radius + 26 - d) / 24); want.x += dx / d * shun; want.y += dy / d * shun;
       for (const q of c.fish) if (q !== o) { const ex = o.x - q.x, ey = o.y - q.y, e = Math.hypot(ex, ey) || 1, k = 34 * soft01((o.radius * 1.8 - e) / 13); want.x += ex / e * k; want.y += ey / e * k; }
@@ -2938,8 +2953,104 @@
     return on > -80 && on < 70 && Math.abs(side) < BEND.GAP / 2 + 10 ? (p.vx * d - p.vy * c) * b.dir / v : 0;
   }
 
+  // THE BAIT BALL of the Deep Sea (D-26), one pair of shoals at one fork on trial. Each of the two runs to the other: they turn as one, kick once,
+  // then coast. Where they meet both swirl tightly round one spot: through the middle of it lies a mouthful. The current forks before them: the
+  // branch sets the hole down behind the runners, the great one carries it to where they will meet.
+  const BALL = {
+    ENDS: [[830, 905], [1190, 700]],     // Where the two live on the wide map: on and side, as in WIDE.PLACES
+    STRAY: 84, STRAY_SEC: 5.2,           // At rest two of them try the way over, this far and this often
+    MEET: 88, RING: [13, 29], TURN: 2.1, // How near they come before they close up; the rings they swim in, and how fast round
+    PART: 105,                           // A hole this near behind them parts them
+    HOLD: 7, LEAVE: 330                  // Seconds it lasts at least, and how far off the hole must be before they part
+  };
+  const middle = c => { let x = 0, y = 0; for (const o of c.fish) { x += o.x / c.fish.length; y += o.y / c.fish.length; } return { x, y }; };
+
+  function pairUp(s) { // the first two shoals become the pair, and what stood between them moves out of the way
+    const two = s.schools.filter(c => c.place === 'Drifting Garden'); if (two.length < 2) return; const at = BALL.ENDS.map(e => wideSpot(...e)), l = Math.hypot(at[1].x - at[0].x, at[1].y - at[0].y), ux = (at[1].x - at[0].x) / l, uy = (at[1].y - at[0].y) / l;
+    two.forEach((c, i) => { const dx = at[i].x - c.home.x, dy = at[i].y - c.home.y; c.home = at[i]; c.x += dx; c.y += dy; c.beat = 24; c.pair = two[1 - i]; c.mode = 'calm'; c.t = 0; c.fish.forEach((o, k) => { o.x += dx; o.y += dy; o.startX = o.x; o.startY = o.y; o.stray = k < 2 ? k + 1 : 0; }); });
+    for (const o of s.objects) if (o.state === 'idle' && !o.school && !o.shy && !o.stream && !o.isBossAnchor && !o.isBossVesicle) { const on = Math.max(-50, Math.min(l + 50, (o.x - at[0].x) * ux + (o.y - at[0].y) * uy)), side = (o.x - at[0].x) * -uy + (o.y - at[0].y) * ux, want = 78 + o.radius, off = Math.hypot(o.x - at[0].x - ux * on, o.y - at[0].y - uy * on); if (off >= want) continue;
+      const by = (side < 0 ? -1 : 1) * (want - Math.abs(side)); for (const w of [o, ...(o.riders || [])]) { w.x -= uy * by; w.y += ux * by; w.startX = w.x; w.startY = w.y; } }
+  }
+  const strayBy = (s, c, o) => { const q = Math.sin((s.timeElapsed / BALL.STRAY_SEC + o.stray * .13) * Math.PI * 2), l = Math.hypot(c.pair.home.x - c.home.x, c.pair.home.y - c.home.y) || 1, k = BALL.STRAY * Math.max(0, q) * (c.pair.fish.length ? 1 : 0) / l; return [(c.pair.home.x - c.home.x) * k, (c.pair.home.y - c.home.y) * k]; };
+
+  function stepRunaways(s, c, dt) { // true while it does something of its own; else it is a shoal like any other
+    const C = CHASE, B = BALL, p = s.player, to = mode => { c.mode = mode; c.t = 0; }; c.fish = c.fish.filter(o => o.state === 'idle'); if (!c.fish.length) return true; c.t += dt; const other = c.pair, m = middle(c), full = fullSpeed(p);
+    if (c.mode === 'calm') { if (c.alarm < .3 || !other.fish.length) return false; to(other.mode === 'ball' ? 'calm' : 'brace'); if (c.mode === 'calm') return false; c.gone = 0; c.spent = false; addRipple(s, m.x, m.y, 40, '#c9fff2'); }
+    if (c.mode === 'ball') {
+      const b = c.ball, far = Math.hypot(p.x - b.x, p.y - b.y); if (b.t > B.HOLD && far > B.LEAVE || b.t > 2 * B.HOLD) { to('calm'); c.alarm = 0; c.x = m.x; c.y = m.y; for (const o of c.fish) o.bunch = 0; return false; }
+      if (b.lead === c) { b.t += dt; b.a += B.TURN * dt * (b.lead === c ? 1 : 0); if (!c.fish.length) b.lead = other; }
+      for (const o of c.fish) { const k = o.ringAt, r = B.RING[k % 2] * (1 + .06 * Math.sin(b.a * 2 + k)), a = b.a * (k % 2 ? .8 : 1.15) + k * 2.399, tx = b.x + Math.cos(a) * r - o.x, ty = b.y + Math.sin(a) * r - o.y, v = r * B.TURN; let want = { x: tx * 3.2 - Math.sin(a) * v, y: ty * 3.2 + Math.cos(a) * v }; const l = Math.hypot(want.x, want.y); if (l > 150) want = { x: want.x / l * 150, y: want.y / l * 150 }; o.quick = 2200; swim(s, o, want, 7, [], dt); o.bunch = 0; }
+      c.x = m.x; c.y = m.y; c.alarm = 0; return true;
+    }
+    const goal = other.fish.length ? middle(other) : c.goal || other.home; c.goal = goal; const dx = goal.x - m.x, dy = goal.y - m.y, d = Math.hypot(dx, dy) || 1, face = Math.atan2(dy, dx), gap = Math.hypot(p.x - m.x, p.y - m.y) - p.radius;
+    if (other.fish.length && d < B.MEET) { closeUp(s, c, other); return true; }
+    if (c.mode === 'brace' && c.t > C.BRACE_SEC + .1) { to('kick'); if (gap < 420) farSound('flutter', C.KICK_LONG * p.radius / (C.KICK * full)); }
+    if (c.mode === 'kick' && (c.gone += C.KICK * full * dt) > C.KICK_LONG * p.radius) to('coast');
+    if (c.mode === 'coast' && (gap > 330 && c.t > 2.5 && d > 200 || !other.fish.length && c.t > 4)) { to('calm'); c.alarm = 0; c.x = m.x; c.y = m.y; for (const o of c.fish) o.bunch = 0; return false; }
+    c.heading = turnTo(c.heading + Math.max(-6, Math.min(6, turnTo(face - c.heading) * 9)) * dt); const cs = Math.cos(c.heading), sn = Math.sin(c.heading), pace = c.mode === 'kick' ? C.KICK * full : c.mode === 'coast' ? C.COAST * full : 0;
+    for (const o of c.fish) {
+      const tx = m.x + (o.slot.x * cs - o.slot.y * sn) * .85 - o.x, ty = m.y + (o.slot.x * sn + o.slot.y * cs) * .85 - o.y, list = barriers(s, o, 60), bunch = c.mode === 'brace' ? 1 : c.mode === 'kick' ? -1 : 0; o.bunch = (o.bunch || 0) + (bunch - (o.bunch || 0)) * (1 - Math.exp(-14 * dt)); o.quick = c.mode === 'coast' ? 1500 : 5200;
+      if (!pace) swim(s, o, { x: 0, y: 0 }, 8, list, dt, face); else { if (c.mode === 'kick') o.swim = Math.max(o.swim, pace * .9 * Math.min(1, c.t / .08)); 
+        // a hole right on their tails parts them, as it parts any shoal: some slip to the left of it and some to the right, and only the rest go on
+        const ex = o.x - p.x, ey = o.y - p.y, e = Math.hypot(ex, ey) || 1, f = soft01((p.radius + B.PART - e) / 60), side = ex * -dy + ey * dx + (o.slot.y || .1) * d * .6 > 0 ? 1 : -1, out = f * C.STEADY * .9 * full, k = 1 - .7 * f;
+        swim(s, o, { x: dx / d * pace * k + tx * 1.4 * k - dy / d * side * out + ex / e * out * .35, y: dy / d * pace * k + ty * 1.4 * k + dx / d * side * out + ey / e * out * .35 }, 4.5, list, dt); }
+      if (pace && s.bubbles.length < 90 && Math.random() < dt * (c.mode === 'kick' ? 16 : 5 * Math.max(0, 1 - c.t / 2.5))) s.bubbles.push({ x: o.x, y: o.y, t: 0, r: 2.4 + Math.random() * 3 });
+    }
+    c.x = m.x; c.y = m.y; return true;
+  }
+  function closeUp(s, c, other) {
+    const a = middle(c), z = middle(other), k = other.fish.length / (c.fish.length + other.fish.length), b = { x: a.x + (z.x - a.x) * k, y: a.y + (z.y - a.y) * k, t: 0, a: 0, lead: c }; let n = 0;
+    for (const q of [c, other]) { q.mode = 'ball'; q.t = 0; q.ball = b; q.alarm = 0; for (const o of q.fish) o.ringAt = n++; } addRipple(s, b.x, b.y, 74, '#ffe082'); if (Math.hypot(s.player.x - b.x, s.player.y - b.y) < 620) farSound('ball'); s.balls = (s.balls || 0) + 1;
+  }
+
+  // THE LAST TIDE (D-27), on trial on the wide coast. THE OPENING PAIR: beside the trench a dinghy lies on one low flat and a few crabs paddle over another.
+  // One and the same water does for both: over to the dinghy, and it floats while the crabs are left on wet sand. Nobody says a word about it.
+  // THE SHORT CUT: a long sandbank with a low bar in its middle. The boats behind it look at the bar again and again. Dry: they have to sail right round.
+  // Flooded: they lift their bows and slip across, one after the other, into the cove where the hole may be waiting. If the water goes, they are left lying on the bar.
+  const ISLES = {
+    PAIR: [[-1232, -78, 64, 1.3], [-1232, 98, 58, 3.3]], // how far inland, how far along, how wide, how high: the crabs' flat, the dinghy's
+    BANK: { at: [-800, 0], half: 215, wide: 44, high: 27, bar: 13.4, gap: 46 },
+    BOATS: 3, OFF: 138, ROUND: 92,       // How many sail there, how far from the bar they lie, how wide they go round an end
+    NOTICE: 215,                         // How near a rush alarms them. They part, some round one end and some round the other
+    KEEL: 2.6, LOOK_SEC: 6.5             // How deep the bar must be under water, and how often one goes to look
+  };
+  // The ground these add to the wide coast: [how far inland, how far along] -> height, or far below
+  function isleAt(d, v) {
+    let h = -99; const I = ISLES, B = I.BANK; for (const [a, b, r, top] of I.PAIR) { const q = Math.hypot(d - a, v - b) / r; h = Math.max(h, top - 46 * soft01((q - .8) / .95)); }
+    const on = Math.abs(v - B.at[1]), off = Math.abs(d - B.at[0]), end = Math.max(0, on - B.half + B.wide), q = Math.hypot(off, end) / B.wide, crest = B.bar + (B.high - B.bar) * soft01((on - B.gap) / 46);
+    return Math.max(h, crest - (crest + 46) * soft01((q - .42) / 1.5));
+  }
+  const barDeep = s => { const t = s.tide, B = ISLES.BANK; let deep = 99; for (const d of [-24, 0, 24]) { const q = onCoast(B.at[0] + d, B.at[1]); deep = Math.min(deep, onMap(t, t.level, q.x, q.y) - onMap(t, t.land, q.x, q.y)); } return deep; };
+  const cove = (side, k = 0) => { const B = ISLES.BANK, q = onCoast(B.at[0] + side * (ISLES.OFF + (k === 1 ? 34 : 0)), B.at[1] + (k - 1) * 62); return q; }; // side -1: out to sea, 1: toward the coast
+
+  function stepFork(s, o, dt) {
+    const C = CHASE, I = ISLES, B = I.BANK, p = s.player, t = s.tide, f = o.fork, m = o.shy, full = fullSpeed(p), to = mode => { f.mode = mode; f.t = 0; }, dx = o.x - p.x, dy = o.y - p.y, gap = Math.hypot(dx, dy) - p.radius - o.radius; f.t += dt;
+    const deep = s.barDeep, wet = deep > I.KEEL, rush = eatable(p, o) ? rushAt(p, o.x, o.y) * soft01((I.NOTICE + 50 - gap) / 50) : 0; m.wary = Math.max(0, Math.min(1, m.wary + (rush > .05 ? rush / TUNING.SHY_NOTICE_SEC : -1 / 1.2) * dt));
+    const home = cove(f.side, f.k), gate = side => onCoast(B.at[0] + side * 74, B.at[1]), sailTo = (q, pace, most, list, near = 26) => { const ax = q.x - o.x, ay = q.y - o.y, a = Math.hypot(ax, ay) || 1, v = near ? pace : Math.min(pace, a); swim(s, o, { x: ax / a * v, y: ay / a * v }, most, list, dt); return a < (near || 20); };
+    const hole = (inland(p.x, p.y) - B.at[0]) * f.side, onMySide = hole > 20 && Math.abs(across(p.x, p.y) - B.at[1]) < 190; let bow = 0; o.quick = 0;
+    const cut = () => { to('bow'); f.way = [gate(f.side), gate(-f.side), cove(-f.side, f.k)]; f.short = true; }, round = () => { const v = across(p.x, p.y) - B.at[1], end = f.end || (f.end = f.k === 1 ? v > 0 ? -1 : 1 : f.k - 1), q = (d, w) => onCoast(B.at[0] + d, B.at[1] + end * w); to('bow'); f.short = false; f.way = [q(f.side * 100, B.half + 10), q(0, B.half + I.ROUND), q(-f.side * 100, B.half + 10), cove(-f.side, f.k)]; };
+    if (f.mode === 'rest') {
+      f.end = 0; const looks = (s.timeElapsed / I.LOOK_SEC + f.k / 3) % 1 < .34 && !onMySide, go = looks ? gate(f.side) : home, e = Math.hypot(go.x - o.x, go.y - o.y), list = barriers(s, o, 75);
+      if (looks && e < 34) { const q = onCoast(...B.at); swim(s, o, { x: 0, y: 0 }, 1.6, list, dt, Math.atan2(q.y - o.y, q.x - o.x)); } else sailTo(go, 62, 1.7, list, 0);
+      if (wet && !onMySide) { f.wet = (f.wet || 0) + dt; if (f.wet > .25 + f.k * .3) cut(); } else f.wet = 0;
+      if (hole < 20 && gap > 70) m.wary = 0; // whoever rushes about behind the bank is no worry
+      if (f.mode === 'rest' && m.wary >= 1) { addRipple(s, o.x, o.y, o.radius * 1.15, '#fff3dc'); if (wet && !onMySide) cut(); else round(); }
+    } else if (f.mode === 'bow') { // the bow comes up and points where it will go, before it goes
+      bow = 1; const q = f.way[0]; swim(s, o, { x: 0, y: 0 }, 5, [], dt, Math.atan2(q.y - o.y, q.x - o.x)); if (f.t > .34) { to('kick'); f.gone = 0; if (gap < 420) farSound('flutter', C.KICK_LONG * p.radius / (C.KICK * full)); }
+    } else if (f.mode === 'aground') {
+      o.swim = 0; o.vel = null; if (deep > I.KEEL * .8) to('go');
+    } else {
+      const last = f.way.length === 1, over = f.short && f.way.length === 2, pace = f.mode === 'kick' || over ? C.KICK * full : f.short || last ? C.COAST * full : C.STEADY * full; bow = f.mode === 'kick' || over ? .7 : 0; o.quick = 3200;
+      if (f.mode === 'kick' && (f.gone += o.swim * dt) > C.KICK_LONG * p.radius) f.mode = 'go';
+      if (over && Math.abs(inland(o.x, o.y) - B.at[0]) < 34) { if (deep < I.KEEL * .5) { to('aground'); addRipple(s, o.x, o.y, 34, '#ffe7c4'); } else if (!f.slap) { f.slap = true; farSound('slap'); } }
+      if (sailTo(f.way[0], pace, 3.6, f.short ? [] : barriers(s, o, 75), last ? 20 : 34) || f.short && f.way.length === 2 && (inland(o.x, o.y) - B.at[0]) * -f.side > 60) { f.way.shift(); if (!f.way.length) { f.side = -f.side; f.slap = false; m.wary = 0; f.wet = -2.5; to('rest'); if (f.short) f.cuts = (f.cuts || 0) + 1; } }
+    }
+    const ground = f.mode === 'aground'; o.shut = o.quiet = ground; o.heel = (o.heel || 0) + ((ground ? 1 : 0) - (o.heel || 0)) * (1 - Math.exp(-4 * dt)); f.bow = (f.bow || 0) + (bow - (f.bow || 0)) * (1 - Math.exp(-9 * dt));
+  }
+
   function stepShy(s, o, dt) {
     if (o.shy.mouth) { stepRunner(s, o, dt); return; }
+    if (o.fork) { s.barDeep = barDeep(s); stepFork(s, o, dt); return; }
     const T = TUNING, p = s.player, m = o.shy, dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1, gap = d - p.radius - o.radius;
     const rush = eatable(p, o) ? rushAt(p, o.x, o.y) * soft01((T.SHY_NOTICE[o.tier] + 50 - gap) / 50) : 0;
     m.wary = Math.max(0, Math.min(1, m.wary + (rush > .05 ? rush / T.SHY_NOTICE_SEC : -1 / 1.2) * dt));
@@ -3730,7 +3841,7 @@
     if (!s.schools) return;
     if (s.tide || s.far) { /* nothing is guarded here */ } else if (s.threads) stepThreads(s, dt); else { stepGuards(s, dt); stepGuardHint(s, dt); }
     const p = s.player; // Time dilation: whoever is held lives through less time
-    stepBend(s, dt);
+    stepBend(s, dt); if (s.bubbles) { for (const q of s.bubbles) q.t += dt; s.bubbles = s.bubbles.filter(q => q.t < 1.5); }
     for (const c of s.schools) stepSchool(s, c, dt * frozenSchool(p, c));
     for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt * frozenAt(p, o.x, o.y));
   }
@@ -4796,7 +4907,7 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         for (let j = 0; j < e.n; j++) { const i = m.count, f = Math.max(0, Math.min(1, (t - .34 * j / (e.n - 1)) / .66)); if (f >= 1) continue; slowCue(m, o); put(e.k, x, y, 0, e.yaw, e.scale, e.cue, ...e.lean, -1); if (m.count === i) break;
           m.rip.setXYZW(i, e.ax, e.az, e.cuts[j], e.cuts[j + 1]); m.rap.setXYZ(i, f, TUNING.SHRED_SWIRL, .55); m.rip.needsUpdate = m.rap.needsUpdate = true; }
       } };
-      const SEAT = new V.Vector3(), leanOf = o => { const wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14; if (o.floats && !(o.tipAngle > .02)) { const k = o.heel * TIDE.TILT * (o.tier < 3 ? 1 : o.tier === 3 ? .4 : .25) + (1 - o.heel) * .05 * Math.sin(state.timeElapsed * 1.4 + o.phase) + wob, side = Math.sin(o.phase) + Math.cos(o.phase) > 0 ? -1 : 1, a = o.phase + (o.tier < 3 && o.heel > .02 ? o.id % 2 ? .5 : -.4 : 0); return [side * Math.sin(a), side * Math.cos(a), k]; }
+      const SEAT = new V.Vector3(), leanOf = o => { const wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14; if (o.fork && !(o.tipAngle > .02)) { const c = Math.cos(o.heading), d = Math.sin(o.heading), k = o.heel * TIDE.TILT, up = (o.fork.bow || 0) * .34 * (1 - o.heel); return k > .02 ? [-d, c, k] : [-c, -d, up + .04 * (1 + Math.sin(state.timeElapsed * 1.4 + o.phase)) * .5 + wob]; } if (o.floats && !(o.tipAngle > .02)) { const k = o.heel * TIDE.TILT * (o.tier < 3 ? 1 : o.tier === 3 ? .4 : .25) + (1 - o.heel) * .05 * Math.sin(state.timeElapsed * 1.4 + o.phase) + wob, side = Math.sin(o.phase) + Math.cos(o.phase) > 0 ? -1 : 1, a = o.phase + (o.tier < 3 && o.heel > .02 ? o.id % 2 ? .5 : -.4 : 0); return [side * Math.sin(a), side * Math.cos(a), k]; }
         if (o.tense > .01) { const k = o.tense * (.46 + .05 * Math.sin(state.timeElapsed * 26)), x = o.tipDirX * o.tipAngle + o.awayX * k, y = o.tipDirY * o.tipAngle + o.awayY * k, a = Math.hypot(x, y); return [x / (a || 1), y / (a || 1), Math.min(a, .5)]; } // rearing back from the hole
         return [o.tipDirX || (wob ? 1 : 0), o.tipDirY, Math.min(o.tipAngle, .5) + wob]; };
       const floorTex = {}; for (const [k, src] of [['reef', FLOOR], ['deep', FLOOR_DEEP]]) { const t = floorTex[k] = new V.TextureLoader().load(src); t.wrapS = t.wrapT = V.RepeatWrapping; t.anisotropy = 4; }
@@ -5049,7 +5160,7 @@ float al=clamp((.10+.62*rim+vein+.25*base)*k,0.,.85);gl_FragColor=vec4(mix(vec3(
         platelet: [['disc', 1]], lipid: [['fat', 1]], ribosome: [['ribo', 1.1]], vesicle: [['lyso', .85], ['bubbles', .92]], tendon: [['mito', 1], ['stack', 1]],
         strut: [['hairs', 1.1], ['arch', 1.05]], fry: [['whip', 1.25, 0]], shoal: [['rodA', 1.75, 0], ['rodB', 1.75, 0], ['rodC', 1.75, 0]], mite: [['slipA', 1.15, 0], ['slipB', 1.15, 0]], crawler: [['amoeba', 1.05, 0]], spider: [['star', 1.05, 0]],
         nugget: [['crystal', .85], ['bubbles', .9]], bossVesicle: [['white', 1.15, 0]], mole: [['drill', 1.2, 0]], link: [['bead', 1.05, 0]], linkHead: [['beadHead', 1.05, 0]],
-        wall: [['rind', 1]], boat: [['boat', .84], ['boat2', .84], ['boat3', .84]], barrel: [['barrel', 1], ['buoy', 1], ['buoy2', 1]], rock: [['rock', 1]], dinghy: [['dinghy', 1], ['dinghy2', 1], ['dinghy3', 1]], raft: [['raft', 1]], yacht: [['yacht', 1, 0], ['yacht2', 1, 0]], ship: [['ship', .98, 0], ['ship2', .98, 0]], wreck: [['wreck', .74]], port: [['port', .84]], city: [['city', 1], ['city2', 1], ['city3', 1]], seawall: [['seawall', 1]], cottage: [['cottage', 1.9], ['cottage2', 1.9], ['cottage3', 1.9]], fish: [['fish', 1.2, 0]], crab: [['crab', 1.15, 0]], skipper: [['skipper', 1.2, 0]], sprat: [['sprat', 1.2, 0]], ray: [['ray', 1.1, 0]], trench: [['trench', 1]], treat: [['crystal', 1], ['bubbles', 1], ['fat', 1.05], ['hairs', 1]], lamp: [['spore', .95]], reef: [['beast', 3]] };
+        wall: [['rind', 1]], boat: [['boat', .84], ['boat2', .84], ['boat3', .84]], barrel: [['barrel', 1], ['buoy', 1], ['buoy2', 1]], rock: [['rock', 1]], dinghy: [['dinghy', 1], ['dinghy2', 1], ['dinghy3', 1]], raft: [['raft', 1]], yacht: [['yacht', 1, 0], ['yacht2', 1, 0]], ship: [['ship', .98, 0], ['ship2', .98, 0]], wreck: [['wreck', .74]], port: [['port', .84]], city: [['city', 1], ['city2', 1], ['city3', 1]], seawall: [['seawall', 1]], cottage: [['cottage', 1.9], ['cottage2', 1.9], ['cottage3', 1.9]], fish: [['fish', 1.2, 0]], crab: [['crab', 1.15, 0]], paddler: [['crab', 1.15, 0]], skipper: [['skipper', 1.2, 0]], sprat: [['sprat', 1.2, 0]], ray: [['ray', 1.1, 0]], trench: [['trench', 1]], treat: [['crystal', 1], ['bubbles', 1], ['fat', 1.05], ['hairs', 1]], lamp: [['spore', .95]], reef: [['beast', 3]] };
       const lookFor = deep => Object.assign(PICK, deep ? SEA : CELLS); // the two places share some kinds of creature, not their looks
       // One smooth skin that is a ball while the cell is whole, narrows at the waist as `pinch` goes from 0 to 1, and is a ball again for each half
       const skins = [0, 1].map(() => { const m = add(new V.SphereGeometry(1, 72, 40), new V.ShaderMaterial({ ...blend, side: V.FrontSide, uniforms: uni({ pinch: { value: 0 }, ready: { value: 0 }, show: { value: 1 } }), vertexShader: `
@@ -5104,9 +5215,14 @@ void main(){float r=floor(q.y*9.),k=h(r),x=fract(q.x*1.3-T*dir*(.55+.35*k)+k),a=
         bendFlow.position.set(b.x - Math.cos(b.face) * 5, 1.5, b.y - Math.sin(b.face) * 5); bendFlow.scale.set(B.GAP - 30, 130, 1);
         bendU.dir.value = b.dir; bendU.drawn.value = b.drawn; SWELL.forEach((v, i) => { const o = (b.inside || [])[i]; if (o && o.state === 'piped') v.set(o.pipe.from ? bendLong - o.pipe.u : o.pipe.u, 1); else v.set(-999, 0); }); bendSkin.visible = bendFlow.visible = true;
       };
+      // The Deep Sea's runners leave bubbles that thin out as they tire; where the two shoals close up, a ring turns
+      const drawBall = s => {
+        if (!s.bubbles) return; for (const q of s.bubbles) mark(q.x, q.y, q.r * (1 + q.t * .5), '#d8fff8', .7 * (1 - q.t / 1.5), 1.3, .12, 0, 6 + q.t * 26);
+        const c = s.schools.find(c => c.mode === 'ball' && c.fish.length); if (c) { const b = c.ball, k = Math.min(1, b.t * 2); mark(b.x, b.y, 58 - 8 * Math.sin(b.a * 1.3), '#9ffcf0', .34 * k, 2.2, .05 * k); mark(b.x, b.y, 10, '#ffe082', .5 * k, 2, .2 * k); }
+      };
 
       const drawLife = (s, v) => {
-        drawBend(s);
+        drawBend(s); drawBall(s);
         dome.visible = false; for (const m of s.mouths || []) { // the mouths of small veins, for which the sprinters run; blood slips into them
           m.stir = Math.max(0, (m.stir || 0) - .012); put('mouth', m.x, m.y, 0, -m.face, 36 * (1 + .03 * Math.sin(s.timeElapsed * 2 + m.x) + .1 * m.stir), .78 + .5 * m.stir); for (let i = 0; i < 2; i++) { const u = (s.timeElapsed * .45 + i / 2 + m.x * .01) % 1; mark(m.x, m.y, 62 - 34 * u, '#ff9ed0', .55 * Math.sin(u * Math.PI), 2.6); } }
         if (!s.garden) return;
