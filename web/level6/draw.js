@@ -43,7 +43,7 @@ function makeView(sky, ink) {
     g.stroke();
   }
   function glow(x, y, r, color, alpha, squash = 1) {
-    const gradient = g.createRadialGradient(x, y, 0, x, y, r);
+    const gradient = g.createRadialGradient(0, 0, 0, 0, 0, r);
     gradient.addColorStop(0, color);
     gradient.addColorStop(.36, color + '65');
     gradient.addColorStop(1, color + '00');
@@ -52,6 +52,56 @@ function makeView(sky, ink) {
     g.translate(x, y);
     g.scale(1, squash);
     disc(0, 0, r, gradient);
+    g.restore();
+  }
+  function stream({a, b, arm, index}) {
+    const [x, y] = project(a), [u, v] = project(b);
+    if (Math.min(x,u) > w + 80 || Math.max(x,u) < -80 || Math.min(y,v) > h + 80 || Math.max(y,v) < -80) return;
+    const len = L.distance(a,b) * z;
+    g.save();
+    g.translate(x, y);
+    g.scale(1,.5);
+    g.rotate(Math.atan2((v-y)*2, u-x));
+    for (let j = 0; j < 13; j++) {
+      const sheen = g.createLinearGradient(0, 0, len, 0);
+      const color = j < 4 ? '#89cdef14' : '#c6fff76a';
+      sheen.addColorStop(0, '#87efff00');
+      sheen.addColorStop(.32, color);
+      sheen.addColorStop(.6, color);
+      sheen.addColorStop(.9, '#87efff00');
+      g.lineWidth = j < 4 ? (65 - 13*j) * z : 1.1;
+      g.strokeStyle = sheen;
+      g.beginPath();
+      for (let i = 0; i <= 28; i++) {
+        const f = i / 28;
+        const d = Math.sin(6*f - time + j * .7) * 12 + arm * Math.sin(f * Math.PI) * 13;
+        g.lineTo(f*len, z*(d + (j-6)*2));
+      }
+      g.stroke();
+    }
+    for (let i = 0; i < 90; i++) {
+      const f = (i*.618 + time*.38 + index*.3) % 1;
+      const d = (Math.sin(i*800 + f*5) * 27 + arm * Math.sin(f*Math.PI)*13)*z;
+      g.globalAlpha = Math.sin(Math.PI*f)**2;
+      disc(len*f, d, i%7 ? 1.3 : 6, '#e7fffe', i%7 ? 1.6 : .36);
+    }
+    g.restore();
+  }
+  function waypoint(s) {
+    const to = L.aim(s);
+    if (!to || s.net) return;
+    const [x,y] = project(to);
+    const dx = x - w/2, dy = y - h/2;
+    const f = Math.min((w/2-30)/Math.abs(dx), (h/2-102)/Math.abs(dy));
+    if (f >= 1) return;
+    g.save();
+    g.translate(w/2 + dx*f, h/2 + dy*f);
+    g.rotate(Math.atan2(dy,dx));
+    glow(0, 0, 36, '#7dfff5', .55);
+    g.beginPath();
+    g.moveTo(12, 0); g.lineTo(-8,-8); g.lineTo(-4,0); g.lineTo(-8,8);
+    g.fillStyle = '#ecfffb';
+    g.fill();
     g.restore();
   }
   function pearl(x, y, r) {
@@ -66,6 +116,7 @@ function makeView(sky, ink) {
   }
   function lane(s, q) {
     const [x, y] = project(q), r = z * q.radius, a = q.start;
+    if (x + r < -50 || x - r > w + 50 || y + .5*r < -50 || y - .5*r > h + 50) return;
     const active = s.net?.q === q, arc = active ? s.net.arc : 0;
     const pulse = s.pulse?.q === q ? s.pulse.age / 1.35 : 0;
     if (!pulse && !active && !L.ready(s, q)) return;
@@ -124,6 +175,7 @@ function makeView(sky, ink) {
   function food(s, o) {
     if (o.state === 'eaten') return;
     let [x, y] = project(o);
+    if (x < -150 || x > w + 150 || y < -130 || y > h + 130) return;
     let r = o.radius * z;
     if (o.state === 'tipping') {
       const [px, py] = project(s.player), f = o.tipProgress, d = 1 - f;
@@ -165,9 +217,11 @@ function makeView(sky, ink) {
     renderer.render(scene, camera);
     g.clearRect(0, 0, w, h);
     g.lineJoin = g.lineCap = 'round';
+    for (const st of s.streams) stream(st);
     for (const q of s.places) lane(s, q);
     for (const o of s.objects) food(s, o);
     hole(s);
+    waypoint(s);
   }
   return { draw, pick, project };
 }

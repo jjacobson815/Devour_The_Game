@@ -3,7 +3,7 @@ const Level6 = (() => {
   const TAU = 2 * Math.PI;
   const T = {
     HALF: 1476, SPEED: [100, 110, 122, 136], RADIUS: [24, 37, 52, 70],
-    ZOOM: [1.18, 1, .85, .72], CLIMB: [0, 22, 82, 196, 280],
+    ZOOM: [1.18, 1, .85, .72], CLIMB: [0, 25, 87, 192, 265],
     RIDE: .55, RIDE_STAYS: 1, PEARL: 29, BAND: .42
   };
   const clamp = (n, a, b) => Math.max(a, Math.min(n, b));
@@ -24,37 +24,108 @@ const Level6 = (() => {
     q.pearl = at(q, start);
     return q;
   }
+  // Offsets along the diamond's horizontal and vertical axes. Each side
+  // coils back on itself before heading up to the three knots.
+  const ARM = [
+    [456, 960, 172], [862, 735, 182], [1212, 412, 180], [1390, -24, 196],
+    [1180, -440, 189], [725, -320, 190], [480, 80, 190], [371, -535, 189],
+    [700, -850, 196], [295, -1084, 201]
+  ];
+  const FOOD = [
+    null, ['sun', 10, 1], ['pair', 21, 3], ['cluster', 27, 7], ['nebula', 39, 14]
+  ];
+  function food(pos, tier, spin) {
+    const [kind, radius, mass] = FOOD[tier];
+    return { ...pos, kind, tier, radius, mass, state: 'idle', spin };
+  }
   function build(seed = 6) {
-    const rng = random(seed);
-    const start = board(0, 370), boss = ring(0, -940, 250, 1.6);
-    const places = [ring(0, 80, 185, Math.PI / 2), ring(0, -350, 190, Math.PI / 2)];
-    const objects = [];
+    const rng = random(seed), start = board(0, 1740);
+    const boss = { ...ring(0, -1550, 286, Math.PI / 2), state: 'anchored' };
+    const system = { ...food(board(0, 1550), 1, 0), kind: 'system', radius: 28, mass: 2 };
+    const objects = [system], streams = [];
+    const first = { ...ring(0, 1110, 192, Math.PI / 2), arm: 0, index: 0 };
+    const places = [first];
+    for (const arm of [-1, 1]) {
+      let prev = first;
+      for (const [i, [right, down, r]] of ARM.entries()) {
+        const q = ring(right * arm, down + arm * (i % 3 - 1) * 25, r, 0);
+        q.start = angle(q, prev) + arm * .27;
+        q.pearl = at(q, q.start);
+        q.arm = arm;
+        q.index = i + 1;
+        places.push(q);
+        // Short milky lanes with a clear gap before the next island.
+        streams.push({ a: at(prev, angle(prev, q), prev.radius * .68), b: q.pearl, arm, index: i });
+        prev = q;
+      }
+      streams.push({ a: at(prev, angle(prev, boss)), b: boss.pearl, arm, index: ARM.length });
+    }
     for (const q of places) {
-      for (let i = 0; i < 9; i++) {
-        const tier = i === 8 ? 2 : 1;
-        objects.push({ ...at(q, i * 2.4, Math.sqrt(i) * 43), tier, radius: tier * 10,
-          kind: tier === 2 ? 'pair' : 'sun', mass: tier, spin: rng() * TAU, state: 'idle' });
+      const tiers = q.index <= 2 ? '111111112' : q.index <= 5 ? '1112222223' :
+        q.index <= 8 ? '112233334' : '12233444';
+      const rotation = rng() * TAU;
+      for (let i = 0; i < tiers.length; i++) {
+        const a = rotation + 2.4 * i + (rng() - .5) * .2;
+        const r = q.radius * (.66 + rng() * .05) * Math.sqrt(i / (tiers.length - 1));
+        objects.push(food(at(q, a, r), +tiers[i], rng() * TAU));
       }
     }
     return {
       level: 'spots', seed, timeElapsed: 0, status: 'playing', phase: 'play', elapsed: 0,
       player: { ...start, vx: 0, vy: 0, mass: 0, tier: 1, radius: T.RADIUS[0], targetRadius: T.RADIUS[0], rimPulse: 0 },
-      camera: { ...start, zoom: T.ZOOM[0] }, boss, objects, places, streams: [],
+      camera: { ...board(0, 1420), zoom: T.ZOOM[0] }, boss, objects, places, streams,
       input: { targetWorld: null, stick: null }, ride: 0, rideLeft: 0, eatenCount: 0,
       net: null, release: null, pulse: null, trail: []
     };
   }
 
+  function edible(s, o) {
+    return o.state === 'idle' && o.tier <= s.player.tier && (s.eatenCount > 0 || o.kind === 'system');
+  }
   function ready(s, q) {
-    return s.objects.some(o => o.state === 'idle' && o.tier <= s.player.tier && distance(q, o) < q.radius);
+    return s.objects.some(o => edible(s, o) && distance(q, o) < q.radius);
   }
   function aim(s) {
+    if (!s.eatenCount) return s.objects[0];
     if (s.net) {
       const { q, arc } = s.net;
       return at(q, q.start + Math.sign(arc || 1) * Math.min(TAU, Math.abs(arc) + .85));
     }
-    return s.places.filter(q => ready(s, q)).sort((a, b) =>
-      distance(s.player, a.pearl) - distance(s.player, b.pearl))[0]?.pearl || null;
+    if (s.player.tier === 4) return s.boss;
+    let to = null, best = Infinity;
+    for (const q of s.places) {
+      const d = distance(s.player, q.pearl) + (q.closed ? 600 : 0);
+      if (d < best && ready(s, q)) {
+        to = q.pearl;
+        best = d;
+      }
+    }
+    return to;
+  }
+  function current(s, dt) {
+    const p = s.player, v = Math.hypot(p.vx, p.vy);
+    let riding = false;
+    if (!s.net && v > 25) for (const { a, b } of s.streams) {
+      const x = b.x - a.x, y = b.y - a.y, length = Math.hypot(x, y);
+      const f = ((p.x - a.x) * x + (p.y - a.y) * y) / (length * length);
+      if (f >= 0 && f < .8 && Math.hypot(p.x - a.x - f * x, p.y - a.y - f * y) < 56 &&
+          (p.vx * x + p.vy * y) > v * length * .35) {
+        riding = true;
+        break;
+      }
+    }
+    s.rideLeft = riding ? T.RIDE_STAYS : Math.max(0, s.rideLeft - dt);
+    s.ride += ((s.rideLeft > 0 ? 1 : 0) - s.ride) * (1 - Math.exp(-8 * dt));
+  }
+  function grow(p, dt) {
+    if (p.tier < 4 && p.mass >= T.CLIMB[p.tier]) {
+      p.tier++;
+      p.rimPulse = 1;
+    }
+    const i = p.tier - 1;
+    p.targetRadius = T.RADIUS[i] + 7 * Math.min(1, (p.mass - T.CLIMB[i]) / (T.CLIMB[i+1] - T.CLIMB[i]));
+    p.radius += (p.targetRadius - p.radius) * (1 - Math.exp(-4 * dt));
+    p.rimPulse = Math.max(0, p.rimPulse - dt * .65);
   }
 
   // A waypoint on the lane means follow its arc, even if the chord crosses the centre.
@@ -94,7 +165,7 @@ const Level6 = (() => {
     if (!s.net) {
       for (const q of s.places) {
         if (s.release === q || distance(p, q.pearl) > T.PEARL || !ready(s, q)) continue;
-        s.net = { q, arc: 0 };
+        s.net = { q, arc: 0, off: 0 };
         Object.assign(p, q.pearl, { vx: 0, vy: 0 });
         s.input.targetWorld = null;
         break;
@@ -117,7 +188,7 @@ const Level6 = (() => {
     q.closed++;
     s.pulse = { q, age: 0 };
     for (const o of s.objects) {
-      if (o.state === 'idle' && o.tier <= p.tier && distance(o, q) < q.radius) eat(s, o, true);
+      if (edible(s, o) && distance(o, q) < q.radius) eat(s, o, true);
     }
   }
   function move(s, dt) {
@@ -126,7 +197,7 @@ const Level6 = (() => {
     let vx = 0, vy = 0;
     if (t) {
       const d = distance(p, t);
-      if (d <= 2) s.input.targetWorld = null;
+      if (!s.net && d <= 2) s.input.targetWorld = null;
       else {
         const f = Math.min(speed / Math.max(d, 32), 1 / dt);
         vx = (t.x - p.x) * f;
@@ -137,6 +208,13 @@ const Level6 = (() => {
       vy = speed * stick.y;
     }
     if (s.net) {
+      // Let a thumb pivot after touching a pearl or rounding a bend.
+      if (stick && !t) {
+        const a = s.net.q.start + s.net.arc, tangent = board(-Math.sin(a), Math.cos(a));
+        const dot = vx * tangent.x + vy * tangent.y;
+        s.net.off = Math.abs(dot) < .29 * Math.hypot(vx,vy) ? s.net.off + dt : 0;
+        if (s.net.off > 0 && s.net.off < .42) vx = vy = 0;
+      }
       [p.vx, p.vy] = steer(s, vx, vy, speed, dt);
     } else {
       const ease = 1 - Math.exp(-11 * dt);
@@ -153,15 +231,22 @@ const Level6 = (() => {
     s.elapsed += dt;
     const p = s.player, c = s.camera;
     if (s.pulse && (s.pulse.age += dt) > 1.35) s.pulse = null;
+    current(s, dt);
     move(s, dt);
     for (const o of s.objects) {
-      if (o.state === 'idle' && o.tier <= p.tier && distance(p, o) < p.radius + o.radius * .65) eat(s, o, false);
+      if (!s.net && edible(s, o) && distance(p, o) < p.radius + o.radius * .65) eat(s, o, false);
       if (o.state === 'tipping' && (o.tipProgress += dt / o.duration) >= 1) o.state = 'eaten';
     }
+    grow(p, dt);
+    s.trail.push({ x: p.x, y: p.y, time: s.timeElapsed });
+    while (s.trail[0].time < s.timeElapsed - .85) s.trail.shift();
     const ease = 1 - Math.exp(-4.8 * dt);
-    c.x += (p.x - c.x) * ease;
-    c.y += (p.y - c.y) * ease;
+    const focus = s.net?.q || s.pulse?.q || p;
+    const look = !s.eatenCount ? clamp((p.x + p.y) * .5 - 900, 0, 320 * Math.SQRT1_2) : 0;
+    c.x += (focus.x - look - c.x) * ease;
+    c.y += (focus.y - look - c.y) * ease;
+    c.zoom += (T.ZOOM[p.tier - 1] - c.zoom) * (1 - Math.exp(-2.2 * dt));
   }
-  return { build, step, steer, aim, T, at, board, random, distance, ready };
+  return { build, step, steer, aim, T, at, board, random, distance, ready, edible };
 })();
 if (typeof module !== 'undefined') module.exports = Level6;
