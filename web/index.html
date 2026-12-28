@@ -266,6 +266,21 @@
   }
 
   #powerGlow { position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: 0; transition: opacity 0.3s; box-shadow: inset 0 0 0 5px currentColor, inset 0 0 70px currentColor; }
+  #powerTray { position: fixed; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 6; display: flex; gap: 10px; pointer-events: none; }
+  #powerTray .slot { pointer-events: auto; position: relative; display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 6px 12px 6px 9px; border: 2px solid var(--c); border-radius: 14px; background: rgba(20, 8, 16, 0.9); color: #fdf2f4; font: 700 14px sans-serif; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; }
+  #powerTray .slot[hidden] { display: none; }
+  #powerTray .slot:hover { background: rgba(60, 30, 52, 0.95); }
+  #powerTray .slot:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  #powerTray .slot.wait { opacity: 0.5; }
+  #powerTray .slot b { color: var(--c); font-size: 15px; }
+  #powerTray .slot b:empty { display: none; }
+  #powerTray .slot kbd { min-width: 24px; padding: 2px 6px; border-radius: 6px; background: var(--c); color: #14080f; font: 700 14px sans-serif; text-align: center; }
+  #powerTray .slot i { width: 28px; height: 28px; border-radius: 50%; flex: none; }
+  #powerTray .slot i.horizon { background: radial-gradient(circle, #000 42%, var(--c) 48%, transparent 72%); }
+  #powerTray .slot i.time { background: conic-gradient(var(--c) 0 25%, transparent 0) center / 100% 100%, radial-gradient(circle, transparent 60%, var(--c) 63%); }
+  #powerTray .slot i.surge { background: repeating-radial-gradient(circle, var(--c) 0 2px, transparent 3px 6px); }
+  @media (pointer: coarse) { #powerTray { left: auto; right: max(12px, env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); transform: none; flex-direction: column; align-items: flex-end; } #powerTray .slot { min-height: 58px; min-width: 58px; border-radius: 18px; padding: 8px 14px 8px 10px; } #powerTray .slot kbd { display: none; } #powerTray .slot i { width: 34px; height: 34px; } }
+  @media (pointer: coarse) and (orientation: landscape) and (max-height: 560px) { #powerTray { flex-direction: row; } }
   #powerGlow.on { opacity: 0.75; }
   #powerGlow.cold { background: rgba(60, 150, 255, 0.2); }
   .bar-track { position: relative; }
@@ -466,6 +481,7 @@
 </div>
 
 <div id="powerGlow"></div>
+<div id="powerTray" role="group" aria-label="Kept power-ups"></div>
 <div id="toast"></div>
 
 <div class="hud-bottom">
@@ -519,7 +535,7 @@
     // World geometry (world-space units; projected 2:1 isometric)
     WORLD_HALF_SIZE: 660,
     TILE_SIZE: 72,
-    WIDE_DEEP: false,              // On trial (wide.py): Deep Sea with five times the ground, its creatures in groups to travel to, the boss at the far end
+    WIDE_DEEP: true,               // Jerry's choice after trying it (false: the usual, smaller map): Deep Sea with five times the ground, its creatures in groups to travel to, the boss at the far end
 
     // Movement & calm steering (zero knockback, predictable easing)
     BASE_MOVE_SPEED: 205,          // World units/sec at Size 1
@@ -2195,7 +2211,8 @@
 
   // =========================================================================
   // POWER-UPS (think tank decisions D-04, D-05 step 1, D-06 and D-08). Three remnants turn up in the first place, one at a time.
-  // The hole takes one by touching it, and something big happens around it. Nothing here moves the hole or changes how it steers.
+  // The hole keeps one by touching it, and uses it when the player says so: keys 1 to 3, or a tap on it. Then something big happens around it.
+  // What is not used goes along to the next place. Nothing here moves the hole or changes how it steers.
   // =========================================================================
   const REMNANT = {
     SECONDS: 15,            // The two effects that last, last this long
@@ -2207,6 +2224,7 @@
     DRIFT_PACE: [35, 85],   // World units/sec. The slowest hole does 205
     HURRY: 2,               // It flickers for the last of them
     LOOKS: 36,              // Radius as it is drawn: larger than the prey around it
+    HOLDS: 3,               // How many of each kind can be kept
     TOUCH: 14,              // It is taken once its middle is this close to the hole's rim
     WAVES_SEC: 2.4,         // How long space ripples from it
     FREEZE_REACH: 340,      // Time dilation: everything this near stands almost still
@@ -2312,6 +2330,37 @@
   function take(s, r) {
     const p = s.player, P = POWERS[r.key];
     Object.assign(r, { state: 'taken', t: 0, taken: s.played });
+    s.bank[r.key] = Math.min(REMNANT.HOLDS, (s.bank[r.key] || 0) + 1);
+    s.waves = { x: p.x, y: p.y, at: s.timeElapsed, color: P.color };
+    addBurst(s, p.x, p.y, P.color, 24);
+    announce(s, P.name + ' kept', TOUCH ? 'Tap it whenever you want it' : `Press ${SLOTS.indexOf(r.key) + 1} whenever you want it`, P.color, 2.4);
+    chime([392, 587.33], .09, 'sine', .6);
+  }
+
+  // The kept ones, each with its own key and its own button
+  const SLOTS = ['horizon', 'time', 'surge'], trayEl = document.getElementById('powerTray'), slotEls = SLOTS.map((key, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'slot'; b.style.setProperty('--c', POWERS[key].color); b.title = POWERS[key].does; b.setAttribute('aria-label', `Use ${POWERS[key].name}: ${POWERS[key].does}`);
+    b.innerHTML = `<i class="${key}"></i><span>${POWERS[key].name}</span><b></b><kbd>${i + 1}</kbd>`; trayEl.append(b);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); usePower(state, key); });
+    b.addEventListener('click', e => { if (e.detail === 0) usePower(state, key); }); // (chosen with the keyboard)
+    return b;
+  });
+  let trayWas = '';
+  function showTray(s) {
+    const now = s && s.status === 'playing' && !travel ? SLOTS.map(k => s.bank[k] || 0).join() + (s.power ? '!' : '') : '0,0,0'; if (now === trayWas) return; trayWas = now;
+    SLOTS.forEach((k, i) => { const n = now === '0,0,0' ? 0 : s.bank[k] || 0; slotEls[i].hidden = !n; slotEls[i].classList.toggle('wait', Boolean(s && s.power)); slotEls[i].querySelector('b').textContent = n > 1 ? '×' + n : ''; });
+  }
+
+  function usePower(s, key) {
+    if (!s || s.status !== 'playing' || travel || !(s.bank[key] > 0)) return;
+    if (s.power) { showToast(`${POWERS[s.power.key].name} is still going`); return; }
+    if (key === 'horizon' && s.player.tier >= 4) { showToast('Nothing is a size above you now. Keep it for the next place'); return; }
+    s.bank[key]--; s.used = [...(s.used || []), { key, at: Math.round((s.played || 0) * 10) / 10 }];
+    unleash(s, { key });
+  }
+
+  function unleash(s, r) {
+    const p = s.player, P = POWERS[r.key];
     s.power = { key: r.key, left: lasts(r.key) };
     s.ending = null;
     s.waves = { x: p.x, y: p.y, at: s.timeElapsed, color: P.color };
@@ -2358,7 +2407,7 @@
     for (const c of s.schools || []) { if (c.alarm >= .95) c.scared = true; else if (c.scared && c.alarm < .5) { c.scared = false; if (c.fish.length >= 5) c.escaped = true; } } // it was rushed, and most of it got away
     const waiting = s.remnants.find(r => r.state === 'waiting');
     s.quiet = waiting || s.power ? 0 : (s.quiet || 0) + dt;
-    if (!waiting && !s.power && s.boss.anchorsRemaining > 0 && s.quiet > (s.remnants.length ? REMNANT.GAP : 0)) { const n = nextRemnant(s); if (n) showRemnant(s, n); }
+    if (s.level !== 'deep' && !waiting && !s.power && s.boss.anchorsRemaining > 0 && s.quiet > (s.remnants.length ? REMNANT.GAP : 0)) { const n = nextRemnant(s); if (n) showRemnant(s, n); }
     for (const r of s.remnants) {
       r.t += dt;
       if (r.state !== 'waiting') continue;
@@ -2470,7 +2519,7 @@
   let writing = Promise.resolve();
   function keepPlay(s) {
     if (!s || !s.sizes || s.played < CLOCK.KEEP_SEC) return;
-    const one = v => Math.round(v * 10) / 10, play = { build: 'main, three places', level: s.level, began: s.began, status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), pearls: s.pods ? s.pods.filter(q => q.pearl.state === 'eaten').length : 0, moles: s.moles ? s.moles.filter(o => o.state === 'eaten').length : 0, links: s.chain ? REEF.LINKS - s.chain.links.length : 0, garden: Boolean(s.garden && s.garden.open), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), far: Math.round(r.far), stays: one(r.stays), taken: r.taken === undefined ? null : one(r.taken) })) };
+    const one = v => Math.round(v * 10) / 10, play = { build: 'main, three places', level: s.level, began: s.began, status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), pearls: s.pods ? s.pods.filter(q => q.pearl.state === 'eaten').length : 0, moles: s.moles ? s.moles.filter(o => o.state === 'eaten').length : 0, links: s.chain ? REEF.LINKS - s.chain.links.length : 0, garden: Boolean(s.garden && s.garden.open), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), far: Math.round(r.far), stays: one(r.stays), taken: r.taken === undefined ? null : one(r.taken) })), used: s.used || [], brought: s.brought || {}, wide: Boolean(s.places) };
     try { const all = JSON.parse(localStorage.getItem('accretion-plays') || '{}'); all[s.playId] = play; localStorage.setItem('accretion-plays', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-60)))); } catch (e) { /* not allowed here */ }
     if (store) writing = writing.then(() => store.doc('plays/' + s.playId).set(play)).catch(() => {}); // one at a time
   }
@@ -2902,7 +2951,7 @@
     from.ripples.length = from.particles.length = 0;
     snapHome();
     orbit.keys.clear();
-    restartGame(true, NEXT[from.level]);
+    restartGame(true, NEXT[from.level], true);
     if (!gfx) return;
     travel = { t: 0, from, to: state };
     showHint(`You burst out of ${LEVELS[from.level].name} in ${formatClock(from.played)} · Click or tap to skip`);
@@ -2924,7 +2973,7 @@
   // Where the hole and the camera are in each place's own coordinates, a fraction t of the way out
   function travelViews({ t, from, to }) {
     const mix = (a, b, k) => a + (b - a) * k, smooth = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
-    const e = smooth(0, 1, t), half = WORLD_HALF, speck = to.objects.find(o => o.kind === SPECK[to.level]), K = speck.radius / half; // K: one unit of the place left behind, in the next one's
+    const e = smooth(0, 1, t), half = from.places ? WIDE.HALF : WORLD_HALF, speck = to.objects.find(o => o.kind === SPECK[to.level]), K = speck.radius / half; // K: one unit of the place left behind, in the next one's
     const p = from.player, q = to.player, z0 = from.camera.zoom, z1 = to.camera.zoom * K, zoom = z0 * Math.pow(z1 / z0, e);
     const r = mix(p.radius * z0, q.radius * to.camera.zoom, e) / zoom; // the hole's size barely changes on screen
     // the middle of the reef, seen from the hole: it starts where it is, slides clear, and ends one step upstream
@@ -2936,7 +2985,7 @@
     const lx = (eye.x - lag.x) * (1 - e) + gap.x * lean, ly = (eye.y - lag.y) * (1 - e) + gap.y * lean;
     const view = (x, y, r, zoom, lx, ly, far) => { const c = worldToIso(x, y), at = isoToWorld(c.x + lx, c.y + ly); return { x, y, r, zoom, cx: at.x, cy: at.y, far }; };
     return {
-      fade: smooth(.12, .72, t), k: e, round: smooth(0, .3, t), swap: smooth(.66, .97, t),
+      fade: smooth(.12, .72, t), big: half / WORLD_HALF, k: e, round: smooth(0, .3, t), swap: smooth(.66, .97, t),
       from: view(-ox, -oy, r, zoom, lx, ly, Math.max(2600, Math.hypot(ox, oy) + 1200)),
       to: view(speck.x - ox * K, speck.y - oy * K, r * K, zoom / K, lx * K, ly * K, 2600)
     };
@@ -3113,6 +3162,7 @@
   function update(dt) {
     const s = state;
     stepView(dt);
+    showTray(s);
     if (travel) { stepTravel(dt); return; }
     if (s && s.status === 'won' && NEXT[s.level]) { // let the last ripples play and the view come back, then pull out
       stepEffects(s, dt);
@@ -3220,7 +3270,7 @@
     const pullRad = p.radius * TUNING.PULL_RIM_MULTIPLIER;
     const swallowRad = p.radius * TUNING.SWALLOW_CORE_MULTIPLIER;
     stepClock(s, speed, dt);
-    if (s.level === 'reef' || s.tide) stepRemnants(s, dt);
+    stepRemnants(s, dt); // (none turn up in the deep sea, but those brought along work there)
     if (s.level === 'tide') stepTide(s, dt); else stepLife(s, dt);
     if (s.level === 'reef') stepCrowd(s, dt);
     paceDrifters(s, dt); // slow time near the hole
@@ -3826,7 +3876,7 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         if (o.tense > .01) { const k = o.tense * (.46 + .05 * Math.sin(state.timeElapsed * 26)), x = o.tipDirX * o.tipAngle + o.awayX * k, y = o.tipDirY * o.tipAngle + o.awayY * k, a = Math.hypot(x, y); return [x / (a || 1), y / (a || 1), Math.min(a, .5)]; } // rearing back from the hole
         return [o.tipDirX || (wob ? 1 : 0), o.tipDirY, Math.min(o.tipAngle, .5) + wob]; };
       const floorTex = {}; for (const [k, src] of [['reef', FLOOR], ['deep', FLOOR_DEEP]]) { const t = floorTex[k] = new V.TextureLoader().load(src); t.wrapS = t.wrapT = V.RepeatWrapping; t.anisotropy = 4; }
-      const G = { map: { value: floorTex.reef }, boss: { value: new V.Vector2() }, deep: { value: 0 }, far: { value: 2600 }, trip: { value: new V.Vector2() } }; // trip: on the way out, how far the reef has closed up into a round patch, and how far it has given way to the speck it becomes; what the ground looks like in the place being drawn
+      const G = { map: { value: floorTex.reef }, boss: { value: new V.Vector2() }, deep: { value: 0 }, far: { value: 2600 }, trip: { value: new V.Vector2() }, trip_: { value: 1 } }; // trip: on the way out, how far the reef has closed up into a round patch, and how far it has given way to the speck it becomes; what the ground looks like in the place being drawn
       const add = (g, m, order) => { const q = new V.Mesh(g, m); q.frustumCulled = false; q.renderOrder = order; scene.add(q); return q; };
       const uni = more => ({ ...U, ...more }), der = { derivatives: true }; Object.assign(U, GROOVE);
       const FADE = Object.fromEntries(Object.entries({ from: 50, to: 500, dimFrom: -70, dimTo: 85, dim: .36, rough: 40, veins: 260, round: 500, roundTo: 260 }).map(([k, v]) => [k, v.toFixed(3)])); // world units past the edge
@@ -3840,13 +3890,13 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         finer = () => rings(110, 144); // the coast is hilly
         ground = add(rings(72, 96), new V.ShaderMaterial({ side: V.DoubleSide, transparent: true, extensions: der, uniforms: uni(G), vertexShader: WARP + DENT + LENS + `
 uniform float far;varying vec2 g,vG;varying float vY,d,over;void main(){float r=hr*.12*pow(far/(hr*.12),position.x);vec3 w=vec3(hp.x+cos(position.z)*r,0.,hp.z+sin(position.z)*r);d=r/hr;over=lensIn(d);g=unlens(w.xz);vG=dent(w.xz);w=warp(w);vY=w.y;w=sink(w,vG.x);gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}`, fragmentShader: `
-uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss,trip;uniform sampler2D map;varying vec2 g,vG;varying float vY,d,over; // g: the spot of ground seen here; d: hole radii from the centre as drawn
+uniform float T,hr,edgeAt,deep;uniform vec3 hp;uniform vec2 boss,trip;uniform float trip_;uniform sampler2D map;varying vec2 g,vG;varying float vY,d,over; // g: the spot of ground seen here; d: hole radii from the centre as drawn
 uniform vec2 waves;uniform float wavesT;
 float wave(vec2 p,vec2 c){if(wavesT>${REMNANT.WAVES_SEC.toFixed(2)})return 0.;float d=distance(p,c),s=0.;for(int i=0;i<3;i++){float t=wavesT-float(i)*.38;if(t>0.){float e=(d-t*165.)/17.;s+=exp(-e*e)*(1.-smoothstep(.7,1.6,t));}}return s;}
 uniform vec3 waveA;
 float past(vec2 p){vec2 e=abs(p)-edgeAt;return length(max(e,0.))+min(max(e.x,e.y),0.);} // how far outside the playable area (below 0: inside)
 void main(){vec3 c=texture2D(map,g/mix(635.,430.,deep)).rgb;
-float off=mix(past(g),length(g)-${FADE.round},trip.x),lum=dot(c,vec3(.3,.5,.2)),rough=sin(g.x*.0131+2.*sin(g.y*.0073+1.))+sin(g.y*.0157+1.7*sin(g.x*.0091)); // rough: -2 to 2, broad and uneven, so the fade follows no line
+float off=mix(past(g),length(g)-${FADE.round}*trip_,trip.x),lum=dot(c,vec3(.3,.5,.2)),rough=sin(g.x*.0131+2.*sin(g.y*.0073+1.))+sin(g.y*.0157+1.7*sin(g.x*.0091)); // rough: -2 to 2, broad and uneven, so the fade follows no line
 off+=rough*${FADE.rough}*smoothstep(-40.,320.,off);
 if(deep<.5){
 float lit=dot(c,vec3(.3,.5,.2)),open_=smoothstep(-.75,.9,sin(g.x*.0104+1.3*sin(g.y*.0061+2.))+sin(g.y*.0118+1.5*sin(g.x*.0073+.6)));
@@ -4153,7 +4203,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
         travel(tr) {
           const v = travelViews(tr); ren.autoClear = false; ren.setClearColor(0, 0); ren.clear();
           bh.visible = false; this.pass(tr.to, v.to, v.swap); veil.material.uniforms.a.value = v.fade; ren.render(veilScene, cam); ren.clearDepth();
-          G.trip.value.set(v.round, v.swap); tripFit = (x, y) => { const k = Math.max(0, Math.min(1, (Math.hypot(x, y) - 470) / 130)); return (1 - v.round * k * k * (3 - 2 * k)) * (1 - v.swap); };
+          G.trip.value.set(v.round, v.swap); G.trip_.value = v.big; tripFit = (x, y) => { const k = Math.max(0, Math.min(1, (Math.hypot(x, y) / v.big - 470) / 130)); return (1 - v.round * k * k * (3 - 2 * k)) * (1 - v.swap); };
           bh.visible = true; this.pass(tr.from, v.from); G.trip.value.set(0, 0); tripFit = null;
         },
         pass(s, v, speck = 1) { // speck: how much of the tiny reef is shown; it comes up as the real one fades
@@ -5074,6 +5124,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
         aimKeys();
       }
     } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      const slot = /^(Digit|Numpad)([123])$/.exec(e.code); if (slot && !e.repeat) { sound.unlock(); usePower(state, SLOTS[slot[2] - 1]); }
       if (e.code === 'KeyQ' || e.code === 'KeyE') orbit.keys.add(e.code);
       if ((e.code === 'KeyR' || e.code === 'Home') && canLook()) lookHome();
     }
@@ -5113,7 +5164,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     sound.setPlace(L);
   }
 
-  function restartGame(keepTimerMode = true, level = state ? state.level : 'reef') {
+  function restartGame(keepTimerMode = true, level = state ? state.level : 'reef', travel_ = false) { // travel_: come from the place before
     const useTimer = keepTimerMode && state ? state.timerEnabled : TUNING.DEFAULT_TIMER_ENABLED;
     input.pointerDown = false;
     input.targetWorld = null;
@@ -5121,7 +5172,8 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     endOverlay.classList.remove('visible');
     travel = null;
     keepPlay(state);
-    state = buildLevel(level, useTimer);
+    const brought = travel_ ? { ...state.bank } : state && state.level === level ? state.brought : {}; // a restart gives back what you arrived with
+    state = buildLevel(level, useTimer); state.brought = brought; state.bank = { ...brought };
     showPlace(level);
     syncToggleButtons();
     updateHud(state);

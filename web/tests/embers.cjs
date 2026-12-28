@@ -9,6 +9,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
 (async () => {
   const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('Hook not found, update embers.cjs: ' + a.slice(0, 50)); return s.replace(a, () => b); };
   let html = fs.readFileSync(file, 'utf8');
+  html = swap(html, 'WIDE_DEEP: true,', 'WIDE_DEEP: false,'); // measured on the usual map, where no current carries the hole off
   html = swap(html, '  // Boot\n  resize();', `  window.N = { get s() { return state }, drawn: Boolean(gfx), input, update, render, restartGame, T: TUNING, project, viewZoom, emberPlace, topCanvas };\n  // Boot\n  resize();`);
   html = swap(html, 'requestAnimationFrame(loop);\n})();', '})();');
   const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] }), problems = [];

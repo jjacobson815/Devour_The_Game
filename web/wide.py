@@ -7,7 +7,6 @@ s = open(here + '/index.html', encoding='utf-8').read()
 def swap(a, b):
     global s
     assert s.count(a) == 1, (a[:70], s.count(a)); s = s.replace(a, b)
-swap('    WIDE_DEEP: false,', '    WIDE_DEEP: true, ')
 swap('>The Host</button>\n      <button class="btn" id="btnDeep"', ' style="display:none">The Host</button>\n      <button class="btn active-mode" id="btnMap" type="button" title="Change between the wide map and the usual one">Map: Wide</button>\n      <button class="btn" style="display:none" id="btnDeep"')
 swap('id="btnTide" type="button"', 'id="btnTide" style="display:none" type="button"')
 swap("NEXT = { reef: 'deep', deep: 'tide' }", 'NEXT = {}') # it ends here, with its times
