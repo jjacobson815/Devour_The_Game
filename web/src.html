@@ -1085,7 +1085,9 @@
   if (TOUCH) btnMouse.remove(); // there is no mouse to choose for
   let hintTimeout = null;
   function showHint(text) {
-    hintPillEl.textContent = text;
+    hintPillEl.textContent = text; seeHint();
+  }
+  function seeHint() { // on a phone it goes after a while
     if (!TOUCH) return;
     hintPillEl.classList.remove('faded');
     clearTimeout(hintTimeout);
@@ -2044,7 +2046,7 @@
   }
 
   const TIDE_SAYS = { // said once, as you reach each size
-    2: ['The sea follows you now', 'Glide along a sandbar and it spills over'], 3: ['Your pull is stronger', 'Start at the sea and lead it up an inlet'], 4: ['The mountains are yours', 'Join the three seas along the dry riverbeds']
+    2: ['Your pull is growing', 'Glide along a sandbar and it spills over'], 3: ['Your pull is stronger', 'Start at the sea and lead it up an inlet'], 4: ['The mountains are yours', 'Join the three seas along the dry riverbeds']
   };
   function stepTide(s, dt) {
     const t = s.tide, p = s.player, b = s.boss; t.hold = s.power && s.power.key === 'time' ? 1 : 0; // time dilation holds the tide at its crest
@@ -2273,7 +2275,7 @@
   // =========================================================================
   // THE BOSSES' HABITS. Nothing here touches the hole: an anchor that is covered or shut simply does not fit for now.
   // =========================================================================
-  const eatable = (p, o) => o.tier <= bite(p) && !o.guard && !o.covered && !o.shut;
+  const eatable = (p, o) => (o.tier <= bite(p) || o.due) && !o.guard && !o.covered && !o.shut;
 
   // The locked anchor that the hole is hiding, if any, and how far it hides it. A virus melting under the hole comes first: one sign at a time.
   const overLock = (o, p) => 1 - Math.max(0, Math.min(1, (Math.hypot(o.x - p.x, o.y - p.y) - p.radius * .7) / 14));
@@ -2476,7 +2478,9 @@
     const held = s.bank[r.key] || 0, over = held >= REMNANT.HOLDS && !(r.key === 'horizon' && p.tier >= 4); if (!over) s.bank[r.key] = Math.min(REMNANT.HOLDS, held + 1);
     s.waves = { x: p.x, y: p.y, at: s.timeElapsed, color: P.color };
     addBurst(s, p.x, p.y, P.color, 24);
-    if (over) { s.free = (s.free || 0) + 1; unleash(s, r); return; } // a fourth goes off at once, for free, and the three stay (D-29)
+    if (over) { // a fourth goes off at once, for free, and the three stay (D-29). One that is still running is not cut short: the free one follows it
+      s.free = (s.free || 0) + 1; if (!s.power) unleash(s, r); else { (s.nextUp = s.nextUp || []).push(r.key); announce(s, P.name + ' comes next', 'When this one ends', P.color, 2); chime([392, 587.33], .09, 'sine', .6); } return;
+    }
     flyIn(s, r.key); chime([392, 587.33], .09, 'sine', .6);
   }
 
@@ -2492,14 +2496,15 @@
     b.innerHTML = `${sign(key)}<span>${'<b></b>'.repeat(REMNANT.HOLDS)}</span><kbd>${i + 1}</kbd>`; trayEl.append(b);
     // Only a short press that begins and ends here counts. A thumb that steers across it, or slides off it, sets nothing off
     b.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); at = { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp }; if (stick.id === null) coast(state); });
-    b.addEventListener('pointerup', e => { const a = at; at = null; if (a && a.id === e.pointerId && Math.hypot(e.clientX - a.x, e.clientY - a.y) < TAP.AWAY && e.timeStamp - a.t < TAP.MS) usePower(state, key); });
-    b.addEventListener('pointercancel', () => { at = null; });
+    b.addEventListener('pointerup', e => { const a = at; at = null; if (a && a.id === e.pointerId && Math.hypot(e.clientX - a.x, e.clientY - a.y) < TAP.AWAY && e.timeStamp - a.t < TAP.MS && usePower(state, key)) return; uncoast(state); });
+    b.addEventListener('pointercancel', () => { at = null; uncoast(state); });
     b.addEventListener('click', e => { if (e.detail === 0) usePower(state, key); }); // (chosen with the keyboard)
     return b;
   });
   // With one thumb: it leaves the glass to tap a button, and the hole goes on the way it was going until the thumb steers again, or for a moment
   const GLIDES = { LIFT: .3, GRACE: .7, SEC: 1.1 };
   function coast(s) { const c = s && s.coast; if (TOUCH && c && s.timeElapsed - c.at < GLIDES.GRACE) c.until = s.timeElapsed + GLIDES.SEC; }
+  function uncoast(s) { const c = s && s.coast; if (c) c.until = Math.min(c.until, c.at + GLIDES.LIFT); } // nothing was set off: as after any other lift of the thumb
   let trayWas = '', learnt = false; try { learnt = localStorage.getItem('accretion-power-used') === 'yes'; } catch (e) { /* not allowed here */ }
   function showTray(s) {
     const live = s && s.status === 'playing' && !travel, holds = SLOTS.map(k => live && s.bank[k] || 0), any = holds.some(n => n), on = live && s.power ? s.power.key : '';
@@ -2517,13 +2522,13 @@
     e.animate([{ transform: at(p.x, p.y, .5), opacity: 0 }, { transform: at(p.x, p.y - 58, 1.7), opacity: 1, offset: .3, easing: 'cubic-bezier(.5,0,.8,.5)' }, { transform: at(x, y, .9), opacity: 1 }], { duration: 640 }).onfinish = () => { e.remove(); slot.classList.remove('got'); void slot.offsetWidth; slot.classList.add('got'); };
   }
 
-  function usePower(s, key) {
-    if (!s || s.status !== 'playing' || travel || !(s.bank[key] > 0)) return;
-    if (s.power) { showToast(`${POWERS[s.power.key].name} is still going`); return; }
-    if (key === 'horizon' && s.player.tier >= 4) { showToast('Nothing is a size above you now. Keep it for the next place'); return; }
+  function usePower(s, key) { // true if it was set off
+    if (!s || s.status !== 'playing' || travel || !(s.bank[key] > 0)) return false;
+    if (s.power) { showToast(`${POWERS[s.power.key].name} is still going`); return false; }
+    if (key === 'horizon' && s.player.tier >= 4) { showToast('Nothing is a size above you now. Keep it for the next place'); return false; }
     if (!learnt) { learnt = true; try { localStorage.setItem('accretion-power-used', 'yes'); } catch (e) { /* not allowed here */ } }
     s.bank[key]--; s.used = [...(s.used || []), { key, at: Math.round((s.played || 0) * 10) / 10 }];
-    unleash(s, { key });
+    unleash(s, { key }); return true;
   }
 
   function unleash(s, r) {
@@ -2591,6 +2596,7 @@
       s.ending = { key: power.key, from: Math.max(0, power.left) / lasts(power.key), t: 0 };
       if (power.key !== 'surge') announce(s, POWERS[power.key].name + ' is over', power.left > 0 ? 'You reached Size 4' : '', POWERS[power.key].color, 1.8);
       chime([440, 329.63, 220], .13, 'triangle', .5, 'over');
+      const key = (s.nextUp || []).find(k => k !== 'horizon' || p.tier < 4); if (key) { s.nextUp.splice(0, s.nextUp.indexOf(key) + 1); unleash(s, { key }); } // the free one that had to wait
     }
     if (s.ending && (s.ending.t += dt / REMNANT.END_SEC) >= 1) s.ending = null;
     if (s.news && (s.news.left -= dt) <= 0) s.news = null;
@@ -3340,7 +3346,7 @@
     const s = state;
     stepView(dt);
     if (s) sound.tick(s.player.tier, Boolean(s.power) && s.power.key === 'time');
-    showTray(s); if (hushed !== (wordless(s) && !travel)) document.body.classList.toggle('opening', hushed = !hushed);
+    showTray(s); if (hushed !== (wordless(s) && !travel)) { document.body.classList.toggle('opening', hushed = !hushed); if (!hushed) seeHint(); } // (its time begins when it can be seen)
     if (travel) { stepTravel(dt); return; }
     if (s && s.status === 'won' && NEXT[s.level]) { // let the last ripples play and the view come back, then pull out
       stepEffects(s, dt);
@@ -3355,7 +3361,7 @@
     s.waypointPulse += dt * 3.2;
     s.boss.pulsePhase += dt * 2.1;
 
-    if (s.timerEnabled) {
+    if (s.timerEnabled && ![s.boss, s.twin].every(b => !b || b.state === 'tipping' || b.state === 'eaten')) { // (not during the last swallow)
       s.timeRemaining -= dt;
       if (s.timeRemaining <= 0) {
         s.timeRemaining = 0;
@@ -3709,7 +3715,7 @@
       say(nextLabelEl, 'innerHTML', `Next: <strong>Size ${p.tier + 1} (${L.hints[tIdx]})</strong> — ${pct}%`);
     } else if (s.far) { const f = Math.round(FAR[s.level].last(s) * 100); say(growthBarEl.style, 'width', `${f}%`); say(nextLabelEl, 'innerHTML', `<strong>${L.hints[3]}</strong>`);
     } else if (!full(s)) {
-      say(nextLabelEl, 'innerHTML', `<strong>${s.tide ? 'Drain the three inland seas' : s.garden.open ? 'Last lap: feast until the bar is full' : 'Break into the sealed cyst'}</strong> — ${pct}%`);
+      say(nextLabelEl, 'innerHTML', `<strong>${s.tide ? 'Keep eating until the moon fits' : s.garden.open ? 'Last lap: feast until the bar is full' : 'Break into the sealed cyst'}</strong> — ${pct}%`);
     } else {
       say(nextLabelEl, 'innerHTML', `<strong>Max Size Reached!</strong> ${s.boss.anchorsRemaining > 0 ? 'Sever remaining anchors' : `Swallow the ${L.boss}!`}`);
     }
