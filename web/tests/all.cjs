@@ -6,7 +6,7 @@ const { spawn } = require('child_process'), fs = require('fs'), os = require('os
 const HERE = __dirname, WEB = path.join(HERE, '..'), PY = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'accretion-tests-'));
 const PAGE = path.join(WEB, 'index.html'), HOST = path.join(tmp, 'host.html'), SOUND = path.join(tmp, 'sound.html'), LIMIT = 15 * 60e3;
 // How many checks each test makes at least (it says so at its end, see finish.cjs), and the arguments it gets. A test that is not on this list fails the run, so that a new one can't be forgotten.
-const TESTS = { bank: [31], challenge: [20], chase: [26], details: [12], embers: [40], ending: [4, HOST], far: [25], host: [5], movement: [41], opening: [8], play: [16], sound: [46, SOUND], tide: [5] };
+const TESTS = { bank: [31], challenge: [20], chase: [26], details: [13], embers: [40], ending: [4, HOST], far: [25], host: [5], movement: [41], opening: [8], play: [16], sound: [46, SOUND], tide: [5] };
 const PROBES = 24; // as many as all.probe.cjs makes
 const HELPERS = ['all', 'all.probe', 'finish', 'players', 'three-from-disk'], ALONE = ['sound']; // sound waits on the real clock, so it runs by itself
 
