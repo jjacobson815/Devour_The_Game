@@ -220,7 +220,7 @@
     PEARL: 20,        // How near the rim of the hole has to come to a pearl
     FLEE: [0, 150, 135, 95, 60], // How fast a star gets out of the hole's way, by size: catching them by hand is slower than the net, not hopeless
     SHOW: { reveal: 3.4, breath: 2.6, beats: 2.3 }, // seconds: its outline lights up, it breathes, and nothing happens for a moment
-    last: s => s.boss.state === 'eaten' ? 1 : { play: .15, reveal: .4, breath: .55, beats: .65, lap: .8 }[s.far.phase]
+    last: s => s.boss.state === 'eaten' ? 1 : { play: .15, reveal: .4, breath: .55, beats: .65, lap: .8, swallow: .8 + .2 * Math.min(1, s.boss.tipProgress) }[s.far.phase] // (it fills up while the creature comes in)
   };
   const SPOTS = [at(-118, 948), at(0, 992), at(118, 948)]; // in a row, a little bent, as on the creature's back
   const ringAt = (R, a) => ({ x: R.x + Math.cos(a) * R.r, y: R.y + Math.sin(a) * R.r });

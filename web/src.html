@@ -2495,16 +2495,16 @@
     const b = document.createElement('button'); let at = null; b.type = 'button'; b.className = 'slot empty'; b.dataset.key = key; b.style.setProperty('--c', POWERS[key].color); b.title = `${POWERS[key].name}: ${POWERS[key].does}`;
     b.innerHTML = `${sign(key)}<span>${'<b></b>'.repeat(REMNANT.HOLDS)}</span><kbd>${i + 1}</kbd>`; trayEl.append(b);
     // Only a short press that begins and ends here counts. A thumb that steers across it, or slides off it, sets nothing off
-    b.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); at = { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp }; if (stick.id === null) coast(state); });
-    b.addEventListener('pointerup', e => { const a = at; at = null; if (a && a.id === e.pointerId && Math.hypot(e.clientX - a.x, e.clientY - a.y) < TAP.AWAY && e.timeStamp - a.t < TAP.MS && usePower(state, key)) return; uncoast(state); });
-    b.addEventListener('pointercancel', () => { at = null; uncoast(state); });
+    b.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); at = { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp, glide: glideOf(state) }; });
+    b.addEventListener('pointerup', e => { const a = at; at = null; if (a && a.id === e.pointerId && Math.hypot(e.clientX - a.x, e.clientY - a.y) < TAP.AWAY && e.timeStamp - a.t < TAP.MS && usePower(state, key)) coast(state, a.glide); });
+    b.addEventListener('pointercancel', () => { at = null; });
     b.addEventListener('click', e => { if (e.detail === 0) usePower(state, key); }); // (chosen with the keyboard)
     return b;
   });
   // With one thumb: it leaves the glass to tap a button, and the hole goes on the way it was going until the thumb steers again, or for a moment
   const GLIDES = { LIFT: .3, GRACE: .7, SEC: 1.1 };
-  function coast(s) { const c = s && s.coast; if (TOUCH && c && s.timeElapsed - c.at < GLIDES.GRACE) c.until = s.timeElapsed + GLIDES.SEC; }
-  function uncoast(s) { const c = s && s.coast; if (c) c.until = Math.min(c.until, c.at + GLIDES.LIFT); } // nothing was set off: as after any other lift of the thumb
+  const glideOf = s => { const c = s && s.coast; return TOUCH && stick.id === null && c && s.timeElapsed - c.at < GLIDES.GRACE ? { c, until: s.timeElapsed + GLIDES.SEC } : null; }; // what a press may lead to. Until the power-up is really set off it changes nothing
+  function coast(s, glide) { if (glide && s.coast === glide.c) glide.c.until = glide.until; } // (not if the thumb has steered since)
   let trayWas = '', learnt = false; try { learnt = localStorage.getItem('accretion-power-used') === 'yes'; } catch (e) { /* not allowed here */ }
   function showTray(s) {
     const live = s && s.status === 'playing' && !travel, holds = SLOTS.map(k => live && s.bank[k] || 0), any = holds.some(n => n), on = live && s.power ? s.power.key : '';
@@ -3710,8 +3710,10 @@
     say(swallowCountEl, 'textContent', `${s.eatenCount} / ${s.totalEdible} eaten`);
     say(growthBarEl.style, 'width', `${p.tier === 4 && pct >= 100 ? 100 : pct}%`);
 
-    if (s.power && s.power.key !== 'surge') say(nextLabelEl, 'innerHTML', `<strong>${POWERS[s.power.key].on}</strong> · ${Math.ceil(s.power.left)} s`);
-    else if (p.tier < 4) {
+    if (s.power && s.power.key !== 'surge') {
+      say(nextLabelEl, 'innerHTML', `<strong>${POWERS[s.power.key].on}</strong> · ${Math.ceil(s.power.left)} s`);
+      if (s.level === 'galaxy' && p.tier === 4) say(growthBarEl.style, 'width', `${Math.round(FAR.galaxy.last(s) * 100)}%`); // it goes on counting while a power-up is running
+    } else if (p.tier < 4) {
       say(nextLabelEl, 'innerHTML', `Next: <strong>Size ${p.tier + 1} (${L.hints[tIdx]})</strong> — ${pct}%`);
     } else if (s.far) { const f = Math.round(FAR[s.level].last(s) * 100); say(growthBarEl.style, 'width', `${f}%`); say(nextLabelEl, 'innerHTML', `<strong>${L.hints[3]}</strong>`);
     } else if (!full(s)) {
