@@ -2701,7 +2701,7 @@
   function closeNet(s, L) {
     const F = s.far, R = L.R, p = s.player, a = R.a + L.dir * Math.PI / 2, out = L.dir * 190; F.lap = null; R.rest = 2.4; R.closed = s.timeElapsed; F.nets++; F.shut = { R, at: s.timeElapsed }; p.vx = Math.cos(a) * 190; p.vy = Math.sin(a) * 190; farSound('pop', 1);
     if (R.beast) { const b = s.boss; b.state = 'tipping'; b.tipProgress = 0; b.startX = b.x; b.startY = b.y; F.phase = 'swallow'; p.vx = p.vy = 0; input.targetWorld = null; farSound('swallow'); addRipple(s, p.x, p.y, 200, '#dffcf4'); return; }
-    const got = s.objects.filter(o => o.ring === R && o.state === 'idle' && eatable(p, o)); got.forEach((o, i) => { o.net = { t: 0, long: .55 + .5 * i / got.length, x: o.x, y: o.y }; o.ring = null; });
+    const got = s.objects.filter(o => o.ring === R && o.state === 'idle' && eatable(p, o)); got.forEach((o, i) => { o.net = { t: 0, long: .55 + .5 * i / got.length, x: o.x, y: o.y, ring: R }; o.ring = null; });
     addRipple(s, R.x, R.y, R.r * .7, '#aef5e8'); if (F.nets === 1) announce(s, 'The net closes', `All ${got.length} come in at once`, '#c9fff2', 2.6); else showToast(`${got.length} in one net`);
   }
   function showBeast(s, dt) { // from the first line of light to the lit pearl. You can go on moving and eating all the while
@@ -2718,9 +2718,11 @@
     for (const R of F.rings) { R.clock += dt * frozenAt(p, R.x, R.y); if (R.rest > 0) R.rest -= dt; } if (F.own.rest > 0) F.own.rest -= dt; // (the last ring too: let go of, it takes the hole back a moment later)
     for (const o of s.objects) {
       if (o.state !== 'idle') continue;
+      if (o.net && !eatable(p, o)) { o.back = { t: 0, x: o.x, y: o.y }; o.ring = o.net.ring; o.net = null; o.ox = o.oy = 0; } // Event horizon ended while it was coming in: it swims back to its ring
       if (o.net) { const n = o.net; n.t += dt; const k = Math.min(1, n.t / n.long), e = k * k * (3 - 2 * k), dx = n.x - p.x, dy = n.y - p.y, a = 1.5 * e, c = Math.cos(a), d = Math.sin(a); o.x = p.x + (dx * c - dy * d) * (1 - e); o.y = p.y + (dx * d + dy * c) * (1 - e); o.heading += dt * 7; continue; }
       const R = o.ring; if (!R) { if (!o.stream && o.kind !== 'system') o.heading += dt * .5 * frozenAt(p, o.x, o.y); continue; }
       const ice = frozenAt(p, o.x, o.y), mine = F.lap && F.lap.R === R, a = o.a + R.turn * R.clock * .34, d = o.d * (1 - (mine ? .3 * drawn : 0)) + 4 * Math.sin(R.clock * 1.7 + o.phase); let x = R.x + Math.cos(a) * d, y = R.y + Math.sin(a) * d;
+      if (o.back) { const k = soft01(o.back.t += dt / .9), bx = o.back.x + (x - o.back.x) * k, by = o.back.y + (y - o.back.y) * k; o.heading = Math.atan2(by - o.y, bx - o.x); o.x = bx; o.y = by; if (k >= 1) o.back = null; continue; }
       const dx = x + o.ox - p.x, dy = y + o.oy - p.y, l = Math.hypot(dx, dy) || 1, reach = p.radius * 1.3 + o.radius + 34, scared = !mine && !eatable(p, o) ? 0 : l < reach ? 1 - l / reach : 0, step = GALAXY.FLEE[o.tier] * ice * dt;
       if (scared) { o.ox += dx / l * step * Math.min(1, scared * 4); o.oy += dy / l * step * Math.min(1, scared * 4); } else if (ice > .2) { const k = Math.exp(-1.1 * dt * ice); o.ox *= k; o.oy *= k; }
       x += o.ox; y += o.oy; const ex = x - R.x, ey = y - R.y, e = Math.hypot(ex, ey), most = R.r - 8 - o.radius * .6; if (e > most) { x = R.x + ex / e * most; y = R.y + ey / e * most; o.ox = x - (R.x + Math.cos(a) * d); o.oy = y - (R.y + Math.sin(a) * d); }
