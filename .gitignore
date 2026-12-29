@@ -46,3 +46,6 @@ logs/
 
 # Python bytecode
 __pycache__/
+
+# Test tools (web/tests/all.cjs)
+node_modules/
