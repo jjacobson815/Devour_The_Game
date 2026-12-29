@@ -5352,7 +5352,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     orbit.keys.delete(e.code);
     if (input.keys.delete(e.code)) aimKeys();
   });
-  window.addEventListener('blur', () => { orbit.keys.clear(); orbit.drag = null; });
+  window.addEventListener('blur', () => { orbit.keys.clear(); orbit.drag = null; input.keys.clear(); aimKeys(); }); // (a key let go of in another window is never heard of here)
 
   // =========================================================================
   // UI BUTTON HANDLERS
