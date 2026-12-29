@@ -1,0 +1,7 @@
+{
+  "appId": "test.accretion.game",
+  "appName": "Accretion test",
+  "webDir": "www",
+  "backgroundColor": "#0b0710",
+  "android": { "allowMixedContent": false }
+}
