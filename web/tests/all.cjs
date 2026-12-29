@@ -7,6 +7,7 @@ const HERE = __dirname, WEB = path.join(HERE, '..'), PY = process.env.PYTHON || 
 const PAGE = path.join(WEB, 'index.html'), HOST = path.join(tmp, 'host.html'), SOUND = path.join(tmp, 'sound.html'), LIMIT = 15 * 60e3;
 // How many checks each test makes at least (it says so at its end, see finish.cjs), and the arguments it gets. A test that is not on this list fails the run, so that a new one can't be forgotten.
 const TESTS = { bank: [31], challenge: [20], chase: [26], details: [12], embers: [40], ending: [4, HOST], far: [16], host: [5], movement: [41], opening: [8], play: [16], sound: [46, SOUND], tide: [5] };
+const PROBES = 24; // as many as all.probe.cjs makes
 const HELPERS = ['all', 'all.probe', 'finish', 'players', 'three-from-disk'], ALONE = ['sound']; // sound waits on the real clock, so it runs by itself
 
 const run = (cmd, args, how = {}) => new Promise(done => {
@@ -18,16 +19,24 @@ const run = (cmd, args, how = {}) => new Promise(done => {
 // A second and a half of a quiet tone, as a WAV file in base64
 const tone = hz => { const rate = 22050, n = rate * 1.5, b = Buffer.alloc(44 + n * 2); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(Math.sin(i / rate * 6.283 * hz) * 3000, 44 + i * 2); return b.toString('base64'); };
 
+process.exitCode = 1; // until the last line says otherwise: a run that stops halfway must not look like a pass
 (async () => {
   const names = process.argv.slice(2).map(n => n.replace(/\.cjs$/, '')), there = fs.readdirSync(HERE).filter(f => f.endsWith('.cjs')).map(f => f.slice(0, -4)).filter(n => !HELPERS.includes(n)), results = [];
-  const stray = [...there.filter(n => !TESTS[n]), ...Object.keys(TESTS).filter(n => !there.includes(n)), ...names.filter(n => !TESTS[n])];
-  if (stray.length) { console.error('Not a known test, or missing from the list in web/tests/all.cjs: ' + stray.join(', ')); process.exit(1); }
+  const stray = [...there.filter(n => !TESTS[n]), ...Object.keys(TESTS).filter(n => !there.includes(n)), ...names.filter((n, i) => !TESTS[n] || names.indexOf(n) !== i)];
+  if (stray.length) { console.error('Not a known test, named twice, or missing from the list in web/tests/all.cjs: ' + stray.join(', ')); process.exit(1); }
   const say = (name, r) => { results.push({ name, ...r }); console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${name} (${r.more || ''}${r.sec.toFixed(0)} s)`); if (r.ok && process.env.GITHUB_ACTIONS) console.log(`::group::What ${name} said\n${r.out.trim()}\n::endgroup::`); if (!r.ok) console.log(r.out.trim().split('\n').slice(-60).map(l => '      ' + l.slice(0, 600)).join('\n')); };
-  // The players get index.html, so it must be what its sources build. pack.py writes in place: the committed file is put back whatever happens.
+  // Everything written in JavaScript passes only if it ended well, left its record, made all its checks, found no fault, and printed no line that says otherwise
+  const prove = async (name, file, [least, ...args], first = []) => {
+    const record = path.join(tmp, path.basename(file) + '.json'), r = await run(process.execPath, [...first, file, ...args], { env: { ...process.env, ACCRETION_RECORD: record } });
+    let got = null; try { got = JSON.parse(fs.readFileSync(record, 'utf8')); } catch { /* it never got to its end */ }
+    const why = !r.ok ? '' : !got ? 'It stopped before its end: no record from finish.cjs.' : got.faults !== 0 ? `It found ${got.faults} faults but ended as if all was well.` : !Number.isSafeInteger(got.made) || got.made < Math.max(1, least) ? `It made ${got.made} checks, and should make at least ${least}.` : /^\s*(BAD|FAIL|FAILED|Failed|DIFFERENT)\b/m.test(r.out) ? 'It printed a failure but ended as if all was well.' : null;
+    say(name, { ...r, ok: r.ok && why === null, out: why ? r.out + '\n' + why : r.out, more: got ? got.made + ' checks, ' : '' });
+  };
+  // The players get index.html, so it must be what its sources build. pack.py writes in place, so the page is emptied first (a build that writes nothing is noticed) and put back whatever happens.
   if (!names.length) {
-    const was = fs.readFileSync(PAGE); let r; try { r = await run(PY, [path.join(WEB, 'pack.py')]); if (r.ok && !fs.readFileSync(PAGE).equals(was)) r = { ...r, ok: false, out: 'web/index.html is not what web/pack.py builds from the sources. Run python web/pack.py and commit the page.' }; } finally { fs.writeFileSync(PAGE, was); }
+    const was = fs.readFileSync(PAGE); let r; try { fs.writeFileSync(PAGE, ''); r = await run(PY, [path.join(WEB, 'pack.py')]); if (r.ok && !fs.readFileSync(PAGE).equals(was)) r = { ...r, ok: false, out: 'web/index.html is not what web/pack.py builds from the sources. Run python web/pack.py and commit the page.' }; } finally { fs.writeFileSync(PAGE, was); }
     say('page matches its sources', r);
-    say('this command reports every kind of failure', await run(process.execPath, [path.join(HERE, 'all.probe.cjs')]));
+    await prove('this command reports every kind of failure', path.join(HERE, 'all.probe.cjs'), [PROBES]);
   }
   const want = names.length ? names : there;
   if (want.includes('ending')) { const r = await run(PY, [path.join(WEB, 'host.py'), HOST, '--chase']); if (!r.ok) say('host.py builds The Host on its own', r); }
@@ -40,13 +49,7 @@ const tone = hz => { const rate = 22050, n = rate * 1.5, b = Buffer.alloc(44 + n
       fs.writeFileSync(SOUND, html.replace('{/*TRACKS*/}', () => JSON.stringify(T))); console.log('sound: the recordings are not here, so made-up tones stand in for them');
     }
   }
-  // A test passes only if it ended well, left its record, made all its checks, found no fault, and printed no line that says otherwise
-  const one = async n => {
-    const [least, ...args] = TESTS[n], record = path.join(tmp, n + '.json'), r = await run(process.execPath, ['-r', path.join(HERE, 'three-from-disk.cjs'), path.join(HERE, n + '.cjs'), ...args], { env: { ...process.env, ACCRETION_RECORD: record } });
-    let got = null; try { got = JSON.parse(fs.readFileSync(record, 'utf8')); } catch { /* it never got to its end */ }
-    const why = !r.ok ? '' : !got ? 'It stopped before its end: no record from finish.cjs.' : got.faults !== 0 ? `It found ${got.faults} faults but ended as if all was well.` : !(got.made >= least) ? `It made ${got.made} checks, and should make at least ${least}.` : /^\s*(BAD|FAIL|FAILED|Failed|DIFFERENT)\b/m.test(r.out) ? 'It printed a failure but ended as if all was well.' : null;
-    say(n, { ...r, ok: r.ok && why === null, out: why ? r.out + '\n' + why : r.out, more: got ? got.made + ' checks, ' : '' });
-  };
+  const one = n => prove(n, path.join(HERE, n + '.cjs'), TESTS[n], ['-r', path.join(HERE, 'three-from-disk.cjs')]);
   const slow = ['challenge', 'host', 'play', 'far', 'embers', 'ending', 'tide'], queue = want.filter(n => !ALONE.includes(n)).sort((a, b) => (slow.indexOf(a) + 1 || 99) - (slow.indexOf(b) + 1 || 99));
   await Promise.all(Array.from({ length: Math.max(1, Math.min(4, os.cpus().length - 1)) }, async () => { while (queue.length) await one(queue.shift()); }));
   for (const n of want.filter(n => ALONE.includes(n))) await one(n);
