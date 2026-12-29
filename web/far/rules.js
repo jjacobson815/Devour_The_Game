@@ -169,9 +169,9 @@
   const onString = (a, b, p) => { const dx = b.x - a.x, dy = b.y - a.y, l = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)); return Math.hypot(a.x + dx * t - p.x, a.y + dy * t - p.y); };
   // What hangs beyond the cut comes in as far as it fits; what is too big stays where it is, and whatever is behind it is let go past it
   function cutKite(s, K, from) {
-    const p = s.player, tail = K.beads.filter(o => o.state === 'idle' && o.d >= from), stuck = tail.reduce((n, o, i) => o.tier > p.tier ? i + 1 : n, 0), loose = tail.slice(stuck); if (!loose.length) return false;
+    const p = s.player, tail = K.beads.filter(o => o.state === 'idle' && o.d >= from), stuck = tail.reduce((n, o, i) => o.tier > bite(p) ? i + 1 : n, 0), loose = tail.slice(stuck); if (!loose.length) return false;
     K.beads = K.beads.filter(o => !loose.includes(o)); let far = 0, last = { x: p.x, y: p.y }; const path = [last];
-    for (const o of loose) { far += Math.hypot(o.x - last.x, o.y - last.y); last = { x: o.x, y: o.y }; path.push(last); Object.assign(o, { reel: far, kite: null, shut: false, quiet: false }); }
+    for (const o of loose) { far += Math.hypot(o.x - last.x, o.y - last.y); last = { x: o.x, y: o.y }; path.push(last); Object.assign(o, { reel: far, kite: null, shut: false, quiet: false, due: true }); } // due: what was let go of comes in, even if Event horizon ends on the way
     s.far.reels.push({ path, of: loose, sun: K.sun }); return loose.length;
   }
   const alongReel = (path, d) => { for (let i = 1; i < path.length; i++) { const a = path[i - 1], b = path[i], l = Math.hypot(b.x - a.x, b.y - a.y); if (d <= l) return { x: a.x + (b.x - a.x) * d / (l || 1), y: a.y + (b.y - a.y) * d / (l || 1) }; d -= l; } return path[path.length - 1]; };
@@ -248,7 +248,7 @@
     for (const [u, v, r, suns, pairs, clusters, nebulae] of [[-215, -1420, 130, 7, 0, 0, 0], [215, -1420, 130, 7, 0, 0, 0], [0, -1090, 110, 6, 0, 0, 0], [-270, -960, 120, 5, 1, 0, 0], [270, -960, 120, 5, 1, 0, 0], [-700, -330, 130, 3, 3, 0, 0], [700, -330, 130, 3, 3, 0, 0], [-250, -560, 90, 3, 2, 0, 0], [250, -560, 90, 3, 2, 0, 0], [-270, -90, 90, 0, 3, 1, 0], [270, -90, 90, 0, 3, 1, 0], [-1290, 60, 150, 0, 4, 2, 0], [1290, 60, 150, 0, 4, 2, 0], [-780, 330, 120, 0, 2, 2, 1], [780, 330, 120, 0, 2, 2, 1], [0, 60, 150, 0, 3, 2, 1]]) {
       const c = at(u, v); scatter('sunlet', suns, c, r, SUN); scatter('pair', pairs, c, r, PAIR); scatter('cluster', clusters, c, r, CLUSTER); scatter('nebula', nebulae, c, r, NEBULA); }
     // What the arms lead to. Its ring goes round the three spots; nothing swims in it
-    const B = GALAXY.BEAST, own = F.own = { ...B, r: 300, a: Math.atan2(S.y - B.y, S.x - B.x), turn: 1, clock: 0, closed: 0, beast: true }; own.pearl = ringAt(own, own.a); own.a0 = own.a;
+    const B = GALAXY.BEAST, own = F.own = { ...B, id: rings.length, r: 300, a: Math.atan2(S.y - B.y, S.x - B.x), turn: 1, clock: 0, closed: 0, beast: true }; own.pearl = ringAt(own, own.a); own.a0 = own.a;
     Object.assign(s.boss, B, { radius: 150, targetRadius: 150, height: 90 }); Object.assign(F, { phase: 'play', since: 0, lap: null, nets: 0 }); return done();
   };
 
