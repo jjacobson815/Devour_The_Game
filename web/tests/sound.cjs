@@ -1,11 +1,12 @@
 // Goes from place to place and restarts with the new sound on, at the rates sound cards run at, and with a sound that fails at everything.
 // Usage: node web/tests/sound.cjs page.html   (a page made by web/sound/page.py; needs playwright)
+const { did, finish } = require('./finish.cjs');
 const { chromium } = require('playwright'), fs = require('fs');
 (async () => {
   let html = fs.readFileSync(process.argv[2], 'utf8'), bad = 0;
   const hook = '  // Boot\n  resize();'; if (!html.includes(hook)) throw new Error('Hook not found, update tests/sound.cjs');
   html = html.replace(hook, '  window.N = { get s() { return state }, get travel() { return travel }, sound };\n' + hook);
-  const check = (what, ok, more = '') => { console.log(ok ? 'ok  ' : 'BAD ', what, more); if (!ok) bad++; };
+  const check = (what, ok, more = '') => { did(); console.log(ok ? 'ok  ' : 'BAD ', what, more); if (!ok) bad++; };
   const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required'] });
   await Promise.all([44100, 48000, 96000, 'broken'].map(async rate => {
     const page = await browser.newPage(), faults = [], told = []; page.on('pageerror', e => faults.push(e.message)); page.on('console', m => /^Sound:|recording/.test(m.text()) && told.push(m.text()));
@@ -22,5 +23,5 @@ const { chromium } = require('playwright'), fs = require('fs');
     check(`${rate}: Restart starts again and the game runs`, await page.waitForFunction(() => N.s !== window.was && N.s.timeElapsed > .1, null, { timeout: 8000 }).then(() => true, () => false), was.toFixed(1));
     check(`${rate}: nothing breaks`, !faults.length && (rate === 'broken' ? told.length > 0 : !told.length), [...faults, ...told].slice(0, 2).join(' | '));
   }));
-  await browser.close(); console.log(bad ? bad + ' bad' : 'All good'); process.exit(bad ? 1 : 0);
+  await browser.close(); console.log(bad ? bad + ' bad' : 'All good'); finish(bad);
 })();

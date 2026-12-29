@@ -1,5 +1,6 @@
 // Plays the far places (The Long Way Round, Kite Season, Three Pale Spots) with scripted players, without their pictures, at 60 steps a second, and checks their rules.
 // Usage: node web/tests/far.cjs [orbit|star|galaxy]   (needs playwright)
+const { did, finish } = require('./finish.cjs');
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 (async () => {
   let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'); const swap = (a, b) => { if (!html.includes(a)) throw new Error('Hook not found, update tests/far.cjs: ' + a.slice(0, 50)); html = html.replace(a, () => b); };
@@ -63,7 +64,7 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
     } return { net: out, bad };
   };
   const browser = await chromium.launch(), all = [], only = process.argv[2];
-  const run = async (fn, ...args) => { const page = await browser.newPage(); page.on('pageerror', e => all.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); const got = await page.evaluate(`(${fn})(...${JSON.stringify(args)})`); await page.close(); console.log(JSON.stringify(got)); all.push(...got.bad); };
+  const run = async (fn, ...args) => { const page = await browser.newPage(); page.on('pageerror', e => all.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); const got = await page.evaluate(`(${fn})(...${JSON.stringify(args)})`); await page.close(); did(); console.log(JSON.stringify(got)); all.push(...got.bad); };
   for (const level of ['orbit', 'star', 'galaxy']) if (!only || only === level) { for (const [seed, lazy] of [[0, false], [1, false], [2, false], [0, true]]) await run(play, level, seed, lazy); await run({ orbit: loop, star: cut, galaxy: net }[level]); }
-  await browser.close(); console.log(all.length ? 'Failed: ' + all.join('; ') : 'All good'); process.exit(all.length ? 1 : 0);
+  await browser.close(); console.log(all.length ? 'Failed: ' + all.join('; ') : 'All good'); finish(all);
 })();

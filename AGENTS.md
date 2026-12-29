@@ -18,7 +18,7 @@ npm install --no-save playwright@1.63.0 three@0.128.0 && npx playwright install 
 python -m pip install numpy pillow
 node web/tests/all.cjs
 ```
-- GitHub runs the same command on every pull request into `claude/levels-4-6` (`.github/workflows/web-tests.yml`). A new test in `web/tests/` also goes on the list in `all.cjs`. Never skip or loosen a test to get a pass: say what is wrong with it in the pull request.
+- GitHub runs the same command on every pull request into `claude/levels-4-6` (`.github/workflows/web-tests.yml`). A new test in `web/tests/` calls `did()` for each check and ends with `finish()` (`finish.cjs`), and goes on the list in `all.cjs` with its number of checks. Never skip or loosen a test to get a pass: say what is wrong with it in the pull request.
 - **Not covered**: most tests switch the 3D drawing off, and none can judge fun, real phones, real speed or how it sounds. The recordings are not in this public repository, so on GitHub made-up tones stand in for them.
 - **Reviews**: a review names the reviewer and the full commit and is written on the pull request. A new commit needs a new review, and nobody reviews their own work. All agents use the same GitHub account, so a comment there is never Jerry's approval.
 

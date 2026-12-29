@@ -50,4 +50,4 @@ jobs:
 
       - name: Put the result on the summary page
         if: always()
-        run: grep -E '^(PASS|FAIL|All |[0-9]+ of )' "$RUNNER_TEMP/tests.txt" >> "$GITHUB_STEP_SUMMARY" || true
+        run: grep -E '^(PASS|FAIL|All [0-9]|[0-9]+ of )' "$RUNNER_TEMP/tests.txt" >> "$GITHUB_STEP_SUMMARY" || true

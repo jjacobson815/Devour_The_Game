@@ -1,10 +1,11 @@
 // Power-ups are kept when touched and used on a key or a tap: node tests/bank.cjs
+const { did, finish } = require('./finish.cjs');
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 (async () => {
   let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const swap = (a, b) => { if (!html.includes(a)) throw new Error('Hook not found: ' + a.slice(0, 50)); html = html.replace(a, () => b); };
   swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, get travel() { return travel }, update, restartGame, input, R: REMNANT };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
-  const browser = await chromium.launch(), bad = [], check = (what, ok, more = '') => { console.log((ok ? 'ok   ' : 'FAIL ') + what, more); if (!ok) bad.push(what); };
+  const browser = await chromium.launch(), bad = [], check = (what, ok, more = '') => { did(); console.log((ok ? 'ok   ' : 'FAIL ') + what, more); if (!ok) bad.push(what); };
   for (const phone of [false, true]) {
     const page = await (await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 720 } })).newPage(), on = phone ? 'phone: ' : 'PC: ';
     page.on('pageerror', e => bad.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html);
@@ -30,5 +31,5 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
     await use('time'); await run(() => steps(1)); check(on + 'and works there', await kept() === '[{"time":1,"horizon":1},"time"]', await kept());
     await run(() => { N.restartGame(true); steps(1); }); check(on + 'a restart there gives both back', await kept() === '[{"time":2,"horizon":1},null]', await kept());
   }
-  await browser.close(); if (bad.length) { console.error('Failed', bad); process.exit(1); }
+  await browser.close(); if (bad.length) console.error('Failed', bad); finish(bad);
 })();

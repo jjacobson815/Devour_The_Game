@@ -2,6 +2,7 @@
 // 1) prey: what a rush, a slow approach, cutting it off and cornering it each bring in  2) both bosses' habits
 // 3) both players from many different starts: nobody gets stuck, and no creature jitters, leaves the playable area or piles up at its edge
 // Usage: node web/tests/challenge.cjs [page.html] [--runs 20]
+const { did, finish } = require('./finish.cjs');
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const args = process.argv.slice(2), at = args.indexOf('--runs'), RUNS = at < 0 ? 20 : +args.splice(at, 2)[1];
 const file = path.resolve(args[0] || path.join(__dirname, '..', 'index.html'));
@@ -12,7 +13,7 @@ const file = path.resolve(args[0] || path.join(__dirname, '..', 'index.html'));
   html = swap(html, 'WIDE_DEEP: true,', 'WIDE_DEEP: false,'); // the measured rules are laid out for Deep Sea's usual map
   html = swap(html, '  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, T: TUNING, threadSpot };\n  // Boot\n  resize();');
   html = swap(html, 'requestAnimationFrame(loop);\n})();', '})();');
-  const browser = await chromium.launch(), page = await browser.newPage(), bad = [], check = (what, ok, got = '') => { console.log(`${ok ? 'ok  ' : 'BAD '}  ${what}${got === '' ? '' : ': ' + got}`); if (!ok) bad.push(what); };
+  const browser = await chromium.launch(), page = await browser.newPage(), bad = [], check = (what, ok, got = '') => { did(); console.log(`${ok ? 'ok  ' : 'BAD '}  ${what}${got === '' ? '' : ': ' + got}`); if (!ok) bad.push(what); };
   page.on('pageerror', e => bad.push(e.message));
   await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); await page.evaluate(require('./players.cjs'));
 
@@ -81,5 +82,5 @@ const file = path.resolve(args[0] || path.join(__dirname, '..', 'index.html'));
   // ...and left alone for two minutes, everyone goes about their beat
   const calm = await page.evaluate(() => ['reef', 'deep'].map(level => { N.restartGame(false, level); const s = N.s, w = watch(); s.player.x = s.player.y = 640; for (let i = 0; i < 7200; i++) { N.update(1 / 60); w.each(s); } return { level, turn: +w.w.turn.toFixed(2), jerk: +w.w.jerk.toFixed(1), flips: +w.w.flips.toFixed(1), edge: w.w.edge }; }));
   check('left alone, all is calm', calm.every(c => c.turn < 3 && c.jerk < 12 && c.flips < 2), JSON.stringify(calm));
-  await browser.close(); if (bad.length) { console.error('Failed', bad); process.exit(1); } console.log('Moving well pays, nobody gets stuck, and the creatures behave.');
+  await browser.close(); if (bad.length) console.error('Failed', bad); else console.log('Moving well pays, nobody gets stuck, and the creatures behave.'); finish(bad);
 })();

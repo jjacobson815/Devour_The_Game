@@ -5,9 +5,9 @@
 const { spawn } = require('child_process'), fs = require('fs'), os = require('os'), path = require('path');
 const HERE = __dirname, WEB = path.join(HERE, '..'), PY = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'accretion-tests-'));
 const PAGE = path.join(WEB, 'index.html'), HOST = path.join(tmp, 'host.html'), SOUND = path.join(tmp, 'sound.html'), LIMIT = 15 * 60e3;
-// The arguments each test gets. A test that is not on this list fails the run, so that a new one can't be forgotten.
-const TESTS = { bank: [], challenge: [], chase: [], embers: [], ending: [HOST], far: [], host: [], movement: [], opening: [], play: [], sound: [SOUND], tide: [] };
-const HELPERS = ['all', 'players', 'three-from-disk'], ALONE = ['sound']; // sound waits on the real clock, so it runs by itself
+// How many checks each test makes at least (it says so at its end, see finish.cjs), and the arguments it gets. A test that is not on this list fails the run, so that a new one can't be forgotten.
+const TESTS = { bank: [31], challenge: [20], chase: [26], embers: [40], ending: [4, HOST], far: [15], host: [5], movement: [41], opening: [8], play: [16], sound: [46, SOUND], tide: [5] };
+const HELPERS = ['all', 'all.probe', 'finish', 'players', 'three-from-disk'], ALONE = ['sound']; // sound waits on the real clock, so it runs by itself
 
 const run = (cmd, args, how = {}) => new Promise(done => {
   const t = Date.now(), p = spawn(cmd, args, { cwd: path.join(WEB, '..'), ...how }); let out = '', late = false;
@@ -22,11 +22,12 @@ const tone = hz => { const rate = 22050, n = rate * 1.5, b = Buffer.alloc(44 + n
   const names = process.argv.slice(2).map(n => n.replace(/\.cjs$/, '')), there = fs.readdirSync(HERE).filter(f => f.endsWith('.cjs')).map(f => f.slice(0, -4)).filter(n => !HELPERS.includes(n)), results = [];
   const stray = [...there.filter(n => !TESTS[n]), ...Object.keys(TESTS).filter(n => !there.includes(n)), ...names.filter(n => !TESTS[n])];
   if (stray.length) { console.error('Not a known test, or missing from the list in web/tests/all.cjs: ' + stray.join(', ')); process.exit(1); }
-  const say = (name, r) => { results.push({ name, ...r }); console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${name} (${r.sec.toFixed(0)} s)`); if (!r.ok) console.log(r.out.trim().split('\n').slice(-60).map(l => '      ' + l.slice(0, 600)).join('\n')); };
+  const say = (name, r) => { results.push({ name, ...r }); console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${name} (${r.more || ''}${r.sec.toFixed(0)} s)`); if (r.ok && process.env.GITHUB_ACTIONS) console.log(`::group::What ${name} said\n${r.out.trim()}\n::endgroup::`); if (!r.ok) console.log(r.out.trim().split('\n').slice(-60).map(l => '      ' + l.slice(0, 600)).join('\n')); };
   // The players get index.html, so it must be what its sources build. pack.py writes in place: the committed file is put back whatever happens.
   if (!names.length) {
     const was = fs.readFileSync(PAGE); let r; try { r = await run(PY, [path.join(WEB, 'pack.py')]); if (r.ok && !fs.readFileSync(PAGE).equals(was)) r = { ...r, ok: false, out: 'web/index.html is not what web/pack.py builds from the sources. Run python web/pack.py and commit the page.' }; } finally { fs.writeFileSync(PAGE, was); }
     say('page matches its sources', r);
+    say('this command reports every kind of failure', await run(process.execPath, [path.join(HERE, 'all.probe.cjs')]));
   }
   const want = names.length ? names : there;
   if (want.includes('ending')) { const r = await run(PY, [path.join(WEB, 'host.py'), HOST, '--chase']); if (!r.ok) say('host.py builds The Host on its own', r); }
@@ -39,7 +40,13 @@ const tone = hz => { const rate = 22050, n = rate * 1.5, b = Buffer.alloc(44 + n
       fs.writeFileSync(SOUND, html.replace('{/*TRACKS*/}', () => JSON.stringify(T))); console.log('sound: the recordings are not here, so made-up tones stand in for them');
     }
   }
-  const one = async n => say(n, await run(process.execPath, ['-r', path.join(HERE, 'three-from-disk.cjs'), path.join(HERE, n + '.cjs'), ...TESTS[n]]));
+  // A test passes only if it ended well, left its record, made all its checks, found no fault, and printed no line that says otherwise
+  const one = async n => {
+    const [least, ...args] = TESTS[n], record = path.join(tmp, n + '.json'), r = await run(process.execPath, ['-r', path.join(HERE, 'three-from-disk.cjs'), path.join(HERE, n + '.cjs'), ...args], { env: { ...process.env, ACCRETION_RECORD: record } });
+    let got = null; try { got = JSON.parse(fs.readFileSync(record, 'utf8')); } catch { /* it never got to its end */ }
+    const why = !r.ok ? '' : !got ? 'It stopped before its end: no record from finish.cjs.' : got.faults !== 0 ? `It found ${got.faults} faults but ended as if all was well.` : !(got.made >= least) ? `It made ${got.made} checks, and should make at least ${least}.` : /^\s*(BAD|FAIL|FAILED|Failed|DIFFERENT)\b/m.test(r.out) ? 'It printed a failure but ended as if all was well.' : null;
+    say(n, { ...r, ok: r.ok && why === null, out: why ? r.out + '\n' + why : r.out, more: got ? got.made + ' checks, ' : '' });
+  };
   const slow = ['challenge', 'host', 'play', 'far', 'embers', 'ending', 'tide'], queue = want.filter(n => !ALONE.includes(n)).sort((a, b) => (slow.indexOf(a) + 1 || 99) - (slow.indexOf(b) + 1 || 99));
   await Promise.all(Array.from({ length: Math.max(1, Math.min(4, os.cpus().length - 1)) }, async () => { while (queue.length) await one(queue.shift()); }));
   for (const n of want.filter(n => ALONE.includes(n))) await one(n);

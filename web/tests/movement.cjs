@@ -3,6 +3,7 @@
 // Usage: node web/tests/movement.cjs [page.html]          compare, then check that turning the camera changes no path
 //        node web/tests/movement.cjs page.html --save     record the fixture again (only from a build whose steering is approved)
 // Needs the same Playwright as play.cjs, and the network for three.js: the camera only exists when WebGL is on.
+const { did, finish } = require('./finish.cjs');
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const save = process.argv.includes('--save'), given = process.argv.slice(2).find(a => !a.startsWith('--'));
 const file = path.resolve(given || path.join(__dirname, '..', 'index.html')), fixture = path.join(__dirname, 'movement.fixture.json');
@@ -74,16 +75,16 @@ const SCRIPT = [
   if (save) {
     for (const k in now) if (worst(now[k], flat[k]) > 1e-12) problems.push(k + ' differs with and without WebGL');
     if (!problems.length) fs.writeFileSync(fixture, '{\n' + Object.entries(now).map(([k, v]) => `"${k}":[${v.map(x => +x.toFixed(11)).join(',')}]`).join(',\n') + '\n}\n');
-    console.log('Recorded', Object.keys(now).length, 'paths of', STEPS, 'steps from', file);
+    console.log('Recorded', Object.keys(now).length, 'paths of', STEPS, 'steps from', file); did();
   } else {
     const was = JSON.parse(fs.readFileSync(fixture, 'utf8'));
     for (const [how, got] of [['with WebGL', now], ['without WebGL', flat]]) for (const k in was) {
-      const d = worst(was[k], got[k]), ok = d <= TOLERANCE; console.log(`${ok ? 'same' : 'DIFFERENT'}  ${k}, ${how}: largest difference ${d.toExponential(1)}`);
+      const d = worst(was[k], got[k]), ok = d <= TOLERANCE; did(); console.log(`${ok ? 'same' : 'DIFFERENT'}  ${k}, ${how}: largest difference ${d.toExponential(1)}`);
       if (!ok) problems.push(`${k}, ${how}: moved by ${d}`);
     }
   }
   if (!save) {
-    const check = (what, ok, got = '') => { console.log(`${ok ? 'ok  ' : 'BAD '}  ${what}${got === '' ? '' : ': ' + got}`); if (!ok) problems.push(`${what}: ${got}`); };
+    const check = (what, ok, got = '') => { did(); console.log(`${ok ? 'ok  ' : 'BAD '}  ${what}${got === '' ? '' : ': ' + got}`); if (!ok) problems.push(`${what}: ${got}`); };
     // 1) Turning, tilting and zooming must not change where the hole goes, whatever is steering it
     await drawn.evaluate(() => {
       window.LOOKS = {
@@ -200,6 +201,6 @@ const SCRIPT = [
     check('without WebGL the camera stays fixed', fixed);
   }
   await browser.close();
-  if (problems.length) { console.error('Failed', problems); process.exit(1); }
-  if (!save) console.log('Steering is unchanged, and the camera leaves it alone.');
+  if (problems.length) console.error('Failed', problems); else if (!save) console.log('Steering is unchanged, and the camera leaves it alone.');
+  finish(problems);
 })();

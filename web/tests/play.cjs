@@ -3,6 +3,7 @@
 // It also checks that eating the reef's boss leads to the deep sea and the one there to the coast, and that the deep sea always has enough food.
 // Usage: node web/tests/play.cjs [page.html]   (needs: npm i playwright, npx playwright install chromium)
 // The page is stepped at a fixed 1/60 s, so two runs of the same page give the same answer.
+const { did, finish } = require('./finish.cjs');
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.html'));
 (async () => {
@@ -128,7 +129,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
     return { bad, ...got, creaturePaceInMucus: +o1.least.toFixed(2), closestInMucus: +o1.close.toFixed(1) };
   }, alive);
   for (const level of ['reef', 'deep']) for (const how of ['rush', 'clever']) {
-    const go = () => page.evaluate(([level, how]) => JSON.stringify(players.play(level, how)), [level, how]), a = await go(), b = await go(); console.log(a);
+    const go = () => page.evaluate(([level, how]) => JSON.stringify(players.play(level, how)), [level, how]), a = await go(), b = await go(); did(); console.log(a);
     if (a !== b) errors.push('Two runs differ: ' + b);
     if (JSON.parse(a).status !== 'won') errors.push(`${level} was not finished by the player that goes: ${how}`);
   }
@@ -138,27 +139,28 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
   const spare = await page.evaluate(() => { const bad = [], out = {}; for (const level of ['reef', 'deep']) { N.restartGame(false, level); const s = N.s; out[level] = {}; for (let k = 1; k < 4; k++) {
     const have = s.objects.reduce((m, o) => m + (o.tier <= k && !o.isBile && !o.isBossAnchor && !o.isBossVesicle ? o.mass : 0), 0), still = s.objects.reduce((m, o) => m + (o.tier <= k && !o.isBile && !o.alive && !o.isBossAnchor && !o.isBossVesicle ? o.mass : 0), 0);
     out[level][k + 1] = `needs ${s.steps[k]}, has ${Math.round(have)}, ${Math.round(still)} of it keeps still`; if (have < s.steps[k] * 1.12) bad.push(level + ': too little food for size ' + (k + 1)); } } return { bad, ...out }; });
-  console.log(JSON.stringify(spare)); errors.push(...spare.bad);
+  did(); console.log(JSON.stringify(spare)); errors.push(...spare.bad);
   await use('calm');
   const was = { reef: 35.1, deep: 48.68 }; // the deep sea as before CHALLENGE existed, the first place as The Host is laid out
   for (const level of ['reef', 'deep']) {
-    const a = await run(level), on = level === 'reef' ? await leadsOn() : true, b = await run(level); console.log(a);
+    const a = await run(level), on = level === 'reef' ? await leadsOn() : true, b = await run(level); did(); console.log(a);
     if (a !== b) errors.push('Two runs differ: ' + b);
     if (JSON.parse(a).status !== 'won') errors.push(level + ' was not finished');
     if (JSON.parse(a).seconds !== was[level]) errors.push(level + ' on calm no longer plays as it did');
     if (!on) errors.push('The reef did not lead on to the deep sea');
   }
-  const f = await food(); console.log(JSON.stringify(f)); errors.push(...f.bad);
-  const r = await riders(); console.log(JSON.stringify(r)); errors.push(...r.bad);
-  const w = await slow(); console.log(JSON.stringify(w)); errors.push(...w.bad);
-  const v = await soft(); console.log(JSON.stringify(v)); errors.push(...v.bad);
+  const f = await food(); did(); console.log(JSON.stringify(f)); errors.push(...f.bad);
+  const r = await riders(); did(); console.log(JSON.stringify(r)); errors.push(...r.bad);
+  const w = await slow(); did(); console.log(JSON.stringify(w)); errors.push(...w.bad);
+  const v = await soft(); did(); console.log(JSON.stringify(v)); errors.push(...v.bad);
   // The rules that both settings share, once more with everything alive
   await use('normal');
-  const w2 = await slow(); errors.push(...w2.bad.map(b => 'normal: ' + b)); const v2 = await soft(true); errors.push(...v2.bad.map(b => 'normal: ' + b)); console.log('normal:', JSON.stringify(w2), JSON.stringify(v2));
+  const w2 = await slow(); errors.push(...w2.bad.map(b => 'normal: ' + b)); const v2 = await soft(true); errors.push(...v2.bad.map(b => 'normal: ' + b)); did(); console.log('normal:', JSON.stringify(w2), JSON.stringify(v2));
   // The Host and Deep Sea as the game has them, on their wide maps
   await page.evaluate(() => { N.wide = true; });
-  for (const level of ['reef', 'deep']) for (const how of ['rush', 'clever']) { const a = await page.evaluate(([level, how]) => JSON.stringify(players.play(level, how)), [level, how]); console.log('wide:', a); if (JSON.parse(a).status !== 'won') errors.push(`the wide ${level} was not finished by the player that goes: ${how}`); }
+  for (const level of ['reef', 'deep']) for (const how of ['rush', 'clever']) { const a = await page.evaluate(([level, how]) => JSON.stringify(players.play(level, how)), [level, how]); did(); console.log('wide:', a); if (JSON.parse(a).status !== 'won') errors.push(`the wide ${level} was not finished by the player that goes: ${how}`); }
   if (!await leadsFurther()) errors.push('The wide deep sea did not lead on to the coast');
   await browser.close();
-  if (errors.length) { console.error('Failed', errors); process.exit(1); }
+  if (errors.length) console.error('Failed', errors);
+  finish(errors);
 })();
