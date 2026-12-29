@@ -19,7 +19,7 @@ const { chromium } = require('playwright'), fs = require('fs');
       const there = await page.waitForFunction(to => N.s.level === to && !N.travel && N.s.timeElapsed > .2, to, { timeout: 15000 }).then(() => true, () => false); check(`${rate}: a win leads on to ${to}`, there);
       if (rate !== 'broken') check(`${rate}: its recording plays`, await page.waitForFunction(() => N.sound.reel && N.sound.reel.length, null, { timeout: 15000 }).then(() => true, () => false));
     }
-    const was = await page.evaluate(() => (window.was = N.s).timeElapsed); await page.click('#btnRestart');
+    const was = await page.evaluate(() => (window.was = N.s).timeElapsed); await page.click('#btnMenu'); await page.click('#btnRestart');
     check(`${rate}: Restart starts again and the game runs`, await page.waitForFunction(() => N.s !== window.was && N.s.timeElapsed > .1, null, { timeout: 8000 }).then(() => true, () => false), was.toFixed(1));
     check(`${rate}: nothing breaks`, !faults.length && (rate === 'broken' ? told.length > 0 : !told.length), [...faults, ...told].slice(0, 2).join(' | '));
   }));
