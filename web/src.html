@@ -1046,7 +1046,7 @@
   const sound = TUNING.SOUND_MIX === 'score' ? new Score() : new SoundEngine();
   // Sound is an extra: a fault in it is written to the console once, and never stops the game or a button
   for (let from = Object.getPrototypeOf(sound); from !== Object.prototype; from = Object.getPrototypeOf(from)) for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(from))) {
-    if (k === 'constructor' || typeof d.value !== 'function' || Object.hasOwn(sound, k)) continue;
+    if (k === 'constructor' || typeof d.value !== 'function' || Object.prototype.hasOwnProperty.call(sound, k)) continue;
     let told = false; const run = d.value; sound[k] = (...a) => { try { return run.apply(sound, a); } catch (e) { if (!told) console.warn('Sound:', k, e.message); told = true; } };
   }
 
@@ -5366,7 +5366,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   function readPlace() {
     if (KEEP_PLACE) try {
       const was = JSON.parse(localStorage.getItem(PLACE)), bank = {};
-      if (!was || !Object.hasOwn(LEVELS, was.level) || was.level === 'galaxy' && !FAR.galaxy) return null;
+      if (!was || !Object.prototype.hasOwnProperty.call(LEVELS, was.level) || was.level === 'galaxy' && !FAR.galaxy) return null;
       for (const k of SLOTS) { const n = Math.floor(Number(was.bank && was.bank[k])); if (n > 0) bank[k] = Math.min(REMNANT.HOLDS, n); }
       return { level: was.level, bank, muted: was.muted === true, quiet: was.quiet === true };
     } catch (e) { /* not allowed here, or not ours */ }
