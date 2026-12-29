@@ -214,6 +214,19 @@
 
   .places { display: inline-flex; gap: 4px; }
   @media (pointer: fine) and (min-width: 900px) and (max-width: 1480px) { .controls-card { gap: 4px; padding: 8px; } .controls-card .btn { font-size: 12px; padding: 7px 8px; } .controls-card .timer-pill { min-width: 48px; padding: 5px 7px; } } /* three places and all buttons in one row */
+  /* The buttons wait behind one, so that nothing lies across the picture while you play. A running countdown stays in sight */
+  .hud-top { padding-right: 54px; } /* the button's own corner, also where the panels need two rows */
+  #btnMenu { position: absolute; top: 0; right: 0; display: grid; order: 1; width: 44px; height: 44px; padding: 0; place-items: center; pointer-events: auto; }
+  #btnMenu i { width: 18px; height: 14px; background: linear-gradient(currentColor 0 0) 0 0 / 100% 2px, linear-gradient(currentColor 0 0) 0 50% / 100% 2px, linear-gradient(currentColor 0 0) 0 100% / 100% 2px; background-repeat: no-repeat; }
+  .growth-card { margin-right: auto; }
+  body.menu .controls-card { position: absolute; top: 52px; right: 0; width: 330px; max-width: 100%; }
+  .controls-card .places { flex: 1 1 100%; }
+  .controls-card .btn { flex: 1 1 auto; justify-content: center; }
+  body:not(.menu) .controls-card { display: contents; }
+  body:not(.menu) :is(.controls-card .btn, .controls-card .places, .timer-pill.idle) { display: none !important; }
+  .timer-pill { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); }
+  body:not(.menu) .timer-pill { background: var(--panel); }
+  body.menu .timer-pill { position: static; transform: none; flex: 1 1 auto; }
   body.tide .legend-pill, body.far .legend-pill { display: none; } /* nothing on the coast needs it */
   body.deep .bar-fill { background: linear-gradient(90deg, #49c9d6, #ffd166); }
   body.deep .boss-bar-fill { background: linear-gradient(90deg, #7c5cff, #cdb0ff); }
@@ -268,9 +281,8 @@
 
   /* The first minute of The Host has nothing to read (D-28). The buttons stay, out of the way */
   .growth-card, .boss-card, .hud-bottom, .hint-pill, .timer-pill { transition: opacity 0.8s; }
-  body.opening :is(.growth-card, .boss-card, .hud-bottom, .hint-pill, .timer-pill) { opacity: 0 !important; pointer-events: none; transition: none; }
-  body.opening .controls-card { opacity: 0.32; transition: opacity 0.3s; }
-  body.opening .controls-card:is(:hover, :focus-within) { opacity: 1; }
+  body.opening :is(.growth-card, .boss-card, .hud-bottom, .hint-pill, .timer-pill.idle) { opacity: 0 !important; pointer-events: none; transition: none; }
+  @media (pointer: fine) { body.opening:not(.menu) #btnMenu:not(:hover, :focus-visible) { opacity: 0.4; } }
   #powerGlow { position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: 0; transition: opacity 0.3s; box-shadow: inset 0 0 0 5px currentColor, inset 0 0 70px currentColor; }
   /* The kept power-ups (D-29): three places, always there in the same order, each with one sign and three dots for how many are kept */
   #powerTray { position: fixed; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 6; display: flex; gap: 12px; pointer-events: none; transition: opacity 0.5s; }
@@ -415,9 +427,6 @@
     #toast { top: 222px; font-size: 13px; }
   }
 
-  #btnMenu { display: none; width: 44px; height: 44px; padding: 0; place-items: center; pointer-events: auto; }
-  #btnMenu i { width: 18px; height: 14px; background: linear-gradient(currentColor 0 0) 0 0 / 100% 2px, linear-gradient(currentColor 0 0) 0 50% / 100% 2px, linear-gradient(currentColor 0 0) 0 100% / 100% 2px; background-repeat: no-repeat; }
-
   /* Phones and tablets. A computer never gets here. Everything sits at the top, clear of notches and of the thumbs; only the
      buttons catch a finger, so steering can start anywhere else. No blur behind the panels: it is worked out anew for every frame. */
   @media (pointer: coarse) {
@@ -429,6 +438,7 @@
     .controls-card { gap: 4px; padding: 6px; pointer-events: auto; }
     .controls-card .btn { font-size: 13px; padding: 6px 8px; min-height: 44px; min-width: 44px; }
     .timer-pill.idle, .hud-bottom { display: none; }
+    .timer-pill { top: calc(var(--safe-t) + 140px); } /* a tablet: under the panels and the messages */
     .swallow-count, .next-label, .boss-title, .boss-status, .stat-lbl { font-size: 12.5px; }
     .hint-pill { flex: 0 1 460px; padding: 7px 11px; border-radius: 12px; font-size: 12.5px; line-height: 1.35; transition: opacity 0.6s; }
     .hint-pill.faded { opacity: 0; }
@@ -439,20 +449,20 @@
   }
   /* A phone, either way up: one slim row. The two bars stay, the buttons and the longer texts wait behind the menu button. */
   @media (pointer: coarse) and (max-width: 640px), (pointer: coarse) and (max-height: 560px) {
-    #btnMenu { display: grid; order: 1; }
+
     .growth-card, .boss-card { flex: 1 1 0; min-width: 0; max-width: 300px; min-height: 44px; padding: 6px 9px; }
     .growth-card .row-between, .boss-card .row-between { gap: 6px; white-space: nowrap; }
     .tier-badge, .boss-title { font-size: 12px; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; }
     .boss-title { font-size: 11px; }
     .boss-card .row-between .boss-status { font-size: 12px; flex: none; }
     .bar-track { height: 7px; margin: 6px 0 2px; }
-    .controls-card { order: 2; flex: 1 1 100%; }
-    .controls-card .places { flex: 1 1 100%; }
-    .controls-card .btn { flex: 1 1 auto; font-size: 13px; padding: 6px 5px; }
+    .hud-top { padding-right: 0; }
+    #btnMenu { position: static; }
+    body.menu .controls-card { position: static; order: 2; flex: 1 1 100%; width: auto; }
+    .controls-card .btn { font-size: 13px; padding: 6px 5px; }
     .controls-card #btnMouse { display: none; } /* (there is no mouse) */
-    body:not(.menu) .controls-card { display: contents; }
     .swallow-count { display: none; }
-    body:not(.menu) :is(.controls-card .btn, .controls-card .places, .next-label, #bossHint) { display: none !important; }
+    body:not(.menu) :is(.next-label, #bossHint) { display: none !important; }
     .timer-pill { position: fixed; top: calc(var(--safe-t) + 50px); left: 50%; transform: translateX(-50%); padding: 3px 9px; min-width: 56px; }
     body.menu .timer-pill { position: static; transform: none; }
     .hint-pill { position: fixed; bottom: var(--safe-b); left: var(--safe-l); width: max-content; max-width: min(400px, calc(100vw - 104px)); }
@@ -461,8 +471,7 @@
   }
   @media (pointer: coarse) and (max-height: 560px) {
     .hud-top { justify-content: flex-start; }
-    .growth-card { margin-right: auto; } /* the middle stays open */
-    .controls-card { flex: 0 1 100%; }
+    body.menu .controls-card { flex: 0 1 100%; }
     .controls-card .places { flex: none; }
     #toast { top: auto; bottom: calc(var(--safe-b) + 72px); }
     .modal { padding: 16px 22px; }
@@ -6509,9 +6518,10 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
   // =========================================================================
   // UI BUTTON HANDLERS
   // =========================================================================
-  // On a phone the buttons wait behind one: see the last rules of the style sheet
+  // The buttons wait behind one. Escape, a press on the picture or a new start puts them away again
   const btnMenu = document.getElementById('btnMenu'), openMenu = on => { if (document.body.classList.toggle('menu', on) !== (btnMenu.getAttribute('aria-expanded') === 'true')) { btnMenu.setAttribute('aria-expanded', on); hudFor = ''; } };
   btnMenu.addEventListener('click', () => { sound.unlock(); openMenu(!document.body.classList.contains('menu')); });
+  window.addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat) openMenu(!document.body.classList.contains('menu')); });
 
   function syncToggleButtons() {
     btnTimerMode.textContent = state.timerEnabled ? 'Timer: On' : 'Timer: Off';
