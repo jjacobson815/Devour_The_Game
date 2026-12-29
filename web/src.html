@@ -2046,7 +2046,7 @@
   }
 
   const TIDE_SAYS = { // said once, as you reach each size
-    2: ['Your pull is growing', 'Glide along a sandbar and it spills over'], 3: ['Your pull is stronger', 'Start at the sea and lead it up an inlet'], 4: ['The mountains are yours', 'Join the three seas along the dry riverbeds']
+    2: ['Your pull is growing', 'Glide along a sandbar and it spills over'], 3: ['Your pull is stronger', 'Start at the sea and lead it up an inlet'], 4: ['The mountains are yours', 'A floating city lies on each inland sea']
   };
   function stepTide(s, dt) {
     const t = s.tide, p = s.player, b = s.boss; t.hold = s.power && s.power.key === 'time' ? 1 : 0; // time dilation holds the tide at its crest
@@ -3758,7 +3758,7 @@
 
     if (won) {
       modalTitle.textContent = `${LEVELS[s.level].name} Swallowed`;
-      modalDesc.textContent = s.far ? L_END[s.level] || '' : s.tide ? 'You drew the sea over the land, drained three inland seas, and swallowed the moon. The water lies flat.' : 'You calmly grew across all four scales, ate every anchor, and swallowed the ' + LEVELS[s.level].boss + (s.split ? ', both halves of it.' : ' whole.');
+      modalDesc.textContent = s.far ? L_END[s.level] || '' : s.tide ? 'You drew the sea over the land and swallowed the moon. The water lies flat.' : 'You calmly grew across all four scales, ate every anchor, and swallowed the ' + LEVELS[s.level].boss + (s.split ? ', both halves of it.' : ' whole.');
       btnContinueRelaxed.style.display = 'none';
     } else {
       modalTitle.textContent = 'Timer Finished';
