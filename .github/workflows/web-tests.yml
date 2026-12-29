@@ -1,0 +1,53 @@
+name: Web game tests
+
+# Runs every test of the web game (web/) on each pull request into the test copy's branch.
+on:
+  pull_request:
+    branches: [claude/levels-4-6]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  web-tests:
+    name: All web tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      # The pull request's own latest commit, so that a result belongs to the commit a reviewer names
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Confirm tested revision
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          echo "Tested commit: $EXPECTED_SHA (pull request into $BASE_SHA)" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install the test tools outside the repository
+        run: |
+          python3 -m venv "$RUNNER_TEMP/py"
+          "$RUNNER_TEMP/py/bin/pip" install --quiet numpy==2.5.3 pillow==13.0.0
+          mkdir "$RUNNER_TEMP/js" && cd "$RUNNER_TEMP/js"
+          npm install --no-save --ignore-scripts --no-audit --no-fund playwright@1.63.0 three@0.128.0
+          npx playwright install --with-deps chromium
+
+      - name: Run every web test
+        env:
+          PYTHON: ${{ runner.temp }}/py/bin/python
+          NODE_PATH: ${{ runner.temp }}/js/node_modules
+        run: |
+          set -o pipefail
+          node web/tests/all.cjs | tee "$RUNNER_TEMP/tests.txt"
+
+      - name: Put the result on the summary page
+        if: always()
+        run: grep -E '^(PASS|FAIL|All [0-9]|[0-9]+ of )' "$RUNNER_TEMP/tests.txt" >> "$GITHUB_STEP_SUMMARY" || true

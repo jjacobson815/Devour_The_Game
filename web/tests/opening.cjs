@@ -1,10 +1,11 @@
 // The first minute of The Host (D-28, chase/rules.js): node tests/opening.cjs
+const { did, finish } = require('./finish.cjs');
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 (async () => {
   let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'); const bad = [], swap = (a, b) => { if (!html.includes(a)) throw new Error('no ' + a); html = html.replace(a, () => b); };
   swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, bendAt, bendLong, wordless };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
   const browser = await chromium.launch(), page = await browser.newPage(); page.on('pageerror', e => bad.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html);
-  let failed = 0; const check = (name, ok, more = '') => { console.log(ok ? 'ok  ' : 'FAIL', name, more); if (!ok) failed++; };
+  let failed = 0; const check = (name, ok, more = '') => { did(); console.log(ok ? 'ok  ' : 'FAIL', name, more); if (!ok) failed++; };
   const alone = await page.evaluate(() => { N.restartGame(false, 'reef'); const s = N.s, x = s.player.x, y = s.player.y, one = s.opening.one, r = { bite: 0, wide: 0, runs: 0, inside: 0, out: 0, words: 0 }; const r0 = s.player.targetRadius;
     for (let t = 1 / 60; t < 20; t += 1 / 60) { N.update(1 / 60); if (!r.bite && s.eatenCount) r.bite = t; if (!r.wide && s.player.targetRadius > r0) r.wide = t; if (one.shy.mode !== 'graze' && !r.runs) r.runs = t; if (one.state === 'piped' && !r.inside) r.inside = t; if (r.inside && one.state === 'idle' && !r.out) r.out = t; if (s.news || (s.gains || []).length && !N.wordless(s) || document.getElementById('toast').classList.contains('show')) r.words++; } r.strayed = Math.hypot(s.player.x - x, s.player.y - y); return r; });
   const n = (k, v) => typeof v === 'number' ? +v.toFixed(2) : v;
@@ -18,5 +19,5 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
   const cut = await play('cut'), round = await play('round');
   check('the first one gets away once and can be had after that', cut.one > 3 && cut.one < 20, JSON.stringify(cut, n)); check('the second comes after it, runs into the same mouth, and is had at the exit by cutting across', cut.came > cut.one && cut.inside > cut.came && cut.two - cut.inside < 3.2 && cut.two < 40);
   check('going round the outside takes longer', !round.two || round.two - round.inside > cut.two - cut.inside + .4, JSON.stringify(round, n)); check('then the others come home, and the minute ends', cut.home > cut.two && cut.after);
-  check('no errors', !bad.length, bad.join()); await browser.close(); console.log(failed ? failed + ' FAILED' : 'All good'); process.exit(failed ? 1 : 0);
+  check('no errors', !bad.length, bad.join()); await browser.close(); console.log(failed ? failed + ' FAILED' : 'All good'); finish(failed);
 })();

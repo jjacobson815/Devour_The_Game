@@ -1,5 +1,6 @@
 // Plays The Last Tide, the third place, with scripted players, without its picture, at 60 steps a second, and checks its rules. About a minute.
 // Usage: node web/tests/tide.cjs [--usual] [seed ...]   --usual: on the smaller map, TUNING.WIDE_TIDE off   (needs playwright)
+const { did, finish } = require('./finish.cjs');
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 (async () => {
   let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -46,7 +47,7 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
   };
   const run = async (what, ...args) => { const page = await browser.newPage(); page.on('pageerror', e => bad.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); await page.evaluate(player); await page.evaluate(`window.trap = ${trap}`); const got = await page.evaluate(([w, a]) => window[w](...a), [what, args]); await page.close(); return got; };
   const seeds = process.argv.slice(2).filter(a => a !== '--usual').map(Number), list = seeds.length ? seeds.map(q => [q, false]) : [[0, false], [1, false], [2, false], [0, true]];
-  for (const r of await Promise.all(list.map(([q, lazy]) => run('playTide', q, lazy)))) { console.log(JSON.stringify(r)); if (r.lazy ? r.starts.length < 3 : r.status !== 'won') bad.push(`seed ${r.seed}${r.lazy ? ' lazy' : ''} did not get far enough`); } // whoever never moves the water stays at Size 3: that is what this place is about
-  const tries = await Promise.all(Array.from({ length: 10 }, () => run('trap'))), mean = k => tries.reduce((n, q) => n + q[k], 0) / tries.length, t = { trap: 'mean of 10', cut: mean('cut'), scooped: mean('scooped'), each: tries.map(q => q.cut + '/' + q.scooped).join(' ') }; console.log(JSON.stringify(t)); if (t.cut < 3 || t.scooped < 3 || tries.some(q => !q.scooped)) bad.push('draining a pool does not catch the school');
-  await browser.close(); console.log(bad.length ? 'Failed: ' + bad.join('; ') : 'All good'); process.exit(bad.length ? 1 : 0);
+  for (const r of await Promise.all(list.map(([q, lazy]) => run('playTide', q, lazy)))) { did(); console.log(JSON.stringify(r)); if (r.lazy ? r.starts.length < 3 : r.status !== 'won') bad.push(`seed ${r.seed}${r.lazy ? ' lazy' : ''} did not get far enough`); } // whoever never moves the water stays at Size 3: that is what this place is about
+  const tries = await Promise.all(Array.from({ length: 10 }, () => run('trap'))), mean = k => tries.reduce((n, q) => n + q[k], 0) / tries.length, t = { trap: 'mean of 10', cut: mean('cut'), scooped: mean('scooped'), each: tries.map(q => q.cut + '/' + q.scooped).join(' ') }; did(); console.log(JSON.stringify(t)); if (t.cut < 3 || t.scooped < 3 || tries.some(q => !q.scooped)) bad.push('draining a pool does not catch the school');
+  await browser.close(); console.log(bad.length ? 'Failed: ' + bad.join('; ') : 'All good'); finish(bad);
 })();

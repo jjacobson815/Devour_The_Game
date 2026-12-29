@@ -3,6 +3,7 @@
 // short-lived, what colour, that they make way for a swallow, and that what reaches the screen is where it should be.
 // Usage: node web/tests/embers.cjs [page.html]
 // Needs the same Playwright as play.cjs, and the network for three.js: the last checks read the picture.
+const { did, finish } = require('./finish.cjs');
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.html'));
 
@@ -27,14 +28,14 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
       // An empty board with the hole at one size, as in movement.cjs
       window.empty = (level, size) => {
         N.restartGame(false, level); const s = N.s, p = s.player;
-        s.objects.length = s.mucusPatches.length = 0; s.boss.state = 'eaten'; s.schools = s.garden = null; // no power-ups without schools, and no garden wall that falls down
+        s.objects.length = s.mucusPatches.length = 0; s.boss.state = 'eaten'; s.schools = s.garden = s.bubbles = null; // no power-ups without schools, and no garden wall that falls down
         p.mass = N.T.TIER_MASS_THRESHOLDS[size - 1]; p.tier = size; p.radius = p.targetRadius = N.T.HOLE_RADIUS_BY_TIER[size - 1];
         return s;
       };
     });
     return page;
   };
-  const check = (what, ok, got = '') => { console.log(`${ok ? 'ok  ' : 'BAD '}  ${what}${got === '' ? '' : ': ' + got}`); if (!ok) problems.push(`${what}: ${got}`); };
+  const check = (what, ok, got = '') => { did(); console.log(`${ok ? 'ok  ' : 'BAD '}  ${what}${got === '' ? '' : ': ' + got}`); if (!ok) problems.push(`${what}: ${got}`); };
   const plain = await open(false), drawn = await open(true);
 
   // 1) Looks only. The same player, steering for four seconds and resting for three, with embers and with none:
@@ -120,7 +121,7 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
   // 4) A swallow comes first: the embers are out before its ripple and burst show, the burst is whole, and they return afterwards
   const sw = await plain.evaluate(() => {
     N.restartGame(false, 'reef'); const s = N.s, p = s.player, food = s.objects.find(o => o.tier === 1 && !o.isBile && o.state === 'idle');
-    s.objects = [food]; s.mucusPatches.length = 0; s.boss.state = 'eaten'; s.schools = s.garden = null; food.x = p.x + 400; food.y = p.y; step(60 * 4);
+    s.objects = [food]; s.mucusPatches.length = 0; s.boss.state = 'eaten'; s.schools = s.garden = s.bubbles = null; food.x = p.x + 400; food.y = p.y; step(60 * 4);
     const flowing = count(), old = new Set(s.embers.list), mass = p.mass; food.x = p.x + p.radius * .5; food.y = p.y; // it drifts on to the rim
     let born = 0, atSwallow = null, burst = null, tipping = null, out = null, together = 0, back = null;
     for (let i = 1; i <= 60 * 6; i++) {
@@ -174,6 +175,6 @@ const file = path.resolve(process.argv[2] || path.join(__dirname, '..', 'index.h
   check('nothing is left on screen once the hole is moving', seen.moving.lit === 0 && seen.moving.embers === 0, `${seen.moving.lit} lit pixels`);
 
   await browser.close();
-  if (problems.length) { console.error('Failed', problems); process.exit(1); }
-  console.log('Embers are looks only: they start at rest, stop on moving, make way for a swallow, and change nothing in the rules.');
+  if (problems.length) console.error('Failed', problems); else console.log('Embers are looks only: they start at rest, stop on moving, make way for a swallow, and change nothing in the rules.');
+  finish(problems);
 })();

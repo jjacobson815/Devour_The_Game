@@ -1,6 +1,7 @@
 // Checks The Host, the first place, with the rules only (no drawing), stepped at a fixed 1/60 s: nothing shut goes in, the boss goes last, it
 // splits, that it takes both halves to win, and that nothing is pushed off the board by the veins.
 // Usage: node web/tests/host.cjs [games per player] [--usual]   --usual: on the smaller map, TUNING.WIDE_HOST off   (needs playwright, like play.cjs)
+const { did, finish } = require('./finish.cjs');
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path'), GAMES = +process.argv[2] || 8;
 const swap = (s, a, b) => { if (!s.includes(a)) throw new Error('Hook not found: ' + a.slice(0, 50)); return s.split(a).join(b); };
 let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -13,7 +14,7 @@ players = swap(players, 'o.tier <= s.player.tier && !o.guard && !o.covered && !o
 (async () => {
   const errors = [], browsers = [];
   const open = async () => { const b = await chromium.launch(); browsers.push(b); const page = await b.newPage(); page.on('pageerror', e => errors.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); await page.evaluate(players); return page; };
-  const say = (what, bad, more = '') => { console.log((bad.length ? 'FAIL ' : 'ok   ') + what, more, bad.slice(0, 5).join('; ')); errors.push(...bad); };
+  const say = (what, bad, more = '') => { did(); console.log((bad.length ? 'FAIL ' : 'ok   ') + what, more, bad.slice(0, 5).join('; ')); errors.push(...bad); };
 
   const wins = async (how, takes) => { const page = await open(), all = await page.evaluate(([how, takes, n]) => Array.from({ length: n }, (_, g) => {
     const bad = new Set(), at = {}, ate = new Map(), half = { split: 0, first: 0 };
@@ -47,5 +48,5 @@ players = swap(players, 'o.tier <= s.player.tier && !o.guard && !o.covered && !o
     say('the deep sea still plays through, its boss in one piece', all.filter(r => r.status !== 'won' || r.twin).map(r => JSON.stringify(r)), all.map(r => r.sec + ' s').join(', ')); };
   await Promise.all([deep(), wins('clever', true), wins('clever', false), wins('rush', true)]);
   for (const b of browsers) await b.close();
-  console.log(errors.length ? 'FAILED ' + errors.length + ' ' + errors[0] : 'All good'); process.exit(errors.length ? 1 : 0);
+  console.log(errors.length ? 'FAILED ' + errors.length + ' ' + errors[0] : 'All good'); finish(errors);
 })();

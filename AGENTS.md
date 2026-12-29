@@ -7,6 +7,21 @@
 - **Presentation**: `Game/src/` (`GameRoot.cs`, `ArenaView.cs`, `MultiMeshBridge.cs`, `HudOverlay.cs`, `SingularityVisual.cs`), `Game/scenes/`, `Game/shaders/`.
 - **Specs & Guardrails**: `vault/00_Dashboard.md`, `GEMINI.md`, `.agents/rules/workspace-guardrails.md`.
 
+## The Web Game (`web/`) Is the Current Game
+**Work on Accretion means the browser game in `web/`, unless a task names the Godot version.** `main` does not contain it. The sections on Godot below apply to `Game/` only.
+- **Branches**: the test copy is `claude/levels-4-6`. The main game is `claude/max-accretion`, which changes only when Jerry says so.
+- **Source**: `web/src.html` plus the parts in `web/chase/`, `web/far/`, `web/kit/`, `web/sound/`, `web/tissue.jpg` and `Game/assets/`. `web/index.html` is built from them: never edit it by hand. Run `python web/pack.py` and commit the page together with its sources.
+- **Work**: start a branch from the newest `claude/levels-4-6` and open a pull request into it. Don't push to it directly.
+- **Tests**, one command for all of them, about 6 minutes; name some to run only those (`node web/tests/all.cjs chase embers`):
+```
+npm install --no-save playwright@1.63.0 three@0.128.0 && npx playwright install chromium
+python -m pip install numpy pillow
+node web/tests/all.cjs
+```
+- GitHub runs the same command on every pull request into `claude/levels-4-6` (`.github/workflows/web-tests.yml`). A new test in `web/tests/` calls `did()` for each check and ends with `finish()` (`finish.cjs`), and goes on the list in `all.cjs` with its number of checks. Never skip or loosen a test to get a pass: say what is wrong with it in the pull request.
+- **Not covered**: most tests switch the 3D drawing off, and none can judge fun, real phones, real speed or how it sounds. The recordings are not in this public repository, so on GitHub made-up tones stand in for them.
+- **Reviews**: a review names the reviewer and the full commit and is written on the pull request. A new commit needs a new review, and nobody reviews their own work. All agents use the same GitHub account, so a comment there is never Jerry's approval.
+
 ## Layer 1 Routing (v2.42)
 - **Orchestrator (Neon) / Gemini 4 Neon**: Default `/plan` and `/swarm` coordinator; delegates `Game/src/` presentation/shaders, tests, and 4-gate runs to **Gemini 4 Hydrogen** (escalates after 2 failures).
 - **Orchestrator (Carbon) / Gemini 4 Carbon**: Deep `Game/Accretion.Core/` physics/ARPG math, save/netcode schemas, and critical audits (**Claude Opus 5.5** quota fallback).
