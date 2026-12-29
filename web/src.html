@@ -2699,11 +2699,18 @@
     if (longEnough(s) && (s.player.tier !== s.keptAt || s.played - s.keptFor >= CLOCK.AGAIN_SEC)) { s.keptAt = s.player.tier; s.keptFor = s.played; keepPlay(s); }
   }
 
+  // The plays this browser has kept. What can't be read as such a list is put aside unchanged under a second name, and a new list begins
+  function playsKept() {
+    const text = localStorage.getItem('accretion-plays'); if (text === null) return {};
+    let all = null; try { all = JSON.parse(text); } catch (e) { /* damaged */ }
+    if (all && typeof all === 'object' && !Array.isArray(all)) return all;
+    localStorage.setItem('accretion-plays-damaged', text); return {}; // (if there is no room for it this fails, and nothing is overwritten)
+  }
   let writing = Promise.resolve();
   function keepPlay(s) {
     if (!s || !s.sizes || !longEnough(s)) return;
     const one = v => Math.round(v * 10) / 10, play = { build: 'main, six places', level: s.level, began: s.began, status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), pearls: s.pods ? s.pods.filter(q => q.pearl.state === 'eaten').length : 0, moles: s.moles ? s.moles.filter(o => o.state === 'eaten').length : 0, links: s.chain ? REEF.LINKS - s.chain.links.length : 0, garden: Boolean(s.garden && s.garden.open), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), far: Math.round(r.far), stays: one(r.stays), taken: r.taken === undefined ? null : one(r.taken) })), used: s.used || [], brought: s.brought || {}, wide: Boolean(s.places) };
-    try { const all = JSON.parse(localStorage.getItem('accretion-plays') || '{}'); all[s.playId] = play; localStorage.setItem('accretion-plays', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-60)))); } catch (e) { /* not allowed here */ }
+    try { const all = playsKept(); all[s.playId] = play; localStorage.setItem('accretion-plays', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-60)))); } catch (e) { /* not allowed here */ }
     if (store) writing = writing.then(() => store.doc('plays/' + s.playId).set(play)).catch(() => {}); // one at a time
   }
   window.addEventListener('pagehide', () => keepPlay(state));
