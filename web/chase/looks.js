@@ -18,6 +18,20 @@ void main(){float r=floor(q.y*9.),k=h(r),x=fract(q.x*1.3-T*dir*(.55+.35*k)+k),a=
         bendFlow.position.set(b.x - Math.cos(b.face) * 5, 1.5, b.y - Math.sin(b.face) * 5); bendFlow.scale.set(B.GAP - 30, 130, 1);
         bendU.dir.value = b.dir; bendU.drawn.value = b.drawn; SWELL.forEach((v, i) => { const o = (b.inside || [])[i]; if (o && o.state === 'piped') v.set(o.pipe.from ? bendLong - o.pipe.u : o.pipe.u, 1); else v.set(-999, 0); }); bendSkin.visible = bendFlow.visible = true;
       };
+      // THE BREATHING WALL round the start and its vein (D-28): folds of living tissue that swell inward and sink back
+      let wallFor = null; const wall = add(new V.BufferGeometry(), new V.ShaderMaterial({ ...blend, depthWrite: true, uniforms: uni({}), vertexShader: WARP + STAND + `attribute vec2 at;varying vec3 n;varying vec2 q;varying float deep;
+void main(){q=at;n=normal;float in1=sin(T*1.7-.25*sin(at.x*2.)),fold=sin(at.x*34.+sin(at.x*11.)*1.6);deep=.5+.5*fold;vec3 p=position+normal*(8.+9.*in1+(5.+3.*in1)*fold);p.y=max(p.y,-6.);gl_Position=projectionMatrix*viewMatrix*vec4(stand(p),1.);}`, fragmentShader: `
+uniform float T;uniform vec3 eye;varying vec3 n;varying vec2 q;varying float deep;void main(){vec3 m=normalize(n);float lit=.35+.65*max(0.,dot(m,normalize(vec3(-.35,.8,.4)))),rim=pow(1.-abs(dot(m,eye)),2.2),breath=.5+.5*sin(T*1.7-.25*sin(q.x*2.));
+float v=abs(sin(q.x*47.+sin(q.y*5.+q.x*9.)*2.2)*.6+sin(q.y*9.+q.x*21.)*.4),vein=smoothstep(.16,.02,v);vec3 c=mix(vec3(.10,.02,.08),vec3(.50,.13,.25),lit*(.25+.75*deep));c+=vein*vec3(.36,.06,.20)*(.3+.7*breath)+rim*vec3(.70,.28,.42)*(.3+.3*breath);
+float shine=pow(max(0.,dot(m,normalize(vec3(-.3,.85,.45)))),30.)*.22;float al=smoothstep(1.,.72,abs(q.x)/1.95)*smoothstep(0.,.10,q.y)*smoothstep(1.,.90,q.y);gl_FragColor=vec4((c+shine)*al,al);}` }), 1.9); wall.visible = false;
+      const drawWall = s => {
+        const b = s.bend; wall.visible = Boolean(b && !tripFit && shows(b.x + Math.cos(b.face) * 80, b.y + Math.sin(b.face) * 80, 0, 620)); if (!wall.visible || wallFor === b) return; wallFor = b;
+        const W = FIRST.WALL, N = 220, K = 14, c = Math.cos(b.face), d = Math.sin(b.face), pos = [], nor = [], at = [], ix = [], mid = W.on - BEND.AHEAD;
+        for (let i = 0; i <= N; i++) { const t = (i / N * 2 - 1) * W.span, nx = Math.cos(t) / W.half[1], ns = Math.sin(t) / W.half[0], l = Math.hypot(nx, ns), on = mid + Math.cos(t) * W.half[1], side = Math.sin(t) * W.half[0], th = W.thick * (1 + .22 * Math.sin(t * 5.3) + .12 * Math.sin(t * 13));
+          for (let j = 0; j <= K; j++) { const a = j / K * Math.PI, u = -Math.cos(a), h = Math.sin(a), o = on + (u + 1) * th * nx / l, e = side + (u + 1) * th * ns / l, mx = u * nx / l, ms = u * ns / l; pos.push(b.x + c * o - d * e, h * th * .95, b.y + d * o + c * e); nor.push(c * mx - d * ms, h, d * mx + c * ms); at.push(t, j / K); } }
+        for (let i = 0; i < N; i++) for (let j = 0; j < K; j++) { const a = i * (K + 1) + j, e = a + K + 1; ix.push(a, e, a + 1, e, e + 1, a + 1); }
+        const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new V.Float32BufferAttribute(nor, 3)); g.setAttribute('at', new V.Float32BufferAttribute(at, 2)); g.setIndex(ix); wall.geometry.dispose(); wall.geometry = g;
+      };
       // The Deep Sea's runners leave bubbles that thin out as they tire; where the two shoals close up, a ring turns
       const drawBall = s => {
         if (!s.bubbles) return; for (const q of s.bubbles) mark(q.x, q.y, q.r * (1 + q.t * .5), '#d8fff8', .7 * (1 - q.t / 1.5), 1.3, .12, 0, 6 + q.t * 26);

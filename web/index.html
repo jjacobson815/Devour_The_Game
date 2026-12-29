@@ -266,22 +266,45 @@
     vertical-align: middle;
   }
 
+  /* The first minute of The Host has nothing to read (D-28). The buttons stay, out of the way */
+  .growth-card, .boss-card, .hud-bottom, .hint-pill, .timer-pill { transition: opacity 0.8s; }
+  body.opening :is(.growth-card, .boss-card, .hud-bottom, .hint-pill, .timer-pill) { opacity: 0 !important; pointer-events: none; transition: none; }
+  body.opening .controls-card { opacity: 0.32; transition: opacity 0.3s; }
+  body.opening .controls-card:is(:hover, :focus-within) { opacity: 1; }
   #powerGlow { position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: 0; transition: opacity 0.3s; box-shadow: inset 0 0 0 5px currentColor, inset 0 0 70px currentColor; }
-  #powerTray { position: fixed; left: 50%; bottom: 62px; transform: translateX(-50%); z-index: 6; display: flex; gap: 10px; pointer-events: none; }
-  #powerTray .slot { pointer-events: auto; position: relative; display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 6px 12px 6px 9px; border: 2px solid var(--c); border-radius: 14px; background: rgba(20, 8, 16, 0.9); color: #fdf2f4; font: 700 14px sans-serif; cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; }
-  #powerTray .slot[hidden] { display: none; }
+  /* The kept power-ups (D-29): three places, always there in the same order, each with one sign and three dots for how many are kept */
+  #powerTray { position: fixed; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 6; display: flex; gap: 12px; pointer-events: none; transition: opacity 0.5s; }
+  #powerTray.none, body.opening #powerTray { opacity: 0; visibility: hidden; }
+  #powerTray .slot { pointer-events: auto; position: relative; width: 72px; height: 72px; padding: 0 0 13px; display: grid; place-items: center; border: 2px solid var(--c); border-radius: 18px; background: rgba(20, 8, 16, 0.88); color: var(--c); cursor: pointer; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; transition: background 0.2s, border-color 0.3s, opacity 0.3s; }
   #powerTray .slot:hover { background: rgba(60, 30, 52, 0.95); }
-  #powerTray .slot:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-  #powerTray .slot.wait { opacity: 0.5; }
-  #powerTray .slot b { color: var(--c); font-size: 15px; }
-  #powerTray .slot b:empty { display: none; }
-  #powerTray .slot kbd { min-width: 24px; padding: 2px 6px; border-radius: 6px; background: var(--c); color: #14080f; font: 700 14px sans-serif; text-align: center; }
-  #powerTray .slot i { width: 28px; height: 28px; border-radius: 50%; flex: none; }
-  #powerTray .slot i.horizon { background: radial-gradient(circle, #000 42%, var(--c) 48%, transparent 72%); }
-  #powerTray .slot i.time { background: conic-gradient(var(--c) 0 25%, transparent 0) center / 100% 100%, radial-gradient(circle, transparent 60%, var(--c) 63%); }
-  #powerTray .slot i.surge { background: repeating-radial-gradient(circle, var(--c) 0 2px, transparent 3px 6px); }
-  @media (pointer: coarse) { #powerTray { left: auto; right: max(12px, env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); transform: none; flex-direction: column; align-items: flex-end; } #powerTray .slot { min-height: 58px; min-width: 58px; border-radius: 18px; padding: 8px 14px 8px 10px; } #powerTray .slot kbd { display: none; } #powerTray .slot i { width: 34px; height: 34px; } }
-  @media (pointer: coarse) and (orientation: landscape) and (max-height: 560px) { #powerTray { flex-direction: row; } }
+  #powerTray .slot:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  #powerTray .slot.empty { opacity: 0.42; border-color: rgba(255, 255, 255, 0.28); color: #cbb9c4; cursor: default; pointer-events: none; }
+  #powerTray .slot.wait { opacity: 0.6; }
+  #powerTray .slot.on { opacity: 1; background: var(--c); color: #14080f; }
+  #powerTray .slot svg { width: 38px; height: 38px; display: block; }
+  #powerTray .slot kbd { position: absolute; top: -9px; left: -7px; min-width: 22px; padding: 2px 5px; border-radius: 7px; background: var(--c); color: #14080f; font: 700 13px sans-serif; text-align: center; }
+  #powerTray .slot.empty kbd { background: #6d5a68; color: #1a0c15; }
+  #powerTray .slot span { position: absolute; left: 0; right: 0; bottom: 7px; display: flex; justify-content: center; gap: 5px; }
+  #powerTray .slot span b { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; }
+  #powerTray .slot span b.full { background: currentColor; }
+  #powerTray .slot::after { content: ''; position: absolute; inset: -2px; border-radius: inherit; border: 3px solid var(--c); opacity: 0; pointer-events: none; }
+  #powerTray .slot.learn::after { animation: slotPulse 1.3s ease-out infinite; }
+  #powerTray .slot.learn kbd { animation: slotKey 1.3s ease-in-out infinite; }
+  #powerTray .slot.got { animation: slotGot 0.45s ease-out; }
+  #powerTray.flare .slot:not(.empty) { animation: slotFlare 1.1s ease-out; }
+  .slot-fly { position: fixed; left: 0; top: 0; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; display: grid; place-items: center; z-index: 7; pointer-events: none; color: var(--c); background: rgba(20, 8, 16, 0.75); box-shadow: 0 0 0 3px var(--c), 0 0 26px 8px var(--c); }
+  .slot-fly svg { width: 32px; height: 32px; }
+  @keyframes slotPulse { 0% { opacity: 0.95; transform: scale(1); } 100% { opacity: 0; transform: scale(1.5); } }
+  @keyframes slotKey { 50% { transform: scale(1.35); } }
+  @keyframes slotGot { 0% { transform: scale(1.35); background: var(--c); } 100% { transform: scale(1); } }
+  @keyframes slotFlare { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 30% { box-shadow: 0 0 30px 12px var(--c); transform: scale(1.14); } }
+  @media (pointer: coarse) {
+    #powerTray { bottom: calc(22px + env(safe-area-inset-bottom)); gap: 24px; }
+    #powerTray .slot { width: 78px; height: 78px; border-radius: 50%; }
+    #powerTray .slot kbd { display: none; }
+  }
+  @media (pointer: coarse) and (max-height: 560px) { #powerTray { left: auto; right: calc(18px + env(safe-area-inset-right)); transform: none; gap: 20px; bottom: calc(12px + env(safe-area-inset-bottom)); } #powerTray .slot { width: 70px; height: 70px; } }
+  @media (prefers-reduced-motion: reduce) { #powerTray .slot, #powerTray .slot::after, #powerTray .slot kbd { animation-duration: 3s !important; } }
   #powerGlow.on { opacity: 0.75; }
   #powerGlow.cold { background: rgba(60, 150, 255, 0.2); }
   .bar-track { position: relative; }
@@ -432,7 +455,8 @@
     body:not(.menu) :is(.controls-card .btn, .controls-card .places, .next-label, #bossHint) { display: none !important; }
     .timer-pill { position: fixed; top: calc(var(--safe-t) + 50px); left: 50%; transform: translateX(-50%); padding: 3px 9px; min-width: 56px; }
     body.menu .timer-pill { position: static; transform: none; }
-    .hint-pill { position: fixed; bottom: var(--safe-b); left: var(--safe-l); width: max-content; max-width: min(400px, calc(100vw - 104px)); } /* clear of the power-ups on the right */
+    .hint-pill { position: fixed; bottom: var(--safe-b); left: var(--safe-l); width: max-content; max-width: min(400px, calc(100vw - 104px)); }
+    body.kept .hint-pill { bottom: calc(var(--safe-b) + 108px); } /* clear of the power-ups */
     #toast { top: calc(var(--safe-t) + 78px); }
   }
   @media (pointer: coarse) and (max-height: 560px) {
@@ -1426,6 +1450,7 @@
   }
 
   function showToast(msg) {
+    if (wordless(state)) return;
     toastEl.textContent = msg;
     toastEl.classList.add('show');
     if (toastTimeout) clearTimeout(toastTimeout);
@@ -2101,7 +2126,7 @@
       const S = CHASE.SMALL, at = roomiest(170, 70, 330, s.places && s.places.find(q => q.name === name)), mouth = openMouth(s, at);
       for (let k = 0; k < S.count; k++) { const x = at.x + (k ? 24 : -24), y = at.y + (k ? -14 : 14); add(x, y, S.look, { tier: 1, mass: S.mass, heading: 0, shy: { mode: 'graze', t: k * .23, wary: 0, home: { x, y }, a: k * 3, mouth } }); }
     }
-    s.totalEdible = list.filter(o => !o.isBile).length + 1;
+    s.totalEdible = list.filter(o => !o.isBile).length + 1 + (s.opening ? 1 + s.opening.clutch.length : 0); // (some come a little later)
     if (s.level === 'reef') for (const o of list) { if (o.isBossVesicle) Object.assign(o, { guard: true, keeper: true, spin: 0, radius: 21, heading: o.orbitAngle + Math.PI / 2 }); }
     else s.threads = list.filter(o => o.isBossAnchor).map((o, i) => { o.shut = true; o.open = 0; return { o, i, lit: 0, at: .5, on: false, off: 9, hold: 0 }; });
   }
@@ -2876,8 +2901,8 @@
   }
 
   function stepRunner(s, o, dt) {
-    const T = TUNING, C = CHASE, p = s.player, m = o.shy, M = m.mouth, dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1, gap = d - p.radius - o.radius, full = fullSpeed(p), notice = C.NOTICE[o.tier];
-    const rush = !m.spent && eatable(p, o) ? rushAt(p, o.x, o.y) * soft01((notice + 50 - gap) / 50) : 0, to = mode => { m.mode = mode; m.t = 0; };
+    const T = TUNING, C = CHASE, p = s.player, m = o.shy, M = m.mouth, dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy) || 1, gap = d - p.radius - o.radius, full = fullSpeed(p), notice = o.striped ? FIRST.NOTICE : C.NOTICE[o.tier];
+    const rush = m.spent || !eatable(p, o) ? 0 : o.striped ? Number(gap < (s.opening && !s.opening.steered && s.opening.t < FIRST.SEEN ? 60 : notice) && Math.hypot(p.vx, p.vy) > 30) : rushAt(p, o.x, o.y) * soft01((notice + 50 - gap) / 50), to = mode => { m.mode = mode; m.t = 0; };
     m.wary = Math.max(0, Math.min(1, m.wary + (rush > .05 ? rush / T.SHY_NOTICE_SEC : -1 / 1.2) * dt)); m.t += dt;
     const list = barriers(s, o, 75), hx = M.x - o.x, hy = M.y - o.y, h = Math.hypot(hx, hy) || 1; let want = { x: 0, y: 0 }, face, most = 2, bunch = 0; o.quick = 0;
     if (m.mode === 'graze') {
@@ -2886,13 +2911,13 @@
       if (e < 16) m.out = !m.out; face = Math.atan2(ty, tx); bunch = soft01((beat - .8) / .5) * (beat < 1.4 ? 1 : 0);
       if (beat > 1.4 && beat < 1.72) { face = undefined; want = { x: tx / e * C.HOP_PACE, y: ty / e * C.HOP_PACE }; o.quick = 2600; } // the little hop: a kick in small
     } else if (m.mode === 'brace') {
-      face = Math.atan2(hy, hx); most = 9; bunch = 1; const off = face - o.heading; // it goes once it has turned that way
+      face = Math.atan2(hy, hx); most = 9; bunch = 1; if (o.up !== undefined) o.up = m.t > .2 ? undefined : Math.max(0, m.t * 3 + .4); const off = face - o.heading; // it goes once it has turned that way
       if (m.t >= C.BRACE_SEC && (Math.cos(off) > .9 || m.t > .7)) { to('kick'); m.gone = 0; if (gap < 420) farSound('flutter', C.KICK_LONG * p.radius / (C.KICK * full)); }
     } else if (m.mode === 'spill') { // out of the far mouth, slow and dizzy: to where it will live now
       const gx = m.home.x - o.x, gy = m.home.y - o.y, g = Math.hypot(gx, gy) || 1, pace = C.COAST * full * .75; want = { x: gx / g * pace, y: gy / g * pace }; most = 2; if (g < 26 || m.t > 6) { m.spent = gap < notice * 2; to(m.spent ? 'coast' : 'graze'); }
     } else if (m.mode === 'kick') {
-      const pace = C.KICK * full; want = { x: hx / h * pace, y: hy / h * pace }; most = 5; bunch = -1; o.quick = 5200; o.swim = Math.max(o.swim, pace * .9); m.gone += o.swim * dt; M.stir = 1;
-      if (m.gone >= C.KICK_LONG * p.radius || m.t > 1.6 || h < 30) { m.spent = true; to('coast'); }
+      const pace = (o.striped ? FIRST.KICK : C.KICK) * full; want = { x: hx / h * pace, y: hy / h * pace }; most = 5; bunch = -1; o.quick = 5200; o.swim = Math.max(o.swim, pace * .9); m.gone += o.swim * dt; M.stir = 1;
+      if (!o.striped && (m.gone >= C.KICK_LONG * p.radius || m.t > 1.6) || m.t > 4 || h < 30) { m.spent = true; to('coast'); }
     } else { // coasting: to the mouth, and there slower still
       if (M.bend && h < 34 && enterBend(s, o, M)) return;
       const pace = h > 40 ? C.COAST * full : 9; want = { x: hx / h * pace, y: hy / h * pace }; most = 2.4; if (h <= 40) { const a = m.a + s.timeElapsed * .5; want = { x: Math.cos(a) * 16, y: Math.sin(a) * 16 }; }
@@ -2905,9 +2930,10 @@
   // seen going round. The hole crosses the narrow gap, where the blood helps it along, and covers the far mouth: they all slide into it.
   // Nobody there, and they spill out slowly; from then on they live at that end.
   const BEND = {
-    GAP: 190, LEG: 235, R: 19, UP: 17,   // Between the mouths, how long each leg is, how thick the vein, how high its middle
+    GAP: 190, LEG: 215, R: 19, UP: 17,   // Between the mouths, how long each leg is, how thick the vein, how high its middle
     PACE: 300, DRAWN: 2.1, APART: 44,    // How fast they go round, how much faster once the far mouth is covered, and how far behind each other
-    LIVE: 205, CLUTCH: 6, MASS: 5, NEAR: 'Platelet Shallows'
+    AHEAD: 75,                           // It lies in the corner behind the start, both mouths open toward the hole: the whole of it is in the first picture
+    LIVE: 150, CLUTCH: 6, MASS: 5
   };
   const bendLong = 2 * BEND.LEG + Math.PI * BEND.GAP / 2;
   const bendAt = (b, u) => { // the spot this far along, from mouth 0 to mouth 1
@@ -2917,25 +2943,57 @@
   };
 
   function openBend(s, add) {
-    const B = BEND, T = TUNING, q = s.places && s.places.find(q => q.name === B.NEAR); if (!q) return; let best = null; s.mouths = s.mouths || [];
-    for (let i = 0; i < 900; i++) { // the roomiest spot around, for the vein itself and for those who will live beside it
-      const a = i * 2.39996, d = 60 + 620 * Math.sqrt(i / 900), b = { x: q.x + Math.cos(a) * d, y: q.y + Math.sin(a) * d, face: i * 1.7 % (Math.PI * 2) }; let room = 200;
-      const spots = [0, .15, .3, .4, .5, .6, .7, .85, 1].map(u => [bendAt(b, u * bendLong), 0]); for (const k of [-1, 0, 1]) spots.push([{ x: b.x - Math.cos(b.face) * B.LIVE - Math.sin(b.face) * k * 100, y: b.y - Math.sin(b.face) * B.LIVE + Math.cos(b.face) * k * 100 }, 0]);
-      for (const [e] of spots) {
-        room = Math.min(room, T.PREY_REACH - 60 - Math.max(Math.abs(e.x), Math.abs(e.y)), Math.hypot(e.x - s.player.x, e.y - s.player.y) - 190, Math.hypot(e.x - s.boss.x, e.y - s.boss.y) - 330); if (best && room <= best.room) break;
-        for (const st of s.streams) room = Math.min(room, offStream(st, e.x, e.y).d - STREAM_HALF - 40); for (const m of s.mucusPatches) room = Math.min(room, Math.hypot(e.x - m.x, e.y - m.y) - m.radius - 20);
-        for (const o of s.objects) if (o.tier >= 2 || o.isBile) room = Math.min(room, Math.hypot(e.x - o.x, e.y - o.y) - o.radius - 34);
-      }
-      if (!best || room > best.room) best = { ...b, room };
-    }
-    const b = s.bend = { x: best.x, y: best.y, face: best.face, dir: 1, drawn: 0, room: best.room }, c = Math.cos(b.face), d = Math.sin(b.face);
+    const B = BEND, p = s.player; if (!s.places) return; s.mouths = s.mouths || []; const face = Math.atan2(p.y, p.x), best = { x: p.x + Math.cos(face) * B.AHEAD, y: p.y + Math.sin(face) * B.AHEAD, face };
+    const b = s.bend = { x: best.x, y: best.y, face: best.face, dir: 1, drawn: 0 }, c = Math.cos(b.face), d = Math.sin(b.face);
     b.ends = [0, 1].map(i => { const e = bendAt(b, i * bendLong), m = { x: e.x, y: e.y, face: b.face, stir: 0, bend: b, end: i }; s.mouths.push(m); return m; });
     for (const o of s.objects) if (o.tier === 1 && o.state === 'idle' && !o.stream) for (let i = 0; i <= 24; i++) { // crumbs in the way move aside
       const e = bendAt(b, i / 24 * bendLong), dx = o.x - e.x, dy = o.y - e.y, l = Math.hypot(dx, dy) || 1; if (l < 46) { const by = 48 - l; for (const w of [o, ...(o.riders || [])]) { w.x += dx / l * by; w.y += dy / l * by; w.startX = w.x; w.startY = w.y; } } }
-    for (let k = 0; k < B.CLUTCH; k++) { const h = bendHome(b, 0, k); add(h.x, h.y, CHASE.SMALL.look, { tier: 1, mass: B.MASS, heading: b.face, shy: { mode: 'graze', t: k * .23, wary: 0, home: h, a: k, mouth: b.ends[0], clutch: k } }); }
+    const own = (k, look, more) => { const h = bendHome(b, 0, k); if (more) { h.x += c * (58 - k * 40 - FIRST.HOME); h.y += d * (58 - k * 40 - FIRST.HOME); if (narrow()) { const by = 45 + k * 40; h.x += d * by; h.y -= c * by; } } return add(h.x, h.y, look, { tier: 1, mass: B.MASS, heading: b.face, shy: { mode: 'graze', t: k * .23, wary: 0, home: h, a: k, mouth: b.ends[0], clutch: k }, ...more }); }, from = s.objects.length;
+    for (let k = 0; k < 2; k++) own(k, FIRST.LOOK, { striped: true, mass: FIRST.MASS }); for (let k = 0; k < B.CLUTCH; k++) own(k, CHASE.SMALL.look);
+    const [one, two, ...clutch] = s.objects.slice(from); s.objects.length = from + 1; s.opening = { t: 0, one, two, clutch, waits: 0, steered: false }; // only the first is there from the start
   }
-  // Where each of the clutch lives beside a mouth: straight out from it, and a little away from the other one
-  const bendHome = (b, end, k) => { const m = b.ends[end], c = Math.cos(b.face), d = Math.sin(b.face), out = BEND.LIVE - 26 + (k % 3) * 27, side = (end ? -1 : 1) * (34 + (k % 2 ? 40 : 0)); return { x: m.x - c * out - d * side, y: m.y - d * out + c * side }; };
+  // Where each of the clutch lives beside a mouth: out to the side, away from the other one
+  const bendHome = (b, end, k) => { const m = b.ends[end], c = Math.cos(b.face), d = Math.sin(b.face), out = 58 - (k % 3) * 40, side = (end ? -1 : 1) * (BEND.LIVE - 18 + (k % 2 ? 40 : 0)); return { x: m.x - c * out - d * side, y: m.y - d * out + c * side }; };
+
+  // THE FIRST MINUTE of The Host (D-28): one clever catch, being there already when the prey comes out, and not a word about it. The hole is under way by
+  // itself and has its first bite. A striped cell slips into the clear vein beside it, is seen going round, and comes out next to where it went in.
+  // Then a second one runs for the same mouth. Only when both are done with do the clutch of the bend come home, through the vein. Until QUIET_SEC, or Size 2 if both have run by then,
+  // there is nothing to read: body.opening hides the panels, and wordless(s) the signs, numbers and messages.
+  const FIRST = {
+    QUIET_SEC: 60, SEEN: 2, GLIDE: .62, GLIDE_SEC: 14, // The hole goes by itself, at this share of its speed, until it is steered. The first striped one lets itself be SEEN before it bolts
+    NOTICE: 160, KICK: 1.7, HOME: 130, MASS: 9, SECOND: 1.6, LATEST: 26, CLEAR: 230, // How near alarms a striped one, how fast it is, how far before the mouth it lives, what it is worth, how long after the first the second comes, when at the latest, and how far the hole must be from the mouth it runs for
+    WALL: { on: 150, half: [405, 318], span: 1.95, thick: 50 }, // The breathing wall round the vein: its middle, how far to the sides and behind, how far round it goes; it opens toward the rest
+    LOOK: { kind: 'striped', radius: 17, height: 18, color: '#ffd23f', highlight: '#2b1746' }
+  };
+  const wordless = s => Boolean(s && s.opening && s.opening.t < FIRST.QUIET_SEC && (s.player.tier === 1 || !s.opening.over));
+
+  function stepOpening(s, dt) {
+    const q = s.opening, b = s.bend, p = s.player, F = FIRST; if (!q) return; q.t += dt; const off = Math.hypot(p.x - b.ends[0].x, p.y - b.ends[0].y), gone = o => o.state !== 'idle' && o.state !== 'piped', been = o => o.shy.mouth.end === 1;
+    if (gone(q.one) && !q.had) { q.had = true; q.waits = 0; }
+    if (q.two && (q.had || q.one.state === 'idle' && been(q.one) && q.t > F.LATEST * .6 || q.t > F.LATEST) && (q.waits += dt) > F.SECOND && (off > F.CLEAR || q.waits > 8) && off < 640) { // the second appears where the first lived, and bolts for the same mouth
+      const o = q.two; q.two = null; q.last = o; o.heading = b.face - Math.PI / 2; o.up = 0; o.shy.mode = 'brace'; o.shy.t = -.14; s.objects.push(o); addRipple(s, o.x, o.y, o.radius * 1.4, '#fff3dc'); if (Math.hypot(p.x - o.x, p.y - o.y) < 620) farSound('pop', 3);
+    }
+    if (q.last && (gone(q.last) || been(q.last)) || q.t > F.LATEST + 14) q.over = true;
+    if (q.clutch.length && (q.last && (gone(q.last) || been(q.last)) && gone(q.one) || q.t > F.QUIET_SEC || s.player.tier > 1) && !s.objects.some(o => o.state === 'piped' && (o.pipe.from !== 1 || o.pipe.u < BEND.APART * 1.6))) { // and the others, one by one
+      const o = q.clutch.shift(), m = b.ends[1]; o.x = m.x; o.y = m.y; o.state = 'piped'; o.pipe = { from: 1, u: 0 }; b.dir = -1; s.objects.push(o);
+    }
+    if (!wordless(s) && !q.clutch.length && !q.two) s.opening = null;
+  }
+  // On a low screen the view moves toward the vein a little, and on a narrow one sideways and a little farther off, so that all of the bend can be seen
+  const narrow = () => canvasW < 600;
+  function towardBend(s, to) {
+    const b = s.bend; if (!wordless(s)) return to; const near = soft01((440 - Math.hypot(to.x - b.x, to.y - b.y)) / 140), c = Math.cos(b.face), d = Math.sin(b.face), on = canvasH > 580 ? 0 : Math.min(140, (290 - canvasH / 2) / .7) * near, side = narrow() ? -((to.x - b.x) * -d + (to.y - b.y) * c) * .8 * near : 0;
+    return { x: to.x + c * on - d * side, y: to.y + d * on + c * side };
+  }
+  function endOpening(s) { // all of it over at once (for tests): the clutch at home, no striped ones
+    const q = s.opening; if (!q) return; s.objects = s.objects.filter(o => !o.striped).concat(q.clutch); s.opening = null;
+  }
+  // Before the first touch the hole goes to the nearest bite, rather the ones on the way to the striped cell
+  function firstGlide(s) {
+    const q = s.opening, p = s.player; if (!q || q.steered || q.t > FIRST.GLIDE_SEC) return null; let best = null;
+    for (const o of s.objects) if (o.state === 'idle' && !o.stream && !o.shy && !o.school && !o.isBile && eatable(p, o) && Math.hypot(o.x - s.bend.x, o.y - s.bend.y) < 260) { const score = Math.hypot(o.x - p.x, o.y - p.y) + .7 * Math.hypot(o.x - q.one.x, o.y - q.one.y); if (!best || score < best.score) best = { x: o.x, y: o.y, score }; }
+    return best;
+  }
 
   function enterBend(s, o, M) { // true once it is inside
     if (s.objects.some(q => q.state === 'piped' && q.pipe.from === M.end && q.pipe.u < BEND.APART)) return false;
@@ -3275,6 +3333,7 @@
 
   // Large words in the middle of the picture, below the hole. Nothing stops for them
   function announce(s, title, more, color, seconds) {
+    if (wordless(s)) return;
     s.news = { title, more, color, left: seconds, of: seconds };
     toastEl.classList.remove('show'); // one message at a time
     if (TOUCH) hintPillEl.classList.add('faded');
@@ -3290,31 +3349,55 @@
   function take(s, r) {
     const p = s.player, P = POWERS[r.key];
     Object.assign(r, { state: 'taken', t: 0, taken: s.played });
-    s.bank[r.key] = Math.min(REMNANT.HOLDS, (s.bank[r.key] || 0) + 1);
+    const held = s.bank[r.key] || 0, over = held >= REMNANT.HOLDS && !(r.key === 'horizon' && p.tier >= 4); if (!over) s.bank[r.key] = Math.min(REMNANT.HOLDS, held + 1);
     s.waves = { x: p.x, y: p.y, at: s.timeElapsed, color: P.color };
     addBurst(s, p.x, p.y, P.color, 24);
-    announce(s, P.name + ' kept', TOUCH ? 'Tap it whenever you want it' : `Press ${SLOTS.indexOf(r.key) + 1} whenever you want it`, P.color, 2.4);
-    chime([392, 587.33], .09, 'sine', .6);
+    if (over) { s.free = (s.free || 0) + 1; unleash(s, r); return; } // a fourth goes off at once, for free, and the three stay (D-29)
+    flyIn(s, r.key); chime([392, 587.33], .09, 'sine', .6);
   }
 
-  // The kept ones, each with its own key and its own button
-  const SLOTS = ['horizon', 'time', 'surge'], trayEl = document.getElementById('powerTray'), slotEls = SLOTS.map((key, i) => {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'slot'; b.style.setProperty('--c', POWERS[key].color); b.title = POWERS[key].does; b.setAttribute('aria-label', `Use ${POWERS[key].name}: ${POWERS[key].does}`);
-    b.innerHTML = `<i class="${key}"></i><span>${POWERS[key].name}</span><b></b><kbd>${i + 1}</kbd>`; trayEl.append(b);
-    b.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); usePower(state, key); });
+  // The kept ones (D-29): always the same three places, one sign each: a widening ring, a clock, arrows inward. Nothing to read
+  const SIGNS = {
+    horizon: '<circle cx="20" cy="20" r="6.5" fill="currentColor"/><circle cx="20" cy="20" r="12" stroke-width="3"/><circle cx="20" cy="20" r="17.5" stroke-width="1.8" stroke-dasharray="7 4"/>',
+    time: '<circle cx="20" cy="20" r="15.5" stroke-width="3"/><path d="M20 10.5V20l7 4.6" stroke-width="3.4"/>',
+    surge: [0, 90, 180, 270].map(a => `<path transform="rotate(${a} 20 20)" d="M20 2.5v10M15 8.6l5 5 5-5" stroke-width="3.2"/>`).join('') + '<circle cx="20" cy="20" r="2.6" fill="currentColor"/>'
+  };
+  const sign = key => `<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SIGNS[key]}</svg>`;
+  const SLOTS = ['horizon', 'time', 'surge'], TAP = { AWAY: 14, MS: 600 }, trayEl = document.getElementById('powerTray'), slotEls = SLOTS.map((key, i) => {
+    const b = document.createElement('button'); let at = null; b.type = 'button'; b.className = 'slot empty'; b.dataset.key = key; b.style.setProperty('--c', POWERS[key].color); b.title = `${POWERS[key].name}: ${POWERS[key].does}`;
+    b.innerHTML = `${sign(key)}<span>${'<b></b>'.repeat(REMNANT.HOLDS)}</span><kbd>${i + 1}</kbd>`; trayEl.append(b);
+    // Only a short press that begins and ends here counts. A thumb that steers across it, or slides off it, sets nothing off
+    b.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); at = { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp }; if (stick.id === null) coast(state); });
+    b.addEventListener('pointerup', e => { const a = at; at = null; if (a && a.id === e.pointerId && Math.hypot(e.clientX - a.x, e.clientY - a.y) < TAP.AWAY && e.timeStamp - a.t < TAP.MS) usePower(state, key); });
+    b.addEventListener('pointercancel', () => { at = null; });
     b.addEventListener('click', e => { if (e.detail === 0) usePower(state, key); }); // (chosen with the keyboard)
     return b;
   });
-  let trayWas = '';
+  // With one thumb: it leaves the glass to tap a button, and the hole goes on the way it was going until the thumb steers again, or for a moment
+  const GLIDES = { LIFT: .3, GRACE: .7, SEC: 1.1 };
+  function coast(s) { const c = s && s.coast; if (TOUCH && c && s.timeElapsed - c.at < GLIDES.GRACE) c.until = s.timeElapsed + GLIDES.SEC; }
+  let trayWas = '', learnt = false; try { learnt = localStorage.getItem('accretion-power-used') === 'yes'; } catch (e) { /* not allowed here */ }
   function showTray(s) {
-    const now = s && s.status === 'playing' && !travel ? SLOTS.map(k => s.bank[k] || 0).join() + (s.power ? '!' : '') : '0,0,0'; if (now === trayWas) return; trayWas = now;
-    SLOTS.forEach((k, i) => { const n = now === '0,0,0' ? 0 : s.bank[k] || 0; slotEls[i].hidden = !n; slotEls[i].classList.toggle('wait', Boolean(s && s.power)); slotEls[i].querySelector('b').textContent = n > 1 ? '×' + n : ''; });
+    const live = s && s.status === 'playing' && !travel, holds = SLOTS.map(k => live && s.bank[k] || 0), any = holds.some(n => n), on = live && s.power ? s.power.key : '';
+    if (live && !s.flared && s.boss && bossShows(s)) { s.flared = true; if (any) { trayEl.classList.remove('flare'); void trayEl.offsetWidth; trayEl.classList.add('flare'); } }
+    const now = holds.join() + on + learnt; if (now === trayWas) return; trayWas = now; trayEl.classList.toggle('none', !any && !on); document.body.classList.toggle('kept', any || Boolean(on));
+    const first = learnt ? -1 : holds.findIndex(n => n);
+    SLOTS.forEach((k, i) => { const e = slotEls[i], n = holds[i]; e.classList.toggle('empty', !n); e.classList.toggle('on', on === k); e.classList.toggle('wait', Boolean(on) && on !== k); e.classList.toggle('learn', i === first && !on); e.disabled = !n; e.setAttribute('aria-label', `${POWERS[k].name}, ${n} kept: ${POWERS[k].does}`); e.querySelectorAll('span b').forEach((b, j) => b.classList.toggle('full', j < n)); });
+  }
+  // The boss comes into the picture for the first time in this place
+  function bossShows(s) { const b = s.boss; if (s.timeElapsed < 1 || wordless(s) || b.state === 'eaten') return false; const q = project(b.x, b.y); return q.x > 0 && q.x < canvasW && q.y > 0 && q.y < canvasH; }
+  // A bright copy flies from the hole into its place
+  function flyIn(s, key) {
+    showTray(s); const slot = slotEls[SLOTS.indexOf(key)], to = slot.getBoundingClientRect(), p = project(s.player.x, s.player.y), e = document.createElement('div'); if (!e.animate) return;
+    e.className = 'slot-fly'; e.style.setProperty('--c', POWERS[key].color); e.innerHTML = sign(key); document.body.append(e); const x = to.left + to.width / 2, y = to.top + to.height / 2, at = (a, b, k) => `translate(${a}px, ${b}px) scale(${k})`;
+    e.animate([{ transform: at(p.x, p.y, .5), opacity: 0 }, { transform: at(p.x, p.y - 58, 1.7), opacity: 1, offset: .3, easing: 'cubic-bezier(.5,0,.8,.5)' }, { transform: at(x, y, .9), opacity: 1 }], { duration: 640 }).onfinish = () => { e.remove(); slot.classList.remove('got'); void slot.offsetWidth; slot.classList.add('got'); };
   }
 
   function usePower(s, key) {
     if (!s || s.status !== 'playing' || travel || !(s.bank[key] > 0)) return;
     if (s.power) { showToast(`${POWERS[s.power.key].name} is still going`); return; }
     if (key === 'horizon' && s.player.tier >= 4) { showToast('Nothing is a size above you now. Keep it for the next place'); return; }
+    if (!learnt) { learnt = true; try { localStorage.setItem('accretion-power-used', 'yes'); } catch (e) { /* not allowed here */ } }
     s.bank[key]--; s.used = [...(s.used || []), { key, at: Math.round((s.played || 0) * 10) / 10 }];
     unleash(s, { key });
   }
@@ -3367,7 +3450,7 @@
     for (const c of s.schools || []) { if (c.alarm >= .95) c.scared = true; else if (c.scared && c.alarm < .5) { c.scared = false; if (c.fish.length >= 5) c.escaped = true; } } // it was rushed, and most of it got away
     const waiting = s.remnants.find(r => r.state === 'waiting');
     s.quiet = waiting || s.power ? 0 : (s.quiet || 0) + dt;
-    if (s.level !== 'deep' && !waiting && !s.power && s.boss.anchorsRemaining > 0 && s.quiet > (s.remnants.length ? REMNANT.GAP : 0)) { const n = nextRemnant(s); if (n) showRemnant(s, n); }
+    if (s.level !== 'deep' && !wordless(s) && !waiting && !s.power && s.boss.anchorsRemaining > 0 && s.quiet > (s.remnants.length ? REMNANT.GAP : 0)) { const n = nextRemnant(s); if (n) showRemnant(s, n); }
     for (const r of s.remnants) {
       r.t += dt;
       if (r.state !== 'waiting') continue;
@@ -3650,12 +3733,12 @@
     });
 
     for (let i = 0; i < 900; i++) stepChain(s, 1 / 60, true); // it has been under way for a while
-    s.totalEdible = list.filter(o => !o.isBile).length + 1;
+    s.totalEdible = list.filter(o => !o.isBile).length + 1 + (s.opening ? 1 + s.opening.clutch.length : 0); // (some come a little later)
   }
 
   // A few words the first time something new matters. Nothing stops for them
   function tell(s, key, text) {
-    s.told = s.told || {}; if (s.told[key] || s.news || (s.remnants || []).some(r => r.state === 'waiting') || s.timeElapsed < (s.told.till || 0)) return;
+    s.told = s.told || {}; if (wordless(s) || s.told[key] || s.news || (s.remnants || []).some(r => r.state === 'waiting') || s.timeElapsed < (s.told.till || 0)) return;
     s.told[key] = true; s.told.till = s.timeElapsed + 3; showToast(text);
   }
   const gapTo = (p, o) => Math.hypot(o.x - p.x, o.y - p.y) - p.radius;
@@ -3849,7 +3932,7 @@
     if (!s.schools) return;
     if (s.tide || s.far) { /* nothing is guarded here */ } else if (s.threads) stepThreads(s, dt); else { stepGuards(s, dt); stepGuardHint(s, dt); }
     const p = s.player; // Time dilation: whoever is held lives through less time
-    stepBend(s, dt); if (s.bubbles) { for (const q of s.bubbles) q.t += dt; s.bubbles = s.bubbles.filter(q => q.t < 1.5); }
+    stepOpening(s, dt); stepBend(s, dt); if (s.bubbles) { for (const q of s.bubbles) q.t += dt; s.bubbles = s.bubbles.filter(q => q.t < 1.5); }
     for (const c of s.schools) stepSchool(s, c, dt * frozenSchool(p, c));
     for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt * frozenAt(p, o.x, o.y));
   }
@@ -4128,11 +4211,12 @@
   // =========================================================================
   // MAIN SIMULATION UPDATE
   // =========================================================================
+  let hushed = false;
   function update(dt) {
     const s = state;
     stepView(dt);
     if (s) sound.tick(s.player.tier, Boolean(s.power) && s.power.key === 'time');
-    showTray(s);
+    showTray(s); if (hushed !== (wordless(s) && !travel)) document.body.classList.toggle('opening', hushed = !hushed);
     if (travel) { stepTravel(dt); return; }
     if (s && s.status === 'won' && NEXT[s.level]) { // let the last ripples play and the view come back, then pull out
       stepEffects(s, dt);
@@ -4185,6 +4269,7 @@
     let desiredVx = 0;
     let desiredVy = 0;
 
+    if (s.opening && (input.keyDir || stick.to || input.targetWorld || input.pointerDown)) s.opening.steered = true;
     if (input.keyDir) {
       input.targetWorld = null;
       desiredVx = input.keyDir.x * baseSpeed;
@@ -4207,6 +4292,10 @@
         desiredVy = (dy / dist) * baseSpeed * slowFactor;
       }
     }
+
+    if (stick.to) s.coast = { at: s.timeElapsed, x: stick.to.x, y: stick.to.y, until: TOUCH && SLOTS.some(k => s.bank[k]) ? s.timeElapsed + GLIDES.LIFT : 0 };
+    else if (s.coast && !input.keyDir && !input.targetWorld && s.timeElapsed < s.coast.until) { desiredVx = s.coast.x * baseSpeed; desiredVy = s.coast.y * baseSpeed; }
+    const first = firstGlide(s); if (first) { const dx = first.x - p.x, dy = first.y - p.y, d = Math.hypot(dx, dy) || 1; desiredVx = dx / d * baseSpeed * FIRST.GLIDE; desiredVy = dy / d * baseSpeed * FIRST.GLIDE; }
 
     if (s.far && FAR[s.level].steer) [desiredVx, desiredVy] = FAR[s.level].steer(s, desiredVx, desiredVy, baseSpeed, dt);
 
@@ -4233,11 +4322,13 @@
 
     // Update camera smoothly (follow + dynamic zoom-out)
     const cAlpha = 1 - Math.exp(-TUNING.CAM_FOLLOW_EASE * dt);
-    const watched = s.far && FAR[s.level].focus ? FAR[s.level].focus(s) : p;
+    let watched = s.far && FAR[s.level].focus ? FAR[s.level].focus(s) : p;
+    if (s.opening) watched = towardBend(s, watched);
     s.camera.x += (watched.x - s.camera.x) * cAlpha;
     s.camera.y += (watched.y - s.camera.y) * cAlpha;
 
-    const targetZoom = s.far ? s.far.zoom || FAR[s.level].ZOOM[p.tier - 1] : s.level === 'tide' ? TIDE.ZOOM[Math.min(3, p.tier - 1)] : TUNING.CAM_ZOOM_BY_TIER[Math.min(3, p.tier - 1)];
+    let targetZoom = s.far ? s.far.zoom || FAR[s.level].ZOOM[p.tier - 1] : s.level === 'tide' ? TIDE.ZOOM[Math.min(3, p.tier - 1)] : TUNING.CAM_ZOOM_BY_TIER[Math.min(3, p.tier - 1)];
+    if (narrow() && wordless(s)) { targetZoom *= .82; if (s.opening.t < .1) s.camera.zoom = targetZoom; }
     const wide = s.remnants ? remnantZoom(s, targetZoom) : null, zAlpha = 1 - Math.exp(-(wide ? 5 : TUNING.CAM_ZOOM_EASE) * dt);
     s.camera.zoom += ((wide || targetZoom) - s.camera.zoom) * zAlpha;
 
@@ -4694,6 +4785,8 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         const slipper = (k, skin, nut, hair) => make(k, 1.1, () => { const g = lumpy(24, .03, 2), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i); P.setXYZ(i, x * 1.12, P.getY(i) * (.5 + .1 * x), P.getZ(i) * (.56 - .12 * x)); }
           return [[g, skin, .15, .9, .6, .1, put3(0, .55, 0)], [ball(12), nut, .8, .6, .2, .1, put3(-.15, .95, .02, .34, .16, .22)], [ball(10), '#2a1238', 0, .6, 0, .1, put3(.52, .82, .16, .3, .1, .1, -.3)], ...ring(22, a => { const x = Math.cos(a) * 1.1, z = Math.sin(a) * (.58 - .12 * Math.cos(a)), t = Math.atan2(Math.sin(a) * 1.4, Math.cos(a) * .8); return [[new V.ConeGeometry(.045, .42, 5).rotateZ(-Math.PI / 2), hair, .4, .4, .3, 1, put3(x + Math.cos(t) * .16, .5, z + Math.sin(t) * .16, 1, 1, 1, -t)]]; })]; });
         slipper('slipA', '#4fd8c8', '#ffe27a', '#c9fff6'); slipper('slipB', '#b78cff', '#ff9fd0', '#ecdcff');
+        // The striped one of the first minute: bands you can follow through the skin of a vein
+        make('zebra', 1.5, () => [...Array.from({ length: 7 }, (_, i) => { const g = new V.SphereGeometry(1, 22, 5, 0, Math.PI * 2, Math.PI * i / 7, Math.PI / 7).rotateZ(-Math.PI / 2); return [g, i % 2 ? '#2b1746' : '#ffd23f', i % 2 ? .1 : .75, .9, .5, .15, put3(0, .5, 0, 1.12, .52, .56)]; }), [ball(10), '#ffffff', .8, .6, .2, .1, put3(.72, .78, .24, .15)], [ball(10), '#ffffff', .8, .6, .2, .1, put3(.72, .78, -.24, .15)], [ball(8), '#120818', 0, .6, 0, .1, put3(.8, .85, .25, .08)], [ball(8), '#120818', 0, .6, 0, .1, put3(.8, .85, -.25, .08)], tail(-1, .5, .1, 1.1, .3, '#ffe88a', .06), tail(-1, .5, -.1, 1.1, -.3, '#ffe88a', .06)]);
         make('amoeba', 1.1, () => [[lumpy(26, .1, 3, .5), '#ff9a76', .16, 1, .75, .25, put3(0, .42, 0, .9, 1, .82)], ...[[.95, .1, .5], [.55, .75, .42], [-.3, .85, .36], [-.95, .3, .38], [-.6, -.7, .44], [.4, -.8, .4]].map(([x, z, r]) => [ball(14), '#ff9a76', .16, 1, .75, .8, put3(x, .3, z, r, .28, r * .72, -Math.atan2(z, x))]), [ball(14), '#8a3fd1', .55, .8, .2, .2, put3(-.1, .86, 0, .36, .24, .36)], [ball(10), '#ffe6b0', .6, .8, .2, .2, put3(.42, .74, .22, .15)], [ball(10), '#ffe6b0', .6, .8, .2, .2, put3(.3, .72, -.36, .12)]]);
         make('star', 1, () => [[lumpy(20, .08, 5), '#ffd6ea', .2, .8, .4, .1, put3(0, .62, 0, .5, .46, .5)], [ball(12), '#d05cff', .6, .7, .2, .1, put3(.05, 1, 0, .26, .16, .22)], ...ring(8, (a, i) => { const c = Math.cos(a), d = Math.sin(a), l = i % 2 ? 1.05 : 1.3, b = i % 2 ? .25 : -.25; return [[cord([[c * .3, .6, d * .3], [c * .75, .62, d * .75], [c * l, .12, d * l]], .15, .04, 6), '#ffb9d8', .22, .7, .4, .7], [cord([[c * .72, .6, d * .72], [Math.cos(a + b) * 1.05, .5, Math.sin(a + b) * 1.05], [Math.cos(a + b * 1.4) * 1.25, .3, Math.sin(a + b * 1.4) * 1.25]], .07, .02, 5), '#ffb9d8', .3, .7, .4, .9]]; })]);
         // --- Size 2 and up: what lies about in and between the cells
@@ -5166,7 +5259,7 @@ float al=clamp((.10+.62*rim+vein+.25*base)*k,0.,.85);gl_FragColor=vec4(mix(vec3(
       // LIVING TISSUE: which model stands for what in the first area, and the skin of the dividing cell
       const SEA = { ...PICK, reef: [['beast', 3]] }, CELLS = {
         platelet: [['disc', 1]], lipid: [['fat', 1]], ribosome: [['ribo', 1.1]], vesicle: [['lyso', .85], ['bubbles', .92]], tendon: [['mito', 1], ['stack', 1]],
-        strut: [['hairs', 1.1], ['arch', 1.05]], fry: [['whip', 1.25, 0]], shoal: [['rodA', 1.75, 0], ['rodB', 1.75, 0], ['rodC', 1.75, 0]], mite: [['slipA', 1.15, 0], ['slipB', 1.15, 0]], crawler: [['amoeba', 1.05, 0]], spider: [['star', 1.05, 0]],
+        strut: [['hairs', 1.1], ['arch', 1.05]], fry: [['whip', 1.25, 0]], shoal: [['rodA', 1.75, 0], ['rodB', 1.75, 0], ['rodC', 1.75, 0]], mite: [['slipA', 1.15, 0], ['slipB', 1.15, 0]], striped: [['zebra', 1.2, 0]], crawler: [['amoeba', 1.05, 0]], spider: [['star', 1.05, 0]],
         nugget: [['crystal', .85], ['bubbles', .9]], bossVesicle: [['white', 1.15, 0]], mole: [['drill', 1.2, 0]], link: [['bead', 1.05, 0]], linkHead: [['beadHead', 1.05, 0]],
         wall: [['rind', 1]], boat: [['boat', .84], ['boat2', .84], ['boat3', .84]], barrel: [['barrel', 1], ['buoy', 1], ['buoy2', 1]], rock: [['rock', 1]], dinghy: [['dinghy', 1], ['dinghy2', 1], ['dinghy3', 1]], raft: [['raft', 1]], yacht: [['yacht', 1, 0], ['yacht2', 1, 0]], ship: [['ship', .98, 0], ['ship2', .98, 0]], wreck: [['wreck', .74]], port: [['port', .84]], city: [['city', 1], ['city2', 1], ['city3', 1]], seawall: [['seawall', 1]], cottage: [['cottage', 1.9], ['cottage2', 1.9], ['cottage3', 1.9]], fish: [['fish', 1.2, 0]], crab: [['crab', 1.15, 0]], paddler: [['crab', 1.15, 0]], skipper: [['skipper', 1.2, 0]], sprat: [['sprat', 1.2, 0]], ray: [['ray', 1.1, 0]], trench: [['trench', 1]], treat: [['crystal', 1], ['bubbles', 1], ['fat', 1.05], ['hairs', 1]], lamp: [['spore', .95]], reef: [['beast', 3]] };
       const lookFor = deep => Object.assign(PICK, deep ? SEA : CELLS); // the two places share some kinds of creature, not their looks
@@ -5223,6 +5316,20 @@ void main(){float r=floor(q.y*9.),k=h(r),x=fract(q.x*1.3-T*dir*(.55+.35*k)+k),a=
         bendFlow.position.set(b.x - Math.cos(b.face) * 5, 1.5, b.y - Math.sin(b.face) * 5); bendFlow.scale.set(B.GAP - 30, 130, 1);
         bendU.dir.value = b.dir; bendU.drawn.value = b.drawn; SWELL.forEach((v, i) => { const o = (b.inside || [])[i]; if (o && o.state === 'piped') v.set(o.pipe.from ? bendLong - o.pipe.u : o.pipe.u, 1); else v.set(-999, 0); }); bendSkin.visible = bendFlow.visible = true;
       };
+      // THE BREATHING WALL round the start and its vein (D-28): folds of living tissue that swell inward and sink back
+      let wallFor = null; const wall = add(new V.BufferGeometry(), new V.ShaderMaterial({ ...blend, depthWrite: true, uniforms: uni({}), vertexShader: WARP + STAND + `attribute vec2 at;varying vec3 n;varying vec2 q;varying float deep;
+void main(){q=at;n=normal;float in1=sin(T*1.7-.25*sin(at.x*2.)),fold=sin(at.x*34.+sin(at.x*11.)*1.6);deep=.5+.5*fold;vec3 p=position+normal*(8.+9.*in1+(5.+3.*in1)*fold);p.y=max(p.y,-6.);gl_Position=projectionMatrix*viewMatrix*vec4(stand(p),1.);}`, fragmentShader: `
+uniform float T;uniform vec3 eye;varying vec3 n;varying vec2 q;varying float deep;void main(){vec3 m=normalize(n);float lit=.35+.65*max(0.,dot(m,normalize(vec3(-.35,.8,.4)))),rim=pow(1.-abs(dot(m,eye)),2.2),breath=.5+.5*sin(T*1.7-.25*sin(q.x*2.));
+float v=abs(sin(q.x*47.+sin(q.y*5.+q.x*9.)*2.2)*.6+sin(q.y*9.+q.x*21.)*.4),vein=smoothstep(.16,.02,v);vec3 c=mix(vec3(.10,.02,.08),vec3(.50,.13,.25),lit*(.25+.75*deep));c+=vein*vec3(.36,.06,.20)*(.3+.7*breath)+rim*vec3(.70,.28,.42)*(.3+.3*breath);
+float shine=pow(max(0.,dot(m,normalize(vec3(-.3,.85,.45)))),30.)*.22;float al=smoothstep(1.,.72,abs(q.x)/1.95)*smoothstep(0.,.10,q.y)*smoothstep(1.,.90,q.y);gl_FragColor=vec4((c+shine)*al,al);}` }), 1.9); wall.visible = false;
+      const drawWall = s => {
+        const b = s.bend; wall.visible = Boolean(b && !tripFit && shows(b.x + Math.cos(b.face) * 80, b.y + Math.sin(b.face) * 80, 0, 620)); if (!wall.visible || wallFor === b) return; wallFor = b;
+        const W = FIRST.WALL, N = 220, K = 14, c = Math.cos(b.face), d = Math.sin(b.face), pos = [], nor = [], at = [], ix = [], mid = W.on - BEND.AHEAD;
+        for (let i = 0; i <= N; i++) { const t = (i / N * 2 - 1) * W.span, nx = Math.cos(t) / W.half[1], ns = Math.sin(t) / W.half[0], l = Math.hypot(nx, ns), on = mid + Math.cos(t) * W.half[1], side = Math.sin(t) * W.half[0], th = W.thick * (1 + .22 * Math.sin(t * 5.3) + .12 * Math.sin(t * 13));
+          for (let j = 0; j <= K; j++) { const a = j / K * Math.PI, u = -Math.cos(a), h = Math.sin(a), o = on + (u + 1) * th * nx / l, e = side + (u + 1) * th * ns / l, mx = u * nx / l, ms = u * ns / l; pos.push(b.x + c * o - d * e, h * th * .95, b.y + d * o + c * e); nor.push(c * mx - d * ms, h, d * mx + c * ms); at.push(t, j / K); } }
+        for (let i = 0; i < N; i++) for (let j = 0; j < K; j++) { const a = i * (K + 1) + j, e = a + K + 1; ix.push(a, e, a + 1, e, e + 1, a + 1); }
+        const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new V.Float32BufferAttribute(nor, 3)); g.setAttribute('at', new V.Float32BufferAttribute(at, 2)); g.setIndex(ix); wall.geometry.dispose(); wall.geometry = g;
+      };
       // The Deep Sea's runners leave bubbles that thin out as they tire; where the two shoals close up, a ring turns
       const drawBall = s => {
         if (!s.bubbles) return; for (const q of s.bubbles) mark(q.x, q.y, q.r * (1 + q.t * .5), '#d8fff8', .7 * (1 - q.t / 1.5), 1.3, .12, 0, 6 + q.t * 26);
@@ -5230,7 +5337,7 @@ void main(){float r=floor(q.y*9.),k=h(r),x=fract(q.x*1.3-T*dir*(.55+.35*k)+k),a=
       };
 
       const drawLife = (s, v) => {
-        drawBend(s); drawBall(s);
+        drawBend(s); drawWall(s); drawBall(s);
         dome.visible = false; for (const m of s.mouths || []) { // the mouths of small veins, for which the sprinters run; blood slips into them
           m.stir = Math.max(0, (m.stir || 0) - .012); put('mouth', m.x, m.y, 0, -m.face, 36 * (1 + .03 * Math.sin(s.timeElapsed * 2 + m.x) + .1 * m.stir), .78 + .5 * m.stir); for (let i = 0; i < 2; i++) { const u = (s.timeElapsed * .45 + i / 2 + m.x * .01) % 1; mark(m.x, m.y, 62 - 34 * u, '#ff9ed0', .55 * Math.sin(u * Math.PI), 2.6); } }
         if (!s.garden) return;
@@ -5729,7 +5836,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
       }
       top.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawRemnantLight(s, top);
-      topUsed = drawTopLabels(s) || s.particles.length > 0 || Boolean(s.embers && s.embers.list.length);
+      topUsed = !wordless(s) && drawTopLabels(s) || s.particles.length > 0 || Boolean(s.embers && s.embers.list.length);
     }
 
     drawEmbers(s, top); // under the particles, so a swallow burst is never hidden
@@ -5745,7 +5852,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
       top.restore();
     }
 
-    for (const draw of [drawSurge, drawTideSign, drawWideSign, drawRemnantSign, drawNews, drawGains]) if (draw(s, top)) topUsed = true;
+    if (!wordless(s)) for (const draw of [drawSurge, drawTideSign, drawWideSign, drawRemnantSign, drawNews, drawGains]) if (draw(s, top)) topUsed = true;
     ctx.restore();
   }
 
