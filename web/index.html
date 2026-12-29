@@ -2704,7 +2704,7 @@
     const p = s.player, F = s.far, b = s.boss; if (b.state === 'tipping') { F.since += dt; return; } showBeast(s, dt);
     // The stars: each shoal goes round inside its ring, gets out of the way of the hole, and huddles up once the net is being drawn
     const drawn = F.lap ? F.lap.arc / (Math.PI * 2) : 0;
-    for (const R of F.rings) { R.clock += dt * frozenAt(p, R.x, R.y); if (R.rest > 0) R.rest -= dt; }
+    for (const R of F.rings) { R.clock += dt * frozenAt(p, R.x, R.y); if (R.rest > 0) R.rest -= dt; } if (F.own.rest > 0) F.own.rest -= dt; // (the last ring too: let go of, it takes the hole back a moment later)
     for (const o of s.objects) {
       if (o.state !== 'idle') continue;
       if (o.net) { const n = o.net; n.t += dt; const k = Math.min(1, n.t / n.long), e = k * k * (3 - 2 * k), dx = n.x - p.x, dy = n.y - p.y, a = 1.5 * e, c = Math.cos(a), d = Math.sin(a); o.x = p.x + (dx * c - dy * d) * (1 - e); o.y = p.y + (dx * d + dy * c) * (1 - e); o.heading += dt * 7; continue; }
