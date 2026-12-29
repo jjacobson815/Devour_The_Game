@@ -15,6 +15,7 @@ s, n = re.subn(r'<title>[^<]*</title>', '<title>' + TITLE + '</title>', s, count
 swap('Back to The Host', 'Back'); swap("name: 'The Host', boss:", 'name: ' + json.dumps(TITLE) + ', boss:')
 swap('aria-label="Accretion Isometric Playfield"', 'aria-label="The playing field"'); s = re.sub(r'<meta name="claude:search"[^>]*>\n', '', s, count=1)
 s, n = re.subn(r"  try \{ if \(window\.claude && window\.claude\.use\).*\n", '', s, count=1); assert n == 1 # no play is sent anywhere: this page is for strangers
+swap('KEEP_PLACE = true,', 'KEEP_PLACE = false,') # there is only one place here
 # the page: no other places to go to, a title page, and the words at the end
 s, n = re.subn(r'    <span class="places".*?</span>\n(?=    <span class="timer-pill")', '', s, count=1, flags=re.S); assert n == 1
 swap('</style>\n</head>', named(read('host-only/page.css')) + '</style>\n</head>')
