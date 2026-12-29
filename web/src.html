@@ -3704,8 +3704,10 @@
     say(swallowCountEl, 'textContent', `${s.eatenCount} / ${s.totalEdible} eaten`);
     say(growthBarEl.style, 'width', `${p.tier === 4 && pct >= 100 ? 100 : pct}%`);
 
-    if (s.power && s.power.key !== 'surge') say(nextLabelEl, 'innerHTML', `<strong>${POWERS[s.power.key].on}</strong> · ${Math.ceil(s.power.left)} s`);
-    else if (p.tier < 4) {
+    if (s.power && s.power.key !== 'surge') {
+      say(nextLabelEl, 'innerHTML', `<strong>${POWERS[s.power.key].on}</strong> · ${Math.ceil(s.power.left)} s`);
+      if (s.level === 'galaxy' && p.tier === 4) say(growthBarEl.style, 'width', `${Math.round(FAR.galaxy.last(s) * 100)}%`); // it goes on counting while a power-up is running
+    } else if (p.tier < 4) {
       say(nextLabelEl, 'innerHTML', `Next: <strong>Size ${p.tier + 1} (${L.hints[tIdx]})</strong> — ${pct}%`);
     } else if (s.far) { const f = Math.round(FAR[s.level].last(s) * 100); say(growthBarEl.style, 'width', `${f}%`); say(nextLabelEl, 'innerHTML', `<strong>${L.hints[3]}</strong>`);
     } else if (!full(s)) {
