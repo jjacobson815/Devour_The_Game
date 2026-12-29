@@ -64,6 +64,12 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
   };
   const browser = await chromium.launch(), all = [], only = process.argv[2];
   const run = async (fn, ...args) => { const page = await browser.newPage(); page.on('pageerror', e => all.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); const got = await page.evaluate(`(${fn})(...${JSON.stringify(args)})`); await page.close(); console.log(JSON.stringify(got)); all.push(...got.bad); };
-  for (const level of ['orbit', 'star', 'galaxy']) if (!only || only === level) { for (const [seed, lazy] of [[0, false], [1, false], [2, false], [0, true]]) await run(play, level, seed, lazy); await run({ orbit: loop, star: cut, galaxy: net }[level]); }
+  // Its own last ring: let go of on the way round, taken up again, and the level is won
+  const again = () => { N.restartGame(false, 'galaxy'); const s = N.s, p = s.player, F = s.far, R = F.own, bad = []; let left = 0, back = 0, won = 0; s.objects = []; p.tier = 4; p.mass = s.steps[3] + 1; F.phase = 'beats'; F.since = 99; p.x = R.x + R.r; p.y = R.y;
+    for (let i = 0; i < 60 * 40 && s.status === 'playing'; i++) { const t = i / 60; if (F.lap && !left && F.lap.arc > 1.5) { left = t; F.lap.free = true; }
+      if (left && F.lap && !back && t < left + 2) { const d = Math.hypot(p.x - R.x, p.y - R.y); N.input.keyDir = { x: (R.x - p.x) / d, y: (R.y - p.y) / d }; } else { N.input.keyDir = null; if (left && !back && F.lap) back = t; if (!F.lap) N.input.targetWorld = { x: R.pearl.x, y: R.pearl.y }; }
+      N.update(1 / 60); if (s.status === 'won') won = t; }
+    N.input.keyDir = null; if (!left || !back || !won) bad.push('leaving the last ring and coming back does not finish the level'); return { lastRing: { left, back, won }, bad }; };
+  for (const level of ['orbit', 'star', 'galaxy']) if (!only || only === level) { for (const [seed, lazy] of [[0, false], [1, false], [2, false], [0, true]]) await run(play, level, seed, lazy); await run({ orbit: loop, star: cut, galaxy: net }[level]); if (level === 'galaxy') await run(again); }
   await browser.close(); console.log(all.length ? 'Failed: ' + all.join('; ') : 'All good'); process.exit(all.length ? 1 : 0);
 })();
