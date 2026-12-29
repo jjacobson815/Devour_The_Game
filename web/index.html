@@ -215,7 +215,8 @@
   .places { display: inline-flex; gap: 4px; }
   @media (pointer: fine) and (min-width: 900px) and (max-width: 1480px) { .controls-card { gap: 4px; padding: 8px; } .controls-card .btn { font-size: 12px; padding: 7px 8px; } .controls-card .timer-pill { min-width: 48px; padding: 5px 7px; } } /* three places and all buttons in one row */
   /* The buttons wait behind one, so that nothing lies across the picture while you play. A running countdown stays in sight */
-  #btnMenu { display: grid; order: 1; width: 44px; height: 44px; padding: 0; place-items: center; pointer-events: auto; }
+  .hud-top { padding-right: 54px; } /* the button's own corner, also where the panels need two rows */
+  #btnMenu { position: absolute; top: 0; right: 0; display: grid; order: 1; width: 44px; height: 44px; padding: 0; place-items: center; pointer-events: auto; }
   #btnMenu i { width: 18px; height: 14px; background: linear-gradient(currentColor 0 0) 0 0 / 100% 2px, linear-gradient(currentColor 0 0) 0 50% / 100% 2px, linear-gradient(currentColor 0 0) 0 100% / 100% 2px; background-repeat: no-repeat; }
   .growth-card { margin-right: auto; }
   body.menu .controls-card { position: absolute; top: 52px; right: 0; width: 330px; max-width: 100%; }
@@ -280,7 +281,7 @@
 
   /* The first minute of The Host has nothing to read (D-28). The buttons stay, out of the way */
   .growth-card, .boss-card, .hud-bottom, .hint-pill, .timer-pill { transition: opacity 0.8s; }
-  body.opening :is(.growth-card, .boss-card, .hud-bottom, .hint-pill, .timer-pill) { opacity: 0 !important; pointer-events: none; transition: none; }
+  body.opening :is(.growth-card, .boss-card, .hud-bottom, .hint-pill, .timer-pill.idle) { opacity: 0 !important; pointer-events: none; transition: none; }
   @media (pointer: fine) { body.opening:not(.menu) #btnMenu:not(:hover, :focus-visible) { opacity: 0.4; } }
   #powerGlow { position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: 0; transition: opacity 0.3s; box-shadow: inset 0 0 0 5px currentColor, inset 0 0 70px currentColor; }
   /* The kept power-ups (D-29): three places, always there in the same order, each with one sign and three dots for how many are kept */
@@ -455,6 +456,8 @@
     .boss-title { font-size: 11px; }
     .boss-card .row-between .boss-status { font-size: 12px; flex: none; }
     .bar-track { height: 7px; margin: 6px 0 2px; }
+    .hud-top { padding-right: 0; }
+    #btnMenu { position: static; }
     body.menu .controls-card { position: static; order: 2; flex: 1 1 100%; width: auto; }
     .controls-card .btn { font-size: 13px; padding: 6px 5px; }
     .controls-card #btnMouse { display: none; } /* (there is no mouse) */
