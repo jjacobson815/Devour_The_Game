@@ -1808,7 +1808,8 @@
       const S = CHASE.SMALL, at = roomiest(170, 70, 330, s.places && s.places.find(q => q.name === name)), mouth = openMouth(s, at);
       for (let k = 0; k < S.count; k++) { const x = at.x + (k ? 24 : -24), y = at.y + (k ? -14 : 14); add(x, y, S.look, { tier: 1, mass: S.mass, heading: 0, shy: { mode: 'graze', t: k * .23, wary: 0, home: { x, y }, a: k * 3, mouth } }); }
     }
-    s.totalEdible = list.filter(o => !o.isBile).length + 1 + (s.opening ? 1 + s.opening.clutch.length : 0); // (some come a little later)
+    if (twoKinds(s)) openPups(s, add);
+    s.totalEdible = list.filter(o => !o.isBile).length + 1 + (s.opening ? 1 + s.opening.clutch.length : 0) + (s.pupsLater || 0); // (some come a little later)
     if (s.level === 'reef') for (const o of list) { if (o.isBossVesicle) Object.assign(o, { guard: true, keeper: true, spin: 0, radius: 21, heading: o.orbitAngle + Math.PI / 2 }); }
     else s.threads = list.filter(o => o.isBossAnchor).map((o, i) => { o.shut = true; o.open = 0; return { o, i, lit: 0, at: .5, on: false, off: 9, hold: 0 }; });
   }
@@ -2856,7 +2857,7 @@
     });
 
     for (let i = 0; i < 900; i++) stepChain(s, 1 / 60, true); // it has been under way for a while
-    s.totalEdible = list.filter(o => !o.isBile).length + 1 + (s.opening ? 1 + s.opening.clutch.length : 0); // (some come a little later)
+    s.totalEdible = list.filter(o => !o.isBile).length + 1 + (s.opening ? 1 + s.opening.clutch.length : 0) + (s.pupsLater || 0); // (some come a little later)
   }
 
   // A few words the first time something new matters. Nothing stops for them
@@ -3055,7 +3056,7 @@
     if (!s.schools) return;
     if (s.tide || s.far) { /* nothing is guarded here */ } else if (s.threads) stepThreads(s, dt); else { stepGuards(s, dt); stepGuardHint(s, dt); }
     const p = s.player; // Time dilation: whoever is held lives through less time
-    stepOpening(s, dt); stepBend(s, dt); if (s.bubbles) { for (const q of s.bubbles) q.t += dt; s.bubbles = s.bubbles.filter(q => q.t < 1.5); }
+    stepOpening(s, dt); stepBend(s, dt); stepPups(s, dt); if (s.bubbles) { for (const q of s.bubbles) q.t += dt; s.bubbles = s.bubbles.filter(q => q.t < 1.5); }
     for (const c of s.schools) stepSchool(s, c, dt * frozenSchool(p, c));
     for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt * frozenAt(p, o.x, o.y));
   }
@@ -4360,7 +4361,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
       const drawLife = (s, v) => {
         drawBend(s); drawWall(s); drawBall(s);
         dome.visible = false; for (const m of s.mouths || []) { // the mouths of small veins, for which the sprinters run; blood slips into them
-          m.stir = Math.max(0, (m.stir || 0) - .012); put('mouth', m.x, m.y, 0, -m.face, 36 * (1 + .03 * Math.sin(s.timeElapsed * 2 + m.x) + .1 * m.stir), .78 + .5 * m.stir); for (let i = 0; i < 2; i++) { const u = (s.timeElapsed * .45 + i / 2 + m.x * .01) % 1; mark(m.x, m.y, 62 - 34 * u, '#ff9ed0', .55 * Math.sin(u * Math.PI), 2.6); } }
+          if (m.shut >= 1) continue; m.stir = Math.max(0, (m.stir || 0) - .012); put('mouth', m.x, m.y, 0, -m.face, 36 * (1 - (m.shut || 0)) * (1 + .03 * Math.sin(s.timeElapsed * 2 + m.x) + .1 * m.stir), .78 + .5 * m.stir); for (let i = 0; i < 2; i++) { const u = (s.timeElapsed * .45 + i / 2 + m.x * .01) % 1; mark(m.x, m.y, 62 - 34 * u, '#ff9ed0', .55 * Math.sin(u * Math.PI), 2.6); } }
         if (!s.garden) return;
         const p = s.player, G = s.garden, burst = G.open ? (s.timeElapsed - G.at) / .7 : 0;
         if (burst < 1 && shows(G.x, G.y, 0, G.r * 1.6)) { dome.visible = true; const k = G.r * (.93 + .5 * burst); dome.position.set(G.x, 0, G.y); dome.scale.set(k, k * .72, k); dome.material.uniforms.k.value = 1 - burst; }
@@ -4471,7 +4472,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
             }
             if (o.state === 'tipping' && tearFor(s, o, k, yaw, size, o.isBile ? 2 : 1)) continue; // torn: drawn below
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
-            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.state === 'piped' ? BEND.UP - size * .55 : s.mouths && o.school && !fall ? 5 + Math.sin(s.timeElapsed * 2.6 + o.slot.x * .03) * 4 : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' || s.far ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
+            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.state === 'piped' || o.inVein ? BEND.UP - size * .55 : s.mouths && o.school && !fall ? 5 + Math.sin(s.timeElapsed * 2.6 + o.slot.x * .03) * 4 : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' || s.far ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
               ...leanOf(o), fall);
           }
           drawTorn(s, v); floorMarks.done(); highMarks.done();

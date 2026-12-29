@@ -146,8 +146,41 @@
 
   // Across the gap, the way they are going round: how much the blood helps the hole along (1: all the way with it)
   function bendRide(s, v) {
-    const b = s.bend, p = s.player; if (!b) return 0; const c = Math.cos(b.face), d = Math.sin(b.face), dx = p.x - b.x, dy = p.y - b.y, on = dx * c + dy * d, side = dx * -d + dy * c;
+    const b = s.bend, p = s.player; if (!b || b.ends[0].shut) return 0; const c = Math.cos(b.face), d = Math.sin(b.face), dx = p.x - b.x, dy = p.y - b.y, on = dx * c + dy * d, side = dx * -d + dy * c;
     return on > -80 && on < 70 && Math.abs(side) < BEND.GAP / 2 + 10 ? (p.vx * d - p.vy * c) * b.dir / v : 0;
+  }
+
+  // THE LITTLE ONES. They come out of every opening, make a small round and slip back in, so that anyone can see what an opening is for; at the bent vein they
+  // go in at one end and come out at the other. A quick hole nearby sends them home sooner. Each opening has a few, and once they and its runners
+  // are all eaten it closes: nothing stays behind that does nothing.
+  const PUPS = { OUT: 3, SPARE: 2, ROUND: 88, SEC: 4.2, IN_SEC: 1.5, LATER: 5, MASS: 1, HURRY: 2.6, LOOK: { kind: 'mite', radius: 12, height: 13, color: '#d977a6', highlight: '#fbcfe8' } };
+  function openPups(s, add) {
+    for (const m of s.mouths || []) if (!m.end) { // (the two ends of the bent vein share theirs)
+      const from = s.objects.length; for (let k = 0; k < PUPS.OUT + PUPS.SPARE; k++) add(m.x, m.y, PUPS.LOOK, { tier: 1, mass: PUPS.MASS, up: 0, state: 'hid', pup: { m, at: m, k, u: 0, wait: .3 + k * 1.9, side: k % 2 ? 1 : -1 } });
+      const all = s.objects.splice(from); m.pups = all.slice(0, PUPS.OUT); m.spare = all.slice(PUPS.OUT); s.pupsLater = (s.pupsLater || 0) + m.spare.length + (m.bend ? PUPS.OUT : 0); if (!m.bend) s.objects.push(...m.pups);
+    }
+  }
+  function stepPups(s, dt) {
+    const P = PUPS, p = s.player, quick = Math.hypot(p.vx, p.vy) > .3 * fullSpeed(p);
+    for (const m of s.mouths || []) {
+      if (m.end || !m.pups) continue; if (m.bend && !m.met) { if (s.opening) continue; m.met = true; s.objects.push(...m.pups); }
+      if (m.shut) { m.shut = Math.min(1, m.shut + dt / 1.2); if (m.bend) m.bend.ends[1].shut = m.shut; continue; }
+      m.pups = m.pups.filter(o => o.state === 'idle' || o.state === 'hid');
+      if (m.pups.length < P.OUT && m.spare.length && (m.late = (m.late || 0) + dt) > P.LATER) { m.late = 0; const o = m.spare.shift(); o.pup.wait = 0; m.pups.push(o); s.objects.push(o); }
+      if (!m.pups.length && !m.spare.length && !s.objects.some(o => o.shy && o.shy.mouth && (o.shy.mouth === m || m.bend && o.shy.mouth.bend === m.bend) && (o.state === 'idle' || o.state === 'piped'))) { m.shut = .001; addRipple(s, m.x, m.y, 40, '#ff9ed0'); continue; }
+      for (const o of m.pups) {
+        const q = o.pup, t = dt * frozenAt(p, o.x, o.y); let x, y;
+        if (q.pipe !== undefined) { // through the bent vein
+          q.pipe += BEND.PACE * .62 * t; const e = bendAt(m.bend, q.at.end ? bendLong - q.pipe : q.pipe); o.x = e.x; o.y = e.y; o.heading = q.at.end ? e.a + Math.PI : e.a; o.up = 1;
+          if (q.pipe >= bendLong) { q.pipe = undefined; o.inVein = false; q.at = m.bend.ends[1 - q.at.end]; q.u = 0; q.wait = .1; q.at.stir = Math.max(q.at.stir, .5); } continue;
+        }
+        if ((q.wait -= t) > 0) { o.up = 0; continue; }
+        const M = q.at, near = Math.hypot(p.x - o.x, p.y - o.y) < p.radius + 95; if (q.u === 0) M.stir = Math.max(M.stir, .5);
+        q.u += t / P.SEC * (quick && near && q.u > .1 ? P.HURRY : 1); if (q.u >= 1) { o.x = M.x; o.y = M.y; o.state = 'hid'; q.u = 0; M.stir = Math.max(M.stir, .5); if (M.bend) { q.pipe = 0; o.inVein = true; } else { o.up = 0; q.wait = P.IN_SEC + q.k * .5; q.side = -q.side; } continue; }
+        const r = P.ROUND * Math.sin(Math.PI * q.u), a = M.face + Math.PI + q.side * (q.u - .5) * 1.7; x = M.x + Math.cos(a) * r; y = M.y + Math.sin(a) * r; if (Math.hypot(x - o.x, y - o.y) > .01) o.heading = Math.atan2(y - o.y, x - o.x); o.x = x; o.y = y; o.startX = x; o.startY = y;
+        o.up = Math.min(1, r / 26); o.state = r > 14 ? 'idle' : 'hid';
+      }
+    }
   }
 
   // THE BAIT BALL of the Deep Sea (D-26), one pair of shoals at one fork on trial. Each of the two runs to the other: they turn as one, kick once,

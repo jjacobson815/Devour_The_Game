@@ -2126,7 +2126,8 @@
       const S = CHASE.SMALL, at = roomiest(170, 70, 330, s.places && s.places.find(q => q.name === name)), mouth = openMouth(s, at);
       for (let k = 0; k < S.count; k++) { const x = at.x + (k ? 24 : -24), y = at.y + (k ? -14 : 14); add(x, y, S.look, { tier: 1, mass: S.mass, heading: 0, shy: { mode: 'graze', t: k * .23, wary: 0, home: { x, y }, a: k * 3, mouth } }); }
     }
-    s.totalEdible = list.filter(o => !o.isBile).length + 1 + (s.opening ? 1 + s.opening.clutch.length : 0); // (some come a little later)
+    if (twoKinds(s)) openPups(s, add);
+    s.totalEdible = list.filter(o => !o.isBile).length + 1 + (s.opening ? 1 + s.opening.clutch.length : 0) + (s.pupsLater || 0); // (some come a little later)
     if (s.level === 'reef') for (const o of list) { if (o.isBossVesicle) Object.assign(o, { guard: true, keeper: true, spin: 0, radius: 21, heading: o.orbitAngle + Math.PI / 2 }); }
     else s.threads = list.filter(o => o.isBossAnchor).map((o, i) => { o.shut = true; o.open = 0; return { o, i, lit: 0, at: .5, on: false, off: 9, hold: 0 }; });
   }
@@ -3015,8 +3016,41 @@
 
   // Across the gap, the way they are going round: how much the blood helps the hole along (1: all the way with it)
   function bendRide(s, v) {
-    const b = s.bend, p = s.player; if (!b) return 0; const c = Math.cos(b.face), d = Math.sin(b.face), dx = p.x - b.x, dy = p.y - b.y, on = dx * c + dy * d, side = dx * -d + dy * c;
+    const b = s.bend, p = s.player; if (!b || b.ends[0].shut) return 0; const c = Math.cos(b.face), d = Math.sin(b.face), dx = p.x - b.x, dy = p.y - b.y, on = dx * c + dy * d, side = dx * -d + dy * c;
     return on > -80 && on < 70 && Math.abs(side) < BEND.GAP / 2 + 10 ? (p.vx * d - p.vy * c) * b.dir / v : 0;
+  }
+
+  // THE LITTLE ONES. They come out of every opening, make a small round and slip back in, so that anyone can see what an opening is for; at the bent vein they
+  // go in at one end and come out at the other. A quick hole nearby sends them home sooner. Each opening has a few, and once they and its runners
+  // are all eaten it closes: nothing stays behind that does nothing.
+  const PUPS = { OUT: 3, SPARE: 2, ROUND: 88, SEC: 4.2, IN_SEC: 1.5, LATER: 5, MASS: 1, HURRY: 2.6, LOOK: { kind: 'mite', radius: 12, height: 13, color: '#d977a6', highlight: '#fbcfe8' } };
+  function openPups(s, add) {
+    for (const m of s.mouths || []) if (!m.end) { // (the two ends of the bent vein share theirs)
+      const from = s.objects.length; for (let k = 0; k < PUPS.OUT + PUPS.SPARE; k++) add(m.x, m.y, PUPS.LOOK, { tier: 1, mass: PUPS.MASS, up: 0, state: 'hid', pup: { m, at: m, k, u: 0, wait: .3 + k * 1.9, side: k % 2 ? 1 : -1 } });
+      const all = s.objects.splice(from); m.pups = all.slice(0, PUPS.OUT); m.spare = all.slice(PUPS.OUT); s.pupsLater = (s.pupsLater || 0) + m.spare.length + (m.bend ? PUPS.OUT : 0); if (!m.bend) s.objects.push(...m.pups);
+    }
+  }
+  function stepPups(s, dt) {
+    const P = PUPS, p = s.player, quick = Math.hypot(p.vx, p.vy) > .3 * fullSpeed(p);
+    for (const m of s.mouths || []) {
+      if (m.end || !m.pups) continue; if (m.bend && !m.met) { if (s.opening) continue; m.met = true; s.objects.push(...m.pups); }
+      if (m.shut) { m.shut = Math.min(1, m.shut + dt / 1.2); if (m.bend) m.bend.ends[1].shut = m.shut; continue; }
+      m.pups = m.pups.filter(o => o.state === 'idle' || o.state === 'hid');
+      if (m.pups.length < P.OUT && m.spare.length && (m.late = (m.late || 0) + dt) > P.LATER) { m.late = 0; const o = m.spare.shift(); o.pup.wait = 0; m.pups.push(o); s.objects.push(o); }
+      if (!m.pups.length && !m.spare.length && !s.objects.some(o => o.shy && o.shy.mouth && (o.shy.mouth === m || m.bend && o.shy.mouth.bend === m.bend) && (o.state === 'idle' || o.state === 'piped'))) { m.shut = .001; addRipple(s, m.x, m.y, 40, '#ff9ed0'); continue; }
+      for (const o of m.pups) {
+        const q = o.pup, t = dt * frozenAt(p, o.x, o.y); let x, y;
+        if (q.pipe !== undefined) { // through the bent vein
+          q.pipe += BEND.PACE * .62 * t; const e = bendAt(m.bend, q.at.end ? bendLong - q.pipe : q.pipe); o.x = e.x; o.y = e.y; o.heading = q.at.end ? e.a + Math.PI : e.a; o.up = 1;
+          if (q.pipe >= bendLong) { q.pipe = undefined; o.inVein = false; q.at = m.bend.ends[1 - q.at.end]; q.u = 0; q.wait = .1; q.at.stir = Math.max(q.at.stir, .5); } continue;
+        }
+        if ((q.wait -= t) > 0) { o.up = 0; continue; }
+        const M = q.at, near = Math.hypot(p.x - o.x, p.y - o.y) < p.radius + 95; if (q.u === 0) M.stir = Math.max(M.stir, .5);
+        q.u += t / P.SEC * (quick && near && q.u > .1 ? P.HURRY : 1); if (q.u >= 1) { o.x = M.x; o.y = M.y; o.state = 'hid'; q.u = 0; M.stir = Math.max(M.stir, .5); if (M.bend) { q.pipe = 0; o.inVein = true; } else { o.up = 0; q.wait = P.IN_SEC + q.k * .5; q.side = -q.side; } continue; }
+        const r = P.ROUND * Math.sin(Math.PI * q.u), a = M.face + Math.PI + q.side * (q.u - .5) * 1.7; x = M.x + Math.cos(a) * r; y = M.y + Math.sin(a) * r; if (Math.hypot(x - o.x, y - o.y) > .01) o.heading = Math.atan2(y - o.y, x - o.x); o.x = x; o.y = y; o.startX = x; o.startY = y;
+        o.up = Math.min(1, r / 26); o.state = r > 14 ? 'idle' : 'hid';
+      }
+    }
   }
 
   // THE BAIT BALL of the Deep Sea (D-26), one pair of shoals at one fork on trial. Each of the two runs to the other: they turn as one, kick once,
@@ -3733,7 +3767,7 @@
     });
 
     for (let i = 0; i < 900; i++) stepChain(s, 1 / 60, true); // it has been under way for a while
-    s.totalEdible = list.filter(o => !o.isBile).length + 1 + (s.opening ? 1 + s.opening.clutch.length : 0); // (some come a little later)
+    s.totalEdible = list.filter(o => !o.isBile).length + 1 + (s.opening ? 1 + s.opening.clutch.length : 0) + (s.pupsLater || 0); // (some come a little later)
   }
 
   // A few words the first time something new matters. Nothing stops for them
@@ -3932,7 +3966,7 @@
     if (!s.schools) return;
     if (s.tide || s.far) { /* nothing is guarded here */ } else if (s.threads) stepThreads(s, dt); else { stepGuards(s, dt); stepGuardHint(s, dt); }
     const p = s.player; // Time dilation: whoever is held lives through less time
-    stepOpening(s, dt); stepBend(s, dt); if (s.bubbles) { for (const q of s.bubbles) q.t += dt; s.bubbles = s.bubbles.filter(q => q.t < 1.5); }
+    stepOpening(s, dt); stepBend(s, dt); stepPups(s, dt); if (s.bubbles) { for (const q of s.bubbles) q.t += dt; s.bubbles = s.bubbles.filter(q => q.t < 1.5); }
     for (const c of s.schools) stepSchool(s, c, dt * frozenSchool(p, c));
     for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt * frozenAt(p, o.x, o.y));
   }
@@ -5297,24 +5331,24 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
         });
       };
       // THE BENT VEIN of The Host (chase/rules.js): clear skin that swells where someone passes, and the blood that crosses its gap
-      const SWELL = Array.from({ length: 6 }, () => new V.Vector2(-999, 0)), bendU = { bulge: { value: SWELL }, dir: { value: 1 }, drawn: { value: 0 }, long: { value: 1 } }; let bendFor = null;
+      const SWELL = Array.from({ length: 6 }, () => new V.Vector2(-999, 0)), bendU = { here: { value: 1 }, bulge: { value: SWELL }, dir: { value: 1 }, drawn: { value: 0 }, long: { value: 1 } }; let bendFor = null;
       const bendSkin = add(new V.BufferGeometry(), new V.ShaderMaterial({ ...blend, side: V.FrontSide, uniforms: uni(bendU), vertexShader: WARP + STAND + `uniform vec2 bulge[6];uniform float drawn;varying vec3 n;varying float u,b;
 void main(){u=uv.x;b=0.;for(int i=0;i<6;i++){float e=(uv.x-bulge[i].x)/24.;b+=bulge[i].y*exp(-e*e);}b=min(b,1.);n=normal;gl_Position=projectionMatrix*viewMatrix*vec4(stand(position+normal*(b*11.-drawn*2.5)),1.);}`, fragmentShader: `
-uniform float T,dir,drawn;uniform vec3 eye;varying vec3 n;varying float u,b;void main(){vec3 m=normalize(n);float rim=pow(1.-abs(dot(m,eye)),1.7),flow=smoothstep(.55,1.,sin(u*.075-T*(6.+9.*drawn)*dir+m.y*1.4)),shine=pow(max(0.,dot(m,normalize(vec3(-.3,.85,.45)))),26.);
-float al=clamp(.15+.7*rim+.13*flow+.12*b,0.,.86);vec3 c=mix(vec3(.80,.22,.42),vec3(1.,.66,.80),rim)+vec3(1.,.55,.72)*flow*.22+vec3(1.,.8,.62)*b*.25;gl_FragColor=vec4(c*al+shine*.55,al);}` }), 4.6);
-      const bendFlow = add(new V.PlaneGeometry(1, 1, 24, 6), new V.ShaderMaterial({ ...glow, uniforms: uni({ dir: bendU.dir, drawn: bendU.drawn }), vertexShader: WARP + STAND + 'varying vec2 q;void main(){q=uv;gl_Position=projectionMatrix*viewMatrix*vec4(stand((modelMatrix*vec4(position,1.)).xyz),1.);}', fragmentShader: `
-uniform float T,dir;varying vec2 q;float h(float x){return fract(sin(x*91.7)*437.5);}
-void main(){float r=floor(q.y*9.),k=h(r),x=fract(q.x*1.3-T*dir*(.55+.35*k)+k),a=smoothstep(0.,.5,x)*(1.-smoothstep(.55,.95,x))*exp(-pow((fract(q.y*9.)-.5)*3.4,2.))*smoothstep(0.,.16,q.x)*smoothstep(1.,.84,q.x)*smoothstep(0.,.25,q.y)*smoothstep(1.,.75,q.y)*1.1;gl_FragColor=vec4(vec3(1.,.45,.62)*a,a*.35);}` }), 1.7);
+uniform float T,dir,drawn,here;uniform vec3 eye;varying vec3 n;varying float u,b;void main(){vec3 m=normalize(n);float rim=pow(1.-abs(dot(m,eye)),1.7),flow=smoothstep(.55,1.,sin(u*.075-T*(6.+9.*drawn)*dir+m.y*1.4)),shine=pow(max(0.,dot(m,normalize(vec3(-.3,.85,.45)))),26.);
+float al=clamp(.15+.7*rim+.13*flow+.12*b,0.,.86);vec3 c=mix(vec3(.80,.22,.42),vec3(1.,.66,.80),rim)+vec3(1.,.55,.72)*flow*.22+vec3(1.,.8,.62)*b*.25;gl_FragColor=vec4(c*al+shine*.55,al)*here;}` }), 4.6);
+      const bendFlow = add(new V.PlaneGeometry(1, 1, 24, 6), new V.ShaderMaterial({ ...glow, uniforms: uni({ dir: bendU.dir, drawn: bendU.drawn, here: bendU.here }), vertexShader: WARP + STAND + 'varying vec2 q;void main(){q=uv;gl_Position=projectionMatrix*viewMatrix*vec4(stand((modelMatrix*vec4(position,1.)).xyz),1.);}', fragmentShader: `
+uniform float T,dir,here;varying vec2 q;float h(float x){return fract(sin(x*91.7)*437.5);}
+void main(){float r=floor(q.y*9.),k=h(r),x=fract(q.x*1.3-T*dir*(.55+.35*k)+k),a=smoothstep(0.,.5,x)*(1.-smoothstep(.55,.95,x))*exp(-pow((fract(q.y*9.)-.5)*3.4,2.))*smoothstep(0.,.16,q.x)*smoothstep(1.,.84,q.x)*smoothstep(0.,.25,q.y)*smoothstep(1.,.75,q.y)*1.1;gl_FragColor=vec4(vec3(1.,.45,.62)*a,a*.35)*here;}` }), 1.7);
       bendSkin.visible = bendFlow.visible = false;
       const drawBend = s => {
-        const b = s.bend, B = BEND; bendSkin.visible = bendFlow.visible = false; if (!b || tripFit || !shows(b.x + Math.cos(b.face) * 150, b.y + Math.sin(b.face) * 150, 0, 300)) return;
+        const b = s.bend, B = BEND; bendSkin.visible = bendFlow.visible = false; if (!b || tripFit || b.ends[0].shut >= 1 || !shows(b.x + Math.cos(b.face) * 150, b.y + Math.sin(b.face) * 150, 0, 300)) return;
         if (bendFor !== b) { bendFor = b; const N = 110, K = 20, pos = [], nor = [], uv = [], ix = [];
           for (let i = 0; i <= N; i++) { const u = i / N * bendLong, e = bendAt(b, u), nx = -Math.sin(e.a), nz = Math.cos(e.a); for (let j = 0; j <= K; j++) { const t = j / K * Math.PI * 2, c = Math.cos(t), d = Math.sin(t); pos.push(e.x + nx * c * B.R, B.UP + d * B.R * .92, e.y + nz * c * B.R); nor.push(nx * c, d, nz * c); uv.push(u, j / K); } }
           for (let i = 0; i < N; i++) for (let j = 0; j < K; j++) { const a = i * (K + 1) + j, c = a + K + 1; ix.push(a, c, a + 1, c, c + 1, a + 1); }
           const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new V.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new V.Float32BufferAttribute(uv, 2)); g.setIndex(ix); bendSkin.geometry.dispose(); bendSkin.geometry = g;
           const m = new V.Matrix4().makeBasis(new V.Vector3(Math.sin(b.face), 0, -Math.cos(b.face)), new V.Vector3(Math.cos(b.face), 0, Math.sin(b.face)), new V.Vector3(0, 1, 0)); bendFlow.quaternion.setFromRotationMatrix(m); }
         bendFlow.position.set(b.x - Math.cos(b.face) * 5, 1.5, b.y - Math.sin(b.face) * 5); bendFlow.scale.set(B.GAP - 30, 130, 1);
-        bendU.dir.value = b.dir; bendU.drawn.value = b.drawn; SWELL.forEach((v, i) => { const o = (b.inside || [])[i]; if (o && o.state === 'piped') v.set(o.pipe.from ? bendLong - o.pipe.u : o.pipe.u, 1); else v.set(-999, 0); }); bendSkin.visible = bendFlow.visible = true;
+        bendU.here.value = 1 - (b.ends[0].shut || 0); bendU.dir.value = b.dir; bendU.drawn.value = b.drawn; SWELL.forEach((v, i) => { const o = (b.inside || [])[i]; if (o && o.state === 'piped') v.set(o.pipe.from ? bendLong - o.pipe.u : o.pipe.u, 1); else v.set(-999, 0); }); bendSkin.visible = bendFlow.visible = true;
       };
       // THE BREATHING WALL round the start and its vein (D-28): folds of living tissue that swell inward and sink back
       let wallFor = null; const wall = add(new V.BufferGeometry(), new V.ShaderMaterial({ ...blend, depthWrite: true, uniforms: uni({}), vertexShader: WARP + STAND + `attribute vec2 at;varying vec3 n;varying vec2 q;varying float deep;
@@ -5339,7 +5373,7 @@ float shine=pow(max(0.,dot(m,normalize(vec3(-.3,.85,.45)))),30.)*.22;float al=sm
       const drawLife = (s, v) => {
         drawBend(s); drawWall(s); drawBall(s);
         dome.visible = false; for (const m of s.mouths || []) { // the mouths of small veins, for which the sprinters run; blood slips into them
-          m.stir = Math.max(0, (m.stir || 0) - .012); put('mouth', m.x, m.y, 0, -m.face, 36 * (1 + .03 * Math.sin(s.timeElapsed * 2 + m.x) + .1 * m.stir), .78 + .5 * m.stir); for (let i = 0; i < 2; i++) { const u = (s.timeElapsed * .45 + i / 2 + m.x * .01) % 1; mark(m.x, m.y, 62 - 34 * u, '#ff9ed0', .55 * Math.sin(u * Math.PI), 2.6); } }
+          if (m.shut >= 1) continue; m.stir = Math.max(0, (m.stir || 0) - .012); put('mouth', m.x, m.y, 0, -m.face, 36 * (1 - (m.shut || 0)) * (1 + .03 * Math.sin(s.timeElapsed * 2 + m.x) + .1 * m.stir), .78 + .5 * m.stir); for (let i = 0; i < 2; i++) { const u = (s.timeElapsed * .45 + i / 2 + m.x * .01) % 1; mark(m.x, m.y, 62 - 34 * u, '#ff9ed0', .55 * Math.sin(u * Math.PI), 2.6); } }
         if (!s.garden) return;
         const p = s.player, G = s.garden, burst = G.open ? (s.timeElapsed - G.at) / .7 : 0;
         if (burst < 1 && shows(G.x, G.y, 0, G.r * 1.6)) { dome.visible = true; const k = G.r * (.93 + .5 * burst); dome.position.set(G.x, 0, G.y); dome.scale.set(k, k * .72, k); dome.material.uniforms.k.value = 1 - burst; }
@@ -5594,7 +5628,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
             }
             if (o.state === 'tipping' && tearFor(s, o, k, yaw, size, o.isBile ? 2 : 1)) continue; // torn: drawn below
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
-            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.state === 'piped' ? BEND.UP - size * .55 : s.mouths && o.school && !fall ? 5 + Math.sin(s.timeElapsed * 2.6 + o.slot.x * .03) * 4 : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' || s.far ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
+            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.state === 'piped' || o.inVein ? BEND.UP - size * .55 : s.mouths && o.school && !fall ? 5 + Math.sin(s.timeElapsed * 2.6 + o.slot.x * .03) * 4 : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' || s.far ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
               ...leanOf(o), fall);
           }
           drawTorn(s, v); floorMarks.done(); highMarks.done();
