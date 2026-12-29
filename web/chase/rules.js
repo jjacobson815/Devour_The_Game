@@ -160,6 +160,10 @@
       const all = s.objects.splice(from); m.pups = all.slice(0, PUPS.OUT); m.spare = all.slice(PUPS.OUT); s.pupsLater = (s.pupsLater || 0) + m.spare.length + (m.bend ? PUPS.OUT : 0); if (!m.bend) s.objects.push(...m.pups);
     }
   }
+  function pupWay(M) { // which way their round goes: out of the opening, or as near to that as keeps them inside the place
+    if (M.way !== undefined) return M.way; const lim = TUNING.PREY_REACH - 12, fits = a => [-.6, 0, .6].every(e => Math.max(Math.abs(M.x + Math.cos(a + e) * PUPS.ROUND), Math.abs(M.y + Math.sin(a + e) * PUPS.ROUND)) < lim); M.way = M.face + Math.PI;
+    for (let i = 0; i < 24; i++) { const a = M.face + Math.PI + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * Math.PI / 12; if (fits(a)) return M.way = a; } return M.way;
+  }
   function stepPups(s, dt) {
     const P = PUPS, p = s.player, quick = Math.hypot(p.vx, p.vy) > .3 * fullSpeed(p);
     for (const m of s.mouths || []) {
@@ -176,8 +180,8 @@
         }
         if ((q.wait -= t) > 0) { o.up = 0; continue; }
         const M = q.at, near = Math.hypot(p.x - o.x, p.y - o.y) < p.radius + 95; if (q.u === 0) M.stir = Math.max(M.stir, .5);
-        q.u += t / P.SEC * (quick && near && q.u > .1 ? P.HURRY : 1); if (q.u >= 1) { o.x = M.x; o.y = M.y; o.state = 'hid'; q.u = 0; M.stir = Math.max(M.stir, .5); if (M.bend) { q.pipe = 0; o.inVein = true; } else { o.up = 0; q.wait = P.IN_SEC + q.k * .5; q.side = -q.side; } continue; }
-        const r = P.ROUND * Math.sin(Math.PI * q.u), a = M.face + Math.PI + q.side * (q.u - .5) * 1.7; x = M.x + Math.cos(a) * r; y = M.y + Math.sin(a) * r; if (Math.hypot(x - o.x, y - o.y) > .01) o.heading = Math.atan2(y - o.y, x - o.x); o.x = x; o.y = y; o.startX = x; o.startY = y;
+        q.rate = (q.rate || 1) + ((quick && near && q.u > .1 ? P.HURRY : 1) - (q.rate || 1)) * (1 - Math.exp(-5 * t)); q.u += t / P.SEC * q.rate; if (q.u >= 1) { o.x = M.x; o.y = M.y; o.state = 'hid'; q.u = 0; M.stir = Math.max(M.stir, .5); if (M.bend) { q.pipe = 0; o.inVein = true; } else { o.up = 0; q.wait = P.IN_SEC + q.k * .5; q.side = -q.side; } continue; }
+        const r = P.ROUND * Math.sin(Math.PI * q.u), a = pupWay(M) + q.side * (q.u - .5) * 1.7; x = M.x + Math.cos(a) * r; y = M.y + Math.sin(a) * r; if (Math.hypot(x - o.x, y - o.y) > .01) o.heading = Math.atan2(y - o.y, x - o.x); o.x = x; o.y = y; o.startX = x; o.startY = y;
         o.up = Math.min(1, r / 26); o.state = r > 14 ? 'idle' : 'hid';
       }
     }
