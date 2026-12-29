@@ -6,10 +6,9 @@ const { spawn } = require('child_process'), fs = require('fs'), os = require('os
 const HERE = __dirname, WEB = path.join(HERE, '..'), PY = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'accretion-tests-'));
 const PAGE = path.join(WEB, 'index.html'), HOST = path.join(tmp, 'host.html'), SOUND = path.join(tmp, 'sound.html'), LIMIT = 15 * 60e3;
 // How many checks each test makes at least (it says so at its end, see finish.cjs), and the arguments it gets. A test that is not on this list fails the run, so that a new one can't be forgotten.
-const TESTS = { bank: [31], challenge: [20], chase: [26], details: [49], drawn: [21, '--prove'], embers: [40], ending: [4, HOST], far: [75], firstsight: [6], host: [5], movement: [41], opening: [8], play: [16], sound: [46, SOUND], tide: [5] };
-const ELSEWHERE = ['restless']; // not part of this command yet
-const PROBES = 26; // as many as all.probe.cjs makes
-const HELPERS = ['all', 'all.probe', 'finish', 'players', 'three-from-disk'], ALONE = ['sound', 'drawn', 'firstsight']; // sound waits on the real clock, and the two that draw need the whole machine for their pictures, so they run by themselves
+const TESTS = { bank: [31], challenge: [20], chase: [26], details: [49], drawn: [21, '--prove'], embers: [40], ending: [4, HOST], far: [75], firstsight: [6], host: [5], movement: [41], opening: [8], play: [16], restless: [18, '--prove'], sound: [46, SOUND], tide: [5] };
+const PROBES = 27; // as many as all.probe.cjs makes
+const HELPERS = ['all', 'all.probe', 'finish', 'players', 'three-from-disk'], ALONE = ['sound', 'drawn', 'firstsight', 'restless']; // sound waits on the real clock, and the two that draw need the whole machine for their pictures, and restless plays six games at a time, so they run by themselves
 const file = n => [path.join(HERE, n + '.cjs'), path.join(HERE, n, n + '.cjs')].find(f => fs.existsSync(f)); // a test may have a folder of its own
 
 const run = (cmd, args, how = {}) => new Promise(done => {
@@ -23,7 +22,7 @@ const tone = hz => { const rate = 22050, n = rate * 1.5, b = Buffer.alloc(44 + n
 
 process.exitCode = 1; // until the last line says otherwise: a run that stops halfway must not look like a pass
 (async () => {
-  const names = process.argv.slice(2).map(n => n.replace(/\.cjs$/, '')), there = [...fs.readdirSync(HERE).filter(f => f.endsWith('.cjs')).map(f => f.slice(0, -4)).filter(n => !HELPERS.includes(n)), ...fs.readdirSync(HERE).filter(n => fs.existsSync(path.join(HERE, n, n + '.cjs')) && !ELSEWHERE.includes(n))], results = [];
+  const names = process.argv.slice(2).map(n => n.replace(/\.cjs$/, '')), there = [...fs.readdirSync(HERE).filter(f => f.endsWith('.cjs')).map(f => f.slice(0, -4)).filter(n => !HELPERS.includes(n)), ...fs.readdirSync(HERE).filter(n => fs.existsSync(path.join(HERE, n, n + '.cjs')))], results = [];
   const stray = [...there.filter(n => !TESTS[n]), ...Object.keys(TESTS).filter(n => !there.includes(n)), ...names.filter((n, i) => !TESTS[n] || names.indexOf(n) !== i)];
   if (stray.length) { console.error('Not a known test, named twice, or missing from the list in web/tests/all.cjs: ' + stray.join(', ')); process.exit(1); }
   const say = (name, r) => { results.push({ name, ...r }); console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${name} (${r.more || ''}${r.sec.toFixed(0)} s)`); if (r.ok && process.env.GITHUB_ACTIONS) console.log(`::group::What ${name} said\n${r.out.trim()}\n::endgroup::`); if (!r.ok) console.log(r.out.trim().split('\n').slice(-60).map(l => '      ' + l.slice(0, 600)).join('\n')); };
