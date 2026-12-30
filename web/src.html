@@ -1854,6 +1854,7 @@
     isles: false,                  // whether the opening pair and the bank with the low bar are there: chase/rules.js
     lagoons: [{ at: [104, -90], long: 205, wide: 84 }, { at: [106, 660], long: 180, wide: 84 }, { at: [106, -760], long: 165, wide: 84 }], // hollows behind the sandbar
     inlets: [[[-150, -375], [40, -385], [210, -455], [385, -560]], [[-150, 285], [40, 300], [215, 385], [390, 330]]],
+    mouths: [],                    // which of the seas below have their city behind a sill, see THE RIVER MOUTHS
     seas: [[640, -360], [640, 375], [860, 0]], seaSize: 118, middle: [612, 0], // the three inland seas, and where their dry riverbeds meet
     rise: 440, moon: [-265, 200, 740], start: [-330, -150], // where the mountains begin; the moon's round: its middle, how far to either side, how far along the coast
     rocks: [[190, -300, 34], [215, 170, 30], [250, 60, 26], [120, 150, 24], [255, 560, 36], [215, 830, 28], [330, -170, 30], [255, -690, 34], [340, 190, 26], [60, 480, 26], [40, -560, 28]],
@@ -1868,7 +1869,7 @@
       isles: TUNING.CHASE_KINDS,
       lagoons: [-1800, -960, 0, 960, 1830].map((v, i) => ({ at: [105 + i % 2 * 6, v], long: 180, wide: 84 })),
       inlets: [[[-150, -470], [50, -485], [290, -620], [560, -540], [760, -700], [915, -860]], [[-150, 470], [50, 490], [300, 400], [560, 590], [760, 520], [925, 660]], [[-150, 1390], [60, 1390], [330, 1530], [600, 1400], [830, 1450]]],
-      seas: [[1420, -880], [1420, 880], [2020, 0]], seaSize: 135, middle: [1290, 0], rise: 990, moon: [-300, 230, 1650], start: [-1330, 0],
+      mouths: [0, 1, 2], seas: [[1420, -880], [1420, 880], [2020, 0]], seaSize: 135, middle: [1290, 0], rise: 990, moon: [-300, 230, 1650], start: [-1330, 0],
       rocks: [[250, -260, 34], [330, 170, 30], [560, 60, 26], [160, 330, 24], [255, 800, 36], [430, 1000, 34], [330, -1300, 30], [480, -1050, 34], [700, 260, 30], [60, 720, 26], [40, -730, 28], [760, -260, 36], [660, 1120, 30], [820, -1250, 34], [300, 1900, 30], [430, -1700, 34], [900, 330, 28]],
       houses: [[420, -330, 5], [430, 180, 5], [330, 760, 5], [300, -1180, 5], [560, 900, 5], [700, -60, 5], [420, 1780, 4], [600, -1500, 4]]
     },
@@ -1894,6 +1895,17 @@
     return { far: best, at };
   };
 
+  // THE RIVER MOUTHS: where a riverbed meets its sea, a floating city lies aground in a dry hollow, and a short sill keeps the sea out. Water drawn over the sill
+  // cuts a way through it, down below the sea: from then on the sea runs in by itself, and the city floats for good. One city has to float free before the moon can be reached.
+  const MOUTH = {
+    SILL: 42, HIGH: 24,            // The middle of the sill, so far beyond the edge of the sea, and how high it is there
+    CITY: 172, HOLLOW: 72,         // The city, so far beyond the edge of the sea, and how wide the hollow round it is
+    LOW: 95,                       // How far the moon comes down once a city floats free
+    BED: -15,                      // How low the hollow lies, and the way through the sill once it is cut
+    CUT: 1.5, PACE: 150            // How quickly the ground gives way, per second, and how quickly that goes from the sea toward the city
+  };
+  const mouthOf = i => { const q = COAST.seas[i], m = COAST.middle, l = Math.hypot(m[0] - q[0], m[1] - q[1]), u = [(m[0] - q[0]) / l, (m[1] - q[1]) / l], at = far => [q[0] + u[0] * (COAST.seaSize + far), q[1] + u[1] * (COAST.seaSize + far)]; return { sea: q, u, at, city: at(MOUTH.CITY), sill: at(MOUTH.SILL) }; };
+
   // The lay of the land: the height of the ground
   function landAt(x, y) {
     const v0 = across(x, y), d0 = inland(x, y), k = (a, b, t) => soft01((t - a) / (b - a)), M = COAST.rise, bump = Math.sin(v0 * .023 + 1) * Math.sin(d0 * .021 + 2), fine = Math.sin(v0 * .06 + d0 * .05) * Math.sin(d0 * .047 - v0 * .02);
@@ -1909,6 +1921,10 @@
     if (d0 > M - 40) h += (10 + .5 * fine - h) * (1 - k(38, 76, river));
     if (COAST.isles && d0 < -560) h = Math.max(h, isleAt(d0, v0) + .5 * fine);
     for (const q of COAST.seas) { const r = Math.hypot(d0 - q[0], v0 - q[1]) + 9 * bump; h += (Math.max(-34, (r - COAST.seaSize) * .55) - h) * (1 - k(COAST.seaSize + 4, COAST.seaSize + 42, r)); }
+    for (const i of COAST.mouths) { // the sill, and the hollow behind it with its banks
+      const m = mouthOf(i), a = d0 - m.sea[0], b = v0 - m.sea[1], far = a * m.u[0] + b * m.u[1] - COAST.seaSize, off = Math.abs(b * m.u[0] - a * m.u[1]), r = Math.hypot(far - MOUTH.CITY, off) + 5 * bump;
+      if (r > MOUTH.HOLLOW + 90) continue; h += (Math.max(h, MOUTH.HIGH + .6 * fine) - h) * k(MOUTH.SILL - 32, MOUTH.SILL, far) * (1 - k(MOUTH.HOLLOW + 40, MOUTH.HOLLOW + 85, r)); h += (MOUTH.BED + .5 * fine - h) * (1 - k(MOUTH.HOLLOW - 8, MOUTH.HOLLOW + 18, r));
+    }
     return h;
   }
 
@@ -1973,8 +1989,9 @@
     // Size 3: floating ports, aground at the far end of each inlet
     COAST.inlets.forEach((path, i) => { const [a, b] = path[path.length - 1], [c, e] = path[path.length - 2]; for (const [u, w] of [[0, 0], [.32, 0], [.62, 0]]) place('port', a + (c - a) * u, b + (e - b) * u + w, { ...FLOAT, tier: 3, radius: 40, height: 44, mass: 38, draught: 6, inlet: i, color: '#5f86a8', highlight: '#cfe8ff', phase: pointing(c - a, e - b) }); });
     // Size 4: a floating city on each inland sea, ships left behind in the dry riverbeds, and the wall before the mountains
-    for (const q of COAST.seas) place('city', ...q, { ...FLOAT, tier: 4, radius: 60, height: 86, mass: 115, draught: 9, color: '#8fd8e8', highlight: '#e6fbff' });
-    for (const q of COAST.seas) for (const k of W ? q[1] ? [.16, .4, .64] : [.24, .55] : q[1] ? [.2, .47] : [.36]) place('wreck', COAST.middle[0] + (q[0] - COAST.middle[0]) * k, COAST.middle[1] + (q[1] - COAST.middle[1]) * k, { ...FLOAT, tier: 4, radius: 46, height: 50, mass: 34, draught: 6, color: '#a34a3c', highlight: '#ffd0b0', phase: pointing(q[0] - COAST.middle[0], q[1] - COAST.middle[1]) });
+    const mouths = COAST.mouths.map(i => ({ ...mouthOf(i), i, open: 0, way: null }));
+    for (const [i, q] of COAST.seas.entries()) { const m = mouths.find(m => m.i === i), o = place('city', ...(m ? m.city : q), { ...FLOAT, tier: 4, radius: 60, height: 86, mass: 115, draught: 9, color: '#8fd8e8', highlight: '#e6fbff' }); if (m) { m.o = o; o.mouth = m; } }
+    for (const [i, q] of COAST.seas.entries()) for (const k of COAST.mouths.includes(i) ? q[1] ? [.14, .32, .5] : [.2, .4] : W ? q[1] ? [.16, .4, .64] : [.24, .55] : q[1] ? [.2, .47] : [.36]) place('wreck', COAST.middle[0] + (q[0] - COAST.middle[0]) * k, COAST.middle[1] + (q[1] - COAST.middle[1]) * k, { ...FLOAT, tier: 4, radius: 46, height: 50, mass: 34, draught: 6, color: '#a34a3c', highlight: '#ffd0b0', phase: pointing(q[0] - COAST.middle[0], q[1] - COAST.middle[1]) });
     const wall = Array.from({ length: 10 }, (_, i) => place('seawall', COAST.rise + 15, -200 + i * 45, { tier: 4, radius: 25, height: 34, mass: 5, wall: i, color: '#d9d2c4', highlight: '#ffffff', phase: Math.PI / 4 }));
     for (const [d, v, r] of COAST.rocks) if (free(d, v, r)) place('rock', d, v, { tier: 9, radius: r, height: r, mass: 0, color: '#6c6480', highlight: '#ffffff', shut: true, quiet: true, treat: true, scenery: true });
 
@@ -2013,7 +2030,7 @@
       player: { ...start, vx: 0, vy: 0, mass: 0, tier: 1, radius: r0, targetRadius: r0, rimPulse: 0, inMucus: false }, camera: { ...start, zoom: TIDE.ZOOM[0] },
       boss: { x: 0, y: 0, z: 0, radius: 58, targetRadius: 58, height: 60, anchorsRemaining: 1, vesiclesRemaining: 0, state: 'aloft', round: -1.35, tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0, startX: 0, startY: 0, pulsePhase: 0 },
       objects, mucusPatches: [], vessels: [], ripples: [], particles: [], trail: [], eatenCount: 0, totalEdible: objects.filter(o => !o.scenery).length + 1, waypointPulse: 0,
-      tide: { n, cell, land, wet, level, calm, wall, damp: Float32Array.from(calm), seen: new Uint8Array(n * n), line, edge, strips, awake, next, stale, was: new Uint8Array(n * n), pull: 0, reach: 1, rush: 0, hold: 0, owed: 0 }
+      tide: { mouths, freed: 0, n, cell, land, wet, level, calm, wall, damp: Float32Array.from(calm), seen: new Uint8Array(n * n), line, edge, strips, awake, next, stale, was: new Uint8Array(n * n), pull: 0, reach: 1, rush: 0, hold: 0, owed: 0 }
     };
   }
 
@@ -2069,11 +2086,36 @@
     t.rush += (Math.min(1, fresh / 14) - t.rush) * (1 - Math.exp(-3 * dt)); sound.tide(t.rush);
   }
 
+  // A river mouth: once water has crossed its sill and lifts the city, the ground gives way from the sea toward the city, and stays so
+  function stepMouths(s, dt) {
+    const t = s.tide, n = t.n; if (!t.mouths.length) return;
+    if (!t.asked && tooHigh(s)) { t.asked = true; announce(s, 'Fully grown, but the moon is too high', 'Draw a sea over the sand to its floating city', '#ffd166', 4); }
+    t.low = (t.low || 0) + ((t.freed ? 1 : 0) - (t.low || 0)) * (1 - Math.exp(-1.3 * dt));
+    for (const m of t.mouths) {
+      const o = m.o; if (!m.open) {
+        let climb = 0; for (let k = 1; k <= 5; k++) { const q = onCoast(...m.at(MOUTH.SILL * k / 5)); if (onMap(t, t.level, q.x, q.y) > onMap(t, t.land, q.x, q.y)) climb = k / 5; } m.climb = (m.climb || 0) + (climb - (m.climb || 0)) * (1 - Math.exp(-5 * dt)); // how far up its sill the water stands: the city leans over to look
+        if (!o.afloat || !t.seen[Math.round((o.y + TIDE.HALF) / t.cell) * n + Math.round((o.x + TIDE.HALF) / t.cell)]) continue;
+        t.freed++; m.way = []; m.since = s.timeElapsed; // the squares that give way: [square, how far beyond the sea, how low]
+        for (let q = 0; q < n * n; q++) {
+          const x = q % n * t.cell - TIDE.HALF, y = Math.floor(q / n) * t.cell - TIDE.HALF, a = inland(x, y) - m.sea[0], b = across(x, y) - m.sea[1], far = a * m.u[0] + b * m.u[1] - COAST.seaSize, off = Math.abs(b * m.u[0] - a * m.u[1]);
+          if (far < -60 || far > MOUTH.CITY || off > 120) continue; const low = MOUTH.BED + Math.max(0, off - 62) * .9; if (low < t.land[q]) m.way.push([q, far, low]);
+        }
+        announce(s, 'The city floats free', full(s) ? 'And the moon comes down into reach' : 'And the moon comes down to look', '#ffd166', 3.4); sound.playAnchorSnap(); addRipple(s, o.x, o.y, 150, '#bfe9ff');
+      }
+      m.open += dt; if (!m.way.length) continue; let rest = 0;
+      for (const [q, far, low] of m.way) {
+        if (far > m.open * MOUTH.PACE - 40) { rest++; continue; } if (t.land[q] - low < .05) continue; t.land[q] += (low - t.land[q]) * (1 - Math.exp(-MOUTH.CUT * dt)); rest++;
+        const i = q % n, k = Math.floor(q / n) * t.strips + (i >> 3); for (const z of [k, i % 8 ? k : i ? k - 1 : k, i % 8 < 7 ? k : i < n - 1 ? k + 1 : k, q >= n ? k - t.strips : k, q < n * n - n ? k + t.strips : k]) t.next[z] = t.stale[z] = 1; // its water, and that beside it, has something to do
+      }
+      if (!rest) m.way = [];
+    }
+  }
+
   const TIDE_SAYS = { // said once, as you reach each size
-    2: ['Your pull is growing', 'Glide along a sandbar and it spills over'], 3: ['Your pull is stronger', 'Start at the sea and lead it up an inlet'], 4: ['The mountains are yours', 'A floating city lies on each inland sea']
+    2: ['Your pull is growing', 'Glide along a sandbar and it spills over'], 3: ['Your pull is stronger', 'Start at the sea and lead it up an inlet'], 4: ['The mountains are yours', 'Draw a sea over the sand to its floating city']
   };
   function stepTide(s, dt) {
-    const t = s.tide, p = s.player, b = s.boss; t.hold = s.power && s.power.key === 'time' ? 1 : 0; // time dilation holds the tide at its crest
+    const t = s.tide, p = s.player, b = s.boss; stepMouths(s, dt); t.hold = s.power && s.power.key === 'time' ? 1 : 0; // time dilation holds the tide at its crest
     if (b.state === 'aloft' || b.state === 'vulnerable') { // the moon goes its round. Once you are big enough it makes off, and has to be cut off
       const e = .001, q = moonAt(b.round), r = moonAt(b.round + e), pace = (b.state === 'vulnerable' ? TIDE.MOON_FLEES : TIDE.MOON_PACE) * (t.hold ? .05 : 1); b.pace = (b.pace || TIDE.MOON_PACE) + (pace - (b.pace || TIDE.MOON_PACE)) * (1 - Math.exp(-1.2 * dt));
       b.round += b.pace * dt * e / Math.hypot(r.x - q.x, r.y - q.y); Object.assign(b, moonAt(b.round));
@@ -2104,7 +2146,7 @@
   function tideHud(s) { // the second panel: the moon, and what the tide does for you at this size
     const p = s.player, left = f => s.objects.filter(o => f(o) && o.state !== 'eaten').length, b = s.boss, bar = Math.max(0, Math.min(1, p.mass / s.steps[4]));
     say(bossBarEl.style, 'width', `${b.state === 'eaten' ? 0 : Math.round(bar * 100)}%`); say(bossAnchorTextEl, 'textContent', b.state === 'eaten' ? 'Swallowed!' : b.state === 'aloft' ? 'Out of reach' : 'It fits!');
-    say(bossHintEl, 'textContent', b.state === 'eaten' ? 'The sea lies flat' : b.state !== 'aloft' ? 'Get ahead of it and swallow its reflection' : p.tier === 1 ? 'Its high water lifts the boats off the mud: follow it' : p.tier === 2 ? `Stranded boats behind the sandbars: ${left(o => o.kind === 'boat')}` : p.tier === 3 ? `Ports at the end of the inlets: ${left(o => o.kind === 'port')}` : `Floating cities: ${left(o => o.kind === 'city')}`);
+    say(bossHintEl, 'textContent', b.state === 'eaten' ? 'The sea lies flat' : b.state !== 'aloft' ? 'Get ahead of it and swallow its reflection' : p.tier === 1 ? 'Its high water lifts the boats off the mud: follow it' : p.tier === 2 ? `Stranded boats behind the sandbars: ${left(o => o.kind === 'boat')}` : p.tier === 3 ? `Ports at the end of the inlets: ${left(o => o.kind === 'port')}` : !s.tide.mouths.length ? `Floating cities: ${left(o => o.kind === 'city')}` : s.tide.freed ? `Cities still on the sand: ${s.tide.mouths.filter(m => !m.open).length}` : 'Out of reach until a city floats free: draw its sea over the sand');
   }
 
   // Which power-up comes up next: Event horizon at Size 2, Time dilation at Size 3 (it holds the tide at its crest), Gravity surge at Size 4
@@ -2117,7 +2159,7 @@
   function shoals(s, o, put) { const t = s.tide, e = 26, h = onMap(t, t.land, o.x, o.y), x = onMap(t, t.land, o.x + e, o.y) - onMap(t, t.land, o.x - e, o.y), y = onMap(t, t.land, o.x, o.y + e) - onMap(t, t.land, o.x, o.y - e), g = Math.hypot(x, y); if (g > .5) put((-h - 9) * 2 * e / g - o.radius * .8, -x / g, -y / g); }
 
   // A sign shows the way to what this size is about while none of it is in the picture, and to the moon at the end
-  const TIDE_SIGNS = { 1: ['The moon', 'High water travels with it'], 2: ['Stranded boats', 'Bring them water over the bar'], 3: ['Floating port', 'Lead the sea up to it'], 4: ['Floating city', 'Its sea lies in the mountains'], 5: ['The moon', 'Swallow its reflection'] };
+  const TIDE_SIGNS = { 1: ['The moon', 'High water travels with it'], 2: ['Stranded boats', 'Bring them water over the bar'], 3: ['Floating port', 'Lead the sea up to it'], 4: ['Floating city', 'Draw its sea over the sand'], 5: ['The moon', 'Swallow its reflection'] };
   function drawTideSign(s, c) {
     if (!s.tide || s.places && s.player.tier === 1 || s.news || s.status !== 'playing' || (s.remnants || []).some(r => r.state === 'waiting') || s.boss.state === 'tipping') return false;
     const p = s.player, low = hudBottom(), kind = [0, 0, 'boat', 'port', 'city'][p.tier], is = s.boss.state === 'vulnerable' ? 5 : p.tier, seen = q => q.x > 0 && q.x < canvasW && q.y > low && q.y < canvasH, all = is === 1 || is === 5 ? [s.boss] : s.objects.filter(o => o.kind === kind && o.state === 'idle');
@@ -2844,7 +2886,9 @@
     LAMP_FLY: 2.6, LAMP_HIGH: 190             // Seconds in the air, out of reach, and how high
   };
   const full = s => !(s.garden || s.tide) || s.player.mass >= s.steps[4];
-  const ripe = s => s.player.tier >= 4 && full(s); // big enough for the boss
+  const aloof = s => Boolean(s.tide && s.tide.mouths.length && !s.tide.freed); // the moon stays out of reach until a city floats free
+  const tooHigh = s => aloof(s) && s.player.tier >= 4 && full(s); // grown enough for it, and only that is missing
+  const ripe = s => s.player.tier >= 4 && full(s) && !aloof(s); // big enough for the boss
 
   function enrich(s) {
     const rng = s.dice = createRng(20261227), T = TUNING, G = s.garden, p = s.player, list = s.objects;
@@ -3748,9 +3792,9 @@
       say(nextLabelEl, 'innerHTML', `Next: <strong>Size ${p.tier + 1} (${L.hints[tIdx]})</strong> — ${pct}%`);
     } else if (s.far) { say(nextLabelEl, 'innerHTML', `<strong>${L.hints[3]}</strong>`);
     } else if (!full(s)) {
-      say(nextLabelEl, 'innerHTML', `<strong>${s.tide ? 'Keep eating until the moon fits' : s.garden.open ? 'Last lap: feast until the bar is full' : 'Break into the sealed cyst'}</strong> — ${pct}%`);
+      say(nextLabelEl, 'innerHTML', `<strong>${s.tide ? (aloof(s) ? 'Eat, and set a city afloat' : 'Keep eating until the moon fits') : s.garden.open ? 'Last lap: feast until the bar is full' : 'Break into the sealed cyst'}</strong> — ${pct}%`);
     } else {
-      say(nextLabelEl, 'innerHTML', `<strong>Max Size Reached!</strong> ${s.boss.anchorsRemaining > 0 ? 'Sever remaining anchors' : `Swallow the ${L.boss}!`}`);
+      say(nextLabelEl, 'innerHTML', `<strong>Max Size Reached!</strong> ${aloof(s) ? 'Set a city afloat to reach the moon' : s.boss.anchorsRemaining > 0 ? 'Sever remaining anchors' : `Swallow the ${L.boss}!`}`);
     }
 
     const b = s.boss;
@@ -4108,7 +4152,7 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         for (let j = 0; j < e.n; j++) { const i = m.count, f = Math.max(0, Math.min(1, (t - .34 * j / (e.n - 1)) / .66)); if (f >= 1) continue; slowCue(m, o); put(e.k, x, y, 0, e.yaw, e.scale, e.cue, ...e.lean, -1); if (m.count === i) break;
           m.rip.setXYZW(i, e.ax, e.az, e.cuts[j], e.cuts[j + 1]); m.rap.setXYZ(i, f, TUNING.SHRED_SWIRL, .55); m.rip.needsUpdate = m.rap.needsUpdate = true; }
       } };
-      const SEAT = new V.Vector3(), leanOf = o => { const wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14; if (o.fork && !(o.tipAngle > .02)) { const c = Math.cos(o.heading), d = Math.sin(o.heading), k = o.heel * TIDE.TILT, up = (o.fork.bow || 0) * .34 * (1 - o.heel); return k > .02 ? [-d, c, k] : [-c, -d, up + .04 * (1 + Math.sin(state.timeElapsed * 1.4 + o.phase)) * .5 + wob]; } if (o.floats && !(o.tipAngle > .02)) { const k = o.heel * TIDE.TILT * (o.tier < 3 ? 1 : o.tier === 3 ? .4 : .25) + (1 - o.heel) * .05 * Math.sin(state.timeElapsed * 1.4 + o.phase) + wob, side = Math.sin(o.phase) + Math.cos(o.phase) > 0 ? -1 : 1, a = o.phase + (o.tier < 3 && o.heel > .02 ? o.id % 2 ? .5 : -.4 : 0); return [side * Math.sin(a), side * Math.cos(a), k]; }
+      const SEAT = new V.Vector3(), leanOf = o => { const wob = Math.sin(o.wobblePhase) * o.wobbleAmp * .14; if (o.fork && !(o.tipAngle > .02)) { const c = Math.cos(o.heading), d = Math.sin(o.heading), k = o.heel * TIDE.TILT, up = (o.fork.bow || 0) * .34 * (1 - o.heel); return k > .02 ? [-d, c, k] : [-c, -d, up + .04 * (1 + Math.sin(state.timeElapsed * 1.4 + o.phase)) * .5 + wob]; } if (o.mouth && !o.mouth.open && !(o.tipAngle > .02)) { const p = state.player, x = p.x - o.x, y = p.y - o.y, d = Math.hypot(x, y) || 1; return [x / d, y / d, .03 + .2 * (o.mouth.climb || 0)]; } if (o.floats && !(o.tipAngle > .02)) { const k = o.heel * TIDE.TILT * (o.tier < 3 ? 1 : o.tier === 3 ? .4 : .25) + (1 - o.heel) * .05 * Math.sin(state.timeElapsed * 1.4 + o.phase) + wob, side = Math.sin(o.phase) + Math.cos(o.phase) > 0 ? -1 : 1, a = o.phase + (o.tier < 3 && o.heel > .02 ? o.id % 2 ? .5 : -.4 : 0); return [side * Math.sin(a), side * Math.cos(a), k]; }
         if (o.tense > .01) { const k = o.tense * (.46 + .05 * Math.sin(state.timeElapsed * 26)), x = o.tipDirX * o.tipAngle + o.awayX * k, y = o.tipDirY * o.tipAngle + o.awayY * k, a = Math.hypot(x, y); return [x / (a || 1), y / (a || 1), Math.min(a, .5)]; } // rearing back from the hole
         return [o.tipDirX || (wob ? 1 : 0), o.tipDirY, Math.min(o.tipAngle, .5) + wob]; };
       const floorTex = {}; for (const [k, src] of [['reef', FLOOR], ['deep', FLOOR_DEEP]]) { const t = floorTex[k] = new V.TextureLoader().load(src); t.wrapS = t.wrapT = V.RepeatWrapping; t.anisotropy = 4; }
@@ -4213,10 +4257,21 @@ c=mix(c,c*.20+vec3(.37,.285,.45),smoothstep(-90.,120.,off)*(1.-trip.x));gl_FragC
       };
       // The moon hangs over the sea. On the water lies its reflection: once it fits, that stretches toward the hole
       const moonNear = s => { const b = s.boss, p = s.player; return b.state === 'vulnerable' ? Math.exp(-((Math.hypot(p.x - b.x, p.y - b.y) / 330) ** 2)) : 0; };
+      // Under each city on the sand lies a third of the moon's reflection. Once a city floats, its piece opens into a whole one and fades. A sill that waits for you pulses
+      const drawMouths = s => {
+        const t = s.timeElapsed, p = s.player, shut = s.tide.mouths.filter(m => !m.open && m.o.state === 'idle');
+        for (const m of shut) { const r = m.o.radius * 1.32, a = .55 + .35 * (m.climb || 0); mark(m.o.x, m.o.y, r, '#d8ecff', a, 7, 0, -1 / 3); mark(m.o.x, m.o.y, r - 12, '#d8ecff', a * .5, 3, 0, -1 / 3); }
+        for (const m of s.tide.mouths) if (m.open > 0 && m.open < 3) { const k = m.open / 3, q = onCoast(...m.city); for (let i = 0; i < 3; i++) mark(q.x, q.y, 78 + 150 * soft01(k) - i * 22, i ? '#d8ecff' : '#ffe3a3', (1 - k) * (i ? .45 : .95), i ? 3 : 7, i ? .06 * (1 - k) : .22 * (1 - k)); }
+        if (!shut.length || !tooHigh(s)) return;
+        const m = shut.reduce((a, m) => Math.hypot(m.o.x - p.x, m.o.y - p.y) < Math.hypot(a.o.x - p.x, a.o.y - p.y) ? m : a);
+        for (let i = 0; i < 4; i++) { const u = (t * .5 + i / 4) % 1, q = onCoast(...m.at(-70 + 170 * u)); mark(q.x, q.y, 20 + 16 * u, '#ffd166', Math.sin(u * Math.PI), 6, .18 * Math.sin(u * Math.PI)); } // from the sea, over the sill, toward the city
+        const q = onCoast(...m.sill); mark(q.x, q.y, 62 + 8 * Math.sin(t * 5), '#ffd166', .75 + .25 * Math.sin(t * 5), 6);
+      };
       const drawReflection = s => {
         if (s.tide) for (const o of s.objects) if (o.wild && o.cut > 0 && o.state === 'idle') { // cut off from the sea: a puddle where its pool has run dry, and a ring that closes in while there is time
           if (o.puddle > .02) mark(o.x, o.y, o.radius * 1.5 * o.puddle, '#25a59b', .7, 2, .62); if (o.tier <= s.player.tier) mark(o.x, o.y, o.radius + 5 + 3 * Math.sin(s.timeElapsed * 6 + o.phase), '#b8fff4', .9, 3);
         }
+        if (s.tide) drawMouths(s);
         const b = s.boss, p = s.player; if (!s.tide || b.state !== 'aloft' && b.state !== 'vulnerable') return;
         const fits = b.state !== 'aloft', d = Math.hypot(p.x - b.x, p.y - b.y) || 1, near = moonNear(s), t = s.timeElapsed, color = fits ? '#ffe3a3' : '#d8ecff', reach = near * Math.max(0, Math.min(d - p.radius, 210));
         for (let i = 6; i >= 0; i--) { const k = i / 6, w = Math.sin(t * 1.7 + i * 2.1) * 4; mark(b.x + (p.x - b.x) / d * reach * k + w, b.y + (p.y - b.y) / d * reach * k - w, b.radius * (near > .05 ? .9 - .55 * k : .9 - .13 * i), color, i ? .25 : .75, 2.5, i ? .10 : .30); }
@@ -4225,7 +4280,7 @@ c=mix(c,c*.20+vec3(.37,.285,.45),smoothstep(-90.,120.,off)*(1.-trip.x));gl_FragC
       const drawMoon = s => {
         const b = s.boss, p = s.player; if (b.state === 'eaten') return;
         const gone = b.state === 'tipping' ? Math.min(1, b.tipProgress) : 0, down = soft01(gone / .6), fall = Math.max(0, (gone - .6) / .4), k = soft01(gone / .5), x = gone ? b.startX + (p.x - b.startX) * k : b.x, y = gone ? b.startY + (p.y - b.startY) * k : b.y;
-        const up = TIDE.MOON_UP - moonNear(s) * 70, q = project(b.x, b.y, up), h = project(p.x, p.y, 0), clear = gone ? 1 : .32 + .68 * soft01((Math.hypot(q.x - h.x, q.y - h.y) - 50) / 130); // it draws back into the sky when it would hide the hole
+        const up = TIDE.MOON_UP - (s.tide.low || 0) * MOUTH.LOW - moonNear(s) * (70 - 40 * (s.tide.low || 0)), q = project(b.x, b.y, up), h = project(p.x, p.y, 0), clear = gone ? 1 : .32 + .68 * soft01((Math.hypot(q.x - h.x, q.y - h.y) - 50) / 130); // it draws back into the sky when it would hide the hole
         put('moon', x, y, (up + Math.sin(s.timeElapsed * .8) * 4) * (1 - down) + 30 * down * (1 - fall), s.timeElapsed * .12, 54 * clear * (1 - .3 * down) * (1 - .8 * fall), 1, 0, 1, 0, fall);
       };
       // shadows, "fits now" rings, mucus, ripples and the click marker, all lying on the bent floor
