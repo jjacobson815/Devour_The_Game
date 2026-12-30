@@ -3532,7 +3532,7 @@
     stepSurge(s, dt);
     const power = s.power;
     if (power && ((power.left -= dt) <= 0 || power.key === 'horizon' && p.tier >= 4)) {
-      s.power = null;
+      s.power = null; p.over = 0; // (at once: what starts next must not take what fitted only until now)
       s.ending = { key: power.key, from: Math.max(0, power.left) / lasts(power.key), t: 0 };
       if (power.key !== 'surge') announce(s, POWERS[power.key].name + ' is over', power.left > 0 ? 'You reached Size 4' : '', POWERS[power.key].color, 1.8);
       chime([440, 329.63, 220], .13, 'triangle', .5, 'over');

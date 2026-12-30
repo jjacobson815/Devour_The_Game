@@ -33,6 +33,9 @@ probe('a new test that is not on the list', false, () => put('new.cjs', good), [
 probe('a test on the list that is gone', false, () => fs.rmSync(path.join(dir, 'tide.cjs')));
 probe('a new test in a folder of its own that is not on the list', false, () => { fs.mkdirSync(path.join(dir, 'new')); put(inside('new'), good); }, ['bank'], () => fs.rmSync(path.join(dir, 'new'), { recursive: true }));
 for (const n of folders) probe(`the whole command, where ${n}, a test in a folder of its own, finds a fault`, false, () => put(inside(n), start.replace('./finish', '../finish') + "many(); finish(['a fault']);"), []);
+const twice = n => () => { put(n + '.cjs', good); put(inside(n), start.replace('./finish', '../finish') + "many(); finish(['a fault']);"); }, once = n => () => fs.rmSync(path.join(dir, n + '.cjs'));
+probe('a test in a folder that finds a fault, hidden by a good one of the same name', false, twice(folders[0]), [folders[0]], once(folders[0]));
+probe('the whole command, with a test hidden like that', false, twice(folders[0]), [], once(folders[0]));
 probe('a name that does not exist', false, () => {}, ['nothing']);
 probe('a test named twice', false, () => {}, ['bank', 'bank']);
 probe('the whole command, all good', true, () => {}, []);
