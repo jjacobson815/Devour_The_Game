@@ -5378,7 +5378,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   function savePlace() {
     if (!KEEP_PLACE || !placeRead) return;
     const next = state.status === 'won' && NEXT[state.level], now = { ...placeRest, level: next || state.level, bank: (next ? state.bank : state.brought) || {}, muted: sound.muted, quiet: Boolean(sound.quiet) };
-    try { localStorage.setItem(PLACE, JSON.stringify(now)); placeTold = false; } catch (e) { if (!placeTold) showToast('Your place can’t be saved here right now', true); placeTold = true; }
+    try { localStorage.setItem(PLACE, JSON.stringify(now)); placeTold = false; } catch (e) { if (!placeTold && !wordless(state)) { placeTold = true; showToast('Your place can’t be saved here right now'); } } // (the opening stays without words)
   }
 
   function syncToggleButtons() { // (after every start of a place and every change of a setting)
