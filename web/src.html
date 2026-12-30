@@ -1574,6 +1574,7 @@
   const RANKS = {
     magic: { size: 1.2, mass: 1.6 }, rare: { size: 1.38, mass: 2.4 },
     HERDS: { 2: ['magic', 'rare', 'magic', null, 'magic'], 3: ['magic', 'rare', null, 'magic'] }, // the first of each herd
+    HOST: { shoals: ['magic', null], 2: ['magic', 'rare', 'magic', 'rare'], 3: ['rare', 'magic', 'rare'] }, // The Host: also the first of every second shoal, so that Size 1 meets one
     RIDE: 2.4,                 // Seconds that a magic one carries you along, at the pace of a current
     WEAVE: 78, SWERVE: .85,    // How wide a rare one's round is while it grazes, and how far it swerves as it flees, in radians
     RAY: { radius: 62, mass: 40, cross: 230, pace: 118, flees: 232, high: 100, low: 26, // cross: its pace as it passes over you. flees: of the hole's 253 at Size 3; it keeps to its round, so it can be cut off
@@ -1586,6 +1587,8 @@
   // and each of the four hunts has places of its own along it. small, mid, big, giant: how much of each size rests there
   const WIDE_HOST = {
     CLIMB: [0, 125, 430, 850, 1370], // About a seventh less than on the usual map
+    RADII: [24, 41, 70, 111],        // As in the wide Deep Sea: the hole ends five times as wide as it began, measured against the place
+    ZOOM: [1.18, .92, .74, .58],
     PLACES: [
       { name: 'Platelet Shallows', on: 520, side: 0, r: 220, small: 13, mid: 2, shoals: 1 },
       { name: 'Pearl Valves', on: 760, side: -880, r: 230, small: 11, mid: 3, shoals: 1, pods: 1 },
@@ -1815,7 +1818,8 @@
       const c = { place: homes[i] && homes[i].name, home: { x: at.x, y: at.y }, beat, dir, a, x: at.x + Math.cos(a) * beat, y: at.y + Math.sin(a) * beat, heading: a + dir * Math.PI / 2, alarm: 0, fish: [] };
       for (let k = 0; k < T.SCHOOL_SIZE; k++) { // places in the school: a loose, slightly long pattern
         const q = k * 2.4, d = L.wide * Math.sqrt(k + .4), slot = { x: Math.cos(q) * d * 1.35, y: Math.sin(q) * d }, cs = Math.cos(c.heading), sn = Math.sin(c.heading);
-        add(c.x + slot.x * cs - slot.y * sn, c.y + slot.x * sn + slot.y * cs, L.fry, { tier: 1, mass: T.SCHOOL_MASS, school: c, slot, heading: c.heading, swim: T.SCHOOL_CRUISE });
+        const rank = s.radii && s.level === 'reef' && k === 0 && RANKS.HOST.shoals[i % 2], R = rank && RANKS[rank]; if (R) slot.x -= L.wide * 5.4; // it swims behind the others, where its tail can be seen
+        add(c.x + slot.x * cs - slot.y * sn, c.y + slot.x * sn + slot.y * cs, R ? { ...L.fry, radius: L.fry.radius * 1.5, height: L.fry.height * 1.5 } : L.fry, { ...(R && { rank }), tier: 1, mass: T.SCHOOL_MASS * (R ? R.mass : 1), school: c, slot, heading: c.heading, swim: T.SCHOOL_CRUISE });
         c.fish.push(list[list.length - 1]);
       }
       s.schools.push(c);
@@ -1827,7 +1831,7 @@
       for (let k = 0; k < n; k++) {
         const b = a0 + k / n * Math.PI * 2, lim = v => Math.max(-T.PREY_REACH + 40, Math.min(T.PREY_REACH - 40, v)), a = rng() * 6.28; let x, y, far = apart;
         do { x = lim(at.x + Math.cos(b) * far); y = lim(at.y + Math.sin(b) * far); far -= 8; } while (far > 0 && s.streams.some(st => offStream(st, x, y).d < STREAM_HALF + L.shy[tier].radius + 26)); // not in a current
-        const rank = s.radii && k === 0 && RANKS.HERDS[tier][i], R = rank && RANKS[rank], look = R ? { ...L.shy[tier], radius: L.shy[tier].radius * R.size, height: L.shy[tier].height * R.size } : L.shy[tier];
+        const rank = s.radii && k === 0 && (s.level === 'reef' ? RANKS.HOST : RANKS.HERDS)[tier][i], R = rank && RANKS[rank], look = R ? { ...L.shy[tier], radius: L.shy[tier].radius * R.size, height: L.shy[tier].height * R.size } : L.shy[tier];
         add(x, y, look, { ...(R && { rank }), tier, mass: T.SHY_MASS[tier] * (R ? R.mass : 1), heading: a, shy: { mode: 'graze', t: k * .23, wary: 0, home: { x, y }, a, mouth } });
       }
     }
@@ -2198,7 +2202,7 @@
     TUNING.WORLD_HALF_SIZE = level === 'tide' ? TIDE.WORLD : wide ? WIDE.HALF : WORLD_HALF; TUNING.PREY_REACH = level === 'tide' ? TIDE.PREY : wide ? WIDE.HALF - 62 : PREY_REACH;
     if (level === 'tide') return buildTide(timerEnabled);
     const s = level === 'deep' ? buildDeep(timerEnabled) : buildReef(timerEnabled);
-    s.steps = TUNING.TIER_MASS_THRESHOLDS; if (level === 'deep' && wide) s.radii = WIDE.RADII;
+    s.steps = TUNING.TIER_MASS_THRESHOLDS; if (wide) { const W = level === 'deep' ? WIDE : WIDE_HOST; s.radii = W.RADII; s.zooms = W.ZOOM; }
     if (TUNING.CHALLENGE === 'normal') { s.steps = climb(level === 'reef' ? (wide ? WIDE_HOST : REEF).CLIMB : wide ? WIDE.CLIMB : TUNING.CLIMB[level]); if (level === 'reef') { s.garden = wide ? hostCyst() : { ...REEF.GARDEN }; openVeins(s); } enliven(s); if (s.garden) enrich(s); }
     return s;
   }
@@ -2836,7 +2840,7 @@
       c.font = '700 15px sans-serif'; c.fillText(`${P.name} · ${Math.ceil(s.power.left)} s`, x, y - 3);
     }
     if (s.news) {
-      const n = s.news, t = n.of - n.left, low = canvasH < 480, big = Math.min(40, canvasW * .078, canvasH * .07), pop = 1 + .25 * (1 - soft01(t / .22)), y = low ? canvasH - 44 : Math.min(canvasH - 90, Math.max(canvasH * .72, hole.y + p.radius * 1.4 * viewZoom() + 76)); any = true;
+      const n = s.news, t = n.of - n.left, low = canvasH < 480, big = Math.min(40, canvasW * .078, canvasH * .07), pop = 1 + .25 * (1 - soft01(t / .22)), y = low ? canvasH - 44 : Math.min(Math.max(canvasH * .62, canvasH - (canvasW < 600 ? 155 : 185)), Math.max(canvasH * .72, hole.y + p.radius * 1.4 * viewZoom() + 76)); any = true;
       c.globalAlpha = Math.min(1, t / .12, n.left / .4); c.translate(canvasW / 2, y); c.scale(pop, pop); c.strokeStyle = 'rgba(16, 5, 12, 0.92)';
       c.font = `800 ${big}px sans-serif`; c.lineWidth = 8; c.strokeText(n.title, 0, 0); c.fillStyle = n.color; c.fillText(n.title, 0, 0);
       c.font = `600 ${Math.max(15, big * .5)}px sans-serif`; c.lineWidth = 6; c.strokeText(n.more, 0, big * .85); c.fillStyle = '#fff'; c.fillText(n.more, 0, big * .85);
@@ -3155,7 +3159,7 @@
   function rayRound() { const at = RANKS.RAY.round, n = at.length; return makeStream('ray', 0, 0, 1, [0, 0, 0, 0], 1, RANKS.RAY.pace, a => { // a smooth closed way through its spots
     const u = (a / (Math.PI * 2) % 1 + 1) % 1 * n, i = Math.floor(u), f = u - i, [A, B, C, D] = [-1, 0, 1, 2].map(k => at[(i + k + n) % n]), on = k => .5 * (2 * B[k] + (C[k] - A[k]) * f + (2 * A[k] - 5 * B[k] + 4 * C[k] - D[k]) * f * f + (3 * B[k] - A[k] - 3 * C[k] + D[k]) * f * f * f); return wideSpot(on(0), on(1)); }); }
   function stepRay(s, dt0) {
-    const R = RANKS.RAY, p = s.player; if (!s.radii) return;
+    const R = RANKS.RAY, p = s.player; if (!s.radii || s.level !== 'deep') return;
     if (!s.ray) { // it comes at Size 2, from behind you as seen from the fork, so that its way leads over you
       if (p.tier < 2 || s.timeElapsed - s.swelled < 2.5) return;
       const way = rayRound(), to = streamAt(way, 0), dx = to.x - p.x, dy = to.y - p.y, d = Math.hypot(dx, dy) || 1, back = Math.min(760, 480 + canvasW * .3), lim = v => Math.max(-WIDE.HALF - 120, Math.min(WIDE.HALF + 120, v));
@@ -3590,7 +3594,7 @@
     s.camera.x += (watched.x - s.camera.x) * cAlpha;
     s.camera.y += (watched.y - s.camera.y) * cAlpha;
 
-    let targetZoom = s.far ? s.far.zoom || FAR[s.level].ZOOM[p.tier - 1] : s.level === 'tide' ? TIDE.ZOOM[Math.min(3, p.tier - 1)] : (s.radii ? WIDE.ZOOM : TUNING.CAM_ZOOM_BY_TIER)[Math.min(3, p.tier - 1)];
+    let targetZoom = s.far ? s.far.zoom || FAR[s.level].ZOOM[p.tier - 1] : s.level === 'tide' ? TIDE.ZOOM[Math.min(3, p.tier - 1)] : (s.zooms || TUNING.CAM_ZOOM_BY_TIER)[Math.min(3, p.tier - 1)];
     if (s.radii && s.timeElapsed - s.swelled < WIDE.HOLD) targetZoom = s.camera.zoom; // the hole swells first
     if (narrow() && wordless(s)) { targetZoom *= .82; if (s.opening.t < .1) s.camera.zoom = targetZoom; }
     const wide = s.remnants ? remnantZoom(s, targetZoom) : null, zAlpha = 1 - Math.exp(-(wide ? 5 : s.radii ? WIDE.DRAW_BACK : TUNING.CAM_ZOOM_EASE) * dt);

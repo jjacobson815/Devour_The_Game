@@ -1,7 +1,7 @@
 # Builds The Host on its own, a page that ends after the first chapter (decision D-17), from web/index.html (run pack.py first).
 # Usage: python web/host.py out.html [--chase]   --chase: with the new chase and the bent vein (TUNING.CHASE_KINDS), as in the test copy
 import base64, json, os, re, sys
-TITLE = 'The Host'      # the game's name everywhere on this page. Change it here and nowhere else
+TITLE = 'A Mouthful of Stars'      # the game's name everywhere on this page. Change it here and nowhere else
 FULL_GAME = ''          # the full game's page. While this is empty the last card has no "See the full game"
 HERE = os.path.dirname(os.path.abspath(__file__)); read = lambda f: open(HERE + '/' + f, encoding='utf-8').read()
 named = lambda t: t.replace('/*TITLE*/', TITLE).replace('/*FULL_GAME*/', FULL_GAME)
