@@ -3,7 +3,7 @@
 // Usage: node web/tests/water.cjs [seed ...]      (needs playwright; the players come from restless/)
 const { did, finish } = require('./finish.cjs');
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
-const MOST = 160944 * .6; // the plain way worked on 160,944 squares for one picture in this game before (commit 0ccafb4): the water step and the packing of the shore
+const MOST = 161013 * .6; // at commit 0ccafb42 every square was worked on: at most 161,822, 161,744 and 161,013 for one picture in these three games (seeds 7, 21 and 8), water step and packing of the shore together. The smallest of them counts
 let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'); const bad = [];
 const swap = (a, b) => { if (html.split(a).length !== 2) throw new Error('Hook not found, update tests/water.cjs: ' + a.slice(0, 60)); html = html.replace(a, () => b); };
 swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, threadSpot, at, onCoast, onMap, moonAt, COAST, TIDE, T: TUNING, usePower, SLOTS, soft01 }; window.squares = 0;\n  // Boot\n  resize();');
