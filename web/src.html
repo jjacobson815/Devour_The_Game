@@ -611,7 +611,7 @@
       <button class="btn primary" id="btnContinue" type="button">Continue</button>
       <button class="btn" id="btnBack" type="button" hidden>Back</button>
       <button class="btn" id="btnChoose" type="button" aria-expanded="false">Choose a place</button>
-      <button class="btn in-app" id="btnDoorTitle" type="button">Title screen</button>
+      <button class="btn in-app" id="btnDoorTitle" type="button" hidden>Title screen</button>
     </div>
     <div id="placeList" hidden></div>
     <p id="saveNote"></p>
@@ -2890,15 +2890,16 @@
     document.body.classList.add('app'); window.accretionBack = stepBack; APP.onFull?.(is => { full.textContent = is ? 'Full screen: On' : 'Full screen: Off'; });
     document.getElementById('btnQuit').hidden = !APP.quit; full.hidden = !APP.full;
     btnPlay.addEventListener('click', () => { sound.unlock(); leaveTitle(); if (!progress) return; if (progress.place) goOn(); else openDoor('Every place is open', '', false); });
-    on('btnTitlePlaces', () => { leaveTitle(); openDoor('Places', '', false); showList(true); }); on('btnDoorTitle', showTitle); on('btnTitle', showTitle); on('btnResume', () => openMenu(false)); on('btnSettings', () => openMenu(true));
+    on('btnTitlePlaces', () => { leaveTitle(); openDoor('Places', '', false); showList(true); }); on('btnDoorTitle', showTitle); document.getElementById('btnDoorTitle').hidden = false; on('btnTitle', showTitle); on('btnResume', () => openMenu(false)); on('btnSettings', () => openMenu(true));
     on('btnFull', () => APP.full()); on('btnQuit', () => { saveNow(state); saveSettings(); APP.quit(); });
     window.addEventListener('blur', stopPlaying); document.addEventListener('visibilitychange', () => { if (document.hidden) stopPlaying(); });
   }
 
   // Sound and its volume, kept beside the progress and apart from it
   const SETTINGS = 'accretion-settings', volMusic = document.getElementById('volMusic'), volSounds = document.getElementById('volSounds');
-  function readSettings() { try { const q = JSON.parse(DISK.read(SETTINGS)), vol = v => typeof v === 'number' && v >= 0 && v <= 1 ? v : 1; if (q) { sound.muted = q.muted === true; sound.quiet = q.quiet === true; sound.vol = { music: vol(q.music), sounds: vol(q.sounds) }; } } catch (e) { /* not allowed here, or not ours */ } }
-  function saveSettings() { const text = JSON.stringify({ muted: sound.muted, quiet: Boolean(sound.quiet), ...sound.vol }); if (saveSettings.was === text) return; saveSettings.was = text; try { DISK.write(SETTINGS, text); } catch (e) { /* not allowed here */ } }
+  function readSettings() { try { const q = JSON.parse(DISK.read(SETTINGS)), vol = v => typeof v === 'number' && v >= 0 && v <= 1 ? v : 1; if (q) { sound.muted = q.muted === true; sound.quiet = q.quiet === true; sound.vol = { music: vol(q.music), sounds: vol(q.sounds) }; } } catch (e) { /* not allowed here, or not ours */ } saveSettings.was = settingsNow(); } // so that nothing is written until something is changed
+  const settingsNow = () => JSON.stringify({ muted: sound.muted, quiet: Boolean(sound.quiet), ...sound.vol });
+  function saveSettings() { const text = settingsNow(); if (saveSettings.was === text) return; saveSettings.was = text; try { DISK.write(SETTINGS, text); } catch (e) { /* not allowed here */ } }
   for (const [bar, key] of [[volMusic, 'music'], [volSounds, 'sounds']]) { bar.addEventListener('input', () => { sound.unlock(); sound.vol = { ...sound.vol, [key]: bar.value / 100 }; sound.levels?.(); }); bar.addEventListener('change', saveSettings); }
 
   // -------------------------------------------------------------------------
