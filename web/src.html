@@ -2686,7 +2686,8 @@
   // HOW LONG A PLAY REALLY TAKES (D-05, step 1). The clock runs while someone plays: from the first move on, and not while the hole is left alone.
   // Each play is kept with the page (the artifact's own storage, or this browser's where there is none), so that the times can be read later.
   // -------------------------------------------------------------------------
-  const CLOCK = { REST_SEC: 10, KEEP_SEC: 10 }; // Standing still for longer than this does not count; plays shorter than this are not kept
+  const CLOCK = { REST_SEC: 10, KEEP_SEC: 10, AGAIN_SEC: 10 }; // Standing still for longer than this does not count; plays shorter than this are not kept; after that it is saved again this often
+  const longEnough = s => s.played > CLOCK.KEEP_SEC - 1e-6; // (ten seconds in small steps can add up to a hair less than ten)
   let store = null;
   try { if (window.claude && window.claude.use) window.claude.use('db').then(db => { store = db; }, () => {}); } catch (e) { /* then only this browser keeps them */ }
 
@@ -2695,12 +2696,12 @@
     s.rest = speed > 4 ? 0 : s.rest + dt;
     if (s.rest > CLOCK.REST_SEC) return;
     s.played += dt; s.sizes[s.player.tier - 1] += dt;
-    if (s.player.tier !== s.keptAt) { s.keptAt = s.player.tier; keepPlay(s); }
+    if (longEnough(s) && (s.player.tier !== s.keptAt || s.played - s.keptFor >= CLOCK.AGAIN_SEC)) { s.keptAt = s.player.tier; s.keptFor = s.played; keepPlay(s); }
   }
 
   let writing = Promise.resolve();
   function keepPlay(s) {
-    if (!s || !s.sizes || s.played < CLOCK.KEEP_SEC) return;
+    if (!s || !s.sizes || !longEnough(s)) return;
     const one = v => Math.round(v * 10) / 10, play = { build: 'main, six places', level: s.level, began: s.began, status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), pearls: s.pods ? s.pods.filter(q => q.pearl.state === 'eaten').length : 0, moles: s.moles ? s.moles.filter(o => o.state === 'eaten').length : 0, links: s.chain ? REEF.LINKS - s.chain.links.length : 0, garden: Boolean(s.garden && s.garden.open), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), far: Math.round(r.far), stays: one(r.stays), taken: r.taken === undefined ? null : one(r.taken) })), used: s.used || [], brought: s.brought || {}, wide: Boolean(s.places) };
     try { const all = JSON.parse(localStorage.getItem('accretion-plays') || '{}'); all[s.playId] = play; localStorage.setItem('accretion-plays', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-60)))); } catch (e) { /* not allowed here */ }
     if (store) writing = writing.then(() => store.doc('plays/' + s.playId).set(play)).catch(() => {}); // one at a time
