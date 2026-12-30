@@ -407,6 +407,18 @@
     color: var(--muted);
     margin-top: 2px;
   }
+  .door-main { display: flex; flex-direction: column; gap: 10px; }
+  .door-main .btn { justify-content: center; min-height: 48px; font-size: 16px; }
+  #doorNote:empty, #saveNote:empty { display: none; }
+  #saveNote { margin: 14px 0 0; font-size: 13px; }
+  #saveNote.bad { color: #ffb37a; font-weight: 700; }
+  #door .modal { max-height: 94vh; overflow-y: auto; } /* a phone held sideways */
+  #placeList { margin-top: 12px; display: grid; gap: 8px; }
+  #placeList[hidden] { display: none; }
+  #placeList .btn { justify-content: space-between; width: 100%; min-height: 44px; gap: 12px; text-align: left; }
+  #placeList .btn small { opacity: .75; font-weight: 400; }
+  #placeList .btn:disabled { opacity: .45; cursor: default; }
+  #placeList .again { justify-content: center; }
   .modal-actions {
     display: flex;
     gap: 10px;
@@ -522,6 +534,7 @@
     <button class="btn" id="btnMouse" type="button" title="Hold and drag anywhere like a joystick, or click the spot to go to">Mouse: Click to move</button>
     <button class="btn" id="btnMusic" type="button" title="Music on or off" style="display:none">Music: On</button>
     <button class="btn" id="btnMute" type="button" title="Toggle Sound">Sound: On</button>
+    <button class="btn" id="btnPlaces" type="button" title="Continue, or choose a place">Places</button>
     <button class="btn" id="btnRestart" type="button" title="Restart Level">Restart</button>
   </div>
 </div>
@@ -536,6 +549,20 @@
     <span><span class="dot" style="background:#ffd166;box-shadow:0 0 6px #ffd166"></span>Edible now</span>
     <span><span class="dot" id="legendZoneDot" style="background:#e2f4ea"></span><span id="legendZone">Mucus (slows creatures)</span></span>
     <span><span class="dot" style="background:#ff4646"></span><span id="legendVirus">Virus (pause beside it to melt it)</span></span>
+  </div>
+</div>
+
+<div class="overlay" id="door" role="dialog" aria-modal="true" aria-labelledby="doorTitle">
+  <div class="modal">
+    <h1 id="doorTitle">Welcome back</h1>
+    <p id="doorNote"></p>
+    <div class="door-main">
+      <button class="btn primary" id="btnContinue" type="button">Continue</button>
+      <button class="btn" id="btnBack" type="button" hidden>Back</button>
+      <button class="btn" id="btnChoose" type="button" aria-expanded="false">Choose a place</button>
+    </div>
+    <div id="placeList" hidden></div>
+    <p id="saveNote"></p>
   </div>
 </div>
 
@@ -577,6 +604,7 @@
   const TUNING = {
     // How demanding the places are. 'normal': prey notices the hole, growth is earned. 'calm': as it played before that.
     CHALLENGE: 'normal',
+    ALL_OPEN: true,                // For our own testing: every place can be chosen, also one that has not been reached yet
 
     // World geometry (world-space units; projected 2:1 isometric)
     WORLD_HALF_SIZE: 660,
@@ -2606,7 +2634,7 @@
   }
 
   function usePower(s, key) { // true if it was set off
-    if (!s || s.status !== 'playing' || travel || !(s.bank[key] > 0)) return false;
+    if (!s || s.status !== 'playing' || travel || doorOpen() || !(s.bank[key] > 0)) return false;
     if (s.power) { showToast(`${POWERS[s.power.key].name} is still going`); return false; }
     if (key === 'horizon' && s.player.tier >= 4) { showToast('Nothing is a size above you now. Keep it for the next place'); return false; }
     if (!learnt) { learnt = true; try { localStorage.setItem('accretion-power-used', 'yes'); } catch (e) { /* not allowed here */ } }
@@ -2783,12 +2811,96 @@
   let writing = Promise.resolve();
   function keepPlay(s) {
     if (!s || !s.sizes || !longEnough(s)) return;
-    const one = v => Math.round(v * 10) / 10, play = { build: 'main, six places', level: s.level, began: s.began, status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), pearls: s.pods ? s.pods.filter(q => q.pearl.state === 'eaten').length : 0, moles: s.moles ? s.moles.filter(o => o.state === 'eaten').length : 0, links: s.chain ? REEF.LINKS - s.chain.links.length : 0, garden: Boolean(s.garden && s.garden.open), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), far: Math.round(r.far), stays: one(r.stays), taken: r.taken === undefined ? null : one(r.taken) })), used: s.used || [], brought: s.brought || {}, wide: Boolean(s.places) };
+    const one = v => Math.round(v * 10) / 10, play = { build: 'main, six places', level: s.level, began: s.began, ...(s.resumed && { resumed: true }), status: s.status, seconds: one(s.played), sizes: s.sizes.map(one), eaten: s.eatenCount, of: s.totalEdible, touch: Boolean(TOUCH), pearls: s.pods ? s.pods.filter(q => q.pearl.state === 'eaten').length : 0, moles: s.moles ? s.moles.filter(o => o.state === 'eaten').length : 0, links: s.chain ? REEF.LINKS - s.chain.links.length : 0, garden: Boolean(s.garden && s.garden.open), powers: (s.remnants || []).map(r => ({ key: r.key, shown: one(r.shown), far: Math.round(r.far), stays: one(r.stays), taken: r.taken === undefined ? null : one(r.taken) })), used: s.used || [], brought: s.brought || {}, wide: Boolean(s.places) };
     try { const all = playsKept(); all[s.playId] = play; localStorage.setItem('accretion-plays', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-60)))); } catch (e) { /* not allowed here */ }
     if (store) writing = writing.then(() => store.doc('plays/' + s.playId).set(play)).catch(() => {}); // one at a time
   }
   window.addEventListener('pagehide', () => keepPlay(state));
   document.addEventListener('visibilitychange', () => { if (document.hidden) keepPlay(state); });
+
+  // -------------------------------------------------------------------------
+  // SAVING (D-36). The game saves by itself, on this device only. DISK is the one spot that knows how: an app puts its own storage here before the game starts
+  // (window.accretionDisk, with the same two functions). One record holds everything, so that nothing in it can disagree; the last good one is kept beside it.
+  // -------------------------------------------------------------------------
+  const DISK = window.accretionDisk || { read: key => localStorage.getItem(key), write: (key, text) => localStorage.setItem(key, text) };
+  const SAVE = { KEY: 'accretion-progress', BACKUP: 'accretion-progress-backup', PLACES: ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy'], INSIDE: ['reef', 'deep'] }; // INSIDE: where it also saves on the way through a place; the others, for now, only at their beginning
+  let progress = null, unsaved = false; // what Continue goes back to: { v, place, done, tier, into, bank, brought, anchors, garden, ray, eaten, x, y }. unsaved: the last try to save failed
+  const kept = bank => Object.fromEntries(SLOTS.filter(k => bank && bank[k] > 0).map(k => [k, Math.min(REMNANT.HOLDS, Math.floor(bank[k]))]));
+  function readable(text) { // a record that can be trusted, or null
+    try {
+      const q = JSON.parse(text), num = (v, a, b) => typeof v === 'number' && v >= a && v <= b; if (!q || q.v !== 1 || !(q.place === null || SAVE.PLACES.includes(q.place)) || !num(q.tier, 1, 4) || q.tier % 1 || !num(q.into, 0, 1) || !Array.isArray(q.done) || !Array.isArray(q.anchors) || !num(q.x, -1e4, 1e4) || !num(q.y, -1e4, 1e4)) return null;
+      return { ...q, done: q.done.filter(k => SAVE.PLACES.includes(k)), bank: kept(q.bank), brought: kept(q.brought), eaten: num(q.eaten, 0, 1e5) ? q.eaten : 0 };
+    } catch (e) { return null; }
+  }
+  function readProgress() { for (const key of [SAVE.KEY, SAVE.BACKUP]) { let text = null; try { text = DISK.read(key); } catch (e) { unsaved = true; } const q = text && readable(text); if (q) return q; } return null; }
+  function writeProgress(q) {
+    progress = q; try { const text = JSON.stringify(q), was = DISK.read(SAVE.KEY); if (was === text) { unsaved = false; return; } if (was && readable(was)) DISK.write(SAVE.BACKUP, was); DISK.write(SAVE.KEY, text); unsaved = DISK.read(SAVE.KEY) !== text; } catch (e) { unsaved = true; }
+  }
+  const beginning = (place, done, brought) => ({ v: 1, place, done, tier: 1, into: 0, bank: kept(brought), brought: kept(brought), anchors: [], garden: false, ray: false, eaten: 0, x: 0, y: 0 });
+  const isAhead = (a, b) => a.tier - b.tier || a.into - b.into;
+  function saveNow(s) { // s: the place being played. A place played once more leaves what Continue goes back to alone, unless it has got further there
+    if (!s || s.status !== 'playing' || !s.sizes) return;
+    const p = s.player, done = progress ? progress.done : [], span = s.steps[p.tier] - s.steps[p.tier - 1];
+    if (!progress) progress = beginning(s.level, done, s.brought); if (s.level !== progress.place || !SAVE.INSIDE.includes(s.level)) { if (!s.replay && s.level === progress.place) writeProgress(progress); return; }
+    const q = { v: 1, place: s.level, done, tier: p.tier, into: Math.max(0, Math.min(1, (p.mass - s.steps[p.tier - 1]) / span)), bank: kept(s.bank), brought: kept(s.brought), anchors: s.anchorIds.filter(id => !s.objects.some(o => o.id === id && o.isBossAnchor && o.state === 'idle')), garden: Boolean(s.garden && s.garden.open), ray: Boolean(s.ray && s.ray.o.state !== 'idle'), eaten: s.eatenCount, x: Math.round(p.x), y: Math.round(p.y) };
+    if (s.replay) { if (isAhead(q, progress) <= 0) return; s.replay = false; } writeProgress(q);
+  }
+  function stepSave(s) { // at every new size, every power-up that comes or goes, and every anchor
+    if (unsaved && !stepSave.told && !wordless(s)) { stepSave.told = true; showToast('Progress isn\'t saving'); } // (once the wordless opening is over)
+    if (!s.sizes) return; const now = [s.player.tier, ...SLOTS.map(k => s.bank[k] || 0), s.boss.anchorsRemaining, Boolean(s.garden && s.garden.open)].join(); if (now === s.savedAs) return;
+    const first = s.savedAs === undefined; s.savedAs = now; if (!first || s.player.tier > 1) saveNow(s);
+  }
+  function placeDone(s) { // the next place opens, and this one can be played again
+    if (s.finished) return; s.finished = true; const done = [...new Set([...(progress ? progress.done : []), s.level])]; if (progress && progress.place !== s.level) { writeProgress({ ...progress, done }); return; }
+    const next = NEXT[s.level] || null; s.replay = false; writeProgress(next ? beginning(next, done, s.bank) : { ...beginning(null, done, {}), brought: {} });
+  }
+  function resume() { // back to where Continue points: the size with its part-filled bar, the power-ups, the anchors that are gone. The creatures round about are there anew
+    const q = progress; restartGame(true, q.place); const s = state, p = s.player; s.replay = false; s.brought = { ...q.brought }; s.bank = { ...q.bank }; s.resumed = true;
+    if (q.tier > 1 || q.into > 0) {
+      if (s.opening) endOpening(s); p.tier = q.tier; p.mass = s.steps[q.tier - 1] + q.into * (s.steps[q.tier] - s.steps[q.tier - 1]); s.eatenCount = q.eaten; s.totalEdible += q.eaten; s.swelled = -9; updatePlayerGrowth(s); p.radius = p.targetRadius;
+      for (const o of s.objects) if (o.isBossAnchor && q.anchors.includes(o.id) || q.garden && o.wall) o.state = 'eaten'; s.boss.anchorsRemaining = s.objects.filter(o => o.isBossAnchor && o.state === 'idle').length; recomputeBossSize(s); s.boss.radius = s.boss.targetRadius;
+      if (q.ray && s.radii) s.ray = { o: { state: 'eaten' }, lights: [] };
+      const lim = TUNING.WORLD_HALF_SIZE - 40; p.x = s.camera.x = Math.max(-lim, Math.min(lim, q.x)); p.y = s.camera.y = Math.max(-lim, Math.min(lim, q.y)); s.camera.zoom = (s.radii ? WIDE.ZOOM : TUNING.CAM_ZOOM_BY_TIER)[q.tier - 1];
+      s.objects = s.objects.filter(o => o.isBossAnchor || o.isBossVesicle || o.wall || o.stream || o.tier <= p.tier || Math.hypot(o.x - p.x, o.y - p.y) > p.radius + o.radius + 30); // nothing too big right on top of you
+    }
+    updateHud(s);
+  }
+
+  // The door: Continue, and Choose a place. The game rests while it is open
+  const doorEl = document.getElementById('door'), backEl = document.getElementById('btnBack'), continueEl = document.getElementById('btnContinue'), chooseEl = document.getElementById('btnChoose'), listEl = document.getElementById('placeList'), saveNoteEl = document.getElementById('saveNote');
+  const doorOpen = () => doorEl.classList.contains('visible');
+  const isMain = () => state && !state.replay && state.status === 'playing' && !travel && progress && progress.place === state.level; // what is on the board is what Continue means
+  function openDoor(title, note = '', live_ = true) { // live_: a game is under way behind it
+    saveNow(state); handsOff(); input.targetWorld = null; openMenu(false); const q = progress, live = isMain() ? state.player.tier : q && q.tier;
+    document.getElementById('doorTitle').textContent = title; document.getElementById('doorNote').textContent = note;
+    continueEl.hidden = !q || !q.place; if (q && q.place) continueEl.textContent = `Continue · ${LEVELS[q.place].name} · Size ${live} of 4`;
+    backEl.hidden = !(state.replay && state.status === 'playing' && !travel && live_); backEl.textContent = `Back to ${LEVELS[state.level].name}`; // (a place being played again can be gone back to)
+    saveNoteEl.className = unsaved ? 'bad' : ''; saveNoteEl.textContent = unsaved ? 'Progress isn\'t saving.' : 'Saved on this device only.'; showList(continueEl.hidden); doorEl.classList.add('visible'); (continueEl.hidden ? chooseEl : continueEl).focus();
+  }
+  const closeDoor = () => doorEl.classList.remove('visible');
+  function showList(on) {
+    listEl.hidden = !on; chooseEl.setAttribute('aria-expanded', on); listEl.textContent = ''; const q = progress, line = (name, more, does, off, cls) => { const b = document.createElement('button'), n = document.createElement('span'), m = document.createElement('small'); b.type = 'button'; b.className = 'btn' + (cls ? ' ' + cls : ''); n.textContent = name; m.textContent = more; b.append(n, m); b.disabled = Boolean(off); if (does) b.addEventListener('click', () => { sound.unlock(); closeDoor(); does(); }); listEl.append(b); };
+    if (on) SAVE.PLACES.forEach((key, i) => {
+      const done = q && q.done.includes(key), here = q && q.place === key, open = done || here || i === 0 || TUNING.ALL_OPEN; if (key === 'galaxy' && !FAR.galaxy) return;
+      line(`${i + 1} · ${LEVELS[key].name}`, here ? `Size ${q.tier} of 4` : done ? 'Finished · play again' : open ? 'Open for testing' : 'Not reached yet', here ? goOn : () => choose(key), !open); if (here) line('Start this place again', '', () => choose(key), false, 'again');
+    });
+  }
+  function goOn() { if (!isMain()) resume(); showToast(LEVELS[state.level].name); }
+  function choose(key) { restartGame(true, key); showToast(LEVELS[key].name); }
+  // Which kind of play has just begun: a place that Continue does not point to, or the same one from its start, is played once more, with a copy of the kept power-ups
+  function beginPlay(s, travelled) {
+    const q = progress, at = k => SAVE.PLACES.indexOf(k); s.anchorIds = s.objects.filter(o => o.isBossAnchor).map(o => o.id); if (!q) { s.replay = false; return; }
+    if (q.place !== null && at(s.level) > at(q.place) && !q.done.includes(s.level)) { writeProgress(beginning(s.level, q.done, s.brought)); s.replay = false; return; } // (only while every place is open)
+    s.replay = s.level !== q.place || q.tier > 1 || q.into > 0; if (s.replay && !travelled && !Object.keys(s.bank).length) s.bank = { ...q.bank };
+  }
+  window.addEventListener('pagehide', () => saveNow(state));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveNow(state); });
+  continueEl.addEventListener('click', () => { sound.unlock(); closeDoor(); goOn(); });
+  backEl.addEventListener('click', () => { sound.unlock(); closeDoor(); });
+  chooseEl.addEventListener('click', () => showList(listEl.hidden));
+  document.getElementById('btnPlaces').addEventListener('click', () => { sound.unlock(); openDoor('Places'); });
+  // A phone may take the 3D picture away while the game is in the background: it is asked for again, and the player finds the door, with everything saved
+  document.getElementById('glCanvas').addEventListener('webglcontextlost', e => { e.preventDefault(); if (state) openDoor('Welcome back', 'The picture was lost for a moment. Your progress is safe.'); });
 
   function showTimes(s) {
     keepPlay(s);
@@ -3476,6 +3588,7 @@
   let hushed = false;
   function update(dt) {
     const s = state;
+    if (doorOpen()) return; // it rests
     stepView(dt);
     if (s) sound.tick(s.player.tier, Boolean(s.power) && s.power.key === 'time');
     showTray(s); if (hushed !== (wordless(s) && !travel)) { document.body.classList.toggle('opening', hushed = !hushed); if (!hushed) seeHint(); } // (its time begins when it can be seen)
@@ -3742,6 +3855,7 @@
     }
 
     stepEffects(s, dt);
+    if (s.status === 'won') placeDone(s); else stepSave(s);
     updateHud(s);
   }
 
@@ -5512,7 +5626,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   // The buttons wait behind one. Escape, a press on the picture or a new start puts them away again
   const btnMenu = document.getElementById('btnMenu'), openMenu = on => { if (document.body.classList.toggle('menu', on) !== (btnMenu.getAttribute('aria-expanded') === 'true')) { btnMenu.setAttribute('aria-expanded', on); hudFor = ''; } };
   btnMenu.addEventListener('click', () => { sound.unlock(); openMenu(!document.body.classList.contains('menu')); });
-  window.addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat) openMenu(!document.body.classList.contains('menu')); });
+  window.addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat && !doorOpen()) openMenu(!document.body.classList.contains('menu')); });
 
   function syncToggleButtons() {
     btnTimerMode.textContent = state.timerEnabled ? 'Timer: On' : 'Timer: Off';
@@ -5550,7 +5664,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     keepPlay(state);
     const brought = travel_ ? { ...state.bank } : state && state.level === level ? state.brought : {}; // a restart gives back what you arrived with
     const marked = travel_ ? state.marked : state && state.level === level && state.broughtMark; // the ray's lights stay for this run
-    state = buildLevel(level, useTimer); state.marked = state.broughtMark = Boolean(marked); state.brought = brought; state.bank = { ...brought };
+    state = buildLevel(level, useTimer); state.marked = state.broughtMark = Boolean(marked); state.brought = brought; state.bank = { ...brought }; beginPlay(state, travel_);
     showPlace(level);
     syncToggleButtons();
     updateHud(state);
@@ -5644,7 +5758,9 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
 
   // Boot
   resize();
-  restartGame(false, 'reef');
+  progress = readProgress();
+  if (progress && progress.place) resume(); else restartGame(false, 'reef');
+  if (progress) openDoor(progress.place ? 'Welcome back' : 'Every place is open', '', false);
   requestAnimationFrame(loop);
 })();
 </script>
