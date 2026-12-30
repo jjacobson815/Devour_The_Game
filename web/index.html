@@ -802,8 +802,8 @@
     galaxy: { name: 'Three Pale Spots', boss: 'The Galaxy', tierNames: ['Star', 'Pair', 'Cluster', 'Nebula'], hints: ['Star Pairs', 'Clusters', 'Nebulae', 'Something is up there'], bossStart: 60, bossWeak: 60, bossTall: 40, zone: '', zoneColor: '#fff', tip: 'Touch a lit pearl: its ring sweeps you round, and the net closes', lively: { tip: 'Touch a lit pearl: its ring sweeps you round, and the net closes', bossTip: '' }, sky: ['#0f3440', '#0a0c22'], out: '#0b2530', pitch: .65, echo: .3, board: ['#143038', '#183a42', '#10262e', '#0c1d26', '#08141c'] },
 
     deep: {
-      name: 'Deep Sea', boss: 'Siphonophore', tierNames: ['Speck', 'Drifter', 'Hunter', 'Giant'],
-      hints: ['Isopods, Ammonites & Pyrite', 'Corals, Barnacles & Anchors', 'Whale Bones & Vents', 'Swallow the Siphonophore!'],
+      name: 'Deep Sea', boss: 'Siphonophore', tierNames: ['Speck', 'Drifter', 'Hunter', 'Giant', 'Abyss'],
+      hints: ['Isopods, Ammonites & Pyrite', 'Corals, Barnacles & Anchors', 'Whale Bones & Vents', 'Whole Whale Falls & Great Vents', 'Swallow the Siphonophore!'],
       bossStart: 118, bossWeak: 62, bossTall: 100,
       zone: 'Current (carries food)', zoneColor: '#6fe3d0', tip: 'Currents carry food in circles · Wait downstream or cut across', bossTip: 'Follow its threads to its anchors',
       lively: { tip: 'Currents carry food · Rushed prey slips away: cut it off, or come in short hops', bossTip: 'Glide along a thread to open its anchor' },
@@ -1890,9 +1890,9 @@
     RIDE: .55,               // Moving with a current adds this share of the hole's own pace. It never moves a hole at rest, nor holds one back
     RIDE_STAYS: 1,           // Seconds the hole keeps that pace after it has left the current, whichever way it goes: time to catch what flees
     BOSS: 3080, CORNER: 1100, // How far the boss is from the start, and how far out in that corner you start
-    CLIMB: [0, 128, 304, 528, 800],// Growth needed for each size, a larger share every time: 16, 22, 28 and 34 in a hundred
-    RADII: [24, 41, 70, 111],      // The hole's radius at each size: with what it swells within the last one it ends five times as wide as it began, measured against the reef
-    ZOOM: [1.18, .92, .72, .56],   // ...and how near the picture is. On a new size the hole swells first, and only then the picture draws back
+    CLIMB: [0, 96, 224, 384, 576, 800], // Growth needed for each of its five sizes, a larger share every time: 12, 16, 20, 24 and 28 in a hundred
+    RADII: [24, 35, 52, 76, 111],  // The hole's radius at each size: with what it swells within the last one it ends five times as wide as it began, measured against the reef
+    ZOOM: [1.18, .98, .81, .67, .56], // ...and how near the picture is. On a new size the hole swells first, and only then the picture draws back
     HOLD: 1, DRAW_BACK: 1.5,       // Seconds the picture waits, and how quickly it follows then (TUNING.CAM_ZOOM_EASE elsewhere)
     SIGN_LEFT: 5,            // A sign shows the way on once fewer bites than this are close by
     // on: units from the start toward the boss; side: to the left (below 0) or right of that line. What rests there, and which hunts live there
@@ -1900,12 +1900,12 @@
       { name: 'Krill Meadow', on: 330, side: 0, r: 200, food: { krill: 7, crumb: 9 }, shoals: 1 },
       { name: 'Shoal Flats', on: 760, side: -900, r: 240, food: { krill: 2, crumb: 9, grazer: 3 }, shoals: 2 },
       { name: 'Drifting Garden', on: 860, side: 1040, r: 240, food: { krill: 4, crumb: 9, grazer: 3 }, shoals: 2 },
-      { name: 'Snail Hollow', on: 930, side: 0, r: 230, food: { crumb: 4, grazer: 6, anchor2: 1 }, shoals: 1, herds: [2] },
-      { name: 'Crinoid Field', on: 1400, side: -1180, r: 260, food: { crumb: 2, grazer: 7, coral: 2, anchor2: 1 }, shoals: 1, herds: [2, 2] },
-      { name: 'Spider Rocks', on: 1400, side: 1180, r: 260, food: { crumb: 2, grazer: 6, coral: 3, anchor3: 1 }, shoals: 1, herds: [2, 2] },
-      { name: 'Coral Terrace', on: 2100, side: 0, r: 260, food: { grazer: 2, coral: 6, giant: 2, anchor3: 1 }, herds: [3, 3] },
-      { name: 'Vent Ridge', on: 2150, side: -1010, r: 270, food: { coral: 4, giant: 4, anchor4: 1 }, herds: [3] },
-      { name: 'Whale Fall', on: 2150, side: 1010, r: 270, food: { coral: 4, giant: 4, anchor4: 1 }, herds: [3] }
+      { name: 'Snail Hollow', on: 930, side: 0, r: 230, food: { titan: 1, crumb: 4, grazer: 6, anchor2: 1 }, shoals: 1, herds: [2] },
+      { name: 'Crinoid Field', on: 1400, side: -1180, r: 260, food: { titan: 1, crumb: 2, grazer: 7, coral: 2, anchor2: 1 }, shoals: 1, herds: [2, 2] },
+      { name: 'Spider Rocks', on: 1400, side: 1180, r: 260, food: { titan: 1, crumb: 2, grazer: 6, coral: 3, anchor3: 1 }, shoals: 1, herds: [2, 2] },
+      { name: 'Coral Terrace', on: 2100, side: 0, r: 260, food: { titan: 1, grazer: 2, coral: 6, giant: 2, anchor3: 1 }, herds: [3, 3] },
+      { name: 'Vent Ridge', on: 2150, side: -1010, r: 270, food: { titan: 2, coral: 4, giant: 4, anchor4: 1 }, herds: [3] },
+      { name: 'Whale Fall', on: 2150, side: 1010, r: 270, food: { titan: 2, coral: 4, giant: 4, anchor4: 1 }, herds: [3] }
     ],
     // Their middle on that line, and how far they reach along it and to the sides
     CURRENTS: [
@@ -1922,7 +1922,7 @@
     HERDS: { 2: ['magic', 'rare', 'magic', null, 'magic'], 3: ['magic', 'rare', null, 'magic'] }, // the first of each herd
     RIDE: 2.4,                 // Seconds that a magic one carries you along, at the pace of a current
     WEAVE: 78, SWERVE: .85,    // How wide a rare one's round is while it grazes, and how far it swerves as it flees, in radians
-    RAY: { radius: 62, mass: 40, cross: 230, pace: 118, flees: 232, high: 100, low: 26, // cross: its pace as it passes over you. flees: of the hole's 253 at Size 3; it keeps to its round, so it can be cut off
+    RAY: { radius: 62, mass: 40, cross: 230, pace: 118, flees: 232, high: 100, low: 26, // cross: its pace as it passes over you. flees: of the hole's pace at Size 4; it keeps to its round, so it can be cut off
       round: [[480, 748], [860, 1040], [1400, 1180], [1560, 960], [1180, 640], [720, 470]], // (on, side) through the fork of the current, to its feeding ground and back. Never on the way to the boss
       LIGHT_EVERY: 52, LIGHT_SEC: 15, SCHOOL: 10, FRY: 4.6, COLOR: '#a8fff0' }
   };
@@ -1965,7 +1965,7 @@
     if (s.far) { const g = FAR[s.level].aim(s); if (g !== null) return g || null; }
     if (s.garden && !s.garden.open && s.player.tier >= 4) return { to: { x: s.garden.x, y: s.garden.y }, name: 'Sealed cyst', more: 'Its wall fits now: break in', color: '#ffd166' };
     const p = s.player, fits = o => o.state === 'idle' && !o.isBile && o.tier <= p.tier && !o.isBossVesicle, far = q => Math.hypot(q.x - p.x, q.y - p.y);
-    if (ripe(s) || s.boss.state === 'vulnerable' && p.tier >= 4) {
+    if (ripe(s) || s.boss.state === 'vulnerable' && p.tier >= topSize(s)) {
       const left = s.objects.filter(o => o.isBossAnchor && fits(o)); if (left.length) return { to: left.reduce((a, o) => far(o) < far(a) ? o : a), name: 'An anchor', more: s.garden ? 'Draw the white cells away from it' : 'Glide along its thread to open it', color: '#ffd166' };
       if (ripe(s)) return { to: s.boss, name: LEVELS[s.level].boss, more: 'It fits now: swallow it', color: '#ffd166' };
     }
@@ -2024,12 +2024,13 @@
       grazer: { tier: 2, radius: 22, height: 22, mass: 3.4, highlight: '#ffe6a8' },
       coral: { tier: 3, radius: 33, height: 34, mass: 7.5, highlight: '#e3b8ff' },
       giant: { tier: 4, radius: 47, height: 70, mass: 15, highlight: '#d8f4f4' },
+      titan: { tier: 5, radius: 78, height: 116, mass: 34, highlight: '#d8f4f4' }, // what stood over you all the way, and fits at the last size
       virus: { kind: 'bile', tier: 1, radius: 17, height: 20, mass: 0, highlight: '#fde68a', isBile: true },
       anchor2: { kind: 'nerve', tier: 2, radius: 22, height: 26, mass: 4.5, highlight: '#e6d5ff', isBossAnchor: true },
       anchor3: { kind: 'nerve', tier: 3, radius: 31, height: 34, mass: 9, highlight: '#e6d5ff', isBossAnchor: true },
       anchor4: { kind: 'nerve', tier: 4, radius: 40, height: 42, mass: 16, highlight: '#e6d5ff', isBossAnchor: true }
     };
-    const FLAT = { krill: '#ffb183', crumb: '#e58aa6', reef: '#d9728f', grazer: '#d8b04c', coral: '#a94fc4', giant: '#cfc9ae', virus: '#d97706' }; // colours if 3D is off
+    const FLAT = { krill: '#ffb183', crumb: '#e58aa6', reef: '#d9728f', grazer: '#d8b04c', coral: '#a94fc4', giant: '#cfc9ae', titan: '#b9b08c', virus: '#d97706' }; // colours if 3D is off
     const place = (name, x, y, more) => objects.push({
       kind: name, color: FLAT[name] || '#9d7bff', isBile: false, isBossAnchor: false, isBossVesicle: false, ...KIND[name],
       id: objects.length + 1, x, y, z: 0, orbitAngle: 0, orbitDist: 0, state: 'idle', tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0,
@@ -3502,7 +3503,7 @@
   function take(s, r) {
     const p = s.player, P = POWERS[r.key];
     Object.assign(r, { state: 'taken', t: 0, taken: s.played });
-    const held = s.bank[r.key] || 0, over = held >= REMNANT.HOLDS && !(r.key === 'horizon' && p.tier >= 4); if (!over) s.bank[r.key] = Math.min(REMNANT.HOLDS, held + 1);
+    const held = s.bank[r.key] || 0, over = held >= REMNANT.HOLDS && !(r.key === 'horizon' && p.tier >= topSize(s)); if (!over) s.bank[r.key] = Math.min(REMNANT.HOLDS, held + 1);
     s.waves = { x: p.x, y: p.y, at: s.timeElapsed, color: P.color };
     addBurst(s, p.x, p.y, P.color, 24);
     if (over) { // a fourth goes off at once, for free, and the three stay (D-29). One that is still running is not cut short: the free one follows it
@@ -3552,7 +3553,7 @@
   function usePower(s, key) { // true if it was set off
     if (!s || s.status !== 'playing' || travel || doorOpen() || !(s.bank[key] > 0)) return false;
     if (s.power) { showToast(`${POWERS[s.power.key].name} is still going`); return false; }
-    if (key === 'horizon' && s.player.tier >= 4) { showToast('Nothing is a size above you now. Keep it for the next place'); return false; }
+    if (key === 'horizon' && s.player.tier >= topSize(s)) { showToast('Nothing is a size above you now. Keep it for the next place'); return false; }
     if (!learnt) { learnt = true; try { localStorage.setItem('accretion-power-used', 'yes'); } catch (e) { /* not allowed here */ } }
     s.bank[key]--; s.used = [...(s.used || []), { key, at: Math.round((s.played || 0) * 10) / 10 }];
     unleash(s, { key }); return true;
@@ -3610,7 +3611,7 @@
     for (const r of s.remnants) {
       r.t += dt;
       if (r.state !== 'waiting') continue;
-      if (r.key === 'horizon' && p.tier >= 4) { r.state = 'gone'; r.t = 0; addRipple(s, r.x, r.y, REMNANT.LOOKS * .6, POWERS[r.key].color); } // nothing is a size above Size 4
+      if (r.key === 'horizon' && p.tier >= topSize(s)) { r.state = 'gone'; r.t = 0; addRipple(s, r.x, r.y, REMNANT.LOOKS * .6, POWERS[r.key].color); } // nothing is a size above the last
       else if ((r.left -= dt) <= 0) lose(s, r);
       else if (r.vx || r.vy) { r.x += r.vx * dt; r.y += r.vy * dt; if (Math.max(Math.abs(r.x), Math.abs(r.y)) > TUNING.WORLD_HALF_SIZE - 18) lose(s, r); }
       if (r.state !== 'waiting') continue;
@@ -3618,12 +3619,12 @@
     }
     stepSurge(s, dt);
     const power = s.power;
-    if (power && ((power.left -= dt) <= 0 || power.key === 'horizon' && p.tier >= 4)) {
+    if (power && ((power.left -= dt) <= 0 || power.key === 'horizon' && p.tier >= topSize(s))) {
       s.power = null;
       s.ending = { key: power.key, from: Math.max(0, power.left) / lasts(power.key), t: 0 };
-      if (power.key !== 'surge') announce(s, POWERS[power.key].name + ' is over', power.left > 0 ? 'You reached Size 4' : '', POWERS[power.key].color, 1.8);
+      if (power.key !== 'surge') announce(s, POWERS[power.key].name + ' is over', power.left > 0 ? `You reached Size ${topSize(s)}` : '', POWERS[power.key].color, 1.8);
       chime([440, 329.63, 220], .13, 'triangle', .5, 'over');
-      const key = (s.nextUp || []).find(k => k !== 'horizon' || p.tier < 4); if (key) { s.nextUp.splice(0, s.nextUp.indexOf(key) + 1); unleash(s, { key }); } // the free one that had to wait
+      const key = (s.nextUp || []).find(k => k !== 'horizon' || p.tier < topSize(s)); if (key) { s.nextUp.splice(0, s.nextUp.indexOf(key) + 1); unleash(s, { key }); } // the free one that had to wait
     }
     if (s.ending && (s.ending.t += dt / REMNANT.END_SEC) >= 1) s.ending = null;
     if (s.news && (s.news.left -= dt) <= 0) s.news = null;
@@ -3649,6 +3650,7 @@
 
   // The size the hole swallows at, which is not always its own
   const bite = p => p.tier + (p.over || 0);
+  const topSize = s => s.steps.length - 1; // the last size of the place: four, and five in the wide Deep Sea
 
   // The view pulls back a little: as a remnant arrives, just enough to show it, and during a surge and a freeze, to show how far they reach
   function remnantZoom(s, usual) {
@@ -3677,7 +3679,7 @@
     for (const g of s.gains || []) { g.t += dt; g.hit = Math.max(0, g.hit - dt * 6); }
     if (s.gains) s.gains = s.gains.filter(g => g.t < (g.big ? GAIN.BIG_SEC : GAIN.STAYS_SEC));
     // the bar: what has just been won stands out bright, and then becomes part of the rest
-    const now = grown(s), tier = Math.floor(Math.min(3.999, now)); s.barFrom = Math.max(tier, s.barFrom || 0);
+    const now = grown(s), tier = Math.floor(Math.min(topSize(s) - .001, now)); s.barFrom = Math.max(tier, s.barFrom || 0);
     s.barWait = now > (s.barWas || 0) ? .3 : Math.max(0, (s.barWait || 0) - dt); s.barWas = now;
     if (!s.barWait) s.barFrom += (now - s.barFrom) * (1 - Math.exp(-6 * dt));
     const from = Math.max(0, s.barFrom - tier), to = Math.min(1, now - tier);
@@ -3710,7 +3712,7 @@
   try { if (window.claude && window.claude.use) window.claude.use('db').then(db => { store = db; }, () => {}); } catch (e) { /* then only this browser keeps them */ }
 
   function stepClock(s, speed, dt) {
-    if (!s.sizes) Object.assign(s, { sizes: [0, 0, 0, 0], played: 0, rest: 1e9, playId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`, began: new Date().toISOString() });
+    if (!s.sizes) Object.assign(s, { sizes: Array(topSize(s)).fill(0), played: 0, rest: 1e9, playId: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`, began: new Date().toISOString() });
     s.rest = speed > 4 ? 0 : s.rest + dt;
     if (s.rest > CLOCK.REST_SEC) return;
     s.played += dt; s.sizes[s.player.tier - 1] += dt;
@@ -3740,11 +3742,12 @@
   // -------------------------------------------------------------------------
   const DISK = window.accretionDisk || { read: key => localStorage.getItem(key), write: (key, text) => localStorage.setItem(key, text) };
   const SAVE = { KEY: 'accretion-progress', BACKUP: 'accretion-progress-backup', PLACES: ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy'], INSIDE: ['reef', 'deep'] }; // INSIDE: where it also saves on the way through a place; the others, for now, only at their beginning
+  const sizesOf = place => place === 'deep' && wideDeep ? WIDE.CLIMB.length - 1 : 4;
   let progress = null, unsaved = false; // what Continue goes back to: { v, place, done, tier, into, bank, brought, anchors, garden, ray, eaten, x, y }. unsaved: the last try to save failed
   const kept = bank => Object.fromEntries(SLOTS.filter(k => bank && bank[k] > 0).map(k => [k, Math.min(REMNANT.HOLDS, Math.floor(bank[k]))]));
   function readable(text) { // a record that can be trusted, or null
     try {
-      const q = JSON.parse(text), num = (v, a, b) => typeof v === 'number' && v >= a && v <= b; if (!q || q.v !== 1 || !(q.place === null || SAVE.PLACES.includes(q.place)) || !num(q.tier, 1, 4) || q.tier % 1 || !num(q.into, 0, 1) || !Array.isArray(q.done) || !Array.isArray(q.anchors) || !num(q.x, -1e4, 1e4) || !num(q.y, -1e4, 1e4)) return null;
+      const q = JSON.parse(text), num = (v, a, b) => typeof v === 'number' && v >= a && v <= b; if (!q || q.v !== 1 || !(q.place === null || SAVE.PLACES.includes(q.place)) || !num(q.tier, 1, 5) || q.tier % 1 || q.place !== 'deep' && q.tier > 4 || !num(q.into, 0, 1) || !Array.isArray(q.done) || !Array.isArray(q.anchors) || !num(q.x, -1e4, 1e4) || !num(q.y, -1e4, 1e4)) return null;
       return { ...q, done: q.done.filter(k => SAVE.PLACES.includes(k)), bank: kept(q.bank), brought: kept(q.brought), eaten: num(q.eaten, 0, 1e5) ? q.eaten : 0 };
     } catch (e) { return null; }
   }
@@ -3789,7 +3792,7 @@
   function openDoor(title, note = '', live_ = true) { // live_: a game is under way behind it
     saveNow(state); handsOff(); input.targetWorld = null; openMenu(false); const q = progress, live = isMain() ? state.player.tier : q && q.tier;
     document.getElementById('doorTitle').textContent = title; document.getElementById('doorNote').textContent = note;
-    continueEl.hidden = !q || !q.place; if (q && q.place) continueEl.textContent = `Continue · ${LEVELS[q.place].name} · Size ${live} of 4`;
+    continueEl.hidden = !q || !q.place; if (q && q.place) continueEl.textContent = `Continue · ${LEVELS[q.place].name} · Size ${live} of ${sizesOf(q.place)}`;
     backEl.hidden = !(state.replay && state.status === 'playing' && !travel && live_); backEl.textContent = `Back to ${LEVELS[state.level].name}`; // (a place being played again can be gone back to)
     saveNoteEl.className = unsaved ? 'bad' : ''; saveNoteEl.textContent = unsaved ? 'Progress isn\'t saving.' : 'Saved on this device only.'; showList(continueEl.hidden); doorEl.classList.add('visible'); (continueEl.hidden ? chooseEl : continueEl).focus();
   }
@@ -3798,7 +3801,7 @@
     listEl.hidden = !on; chooseEl.setAttribute('aria-expanded', on); listEl.textContent = ''; const q = progress, line = (name, more, does, off, cls) => { const b = document.createElement('button'), n = document.createElement('span'), m = document.createElement('small'); b.type = 'button'; b.className = 'btn' + (cls ? ' ' + cls : ''); n.textContent = name; m.textContent = more; b.append(n, m); b.disabled = Boolean(off); if (does) b.addEventListener('click', () => { sound.unlock(); closeDoor(); does(); }); listEl.append(b); };
     if (on) SAVE.PLACES.forEach((key, i) => {
       const done = q && q.done.includes(key), here = q && q.place === key, open = done || here || i === 0 || TUNING.ALL_OPEN; if (key === 'galaxy' && !FAR.galaxy) return;
-      line(`${i + 1} · ${LEVELS[key].name}`, here ? `Size ${q.tier} of 4` : done ? 'Finished · play again' : open ? 'Open for testing' : 'Not reached yet', here ? goOn : () => choose(key), !open); if (here) line('Start this place again', '', () => choose(key), false, 'again');
+      line(`${i + 1} · ${LEVELS[key].name}`, here ? `Size ${q.tier} of ${sizesOf(key)}` : done ? 'Finished · play again' : open ? 'Open for testing' : 'Not reached yet', here ? goOn : () => choose(key), !open); if (here) line('Start this place again', '', () => choose(key), false, 'again');
     });
   }
   function goOn() { if (!isMain()) resume(); showToast(LEVELS[state.level].name); }
@@ -3930,10 +3933,10 @@
     LAMPS: 24, LAMP_MASS: 20, LAMP_PACE: 60, // The lanterns fly out and come down in threes all the way round the reef, where they drift on
     LAMP_FLY: 2.6, LAMP_HIGH: 190             // Seconds in the air, out of reach, and how high
   };
-  const full = s => !(s.garden || s.tide) || s.player.mass >= s.steps[4];
+  const full = s => !(s.garden || s.tide) || s.player.mass >= s.steps[topSize(s)];
   const aloof = s => Boolean(s.tide && s.tide.mouths.length && !s.tide.freed); // the moon stays out of reach until a city floats free
-  const tooHigh = s => aloof(s) && s.player.tier >= 4 && full(s); // grown enough for it, and only that is missing
-  const ripe = s => s.player.tier >= 4 && full(s) && !aloof(s); // big enough for the boss
+  const tooHigh = s => aloof(s) && s.player.tier >= topSize(s) && full(s); // grown enough for it, and only that is missing
+  const ripe = s => s.player.tier >= topSize(s) && full(s) && !aloof(s); // big enough for the boss
 
   function enrich(s) {
     const rng = s.dice = createRng(20261227), T = TUNING, G = s.garden, p = s.player, list = s.objects;
@@ -4188,7 +4191,7 @@
       if (p.tier < 2 || s.timeElapsed - s.swelled < 2.5) return;
       const way = rayRound(), to = streamAt(way, 0), dx = to.x - p.x, dy = to.y - p.y, d = Math.hypot(dx, dy) || 1, back = Math.min(760, 480 + canvasW * .3), lim = v => Math.max(-WIDE.HALF - 120, Math.min(WIDE.HALF + 120, v));
       const o = { isBile: false, isBossAnchor: false, isBossVesicle: false, orbitAngle: 0, orbitDist: 0, state: 'idle', tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0, id: 9001, x: lim(p.x - dx / d * back), y: lim(p.y - dy / d * back), z: 0, startX: 0, startY: 0,
-        wobblePhase: 0, wobbleAmp: 0, phase: 0, kind: 'lantern', rank: 'unique', radius: R.radius, height: 30, color: '#2b5f8f', highlight: R.COLOR, tier: 3, mass: R.mass, alive: true, quiet: true, heading: Math.atan2(dy, dx), turn: 0, swim: 0, wind: 1, lift: R.high };
+        wobblePhase: 0, wobbleAmp: 0, phase: 0, kind: 'lantern', rank: 'unique', radius: R.radius, height: 30, color: '#2b5f8f', highlight: R.COLOR, tier: 4, mass: R.mass, alive: true, quiet: true, heading: Math.atan2(dy, dx), turn: 0, swim: 0, wind: 1, lift: R.high };
       s.objects.push(o); s.totalEdible++; s.ray = { o, way, along: 0, over: { x: p.x, y: p.y }, mode: 'over', lights: [], gone: 0, fear: 0 }; announce(s, 'A lantern ray!', 'Too big for now. Its lights show where it feeds', R.COLOR, 3.4); chime([523.25, 659.25, 987.77], .16, 'sine', .7);
     }
     const y = s.ray, o = y.o; for (const q of y.lights) q.t += dt0; y.lights = y.lights.filter(q => q.t < R.LIGHT_SEC);
@@ -4339,10 +4342,7 @@
   function updatePlayerGrowth(s) {
     const p = s.player;
     const th = s.steps;
-    let newTier = 1;
-    if (p.mass >= th[3]) newTier = 4;
-    else if (p.mass >= th[2]) newTier = 3;
-    else if (p.mass >= th[1]) newTier = 2;
+    let newTier = 1; while (newTier < topSize(s) && p.mass >= th[newTier]) newTier++;
 
     if (newTier > p.tier) {
       p.tier = newTier; s.swelled = s.timeElapsed;
@@ -4619,7 +4619,7 @@
     s.camera.x += (watched.x - s.camera.x) * cAlpha;
     s.camera.y += (watched.y - s.camera.y) * cAlpha;
 
-    let targetZoom = s.far ? s.far.zoom || FAR[s.level].ZOOM[p.tier - 1] : s.level === 'tide' ? TIDE.ZOOM[Math.min(3, p.tier - 1)] : (s.radii ? WIDE.ZOOM : TUNING.CAM_ZOOM_BY_TIER)[Math.min(3, p.tier - 1)];
+    let targetZoom = s.far ? s.far.zoom || FAR[s.level].ZOOM[p.tier - 1] : s.level === 'tide' ? TIDE.ZOOM[Math.min(3, p.tier - 1)] : (s.radii ? WIDE.ZOOM : TUNING.CAM_ZOOM_BY_TIER)[p.tier - 1];
     if (s.radii && s.timeElapsed - s.swelled < WIDE.HOLD) targetZoom = s.camera.zoom; // the hole swells first
     if (narrow() && wordless(s)) { targetZoom *= .82; if (s.opening.t < .1) s.camera.zoom = targetZoom; }
     const wide = s.remnants ? remnantZoom(s, targetZoom) : null, zAlpha = 1 - Math.exp(-(wide ? 5 : s.radii ? WIDE.DRAW_BACK : TUNING.CAM_ZOOM_EASE) * dt);
@@ -4873,11 +4873,11 @@
 
     say(tierBadgeEl, 'textContent', `Size ${p.tier} · ${L.tierNames[tIdx]}`);
     say(swallowCountEl, 'textContent', `${s.eatenCount} / ${s.totalEdible} eaten`);
-    say(growthBarEl.style, 'width', `${s.far && p.tier === 4 ? Math.round(FAR[s.level].last(s) * 100) : pct}%`); // at the largest size the far places count something of their own, whatever power-up is running
+    say(growthBarEl.style, 'width', `${s.far && p.tier === topSize(s) ? Math.round(FAR[s.level].last(s) * 100) : pct}%`); // at the largest size the far places count something of their own, whatever power-up is running
 
     if (s.power && s.power.key !== 'surge') {
       say(nextLabelEl, 'innerHTML', `<strong>${POWERS[s.power.key].on}</strong> · ${Math.ceil(s.power.left)} s`);
-    } else if (p.tier < 4) {
+    } else if (p.tier < topSize(s)) {
       say(nextLabelEl, 'innerHTML', `Next: <strong>Size ${p.tier + 1} (${L.hints[tIdx]})</strong> — ${pct}%`);
     } else if (s.far) { say(nextLabelEl, 'innerHTML', `<strong>${L.hints[3]}</strong>`);
     } else if (!full(s)) {
@@ -5276,7 +5276,7 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         // deep sea; the third number turns a model that swims to face along its current
         reef: [['reef', 1]], krill: [['krill1', 2, 1.571], ['krill2', 2, 1.571], ['krill3', 2, 1.571]], crumb: [['gate', .95], ['husk', .95], ['pod', 1], ['arch', 1.1]],
         grazer: [['isopod', 1.25, 0], ['ammonite', 1.05], ['pyrite', .85]], coral: [['coral1', 1.1], ['coral2', 1.1], ['barnacle', 1], ['coral3', 1.1]],
-        giant: [['whale', 1.15], ['crinoid', .95], ['smoker', .92], ['probe', 1]], nerve: [['siphon', 1.25]], minion: [['krill1', 2, 1.571], ['isopod', 1.2, 0]], lantern: [['lantern', 1.15, 0]] };
+        giant: [['whale', 1.15], ['crinoid', .95], ['smoker', .92], ['probe', 1]], titan: [['whale', 1.15], ['smoker', .92], ['crinoid', .95]], nerve: [['siphon', 1.25]], minion: [['krill1', 2, 1.571], ['isopod', 1.2, 0]], lantern: [['lantern', 1.15, 0]] };
       // OFF THE SCREEN. Most of the board is, above all on a phone, and what is out there is not handed to the graphics card at all.
       // SEEN is the picture's frame in world units; shows() is generous by as much as the bend round the hole can shift a thing.
       const SEEN = { x: 0, y: 0, cs: 1, sn: 0, up: 1, flat: 1, wide: 1, top: 1, low: 1, hx: 0, hy: 0, hr: 1 };
@@ -5864,7 +5864,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
           const now = performance.now(), gap = now - last; last = now; if (TOUCH) keepUp(gap); else if (gap < 200) { seen++; if (gap > 26) slow++; if (seen >= 90) { if (slow > 55 && ratio > 1) { ratio = Math.max(1, ratio * .75); this.size(); } seen = slow = 0; } }
           const hr = U.hr.value, th = s.steps, i0 = p.tier - 1, du = disk.material.uniforms;
           bh.position.set(v.x, -hr * .12, v.y); bh.scale.setScalar(hr); halo.quaternion.copy(cam.quaternion);
-          du.frac.value = Math.max(0, Math.min(1, (p.mass - th[i0]) / (th[i0 + 1] - th[i0]))); du.prog.value.set(p.tier >= 4 ? '#ffd166' : '#ff9eb5'); du.pulse.value = p.rimPulse;
+          du.frac.value = Math.max(0, Math.min(1, (p.mass - th[i0]) / (th[i0 + 1] - th[i0]))); du.prog.value.set(p.tier >= topSize(s) ? '#ffd166' : '#ff9eb5'); du.pulse.value = p.rimPulse;
           rock(tripFit ? null : s.wobble);
           GROOVE.rut.value = !deep && s.trail.some(q => q.w > 0 && q.age < TUNING.TRAIL_SECONDS) ? p.radius * .884 * TUNING.TRAIL_WIDTH : 0;
           GROOVE.trail.value.forEach((v, i) => { const q = s.trail[Math.min(i, s.trail.length - 1)]; if (!q) { v.set(0, 0, 0); return; } const a = Math.max(0, Math.min(1, (q.age / TUNING.TRAIL_SECONDS - .3) / .7)); v.set(q.x, q.y, q.w * (1 - a * a * (3 - 2 * a))); });
@@ -6345,7 +6345,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
     ctx.stroke();
 
     // Active progress arc
-    ctx.strokeStyle = p.tier >= 4 ? '#ffd166' : '#ff9eb5';
+    ctx.strokeStyle = p.tier >= topSize(s) ? '#ffd166' : '#ff9eb5';
     ctx.lineWidth = 3.5;
     ctx.lineCap = 'round';
     ctx.beginPath();

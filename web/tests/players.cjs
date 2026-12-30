@@ -6,7 +6,7 @@ window.players = (() => {
   const V = s => N.T.BASE_MOVE_SPEED + (s.player.tier - 1) * N.T.SPEED_PER_TIER_BONUS, far = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   const fits = (s, o) => o.state === 'idle' && !o.isBile && o.tier <= s.player.tier && !o.guard && !o.covered && !o.shut;
   // The last size: a boss that fits only once the bar is full (The Host) waits until then. Whoever can break the cyst knows it is worth it.
-  const ripe = s => s.player.tier === 4 && (!s.garden || s.player.mass >= s.steps[4]);
+  const ripe = s => s.player.tier === s.steps.length - 1 && (!s.garden || s.player.mass >= s.steps[4]);
   const easy = () => N.T.ALARM_PACE[0] - .03; // the quickest approach that alarms nobody, as a share of full speed
   const go = (x, y) => { N.input.targetWorld = { x, y }; };
   // toward a spot at a chosen pace: a target close ahead of the hole makes it ease off, as short clicks do
@@ -60,10 +60,10 @@ window.players = (() => {
     return (s, i) => {
       const p = s.player;
       if (work && work.o.state !== 'idle') work = null;
-      if (!work) { let d = p.tier === 4 ? 1e9 : 230; for (const th of threads(s)) { const e = joinAt(s, th); if (e < d) { d = e; work = th; } } } // a thread close by, or, once grown, the nearest
+      if (!work) { let d = p.tier === s.steps.length - 1 ? 1e9 : 230; for (const th of threads(s)) { const e = joinAt(s, th); if (e < d) { d = e; work = th; } } } // a thread close by, or, once grown, the nearest
       if (work) return work.o.shut ? along(s, work) : go(work.o.x, work.o.y);
       if (!s.threads && s.boss.anchorsRemaining && !task && (ripe(s) || far(p, s.boss) < 330 && i > rest)) { const l = s.objects.filter(o => o.isBossAnchor && o.state === 'idle' && o.tier <= p.tier).sort((a, b) => far(a, p) - far(b, p)); task = l.find(o => !o.covered) || l[0]; since = i; }
-      if (task && (task.state !== 'idle' || i - since > 600 && p.tier < 4)) { if (task.state === 'idle') rest = i + 900; task = null; }
+      if (task && (task.state !== 'idle' || i - since > 600 && p.tier < s.steps.length - 1)) { if (task.state === 'idle') rest = i + 900; task = null; }
       if (task) { if (!task.covered || !lure(s)) go(task.x, task.y); return; } // one anchor at a time, and it sees that through
       const alive = aim && (aim === s.boss || fits(s, aim));
       if (!alive || i >= till) {
