@@ -511,7 +511,7 @@
   body.app.menu .hud-top .controls-card > * { flex: 1 1 100%; min-height: 44px; font-size: 15px; }
   body.app.menu .hud-top .controls-card > :is(#btnTimerMode, #btnMouse, #btnMusic, #btnMute, #btnRestart, #btnPlaces) { flex: 1 1 40%; }
   body.app .controls-card > .places { display: none; } /* (Places has them, by name) */
-  body.app.menu #btnMenu { visibility: hidden; }
+  body.app.menu :is(#btnMenu, .hint-pill) { visibility: hidden; }
   body.app.menu .timer-pill.idle { display: none; }
   .controls-card #pauseTitle { margin: 0 0 4px; min-height: 0; font-size: 22px; text-align: center; color: var(--gold); }
   .controls-card label { display: flex; align-items: center; gap: 12px; font-weight: 600; }
@@ -519,6 +519,7 @@
   body.app.title #btnRestart, body.app.title #btnPlaces, body.app.title #btnTitle, body.app.title #btnTimerMode { display: none; }
   @media (max-height: 560px) {
     #title { padding-top: max(5vh, env(safe-area-inset-top)); padding-bottom: max(5vh, env(safe-area-inset-bottom)); } #title h1 { font-size: 34px; }
+    body.app.menu :is(.growth-card, .boss-card) { visibility: hidden; }
     #title .title-main { flex-flow: row wrap; justify-content: center; width: min(620px, 100%); } #title .title-main .btn { flex: 1 1 40%; }
     body.app.menu .hud-top .controls-card { width: min(620px, calc(100vw - 32px)); } body.app.menu .hud-top .controls-card > :is(label, .btn) { flex: 1 1 40%; }
   }
@@ -3795,13 +3796,13 @@
 
   // -------------------------------------------------------------------------
   // THE APP. The same page inside a phone app or a Windows program, which says so with window.accretionApp before the game starts: a title screen, and a menu
-  // that pauses. It may hold quit() and full(), which changes between full screen and a window; it tells the page which it is with accretionFull(on).
+  // that pauses. It may hold quit() and full(), which changes between full screen and a window, and onFull(tell), which tells the page which it is.
   // -------------------------------------------------------------------------
   const APP = window.accretionApp || null, titleOpen = () => document.body.classList.contains('title'), menuOpen = () => document.body.classList.contains('menu');
   const resting = () => doorOpen() || Boolean(APP) && (titleOpen() || menuOpen());
   function showTitle() {
     if (progress) saveNow(state); handsOff(); input.targetWorld = null; closeDoor(); openMenu(false); const q = progress, on = q && q.place;
-    btnPlay.textContent = on && !q.done.length && on === 'reef' && q.tier === 1 && !q.into ? 'Play' : on ? `Continue · ${LEVELS[q.place].name} · Size ${q.tier} of 4` : q ? 'Every place is open' : 'Play'; document.body.classList.add('title'); btnPlay.focus();
+    btnPlay.textContent = on && !q.done.length && on === 'reef' && q.tier === 1 && !q.into ? 'Play' : on ? `Continue · ${LEVELS[q.place].name} · Size ${q.tier} of 4` : q ? 'Every place is open' : 'Play'; document.body.classList.add('title'); if (!TOUCH) btnPlay.focus();
   }
   const leaveTitle = () => document.body.classList.remove('title');
   // Back, or Escape: out of a play into the pause, from there back to it. Says whether there is nothing left to go back from, so that a phone leaves the app
@@ -3810,10 +3811,10 @@
   const btnPlay = document.getElementById('btnPlay');
   if (APP) {
     const on = (id, does) => document.getElementById(id).addEventListener('click', () => { sound.unlock(); does(); }), full = document.getElementById('btnFull');
-    document.body.classList.add('app'); window.accretionBack = stepBack; window.accretionFull = is => { full.textContent = is ? 'Full screen: On' : 'Full screen: Off'; };
+    document.body.classList.add('app'); window.accretionBack = stepBack; APP.onFull?.(is => { full.textContent = is ? 'Full screen: On' : 'Full screen: Off'; });
     document.getElementById('btnQuit').hidden = !APP.quit; full.hidden = !APP.full;
     btnPlay.addEventListener('click', () => { sound.unlock(); leaveTitle(); if (!progress) return; if (progress.place) goOn(); else openDoor('Every place is open', '', false); });
-    on('btnTitlePlaces', () => { leaveTitle(); openDoor('Places', '', false); }); on('btnDoorTitle', showTitle); on('btnTitle', showTitle); on('btnResume', () => openMenu(false)); on('btnSettings', () => openMenu(true));
+    on('btnTitlePlaces', () => { leaveTitle(); openDoor('Places', '', false); showList(true); }); on('btnDoorTitle', showTitle); on('btnTitle', showTitle); on('btnResume', () => openMenu(false)); on('btnSettings', () => openMenu(true));
     on('btnFull', () => APP.full()); on('btnQuit', () => { saveNow(state); saveSettings(); APP.quit(); });
     window.addEventListener('blur', stopPlaying); document.addEventListener('visibilitychange', () => { if (document.hidden) stopPlaying(); });
   }
@@ -6877,7 +6878,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
   // =========================================================================
   // The buttons wait behind one. Escape, a press on the picture or a new start puts them away again
   const btnMenu = document.getElementById('btnMenu'), openMenu = on => { if (document.body.classList.toggle('menu', on) !== (btnMenu.getAttribute('aria-expanded') === 'true')) { btnMenu.setAttribute('aria-expanded', on); hudFor = ''; if (APP) pauseLooks(on); } };
-  function pauseLooks(on) { document.getElementById('pauseTitle').textContent = titleOpen() ? 'Settings' : 'Paused'; const b = document.getElementById('btnResume'); b.textContent = titleOpen() ? 'Back' : 'Resume'; sound.low = on && !titleOpen(); sound.levels?.(); if (on) b.focus(); else if (titleOpen()) btnPlay.focus(); else document.activeElement?.blur?.(); }
+  function pauseLooks(on) { document.getElementById('pauseTitle').textContent = titleOpen() ? 'Settings' : 'Paused'; const b = document.getElementById('btnResume'); b.textContent = titleOpen() ? 'Back' : 'Resume'; sound.low = on && !titleOpen(); sound.levels?.(); if (on) { if (!TOUCH) b.focus(); } else if (titleOpen() && !TOUCH) btnPlay.focus(); else document.activeElement?.blur?.(); }
   btnMenu.addEventListener('click', () => { sound.unlock(); openMenu(!document.body.classList.contains('menu')); });
   window.addEventListener('keydown', e => { if (e.code !== 'Escape' || e.repeat) return; if (APP) stepBack(); else if (!doorOpen()) openMenu(!menuOpen()); });
 

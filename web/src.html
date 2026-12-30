@@ -2872,7 +2872,7 @@
 
   // -------------------------------------------------------------------------
   // THE APP. The same page inside a phone app or a Windows program, which says so with window.accretionApp before the game starts: a title screen, and a menu
-  // that pauses. It may hold quit() and full(), which changes between full screen and a window; it tells the page which it is with accretionFull(on).
+  // that pauses. It may hold quit() and full(), which changes between full screen and a window, and onFull(tell), which tells the page which it is.
   // -------------------------------------------------------------------------
   const APP = window.accretionApp || null, titleOpen = () => document.body.classList.contains('title'), menuOpen = () => document.body.classList.contains('menu');
   const resting = () => doorOpen() || Boolean(APP) && (titleOpen() || menuOpen());
@@ -2887,10 +2887,10 @@
   const btnPlay = document.getElementById('btnPlay');
   if (APP) {
     const on = (id, does) => document.getElementById(id).addEventListener('click', () => { sound.unlock(); does(); }), full = document.getElementById('btnFull');
-    document.body.classList.add('app'); window.accretionBack = stepBack; window.accretionFull = is => { full.textContent = is ? 'Full screen: On' : 'Full screen: Off'; };
+    document.body.classList.add('app'); window.accretionBack = stepBack; APP.onFull?.(is => { full.textContent = is ? 'Full screen: On' : 'Full screen: Off'; });
     document.getElementById('btnQuit').hidden = !APP.quit; full.hidden = !APP.full;
     btnPlay.addEventListener('click', () => { sound.unlock(); leaveTitle(); if (!progress) return; if (progress.place) goOn(); else openDoor('Every place is open', '', false); });
-    on('btnTitlePlaces', () => { leaveTitle(); openDoor('Places', '', false); }); on('btnDoorTitle', showTitle); on('btnTitle', showTitle); on('btnResume', () => openMenu(false)); on('btnSettings', () => openMenu(true));
+    on('btnTitlePlaces', () => { leaveTitle(); openDoor('Places', '', false); showList(true); }); on('btnDoorTitle', showTitle); on('btnTitle', showTitle); on('btnResume', () => openMenu(false)); on('btnSettings', () => openMenu(true));
     on('btnFull', () => APP.full()); on('btnQuit', () => { saveNow(state); saveSettings(); APP.quit(); });
     window.addEventListener('blur', stopPlaying); document.addEventListener('visibilitychange', () => { if (document.hidden) stopPlaying(); });
   }
