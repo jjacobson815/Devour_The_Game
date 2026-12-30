@@ -1139,8 +1139,8 @@
     input.keyDir = { x: x / len, y: y / len };
   }
 
-  function showToast(msg) {
-    if (wordless(state)) return;
+  function showToast(msg, always) {
+    if (wordless(state) && !always) return;
     toastEl.textContent = msg;
     toastEl.classList.add('show');
     if (toastTimeout) clearTimeout(toastTimeout);
@@ -3356,7 +3356,7 @@
     if (travel) { stepTravel(dt); return; }
     if (s && s.status === 'won' && NEXT[s.level]) { // let the last ripples play and the view come back, then pull out
       stepEffects(s, dt);
-      if (!s.wonFor) lookHome();
+      if (!s.wonFor) { lookHome(); savePlace(); } // (won is won, also when the page is closed before the trip)
       if ((s.wonFor = (s.wonFor || 0) + dt) > 0.65 && !orbit.home) startTravel(s);
       return;
     }
@@ -4412,7 +4412,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
       const gfxSize = () => { ratio = ratio ? Math.min(ratio, dpr) : dpr; ren.setPixelRatio(ratio); ren.setSize(canvasW, canvasH, false); };
       const armOut = Array(TUNING.BOSS_ANCHOR_COUNT).fill(1); let lastT = 0;
       return {
-        size: gfxSize, get ratio() { return ratio; },
+        size: gfxSize, get ratio() { return ratio; }, get lost() { return ren.getContext().isContextLost(); },
         draw(s) { ren.autoClear = true; bh.visible = true; this.pass(s, { x: s.player.x, y: s.player.y, r: s.player.radius, cx: s.camera.x, cy: s.camera.y, zoom: viewZoom(), far: 2600 }); },
         // The trip out: both places drawn at their true sizes in one shrinking view, the deep sea fading in underneath.
         // The hole keeps its place on the screen while the reef falls away beneath it and ends up as its first bite.
@@ -5361,19 +5361,24 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   window.addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat) openMenu(!document.body.classList.contains('menu')); });
 
   // YOUR PLACE IS KEPT: a phone closes a page whenever it needs the room. What is kept is the start of the place you are in, with the power-ups
-  // you came with (what Restart gives back), and whether sound and music are on. The records of plays (keepPlay) are something else.
+  // you came with (what Restart gives back), and whether sound and music are on. Once a place is won it is the next one, with what you hold.
+  // The records of plays (keepPlay) are something else. Opening the page only reads: nothing is written before something has changed.
   const KEEP_PLACE = true, PLACE = 'accretion-place';
+  let placeRead = false, placeRest = {}, placeTold = false; // placeRest: what a newer game kept there too, given back as it was
   function readPlace() {
     if (KEEP_PLACE) try {
       const was = JSON.parse(localStorage.getItem(PLACE)), bank = {};
-      if (!was || !Object.prototype.hasOwnProperty.call(LEVELS, was.level) || was.level === 'galaxy' && !FAR.galaxy) return null;
-      for (const k of SLOTS) { const n = Math.floor(Number(was.bank && was.bank[k])); if (n > 0) bank[k] = Math.min(REMNANT.HOLDS, n); }
+      if (!was || typeof was.level !== 'string' || !Object.prototype.hasOwnProperty.call(LEVELS, was.level) || was.level === 'galaxy' && !FAR.galaxy) return null;
+      for (const k of SLOTS) { const n = was.bank && was.bank[k]; if (typeof n === 'number' && n >= 1) bank[k] = Math.min(REMNANT.HOLDS, Math.floor(n)); }
+      placeRest = was;
       return { level: was.level, bank, muted: was.muted === true, quiet: was.quiet === true };
     } catch (e) { /* not allowed here, or not ours */ }
     return null;
   }
   function savePlace() {
-    if (KEEP_PLACE) try { localStorage.setItem(PLACE, JSON.stringify({ level: state.level, bank: state.brought || {}, muted: sound.muted, quiet: Boolean(sound.quiet) })); } catch (e) { /* not allowed here */ }
+    if (!KEEP_PLACE || !placeRead) return;
+    const next = state.status === 'won' && NEXT[state.level], now = { ...placeRest, level: next || state.level, bank: (next ? state.bank : state.brought) || {}, muted: sound.muted, quiet: Boolean(sound.quiet) };
+    try { localStorage.setItem(PLACE, JSON.stringify(now)); placeTold = false; } catch (e) { if (!placeTold) showToast('Your place can’t be saved here right now', true); placeTold = true; }
   }
 
   function syncToggleButtons() { // (after every start of a place and every change of a setting)
@@ -5495,17 +5500,21 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   document.addEventListener('visibilitychange', () => { backdrop = ''; });
 
   // The same for the 3D picture. three.js paints it again by itself once the phone gives it back; until then the game waits, so that nobody plays
-  // blind. If it doesn't come back while someone is looking, the page starts afresh, which is why your place is kept. Once a minute at most.
-  const BLIND = { SEC: 4, AGAIN: 60e3, KEY: 'accretion-afresh' }; let blind = 0;
+  // blind. If it doesn't come back while someone is looking, the page starts afresh, which is why your place is kept: by itself once a minute at
+  // most, and only where that can be remembered, so that it never goes round and round. Otherwise a tap does it.
+  const BLIND = { SEC: 4, AGAIN: 60e3, KEY: 'accretion-afresh' }; let blind = 0, stuck = false;
   if (gfx) {
     const cv = document.getElementById('glCanvas');
-    cv.addEventListener('webglcontextlost', () => { blind = 1e-6; showToast('One moment, the picture is coming back'); });
-    cv.addEventListener('webglcontextrestored', () => { blind = 0; });
+    cv.addEventListener('webglcontextlost', () => { blind = blind || 1e-6; showToast('One moment, the picture is coming back', true); });
+    cv.addEventListener('webglcontextrestored', () => { blind = 0; stuck = false; });
+    window.addEventListener('pointerdown', () => { if (stuck) startAfresh(); }, true);
   }
-  function waitForPicture(sec) { // frames only come while the page can be seen, so time in the background doesn't count
-    if ((blind += sec) < BLIND.SEC) return;
+  function startAfresh() { savePlace(); location.reload(); }
+  function waitForPicture(sec) {
+    if (document.hidden || (blind += sec) < BLIND.SEC) return; // (nobody is looking, or not long enough)
     blind = 1e-6;
-    try { if (Date.now() - Number(sessionStorage.getItem(BLIND.KEY) || 0) < BLIND.AGAIN) return; sessionStorage.setItem(BLIND.KEY, Date.now()); location.reload(); } catch (e) { /* not allowed here: go on waiting */ }
+    try { if (Date.now() - Number(sessionStorage.getItem(BLIND.KEY) || 0) >= BLIND.AGAIN) { sessionStorage.setItem(BLIND.KEY, Date.now()); startAfresh(); return; } } catch (e) { /* not allowed here */ }
+    stuck = true; showToast('The picture is still gone. Tap to bring it back', true);
   }
 
   let lastTime = 0;
@@ -5514,16 +5523,20 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     const gone = (ts - lastTime) / 1000, dt = Math.min(0.05, gone);
     lastTime = ts;
     requestAnimationFrame(loop); // asked for first: a fault in one frame must not be the last frame
-    if (blind) waitForPicture(Math.min(.25, gone)); else update(dt);
+    if (!blind && gfx && gfx.lost) blind = 1e-6; // (gone already, the event comes in a moment)
+    if (blind) { waitForPicture(Math.min(.25, gone)); return; } // three.js can't draw without it
+    update(dt);
     render();
   }
 
   // Boot
   resize();
   const was = readPlace();
+  if (was) { sound.muted = was.muted; sound.quiet = was.quiet; }
   restartGame(false, was ? was.level : 'reef');
+  placeRead = true;
   if (was) {
-    state.brought = was.bank; state.bank = { ...was.bank }; sound.muted = was.muted; sound.quiet = was.quiet; syncToggleButtons();
+    state.brought = was.bank; state.bank = { ...was.bank };
     if (was.level !== 'reef') showToast('Back in ' + LEVELS[was.level].name);
   }
   requestAnimationFrame(loop);
