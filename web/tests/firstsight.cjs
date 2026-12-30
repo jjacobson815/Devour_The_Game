@@ -40,7 +40,7 @@ const play = level => {
     await page.setContent(html); await page.waitForFunction(() => window.N); await page.addScriptTag({ content: require('./players.cjs') + '\n' + read('restless/steer.js') });
     const g = await page.evaluate(play, level), took = await page.evaluate(() => Math.round(gfxTook)); await page.close();
     if (!g.gl) errors.push(level + ': it was not drawn');
-    if (g.status !== 'won' || g.sizes !== 4 || g.used.length !== 3 || !g.shownBoss) errors.push(`${level}: the play did not see everything: ${JSON.stringify(g)}`);
+    if (g.status !== 'won' || g.sizes !== (level === 'deep' ? 5 : 4) || g.used.length !== 3 || !g.shownBoss) errors.push(`${level}: the play did not see everything: ${JSON.stringify(g)}`);
     for (const l of g.late) errors.push(`${level}: programs grew from ${l}`); did();
     console.log(`${level}: ${g.had} programs, ${g.pictures} pictures, won after ${g.seconds} s; setting up ${took} ms, first picture ${g.first} ms`);
   } };
