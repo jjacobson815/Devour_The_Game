@@ -32,7 +32,7 @@ swap("    if (travel) { stepTravel(dt); return; }", "    if (outro) { stepOutro(
 swap("    stepSplit(s, dt);\n", "    stepSplit(s, dt); if (s.exit) stepExit(s);\n")
 swap("level = state ? state.level : 'reef', travel_ = false) {", "level = 'reef', travel_ = false) { leaveEnd();")
 swap("    let close = 0; for (const o of s.objects) if (fits(o)", "    if (s.exit) return { to: s.exit, name: 'The way out', more: 'Steer through the tear', color: '#8ff0ff' };\n    let close = 0; for (const o of s.objects) if (fits(o)")
-swap("    if (ripe(s) || s.boss.state === 'vulnerable' && p.tier >= 4) {", "    if (!s.exit && (ripe(s) || s.boss.state === 'vulnerable' && p.tier >= 4)) {")
+swap("    if (ripe(s) || s.boss.state === 'vulnerable' && p.tier >= topSize(s)) {", "    if (!s.exit && (ripe(s) || s.boss.state === 'vulnerable' && p.tier >= topSize(s))) {")
 swap("    if (!to || to.to !== s.boss) {", "    if (!s.exit && (!to || to.to !== s.boss)) {")
 swap("`Swallow the ${L.boss}!`", "s.exit ? 'Steer out through the tear' : `Swallow the ${L.boss}!`")
 # the looks
