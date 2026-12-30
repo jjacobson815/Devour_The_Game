@@ -2503,9 +2503,9 @@
   const SLOTS = ['horizon', 'time', 'surge'], TAP = { AWAY: 14, MS: 600 }, trayEl = document.getElementById('powerTray'), slotEls = SLOTS.map((key, i) => {
     const b = document.createElement('button'); let at = null; b.type = 'button'; b.className = 'slot empty'; b.dataset.key = key; b.style.setProperty('--c', POWERS[key].color); b.title = `${POWERS[key].name}: ${POWERS[key].does}`;
     b.innerHTML = `${sign(key)}<span>${'<b></b>'.repeat(REMNANT.HOLDS)}</span><kbd>${i + 1}</kbd>`; trayEl.append(b);
-    // Only a short press that begins and ends here counts. A thumb that steers across it, or slides off it, sets nothing off
-    b.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); at = { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp, glide: glideOf(state) }; });
-    b.addEventListener('pointerup', e => { const a = at; at = null; if (a && a.id === e.pointerId && Math.hypot(e.clientX - a.x, e.clientY - a.y) < TAP.AWAY && e.timeStamp - a.t < TAP.MS && usePower(state, key)) coast(state, a.glide); });
+    // Only a short press that begins and ends here counts. A thumb that steers across it, or slides off it, sets nothing off, nor does one that came down before a restart or in the place before (in)
+    b.addEventListener('pointerdown', e => { e.preventDefault(); sound.unlock(); at = { x: e.clientX, y: e.clientY, id: e.pointerId, t: e.timeStamp, in: state, glide: glideOf(state) }; });
+    b.addEventListener('pointerup', e => { const a = at; at = null; if (a && a.in === state && a.id === e.pointerId && Math.hypot(e.clientX - a.x, e.clientY - a.y) < TAP.AWAY && e.timeStamp - a.t < TAP.MS && usePower(state, key)) coast(state, a.glide); });
     b.addEventListener('pointercancel', () => { at = null; });
     b.addEventListener('click', e => { if (e.detail === 0) usePower(state, key); }); // (chosen with the keyboard)
     return b;
