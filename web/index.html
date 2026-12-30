@@ -6514,7 +6514,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
     orbit.keys.delete(e.code);
     if (input.keys.delete(e.code)) aimKeys();
   });
-  window.addEventListener('blur', () => { orbit.keys.clear(); orbit.drag = null; });
+  window.addEventListener('blur', () => { orbit.keys.clear(); orbit.drag = null; input.keys.clear(); aimKeys(); }); // (a key let go of in another window is never heard of here)
 
   // =========================================================================
   // UI BUTTON HANDLERS
