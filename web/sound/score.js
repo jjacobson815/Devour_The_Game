@@ -119,7 +119,8 @@
 
   class Score {
     constructor() {
-      this.ctx = null; this.muted = false; this.quiet = false; this.key = 'reef'; this.tier = 1; this.made = new Map(); this.step = 0; this.next = 0; this.chain = 0; this.busy = []; this.dice = createRng(90210);
+      this.ctx = null; this.muted = false; this.quiet = false; this.vol = { music: 1, sounds: 1 }; this.low = false; // vol: 0 to 1, the player's own. low: the game is paused, the music steps back
+      this.key = 'reef'; this.tier = 1; this.made = new Map(); this.step = 0; this.next = 0; this.chain = 0; this.busy = []; this.dice = createRng(90210);
       // The recordings are made a few at a time while the page is idle, the first place's first
       this.todo = []; for (const k of ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy']) { const P = SCORE[k]; for (const n of [P.bite, 'kick', 'heart', P.keys, 'bass', P.lead, 'snare', 'rim', 'hat', 'shaker', 'dust', 'water', 'sub', 'rise', 'snap', 'crack', 'sick', 'pad', 'buoy', 'whale', 'whistle', 'latch', 'twang', 'cork']) for (let i = 0; i < this.count(n); i++) this.todo.push([n, i]); }
       const work = () => { const t = performance.now(); while (this.todo.length && performance.now() - t < 8) this.get(...this.todo.shift()); if (this.todo.length) setTimeout(work, 24); };
@@ -136,7 +137,7 @@
         const lim = c.createDynamicsCompressor(); lim.threshold.value = -9; lim.knee.value = 8; lim.ratio.value = 14; lim.attack.value = .003; lim.release.value = .18;
         const end = gain(.82, c.destination); lim.connect(end); this.all = gain(this.muted ? 0 : 1, lim);
         // music: through a worn tape (it wavers, it is rounded off, it has no treble), then ducked by what the hole does
-        this.duck = gain(1, this.all); this.music = gain(this.quiet ? 0 : SCORE.MUSIC, this.duck);
+        this.duck = gain(1, this.all); this.music = gain(this.loud.music, this.duck);
         const wear = c.createWaveShaper(), x = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const v = i / 512 - 1; x[i] = Math.tanh(1.5 * v) / Math.tanh(1.5); } wear.curve = x;
         const tape = c.createDelay(.1), tone = this.tone = c.createBiquadFilter(), thin = c.createBiquadFilter(); tape.delayTime.value = .012; tone.type = 'lowpass'; tone.Q.value = .5; tone.frequency.value = SCORE[this.key].muffle; thin.type = 'highpass'; thin.frequency.value = 38;
         for (const [f, d] of [[.47, .0011], [.13, .0016], [6.3, .00006]]) { const o = c.createOscillator(); o.frequency.value = f; o.connect(gain(d, tape.delayTime)); o.start(); }
@@ -145,9 +146,9 @@
         // the space around it all
         this.hall = c.createConvolver(); this.hall.normalize = false; this.wet = gain(.5, this.all); this.hall.connect(this.wet); const lift = c.createBiquadFilter(); lift.type = 'highpass'; lift.frequency.value = 190; lift.connect(this.hall); this.send = gain(1, lift); // (no bass in the room: it only muddies)
         this.bandSend = gain(.22, this.send); this.soft.connect(this.bandSend);
-        this.fx = gain(SCORE.EFFECTS, this.all); this.fx.connect(gain(.35, this.send));
+        this.fx = gain(this.loud.sounds, this.all); this.fx.connect(gain(.35, this.send));
         this.reelTone = c.createBiquadFilter(); this.reelTone.type = 'lowpass'; this.reelTone.Q.value = .4; this.reelTone.frequency.value = REEL.OPEN[0]; this.reelTone.connect(this.music);
-        this.around = gain(0, this.duck); this.air = c.createBiquadFilter(); this.air.type = 'lowpass'; this.air.frequency.value = 300; this.air.connect(this.around); this.swellGain = gain(1, this.air);
+        this.scene = gain(this.vol.sounds, this.duck); this.around = gain(0, this.scene); this.air = c.createBiquadFilter(); this.air.type = 'lowpass'; this.air.frequency.value = 300; this.air.connect(this.around); this.swellGain = gain(1, this.air);
         this.enter(true);
         document.addEventListener('visibilitychange', () => { if (document.hidden) c.suspend().catch(() => {}); else c.resume().catch(() => {}); });
       }
@@ -191,11 +192,18 @@
       return { n, g, end: stop ? Math.min(end, t + stop + .3) : end };
     }
 
+    // How loud each part is, as the player set it. Called at every change, since nothing steps while the game is paused
+    get loud() { return { music: this.quiet ? 0 : SCORE.MUSIC * this.vol.music * (this.low ? .4 : 1), sounds: SCORE.EFFECTS * this.vol.sounds }; }
+    levels() {
+      if (!this.ctx) return; const t = this.ctx.currentTime, now = this.loud;
+      this.all.gain.setTargetAtTime(this.muted ? 0 : 1, t, .03); this.music.gain.setTargetAtTime(now.music, t, .08); this.fx.gain.setTargetAtTime(now.sounds, t, .03); this.scene.gain.setTargetAtTime(this.vol.sounds * (this.low ? .4 : 1), t, .08);
+    }
+
     // Called every step of the game: keeps the music written a little ahead
     tick(tier, slow = false) {
       if (!this.ctx) return;
       const t = this.ctx.currentTime; this.tier = tier; this.drag(slow);
-      this.all.gain.setTargetAtTime(this.muted ? 0 : 1, t, .03); this.music.gain.setTargetAtTime(this.quiet ? 0 : SCORE.MUSIC, t, .08);
+      this.levels();
       if (this.reel) { for (const q of this.reel) { q.g.gain.setTargetAtTime(tier >= q.from ? q.vol * REEL.VOL : 0, t, REEL.JOIN / 3); q.n.playbackRate.setTargetAtTime(slow ? REEL.SLOW : 1, t, .3); } this.reelTone.frequency.setTargetAtTime(slow ? 900 : REEL.OPEN[tier - 1], t, .4); }
       if (this.next < t - .05) this.next = t + .05;
       while (this.next < t + SCORE.AHEAD) this.write();

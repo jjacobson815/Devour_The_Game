@@ -491,6 +491,37 @@
     .modal p { margin-bottom: 12px; }
     .stats-grid { margin-bottom: 14px; }
   }
+
+  /* IN AN APP (window.accretionApp, see THE APP): a title screen, and a menu that is a pause. The page in a browser shows none of this */
+  #title, body:not(.app) .in-app, body:not(.menu) .controls-card .in-app { display: none; }
+  body.title #title { display: flex; }
+  #title { position: fixed; inset: 0; z-index: 25; flex-direction: column; align-items: center; justify-content: space-between; gap: 16px; text-align: center; overflow-y: auto; touch-action: pan-y;
+    padding: max(9vh, env(safe-area-inset-top)) 24px max(7vh, env(safe-area-inset-bottom)); background: linear-gradient(rgba(8, 4, 10, 0.86), rgba(8, 4, 10, 0.12) 38%, rgba(8, 4, 10, 0.12) 56%, rgba(8, 4, 10, 0.9)); }
+  #title h1 { margin: 0; font-size: clamp(38px, 9vmin, 84px); font-weight: 300; letter-spacing: 0.3em; text-indent: 0.3em; text-transform: uppercase; color: #fff3e0; text-shadow: 0 0 34px rgba(255, 190, 110, 0.55); }
+  #title .working { margin: 10px 0 0; font-size: 13px; color: rgba(255, 243, 224, 0.75); }
+  #title .title-main { display: flex; flex-direction: column; gap: 10px; width: min(340px, 100%); }
+  #title .btn { min-height: 50px; font-size: 16px; background: rgba(24, 12, 20, 0.78); }
+  #title .btn.primary { background: #ffd166; color: #1c0d14; border-color: #ffd166; font-weight: 700; }
+  #title .btn:focus-visible, .controls-card .btn:focus-visible, .controls-card input:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  body.title :is(.growth-card, .boss-card, #btnMenu, .hud-bottom, .hint-pill, #powerTray, #powerGlow, #toast, #topCanvas) { visibility: hidden; }
+  body.title:not(.menu) .timer-pill { display: none; }
+  body.app.menu::before { content: ''; position: fixed; inset: 0; z-index: 9; background: rgba(8, 4, 10, 0.62); pointer-events: none; }
+  body.app.title.menu .hud-top { z-index: 27; } body.app.title.menu::before { z-index: 26; }
+  body.app.menu .hud-top .controls-card { position: fixed; top: 50%; left: 50%; right: auto; transform: translate(-50%, -50%); width: min(360px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 24px); overflow-y: auto; touch-action: pan-y; padding: 18px; gap: 8px; pointer-events: auto; }
+  body.app.menu .hud-top .controls-card > * { flex: 1 1 100%; min-height: 44px; font-size: 15px; }
+  body.app.menu .hud-top .controls-card > :is(#btnTimerMode, #btnMouse, #btnMusic, #btnMute, #btnRestart, #btnPlaces) { flex: 1 1 40%; }
+  body.app .controls-card > .places { display: none; } /* (Places has them, by name) */
+  body.app.menu #btnMenu { visibility: hidden; }
+  body.app.menu .timer-pill.idle { display: none; }
+  .controls-card #pauseTitle { margin: 0 0 4px; min-height: 0; font-size: 22px; text-align: center; color: var(--gold); }
+  .controls-card label { display: flex; align-items: center; gap: 12px; font-weight: 600; }
+  .controls-card label span { flex: 0 0 62px; } .controls-card label input { flex: 1; min-width: 0; height: 44px; accent-color: #ffd166; cursor: pointer; }
+  body.app.title #btnRestart, body.app.title #btnPlaces, body.app.title #btnTitle, body.app.title #btnTimerMode { display: none; }
+  @media (max-height: 560px) {
+    #title { padding-top: max(5vh, env(safe-area-inset-top)); padding-bottom: max(5vh, env(safe-area-inset-bottom)); } #title h1 { font-size: 34px; }
+    #title .title-main { flex-flow: row wrap; justify-content: center; width: min(620px, 100%); } #title .title-main .btn { flex: 1 1 40%; }
+    body.app.menu .hud-top .controls-card { width: min(620px, calc(100vw - 32px)); } body.app.menu .hud-top .controls-card > :is(label, .btn) { flex: 1 1 40%; }
+  }
 </style>
 </head>
 <body>
@@ -521,6 +552,8 @@
   <button class="btn hud-card" id="btnMenu" type="button" aria-label="Menu" aria-expanded="false"><i></i></button>
 
   <div class="hud-card controls-card">
+    <h2 class="in-app" id="pauseTitle">Paused</h2>
+    <button class="btn primary in-app" id="btnResume" type="button">Resume</button>
     <span class="places" role="group" aria-label="Place">
       <button class="btn" id="btnReef" type="button" title="The Host" data-place="reef">1</button>
       <button class="btn" id="btnDeep" type="button" title="Deep Sea" data-place="deep">2</button>
@@ -536,6 +569,10 @@
     <button class="btn" id="btnMute" type="button" title="Toggle Sound">Sound: On</button>
     <button class="btn" id="btnPlaces" type="button" title="Continue, or choose a place">Places</button>
     <button class="btn" id="btnRestart" type="button" title="Restart Level">Restart</button>
+    <label class="in-app"><span>Music</span><input id="volMusic" type="range" min="0" max="100" step="5" aria-label="Music volume"></label>
+    <label class="in-app"><span>Sounds</span><input id="volSounds" type="range" min="0" max="100" step="5" aria-label="Sounds volume"></label>
+    <button class="btn in-app" id="btnFull" type="button" hidden>Full screen: Off</button>
+    <button class="btn in-app" id="btnTitle" type="button">Title screen</button>
   </div>
 </div>
 
@@ -552,6 +589,19 @@
   </div>
 </div>
 
+<div id="title" role="dialog" aria-modal="true" aria-labelledby="titleName">
+  <div>
+    <h1 id="titleName">Accretion</h1>
+    <p class="working">Working title · test version</p>
+  </div>
+  <div class="title-main">
+    <button class="btn primary" id="btnPlay" type="button">Play</button>
+    <button class="btn" id="btnTitlePlaces" type="button">Choose a place</button>
+    <button class="btn" id="btnSettings" type="button">Settings</button>
+    <button class="btn" id="btnQuit" type="button" hidden>Quit</button>
+  </div>
+</div>
+
 <div class="overlay" id="door" role="dialog" aria-modal="true" aria-labelledby="doorTitle">
   <div class="modal">
     <h1 id="doorTitle">Welcome back</h1>
@@ -560,6 +610,7 @@
       <button class="btn primary" id="btnContinue" type="button">Continue</button>
       <button class="btn" id="btnBack" type="button" hidden>Back</button>
       <button class="btn" id="btnChoose" type="button" aria-expanded="false">Choose a place</button>
+      <button class="btn in-app" id="btnDoorTitle" type="button">Title screen</button>
     </div>
     <div id="placeList" hidden></div>
     <p id="saveNote"></p>
@@ -925,7 +976,7 @@
   class SoundEngine {
     constructor() {
       this.ctx = null;
-      this.muted = false;
+      this.muted = false; this.vol = { music: 1, sounds: 1 };
       this.pentatonic = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25];
       this.noteIndex = 0;
       this.pitch = 1; // the deep sea plays the same notes lower, with a soft echo
@@ -1197,7 +1248,8 @@
 
   class Score {
     constructor() {
-      this.ctx = null; this.muted = false; this.quiet = false; this.key = 'reef'; this.tier = 1; this.made = new Map(); this.step = 0; this.next = 0; this.chain = 0; this.busy = []; this.dice = createRng(90210);
+      this.ctx = null; this.muted = false; this.quiet = false; this.vol = { music: 1, sounds: 1 }; this.low = false; // vol: 0 to 1, the player's own. low: the game is paused, the music steps back
+      this.key = 'reef'; this.tier = 1; this.made = new Map(); this.step = 0; this.next = 0; this.chain = 0; this.busy = []; this.dice = createRng(90210);
       // The recordings are made a few at a time while the page is idle, the first place's first
       this.todo = []; for (const k of ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy']) { const P = SCORE[k]; for (const n of [P.bite, 'kick', 'heart', P.keys, 'bass', P.lead, 'snare', 'rim', 'hat', 'shaker', 'dust', 'water', 'sub', 'rise', 'snap', 'crack', 'sick', 'pad', 'buoy', 'whale', 'whistle', 'latch', 'twang', 'cork']) for (let i = 0; i < this.count(n); i++) this.todo.push([n, i]); }
       const work = () => { const t = performance.now(); while (this.todo.length && performance.now() - t < 8) this.get(...this.todo.shift()); if (this.todo.length) setTimeout(work, 24); };
@@ -1214,7 +1266,7 @@
         const lim = c.createDynamicsCompressor(); lim.threshold.value = -9; lim.knee.value = 8; lim.ratio.value = 14; lim.attack.value = .003; lim.release.value = .18;
         const end = gain(.82, c.destination); lim.connect(end); this.all = gain(this.muted ? 0 : 1, lim);
         // music: through a worn tape (it wavers, it is rounded off, it has no treble), then ducked by what the hole does
-        this.duck = gain(1, this.all); this.music = gain(this.quiet ? 0 : SCORE.MUSIC, this.duck);
+        this.duck = gain(1, this.all); this.music = gain(this.loud.music, this.duck);
         const wear = c.createWaveShaper(), x = new Float32Array(1025); for (let i = 0; i < 1025; i++) { const v = i / 512 - 1; x[i] = Math.tanh(1.5 * v) / Math.tanh(1.5); } wear.curve = x;
         const tape = c.createDelay(.1), tone = this.tone = c.createBiquadFilter(), thin = c.createBiquadFilter(); tape.delayTime.value = .012; tone.type = 'lowpass'; tone.Q.value = .5; tone.frequency.value = SCORE[this.key].muffle; thin.type = 'highpass'; thin.frequency.value = 38;
         for (const [f, d] of [[.47, .0011], [.13, .0016], [6.3, .00006]]) { const o = c.createOscillator(); o.frequency.value = f; o.connect(gain(d, tape.delayTime)); o.start(); }
@@ -1223,9 +1275,9 @@
         // the space around it all
         this.hall = c.createConvolver(); this.hall.normalize = false; this.wet = gain(.5, this.all); this.hall.connect(this.wet); const lift = c.createBiquadFilter(); lift.type = 'highpass'; lift.frequency.value = 190; lift.connect(this.hall); this.send = gain(1, lift); // (no bass in the room: it only muddies)
         this.bandSend = gain(.22, this.send); this.soft.connect(this.bandSend);
-        this.fx = gain(SCORE.EFFECTS, this.all); this.fx.connect(gain(.35, this.send));
+        this.fx = gain(this.loud.sounds, this.all); this.fx.connect(gain(.35, this.send));
         this.reelTone = c.createBiquadFilter(); this.reelTone.type = 'lowpass'; this.reelTone.Q.value = .4; this.reelTone.frequency.value = REEL.OPEN[0]; this.reelTone.connect(this.music);
-        this.around = gain(0, this.duck); this.air = c.createBiquadFilter(); this.air.type = 'lowpass'; this.air.frequency.value = 300; this.air.connect(this.around); this.swellGain = gain(1, this.air);
+        this.scene = gain(this.vol.sounds, this.duck); this.around = gain(0, this.scene); this.air = c.createBiquadFilter(); this.air.type = 'lowpass'; this.air.frequency.value = 300; this.air.connect(this.around); this.swellGain = gain(1, this.air);
         this.enter(true);
         document.addEventListener('visibilitychange', () => { if (document.hidden) c.suspend().catch(() => {}); else c.resume().catch(() => {}); });
       }
@@ -1269,11 +1321,18 @@
       return { n, g, end: stop ? Math.min(end, t + stop + .3) : end };
     }
 
+    // How loud each part is, as the player set it. Called at every change, since nothing steps while the game is paused
+    get loud() { return { music: this.quiet ? 0 : SCORE.MUSIC * this.vol.music * (this.low ? .4 : 1), sounds: SCORE.EFFECTS * this.vol.sounds }; }
+    levels() {
+      if (!this.ctx) return; const t = this.ctx.currentTime, now = this.loud;
+      this.all.gain.setTargetAtTime(this.muted ? 0 : 1, t, .03); this.music.gain.setTargetAtTime(now.music, t, .08); this.fx.gain.setTargetAtTime(now.sounds, t, .03); this.scene.gain.setTargetAtTime(this.vol.sounds * (this.low ? .4 : 1), t, .08);
+    }
+
     // Called every step of the game: keeps the music written a little ahead
     tick(tier, slow = false) {
       if (!this.ctx) return;
       const t = this.ctx.currentTime; this.tier = tier; this.drag(slow);
-      this.all.gain.setTargetAtTime(this.muted ? 0 : 1, t, .03); this.music.gain.setTargetAtTime(this.quiet ? 0 : SCORE.MUSIC, t, .08);
+      this.levels();
       if (this.reel) { for (const q of this.reel) { q.g.gain.setTargetAtTime(tier >= q.from ? q.vol * REEL.VOL : 0, t, REEL.JOIN / 3); q.n.playbackRate.setTargetAtTime(slow ? REEL.SLOW : 1, t, .3); } this.reelTone.frequency.setTargetAtTime(slow ? 900 : REEL.OPEN[tier - 1], t, .4); }
       if (this.next < t - .05) this.next = t + .05;
       while (this.next < t + SCORE.AHEAD) this.write();
@@ -1395,7 +1454,7 @@
   const sound = TUNING.SOUND_MIX === 'score' ? new Score() : new SoundEngine();
   // Sound is an extra: a fault in it is written to the console once, and never stops the game or a button
   for (let from = Object.getPrototypeOf(sound); from !== Object.prototype; from = Object.getPrototypeOf(from)) for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(from))) {
-    if (k === 'constructor' || typeof d.value !== 'function' || Object.hasOwn(sound, k)) continue;
+    if (k === 'constructor' || typeof d.value !== 'function' || Object.prototype.hasOwnProperty.call(sound, k)) continue;
     let told = false; const run = d.value; sound[k] = (...a) => { try { return run.apply(sound, a); } catch (e) { if (!told) console.warn('Sound:', k, e.message); told = true; } };
   }
 
@@ -3550,7 +3609,7 @@
   }
 
   function usePower(s, key) { // true if it was set off
-    if (!s || s.status !== 'playing' || travel || doorOpen() || !(s.bank[key] > 0)) return false;
+    if (!s || s.status !== 'playing' || travel || resting() || !(s.bank[key] > 0)) return false;
     if (s.power) { showToast(`${POWERS[s.power.key].name} is still going`); return false; }
     if (key === 'horizon' && s.player.tier >= 4) { showToast('Nothing is a size above you now. Keep it for the next place'); return false; }
     if (!learnt) { learnt = true; try { localStorage.setItem('accretion-power-used', 'yes'); } catch (e) { /* not allowed here */ } }
@@ -3735,6 +3794,37 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) keepPlay(state); });
 
   // -------------------------------------------------------------------------
+  // THE APP. The same page inside a phone app or a Windows program, which says so with window.accretionApp before the game starts: a title screen, and a menu
+  // that pauses. It may hold quit() and full(), which changes between full screen and a window; it tells the page which it is with accretionFull(on).
+  // -------------------------------------------------------------------------
+  const APP = window.accretionApp || null, titleOpen = () => document.body.classList.contains('title'), menuOpen = () => document.body.classList.contains('menu');
+  const resting = () => doorOpen() || Boolean(APP) && (titleOpen() || menuOpen());
+  function showTitle() {
+    if (progress) saveNow(state); handsOff(); input.targetWorld = null; closeDoor(); openMenu(false); const q = progress, on = q && q.place;
+    btnPlay.textContent = on && !q.done.length && on === 'reef' && q.tier === 1 && !q.into ? 'Play' : on ? `Continue · ${LEVELS[q.place].name} · Size ${q.tier} of 4` : q ? 'Every place is open' : 'Play'; document.body.classList.add('title'); btnPlay.focus();
+  }
+  const leaveTitle = () => document.body.classList.remove('title');
+  // Back, or Escape: out of a play into the pause, from there back to it. Says whether there is nothing left to go back from, so that a phone leaves the app
+  function stepBack() { if (menuOpen()) openMenu(false); else if (titleOpen()) return true; else if (doorOpen()) showTitle(); else openMenu(true); return false; }
+  function stopPlaying() { if (state && !resting() && (state.status === 'playing' || travel)) { handsOff(); input.targetWorld = null; openMenu(true); } } // someone left the game: it waits for them
+  const btnPlay = document.getElementById('btnPlay');
+  if (APP) {
+    const on = (id, does) => document.getElementById(id).addEventListener('click', () => { sound.unlock(); does(); }), full = document.getElementById('btnFull');
+    document.body.classList.add('app'); window.accretionBack = stepBack; window.accretionFull = is => { full.textContent = is ? 'Full screen: On' : 'Full screen: Off'; };
+    document.getElementById('btnQuit').hidden = !APP.quit; full.hidden = !APP.full;
+    btnPlay.addEventListener('click', () => { sound.unlock(); leaveTitle(); if (!progress) return; if (progress.place) goOn(); else openDoor('Every place is open', '', false); });
+    on('btnTitlePlaces', () => { leaveTitle(); openDoor('Places', '', false); }); on('btnDoorTitle', showTitle); on('btnTitle', showTitle); on('btnResume', () => openMenu(false)); on('btnSettings', () => openMenu(true));
+    on('btnFull', () => APP.full()); on('btnQuit', () => { saveNow(state); saveSettings(); APP.quit(); });
+    window.addEventListener('blur', stopPlaying); document.addEventListener('visibilitychange', () => { if (document.hidden) stopPlaying(); });
+  }
+
+  // Sound and its volume, kept beside the progress and apart from it
+  const SETTINGS = 'accretion-settings', volMusic = document.getElementById('volMusic'), volSounds = document.getElementById('volSounds');
+  function readSettings() { try { const q = JSON.parse(DISK.read(SETTINGS)), vol = v => typeof v === 'number' && v >= 0 && v <= 1 ? v : 1; if (q) { sound.muted = q.muted === true; sound.quiet = q.quiet === true; sound.vol = { music: vol(q.music), sounds: vol(q.sounds) }; } } catch (e) { /* not allowed here, or not ours */ } }
+  function saveSettings() { const text = JSON.stringify({ muted: sound.muted, quiet: Boolean(sound.quiet), ...sound.vol }); if (saveSettings.was === text) return; saveSettings.was = text; try { DISK.write(SETTINGS, text); } catch (e) { /* not allowed here */ } }
+  for (const [bar, key] of [[volMusic, 'music'], [volSounds, 'sounds']]) { bar.addEventListener('input', () => { sound.unlock(); sound.vol = { ...sound.vol, [key]: bar.value / 100 }; sound.levels?.(); }); bar.addEventListener('change', saveSettings); }
+
+  // -------------------------------------------------------------------------
   // SAVING (D-36). The game saves by itself, on this device only. DISK is the one spot that knows how: an app puts its own storage here before the game starts
   // (window.accretionDisk, with the same two functions). One record holds everything, so that nothing in it can disagree; the last good one is kept beside it.
   // -------------------------------------------------------------------------
@@ -3816,7 +3906,7 @@
   chooseEl.addEventListener('click', () => showList(listEl.hidden));
   document.getElementById('btnPlaces').addEventListener('click', () => { sound.unlock(); openDoor('Places'); });
   // A phone may take the 3D picture away while the game is in the background: it is asked for again, and the player finds the door, with everything saved
-  document.getElementById('glCanvas').addEventListener('webglcontextlost', e => { e.preventDefault(); if (state) openDoor('Welcome back', 'The picture was lost for a moment. Your progress is safe.'); });
+  document.getElementById('glCanvas').addEventListener('webglcontextlost', e => { e.preventDefault(); if (!state) return; leaveTitle(); openDoor('Welcome back', 'The picture was lost for a moment. Your progress is safe.'); });
 
   function showTimes(s) {
     keepPlay(s);
@@ -4296,7 +4386,7 @@
     restartGame(true, NEXT[from.level], true);
     if (!gfx) return;
     travel = { t: 0, from, to: state };
-    showHint(`You burst out of ${LEVELS[from.level].name} in ${formatClock(from.played)} · Click or tap to skip`);
+    showHint(`You burst out of ${LEVELS[from.level].name} in ${formatClock(from.played)} · ${TOUCH ? 'Tap' : 'Click'} to skip`);
   }
 
   function stepTravel(dt) {
@@ -4504,7 +4594,7 @@
   let hushed = false;
   function update(dt) {
     const s = state;
-    if (doorOpen()) return; // it rests
+    if (resting()) return;
     stepView(dt);
     if (s) sound.tick(s.player.tier, Boolean(s.power) && s.power.key === 'time');
     showTray(s); if (hushed !== (wordless(s) && !travel)) { document.body.classList.toggle('opening', hushed = !hushed); if (!hushed) seeHint(); } // (its time begins when it can be seen)
@@ -5840,7 +5930,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
       farTex.none = new V.Texture(); for (const pave of ['', 'none']) bandFor({ key: 'ready ' + pave, pts: [0, 2, 4].map(a => ({ x: Math.cos(a), y: Math.sin(a), a })), length: 6, speed: 0, pave }).visible = false;
       ren.compile(scene, cam); ren.compile(veilScene, cam);
       return {
-        size: gfxSize, get ratio() { return ratio; },
+        size: gfxSize, get ratio() { return ratio; }, get lost() { return ren.getContext().isContextLost(); },
         draw(s) { ren.autoClear = true; bh.visible = true; this.pass(s, { x: s.player.x, y: s.player.y, r: s.player.radius, cx: s.camera.x, cy: s.camera.y, zoom: viewZoom(), far: 2600 }); },
         // The trip out: both places drawn at their true sizes in one shrinking view, the deep sea fading in underneath.
         // The hole keeps its place on the screen while the reef falls away beneath it and ends up as its first bite.
@@ -6752,7 +6842,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
 
   // The page itself stays put on a phone: no pinching it larger, no pulling it about, no magnifying glass. (The end panel may scroll.)
   canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
-  document.addEventListener('touchmove', (e) => { if (e.cancelable && !(e.touches.length === 1 && endOverlay.contains(e.target))) e.preventDefault(); }, { passive: false });
+  document.addEventListener('touchmove', (e) => { if (e.cancelable && !(e.touches.length === 1 && e.target.closest?.('.overlay, #title, body.app .controls-card'))) e.preventDefault(); }, { passive: false });
   for (const what of ['gesturestart', 'gesturechange']) document.addEventListener(what, (e) => e.preventDefault());
 
   // No right-click menu on the board, nor where a drag that began on it ends
@@ -6786,11 +6876,13 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
   // UI BUTTON HANDLERS
   // =========================================================================
   // The buttons wait behind one. Escape, a press on the picture or a new start puts them away again
-  const btnMenu = document.getElementById('btnMenu'), openMenu = on => { if (document.body.classList.toggle('menu', on) !== (btnMenu.getAttribute('aria-expanded') === 'true')) { btnMenu.setAttribute('aria-expanded', on); hudFor = ''; } };
+  const btnMenu = document.getElementById('btnMenu'), openMenu = on => { if (document.body.classList.toggle('menu', on) !== (btnMenu.getAttribute('aria-expanded') === 'true')) { btnMenu.setAttribute('aria-expanded', on); hudFor = ''; if (APP) pauseLooks(on); } };
+  function pauseLooks(on) { document.getElementById('pauseTitle').textContent = titleOpen() ? 'Settings' : 'Paused'; const b = document.getElementById('btnResume'); b.textContent = titleOpen() ? 'Back' : 'Resume'; sound.low = on && !titleOpen(); sound.levels?.(); if (on) b.focus(); else if (titleOpen()) btnPlay.focus(); else document.activeElement?.blur?.(); }
   btnMenu.addEventListener('click', () => { sound.unlock(); openMenu(!document.body.classList.contains('menu')); });
-  window.addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat && !doorOpen()) openMenu(!document.body.classList.contains('menu')); });
+  window.addEventListener('keydown', e => { if (e.code !== 'Escape' || e.repeat) return; if (APP) stepBack(); else if (!doorOpen()) openMenu(!menuOpen()); });
 
   function syncToggleButtons() {
+    saveSettings(); sound.levels?.(); volMusic.value = 100 * sound.vol.music; volSounds.value = 100 * sound.vol.sounds;
     btnTimerMode.textContent = state.timerEnabled ? 'Timer: On' : 'Timer: Off';
     btnTimerMode.classList.toggle('active-mode', state.timerEnabled);
     btnMouse.textContent = mouseStick ? 'Mouse: Joystick' : 'Mouse: Click to move';
@@ -6908,21 +7000,40 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
   canvas.addEventListener('contextrestored', () => { backdrop = ''; });
   document.addEventListener('visibilitychange', () => { backdrop = ''; });
 
+  // While the 3D picture is lost nothing is drawn or played. three.js paints it again by itself once the phone gives it back. If that doesn't happen while someone
+  // is looking, the page starts afresh, where the game was saved: by itself once a minute at most, and only where that can be remembered, so that it never
+  // goes round and round. Otherwise a tap does it.
+  const BLIND = { SEC: 4, AGAIN: 60e3, KEY: 'accretion-afresh' }; let blind = 0, stuck = false;
+  if (gfx) {
+    document.getElementById('glCanvas').addEventListener('webglcontextlost', () => { blind = blind || 1e-6; });
+    document.getElementById('glCanvas').addEventListener('webglcontextrestored', () => { blind = 0; stuck = false; });
+    window.addEventListener('pointerdown', () => { if (stuck) startAfresh(); }, true);
+  }
+  function startAfresh() { saveNow(state); location.reload(); }
+  function waitForPicture(sec) {
+    if (document.hidden || (blind += sec) < BLIND.SEC) return; // (nobody is looking, or not long enough)
+    blind = 1e-6;
+    try { if (Date.now() - Number(sessionStorage.getItem(BLIND.KEY) || 0) >= BLIND.AGAIN) { sessionStorage.setItem(BLIND.KEY, Date.now()); startAfresh(); return; } } catch (e) { /* not allowed here */ }
+    stuck = true; document.getElementById('doorNote').textContent = 'The picture is still gone. Tap to bring it back.'; showToast('Tap to bring the picture back');
+  }
+
   let lastTime = 0;
   function loop(ts) {
     if (!lastTime) lastTime = ts;
-    const dt = Math.min(0.05, (ts - lastTime) / 1000);
+    const gone = (ts - lastTime) / 1000, dt = Math.min(0.05, gone);
     lastTime = ts;
     requestAnimationFrame(loop); // asked for first: a fault in one frame must not be the last frame
+    if (!blind && gfx && gfx.lost) blind = 1e-6; // (gone already, the event comes in a moment)
+    if (blind) { waitForPicture(Math.min(.25, gone)); return; } // three.js can't draw without it
     update(dt);
     render();
   }
 
   // Boot
   resize();
-  progress = readProgress();
+  progress = readProgress(); readSettings();
   if (progress && progress.place) resume(); else restartGame(false, 'reef');
-  if (progress) openDoor(progress.place ? 'Welcome back' : 'Every place is open', '', false);
+  if (APP) showTitle(); else if (progress) openDoor(progress.place ? 'Welcome back' : 'Every place is open', '', false);
   requestAnimationFrame(loop);
 })();
 </script>

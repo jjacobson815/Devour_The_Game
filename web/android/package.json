@@ -1,0 +1,7 @@
+{
+  "name": "accretion-android",
+  "private": true,
+  "description": "The Android test app around the web game. How to build it: README.md",
+  "dependencies": { "@capacitor/android": "9.2.1", "@capacitor/core": "9.2.1" },
+  "devDependencies": { "@capacitor/cli": "9.2.1", "three": "0.128.0" }
+}

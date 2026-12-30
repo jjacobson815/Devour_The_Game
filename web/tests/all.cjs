@@ -6,7 +6,7 @@ const { spawn } = require('child_process'), fs = require('fs'), os = require('os
 const HERE = __dirname, WEB = path.join(HERE, '..'), PY = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'accretion-tests-'));
 const PAGE = path.join(WEB, 'index.html'), HOST = path.join(tmp, 'host.html'), SOUND = path.join(tmp, 'sound.html'), LIMIT = 15 * 60e3;
 // How many checks each test makes at least (it says so at its end, see finish.cjs), and the arguments it gets. A test that is not on this list fails the run, so that a new one can't be forgotten.
-const TESTS = { bank: [31], challenge: [20], chase: [26], details: [49], drawn: [21, '--prove'], embers: [40], ending: [4, HOST], far: [75], firstsight: [6], host: [5], movement: [41], opening: [8], play: [16], ranks: [13], restless: [18, '--prove'], saving: [24], sound: [46, SOUND], tide: [9], water: [6] };
+const TESTS = { app: [70], bank: [31], challenge: [20], chase: [26], details: [49], drawn: [21, '--prove'], embers: [40], ending: [4, HOST], far: [75], firstsight: [6], host: [5], movement: [41], opening: [8], picture: [15], play: [16], ranks: [13], restless: [18, '--prove'], saving: [24], sound: [46, SOUND], tide: [9], water: [6] };
 const PROBES = 27; // as many as all.probe.cjs makes
 const HELPERS = ['all', 'all.probe', 'finish', 'players', 'three-from-disk'], ALONE = ['sound', 'drawn', 'firstsight', 'restless']; // sound waits on the real clock, and the two that draw need the whole machine for their pictures, and restless plays six games at a time, so they run by themselves
 const file = n => [path.join(HERE, n + '.cjs'), path.join(HERE, n, n + '.cjs')].find(f => fs.existsSync(f)); // a test may have a folder of its own
