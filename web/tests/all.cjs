@@ -6,9 +6,11 @@ const { spawn } = require('child_process'), fs = require('fs'), os = require('os
 const HERE = __dirname, WEB = path.join(HERE, '..'), PY = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'accretion-tests-'));
 const PAGE = path.join(WEB, 'index.html'), HOST = path.join(tmp, 'host.html'), SOUND = path.join(tmp, 'sound.html'), LIMIT = 15 * 60e3;
 // How many checks each test makes at least (it says so at its end, see finish.cjs), and the arguments it gets. A test that is not on this list fails the run, so that a new one can't be forgotten.
-const TESTS = { bank: [31], challenge: [20], chase: [26], details: [31], embers: [40], ending: [4, HOST], far: [75], host: [5], movement: [41], opening: [8], play: [16], sound: [46, SOUND], tide: [5] };
-const PROBES = 24; // as many as all.probe.cjs makes
-const HELPERS = ['all', 'all.probe', 'finish', 'players', 'three-from-disk'], ALONE = ['sound']; // sound waits on the real clock, so it runs by itself
+const TESTS = { bank: [31], challenge: [20], chase: [26], details: [31], drawn: [21, '--prove'], embers: [40], ending: [4, HOST], far: [75], host: [5], movement: [41], opening: [8], play: [16], sound: [46, SOUND], tide: [5] };
+const ELSEWHERE = ['restless']; // not part of this command yet
+const PROBES = 28; // as many as all.probe.cjs makes
+const HELPERS = ['all', 'all.probe', 'finish', 'players', 'three-from-disk'], ALONE = ['sound', 'drawn']; // sound waits on the real clock, and drawn needs the whole machine for its pictures, so they run by themselves
+const file = n => [path.join(HERE, n + '.cjs'), path.join(HERE, n, n + '.cjs')].find(f => fs.existsSync(f)); // a test may have a folder of its own
 
 const run = (cmd, args, how = {}) => new Promise(done => {
   const t = Date.now(), p = spawn(cmd, args, { cwd: path.join(WEB, '..'), ...how }); let out = '', late = false;
@@ -21,9 +23,10 @@ const tone = hz => { const rate = 22050, n = rate * 1.5, b = Buffer.alloc(44 + n
 
 process.exitCode = 1; // until the last line says otherwise: a run that stops halfway must not look like a pass
 (async () => {
-  const names = process.argv.slice(2).map(n => n.replace(/\.cjs$/, '')), there = fs.readdirSync(HERE).filter(f => f.endsWith('.cjs')).map(f => f.slice(0, -4)).filter(n => !HELPERS.includes(n)), results = [];
-  const stray = [...there.filter(n => !TESTS[n]), ...Object.keys(TESTS).filter(n => !there.includes(n)), ...names.filter((n, i) => !TESTS[n] || names.indexOf(n) !== i)];
-  if (stray.length) { console.error('Not a known test, named twice, or missing from the list in web/tests/all.cjs: ' + stray.join(', ')); process.exit(1); }
+  const names = process.argv.slice(2).map(n => n.replace(/\.cjs$/, '')), there = [...fs.readdirSync(HERE).filter(f => f.endsWith('.cjs')).map(f => f.slice(0, -4)).filter(n => !HELPERS.includes(n)), ...fs.readdirSync(HERE).filter(n => fs.existsSync(path.join(HERE, n, n + '.cjs')) && !ELSEWHERE.includes(n))], results = [];
+  // A name stands for one file only: with a file here and another in a folder of the same name, one of them would be left out without a word
+  const stray = [...there.filter((n, i) => !TESTS[n] || there.indexOf(n) !== i), ...Object.keys(TESTS).filter(n => !there.includes(n)), ...names.filter((n, i) => !TESTS[n] || names.indexOf(n) !== i)];
+  if (stray.length) { console.error('Not a known test, named twice, there twice (a file and a folder of the same name), or missing from the list in web/tests/all.cjs: ' + stray.join(', ')); process.exit(1); }
   const say = (name, r) => { results.push({ name, ...r }); console.log(`${r.ok ? 'PASS' : 'FAIL'}  ${name} (${r.more || ''}${r.sec.toFixed(0)} s)`); if (r.ok && process.env.GITHUB_ACTIONS) console.log(`::group::What ${name} said\n${r.out.trim()}\n::endgroup::`); if (!r.ok) console.log(r.out.trim().split('\n').slice(-60).map(l => '      ' + l.slice(0, 600)).join('\n')); };
   // Everything written in JavaScript passes only if it ended well, left its record, made all its checks, found no fault, and printed no line that says otherwise
   const prove = async (name, file, [least, ...args], first = []) => {
@@ -49,7 +52,7 @@ process.exitCode = 1; // until the last line says otherwise: a run that stops ha
       fs.writeFileSync(SOUND, html.replace('{/*TRACKS*/}', () => JSON.stringify(T))); console.log('sound: the recordings are not here, so made-up tones stand in for them');
     }
   }
-  const one = n => prove(n, path.join(HERE, n + '.cjs'), TESTS[n], ['-r', path.join(HERE, 'three-from-disk.cjs')]);
+  const one = n => prove(n, file(n), TESTS[n], ['-r', path.join(HERE, 'three-from-disk.cjs')]);
   const slow = ['challenge', 'host', 'play', 'far', 'embers', 'ending', 'tide'], queue = want.filter(n => !ALONE.includes(n)).sort((a, b) => (slow.indexOf(a) + 1 || 99) - (slow.indexOf(b) + 1 || 99));
   await Promise.all(Array.from({ length: Math.max(1, Math.min(4, os.cpus().length - 1)) }, async () => { while (queue.length) await one(queue.shift()); }));
   for (const n of want.filter(n => ALONE.includes(n))) await one(n);

@@ -1,10 +1,11 @@
-// node web/tests/drawn/drawn.cjs [level] [--prove]
+// node web/tests/drawn/drawn.cjs [level] [--prove]     (web/tests/all.cjs runs it with --prove: every level at both sizes, then nine broken pages it must notice)
 // Use NODE_PATH to point at an external installation of playwright and three@0.128.0.
 // Uses Playwright Chromium by default. Set DRAWN_CHANNEL=chrome for installed Chrome.
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
+const { did, finish } = require('../finish.cjs');
 const three = path.join(path.dirname(require.resolve('three')), 'three.min.js');
 const html = fs.readFileSync(path.join(__dirname, '../../index.html'), 'utf8').replace(/\r\n/g, '\n');
 const start = performance.now();
@@ -173,7 +174,7 @@ async function run(browser, phone, fault) {
         await page.evaluate(() => { if (window.lost) throw Error('lost WebGL'); });
         check();
       } catch (e) { throw Error(level+' '+viewport.width+': '+e.message+' '+errors.join(' ')); }
-      console.log(elapsed()+'s',level,viewport.width,'start, movement, growth, boss OK');
+      console.log(elapsed()+'s',level,viewport.width,'start, movement, growth, boss OK'); did();
     }
   } finally { await page.close(); }
 }
@@ -186,10 +187,11 @@ async function run(browser, phone, fault) {
       try { await run(browser,false,fault); }
       catch (e) {
         if (!e.message.includes(fault)) throw e;
-        console.log('caught',fault,e.message.split('\n')[0]); continue;
+        console.log('caught',fault,e.message.split('\n')[0]); did(); continue;
       }
       throw Error('missed '+fault);
     }
     console.log('PASS in '+elapsed()+'s');
   } finally { await browser.close(); }
-})().catch(e => { console.error(e); process.exitCode=1; });
+  finish([]);
+})().catch(e => { console.error(e); finish([e.message]); });
