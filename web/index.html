@@ -1862,7 +1862,10 @@
     RIDE: .55,               // Moving with a current adds this share of the hole's own pace. It never moves a hole at rest, nor holds one back
     RIDE_STAYS: 1,           // Seconds the hole keeps that pace after it has left the current, whichever way it goes: time to catch what flees
     BOSS: 3080, CORNER: 1100, // How far the boss is from the start, and how far out in that corner you start
-    CLIMB: [0, 98, 335, 625, 800], // Growth needed for each size: about a seventh less than on the usual map, since the way there takes time too
+    CLIMB: [0, 128, 304, 528, 800],// Growth needed for each size, a larger share every time: 16, 22, 28 and 34 in a hundred
+    RADII: [24, 41, 70, 111],      // The hole's radius at each size: with what it swells within the last one it ends five times as wide as it began, measured against the reef
+    ZOOM: [1.18, .92, .72, .56],   // ...and how near the picture is. On a new size the hole swells first, and only then the picture draws back
+    HOLD: 1, DRAW_BACK: 1.5,       // Seconds the picture waits, and how quickly it follows then (TUNING.CAM_ZOOM_EASE elsewhere)
     SIGN_LEFT: 5,            // A sign shows the way on once fewer bites than this are close by
     // on: units from the start toward the boss; side: to the left (below 0) or right of that line. What rests there, and which hunts live there
     PLACES: [
@@ -1882,6 +1885,18 @@
       { key: 'far', on: 2095, half: 590, side: 690, turn: -1, speed: 74, brings: 'grazer krill coral krill grazer giant krill coral grazer krill coral krill grazer giant krill coral grazer krill coral krill' },
       { key: 'fork', on: 480, half: 190, side: 130, off: 748, turn: 1, speed: 74, brings: 'krill - crumb - - krill - -' } // (off: how far its middle lies to the side) it leaves the first one, for the pair of shoals: chase/rules.js
     ]
+  };
+  // RANKS (the wide Deep Sea): within one kind of creature a higher rank is a bigger body, with an outline that tells it apart without colour.
+  // magic: a forked tail. Swallowed, it leaves you a short ride. rare: a tall scalloped sail, and it weaves. It leaves you a power-up for later.
+  // The lantern ray, the only one of its kind, comes by at Size 2, far too big; its lights show where it feeds. At Size 3 it fits. Nobody has to go after it.
+  const RANKS = {
+    magic: { size: 1.2, mass: 1.6 }, rare: { size: 1.38, mass: 2.4 },
+    HERDS: { 2: ['magic', 'rare', 'magic', null, 'magic'], 3: ['magic', 'rare', null, 'magic'] }, // the first of each herd
+    RIDE: 2.4,                 // Seconds that a magic one carries you along, at the pace of a current
+    WEAVE: 78, SWERVE: .85,    // How wide a rare one's round is while it grazes, and how far it swerves as it flees, in radians
+    RAY: { radius: 62, mass: 40, cross: 230, pace: 118, flees: 232, high: 100, low: 26, // cross: its pace as it passes over you. flees: of the hole's 253 at Size 3; it keeps to its round, so it can be cut off
+      round: [[480, 748], [860, 1040], [1400, 1180], [1560, 960], [1180, 640], [720, 470]], // (on, side) through the fork of the current, to its feeding ground and back. Never on the way to the boss
+      LIGHT_EVERY: 52, LIGHT_SEC: 15, SCHOOL: 10, FRY: 4.6, COLOR: '#a8fff0' }
   };
   let wideDeep = TUNING.WIDE_DEEP; // which of the two Deep Seas is played
 
@@ -2130,7 +2145,8 @@
       for (let k = 0; k < n; k++) {
         const b = a0 + k / n * Math.PI * 2, lim = v => Math.max(-T.PREY_REACH + 40, Math.min(T.PREY_REACH - 40, v)), a = rng() * 6.28; let x, y, far = apart;
         do { x = lim(at.x + Math.cos(b) * far); y = lim(at.y + Math.sin(b) * far); far -= 8; } while (far > 0 && s.streams.some(st => offStream(st, x, y).d < STREAM_HALF + L.shy[tier].radius + 26)); // not in a current
-        add(x, y, L.shy[tier], { tier, mass: T.SHY_MASS[tier], heading: a, shy: { mode: 'graze', t: k * .23, wary: 0, home: { x, y }, a, mouth } });
+        const rank = s.radii && k === 0 && RANKS.HERDS[tier][i], R = rank && RANKS[rank], look = R ? { ...L.shy[tier], radius: L.shy[tier].radius * R.size, height: L.shy[tier].height * R.size } : L.shy[tier];
+        add(x, y, look, { ...(R && { rank }), tier, mass: T.SHY_MASS[tier] * (R ? R.mass : 1), heading: a, shy: { mode: 'graze', t: k * .23, wary: 0, home: { x, y }, a, mouth } });
       }
     }
     if (twoKinds(s)) for (const name of s.places ? CHASE.SMALL.places : [null]) { // a pair of small sprinters, early on
@@ -2815,7 +2831,7 @@
     TUNING.WORLD_HALF_SIZE = level === 'tide' ? TIDE.WORLD : wide ? WIDE.HALF : WORLD_HALF; TUNING.PREY_REACH = level === 'tide' ? TIDE.PREY : wide ? WIDE.HALF - 62 : PREY_REACH;
     if (level === 'tide') return buildTide(timerEnabled);
     const s = level === 'deep' ? buildDeep(timerEnabled) : buildReef(timerEnabled);
-    s.steps = TUNING.TIER_MASS_THRESHOLDS;
+    s.steps = TUNING.TIER_MASS_THRESHOLDS; if (level === 'deep' && wide) s.radii = WIDE.RADII;
     if (TUNING.CHALLENGE === 'normal') { s.steps = climb(level === 'reef' ? (wide ? WIDE_HOST : REEF).CLIMB : wide ? WIDE.CLIMB : TUNING.CLIMB[level]); if (level === 'reef') { s.garden = wide ? hostCyst() : { ...REEF.GARDEN }; openVeins(s); } enliven(s); if (s.garden) enrich(s); }
     return s;
   }
@@ -3233,15 +3249,16 @@
     let want = { x: 0, y: 0 }, face, most = 1.3;
     if (m.mode === 'graze') {
       if (m.wary >= 1 && o.wind > .5) { to('tense'); addRipple(s, o.x, o.y, o.radius * 1.15, '#fff3dc'); }
-      const hx = m.home.x + Math.cos(m.a) * 26 - o.x, hy = m.home.y + Math.sin(m.a) * 26 - o.y, h = Math.hypot(hx, hy) || 1;
-      if (h < 24) m.a += .5 * dt;
-      want = { x: hx / h * Math.min(34, h), y: hy / h * Math.min(34, h) };
+      const sail = o.rank === 'rare', wide = sail ? RANKS.WEAVE * (.6 + .4 * Math.cos(m.a * 3)) : 26, hx = m.home.x + Math.cos(m.a) * wide - o.x, hy = m.home.y + Math.sin(m.a) * wide - o.y, h = Math.hypot(hx, hy) || 1, calm = sail ? 58 : 34;
+      if (h < (sail ? 40 : 24)) m.a += (sail ? 1.1 : .5) * dt;
+      want = { x: hx / h * Math.min(calm, h), y: hy / h * Math.min(calm, h) };
     } else if (m.mode === 'tense') {
       face = Math.atan2(away.y, away.x); most = 3.8;
       if (m.wary <= 0) to('graze'); else if (m.t >= T.SHY_TENSE_SEC) to('flee');
     } else if (m.mode === 'flee') {
       const pace = T.SHY_PACE * fullSpeed(p) * (T.TIRED_PACE + (1 - T.TIRED_PACE) * soft01(o.wind / .35));
-      want = { x: dx / d * pace, y: dy / d * pace }; most = 3.4;
+      const a = o.rank === 'rare' ? Math.sin(m.t * 5) * RANKS.SWERVE : 0, c = Math.cos(a), e = Math.sin(a);
+      want = { x: (dx * c - dy * e) / d * pace, y: (dx * e + dy * c) / d * pace }; most = a ? 4.4 : 3.4;
       o.wind = Math.max(0, o.wind - dt / T.SHY_TIRE_SEC);
       if (o.wind <= 0 || m.wary <= 0 || gap > 330) to('rest');
     } else { // out of breath
@@ -4050,11 +4067,50 @@
     });
   }
 
+  // THE LANTERN RAY and what the ranks leave behind: see RANKS
+  function rayRound() { const at = RANKS.RAY.round, n = at.length; return makeStream('ray', 0, 0, 1, [0, 0, 0, 0], 1, RANKS.RAY.pace, a => { // a smooth closed way through its spots
+    const u = (a / (Math.PI * 2) % 1 + 1) % 1 * n, i = Math.floor(u), f = u - i, [A, B, C, D] = [-1, 0, 1, 2].map(k => at[(i + k + n) % n]), on = k => .5 * (2 * B[k] + (C[k] - A[k]) * f + (2 * A[k] - 5 * B[k] + 4 * C[k] - D[k]) * f * f + (3 * B[k] - A[k] - 3 * C[k] + D[k]) * f * f * f); return wideSpot(on(0), on(1)); }); }
+  function stepRay(s, dt0) {
+    const R = RANKS.RAY, p = s.player; if (!s.radii) return;
+    if (!s.ray) { // it comes at Size 2, from behind you as seen from the fork, so that its way leads over you
+      if (p.tier < 2 || s.timeElapsed - s.swelled < 2.5) return;
+      const way = rayRound(), to = streamAt(way, 0), dx = to.x - p.x, dy = to.y - p.y, d = Math.hypot(dx, dy) || 1, back = Math.min(760, 480 + canvasW * .3), lim = v => Math.max(-WIDE.HALF - 120, Math.min(WIDE.HALF + 120, v));
+      const o = { isBile: false, isBossAnchor: false, isBossVesicle: false, orbitAngle: 0, orbitDist: 0, state: 'idle', tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0, id: 9001, x: lim(p.x - dx / d * back), y: lim(p.y - dy / d * back), z: 0, startX: 0, startY: 0,
+        wobblePhase: 0, wobbleAmp: 0, phase: 0, kind: 'lantern', rank: 'unique', radius: R.radius, height: 30, color: '#2b5f8f', highlight: R.COLOR, tier: 3, mass: R.mass, alive: true, quiet: true, heading: Math.atan2(dy, dx), turn: 0, swim: 0, wind: 1, lift: R.high };
+      s.objects.push(o); s.totalEdible++; s.ray = { o, way, along: 0, over: { x: p.x, y: p.y }, mode: 'over', lights: [], gone: 0, fear: 0 }; announce(s, 'A lantern ray!', 'Too big for now. Its lights show where it feeds', R.COLOR, 3.4); chime([523.25, 659.25, 987.77], .16, 'sine', .7);
+    }
+    const y = s.ray, o = y.o; for (const q of y.lights) q.t += dt0; y.lights = y.lights.filter(q => q.t < R.LIGHT_SEC);
+    if (o.state !== 'idle') return;
+    const dt = dt0 * frozenAt(p, o.x, o.y), fits = eatable(p, o), wasX = o.x, wasY = o.y; o.quiet = !fits;
+    if (fits && !y.told && Math.hypot(o.x - p.x, o.y - p.y) < 520) { y.told = true; announce(s, 'The lantern ray fits now', 'It keeps to its round: cut it off', R.COLOR, 3); }
+    y.fear = Math.max(0, Math.min(1, y.fear + (fits && rushAt(p, o.x, o.y) > .1 && Math.hypot(o.x - p.x, o.y - p.y) < 300 ? 3 : -.6) * dt));
+    const pace = y.mode === 'over' || y.mode === 'join' ? R.cross : R.pace + (R.flees - R.pace) * y.fear; let to;
+    if (y.mode === 'over' && Math.hypot(y.over.x - o.x, y.over.y - o.y) < 40) y.mode = 'join'; // straight over the spot where you were, then to its round
+    if (y.mode === 'over') to = y.over; else if (y.mode === 'join') { to = streamAt(y.way, 0); if (Math.hypot(to.x - o.x, to.y - o.y) < 60) y.mode = 'round'; } else { y.along = (y.along + pace * dt) % y.way.length; to = streamAt(y.way, y.along + 60); }
+    const dx = to.x - o.x, dy = to.y - o.y, d = Math.hypot(dx, dy) || 1, off = turnTo(Math.atan2(dy, dx) - o.heading); o.heading = turnTo(o.heading + off * (1 - Math.exp(-3.2 * dt))); o.turn = off;
+    o.swim += ((y.mode === 'round' ? Math.min(pace * 1.5, d * pace / 60) : pace) - o.swim) * (1 - Math.exp(-3 * dt)); o.x += Math.cos(o.heading) * o.swim * dt; o.y += Math.sin(o.heading) * o.swim * dt;
+    o.lift += ((fits ? R.low : R.high) - o.lift) * (1 - Math.exp(-1.2 * dt));
+    if ((y.gone += Math.hypot(o.x - wasX, o.y - wasY)) > R.LIGHT_EVERY) { y.gone = 0; y.lights.push({ x: o.x - Math.cos(o.heading) * R.radius * 1.5, y: o.y - Math.sin(o.heading) * R.radius * 1.5, a: o.heading, t: 0 }); }
+  }
+  // The school that comes out of its light: it opens round the hole and stays about
+  function stepSpill(s, dt) { for (const o of s.objects) if (o.spill && o.state === 'idle') { const q = o.spill; q.t += dt; o.shut = o.quiet = q.t < 1; const k = soft01(q.t / .9), a = q.a + q.t * .5; q.x += (s.player.x - q.x) * (q.t < .9 ? 1 : 0); q.y += (s.player.y - q.y) * (q.t < .9 ? 1 : 0); const far = q.r0 + (q.r - q.r0) * k, x = q.x + Math.cos(a) * far, y = q.y + Math.sin(a) * far, lim = TUNING.PREY_REACH; o.heading = a + Math.PI / 2 * k; o.x = Math.max(-lim, Math.min(lim, x)); o.y = Math.max(-lim, Math.min(lim, y)); } }
+  function rankReward(s, o) {
+    const p = s.player, R = RANKS.RAY; (s.byRank ||= {})[o.rank] = (s.byRank[o.rank] || 0) + 1;
+    if (o.rank === 'magic') { s.gust = RANKS.RIDE; addRipple(s, p.x, p.y, p.radius * 1.5, '#8fe8ff'); if (s.byRank.magic === 1) announce(s, 'A forked tail', 'Its wake carries you along', '#8fe8ff', 2.2); chime([440, 554.37, 659.25], .06, 'sine', .5); return; }
+    if (o.rank === 'rare') { const key = SLOTS.reduce((a, k) => (s.bank[k] || 0) < (s.bank[a] || 0) ? k : a), P = POWERS[key]; if ((s.bank[key] || 0) >= REMNANT.HOLDS) return; // no room: only its growth
+      s.bank[key] = (s.bank[key] || 0) + 1; flyIn(s, key); addBurst(s, p.x, p.y, P.color, 18); announce(s, P.name, 'The sail held it. It is kept for later', P.color, 2.4); chime([392, 587.33], .09, 'sine', .6); return; }
+    s.marked = true; s.waves = { x: p.x, y: p.y, at: s.timeElapsed, color: R.COLOR }; addBurst(s, p.x, p.y, R.COLOR, 40); announce(s, 'The lantern ray is yours', 'Three of its lights stay with you', R.COLOR, 3.4); chime([523.25, 659.25, 783.99, 1046.5], .1, 'sine', .9);
+    for (let k = 0; k < R.SCHOOL; k++) { const a = k / R.SCHOOL * 6.283; s.objects.push({ isBile: false, isBossAnchor: false, isBossVesicle: false, orbitAngle: 0, orbitDist: 0, state: 'idle', tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0, id: 9100 + k, x: p.x, y: p.y, z: 0, startX: p.x, startY: p.y, wobblePhase: k, wobbleAmp: 0, phase: k,
+      kind: 'shoal', color: '#ffb183', highlight: R.COLOR, radius: 15, height: 9, tier: 1, mass: R.FRY, alive: true, heading: a, turn: 0, swim: 40, wind: 1, shut: true, quiet: true, spill: { a, r0: p.radius * 1.7, r: p.radius * 1.7 + 50 + 38 * (k % 3), t: 0, x: p.x, y: p.y } }); }
+    s.totalEdible += R.SCHOOL;
+  }
+
   function stepPrey(s, dt) {
     if (!s.schools) return;
     if (s.tide || s.far) { /* nothing is guarded here */ } else if (s.threads) stepThreads(s, dt); else { stepGuards(s, dt); stepGuardHint(s, dt); }
     const p = s.player; // Time dilation: whoever is held lives through less time
     stepOpening(s, dt); stepBend(s, dt); stepPups(s, dt); if (s.bubbles) { for (const q of s.bubbles) q.t += dt; s.bubbles = s.bubbles.filter(q => q.t < 1.5); }
+    stepRay(s, dt); stepSpill(s, dt);
     for (const c of s.schools) stepSchool(s, c, dt * frozenSchool(p, c));
     for (const o of s.objects) if (o.shy && o.state === 'idle') stepShy(s, o, dt * frozenAt(p, o.x, o.y));
   }
@@ -4177,7 +4233,7 @@
     else if (p.mass >= th[1]) newTier = 2;
 
     if (newTier > p.tier) {
-      p.tier = newTier;
+      p.tier = newTier; s.swelled = s.timeElapsed;
       p.rimPulse = 1.0;
       sound.playTierUp();
       showToast(`Size ${newTier} · ${LEVELS[s.level].tierNames[newTier - 1]} Unlocked!`);
@@ -4188,7 +4244,7 @@
     const minM = th[tIdx];
     const maxM = th[tIdx + 1];
     const frac = Math.max(0, Math.min(1, (p.mass - minM) / (maxM - minM)));
-    p.targetRadius = TUNING.HOLE_RADIUS_BY_TIER[tIdx] + frac * TUNING.HOLE_EXTRA_RADIUS_IN_TIER;
+    p.targetRadius = (s.radii || TUNING.HOLE_RADIUS_BY_TIER)[tIdx] + frac * TUNING.HOLE_EXTRA_RADIUS_IN_TIER;
   }
 
   function addRipple(s, x, y, radius, color) {
@@ -4383,6 +4439,7 @@
       if (v > 60) for (const st of s.streams) if (nearStream(st, p.x, p.y, STREAM_HALF)) { const q = offStream(st, p.x, p.y); if (q.d < STREAM_HALF * 1.15) ride = Math.max(ride, (p.vx * Math.cos(q.a) + p.vy * Math.sin(q.a)) / v); }
       if (s.bend && v > 60) ride = Math.max(ride, bendRide(s, v));
       if (ride > .3) s.rideLeft = WIDE.RIDE_STAYS; else if (s.rideLeft > 0) { s.rideLeft -= dt; ride = Math.max(ride, s.ride); }
+      if (s.gust > 0 && v > 60) { s.gust -= dt; ride = 1; } // what a magic one leaves you
       s.ride = (s.ride || 0) + (Math.max(0, ride) - (s.ride || 0)) * (1 - Math.exp(-3 * dt));
       if (!s.rode && s.ride > .8) { s.rode = true; showToast(s.level === 'reef' ? 'The blood carries you along' : s.far ? FAR[s.level].RIDE : 'The current speeds you along'); }
     }
@@ -4449,9 +4506,10 @@
     s.camera.x += (watched.x - s.camera.x) * cAlpha;
     s.camera.y += (watched.y - s.camera.y) * cAlpha;
 
-    let targetZoom = s.far ? s.far.zoom || FAR[s.level].ZOOM[p.tier - 1] : s.level === 'tide' ? TIDE.ZOOM[Math.min(3, p.tier - 1)] : TUNING.CAM_ZOOM_BY_TIER[Math.min(3, p.tier - 1)];
+    let targetZoom = s.far ? s.far.zoom || FAR[s.level].ZOOM[p.tier - 1] : s.level === 'tide' ? TIDE.ZOOM[Math.min(3, p.tier - 1)] : (s.radii ? WIDE.ZOOM : TUNING.CAM_ZOOM_BY_TIER)[Math.min(3, p.tier - 1)];
+    if (s.radii && s.timeElapsed - s.swelled < WIDE.HOLD) targetZoom = s.camera.zoom; // the hole swells first
     if (narrow() && wordless(s)) { targetZoom *= .82; if (s.opening.t < .1) s.camera.zoom = targetZoom; }
-    const wide = s.remnants ? remnantZoom(s, targetZoom) : null, zAlpha = 1 - Math.exp(-(wide ? 5 : TUNING.CAM_ZOOM_EASE) * dt);
+    const wide = s.remnants ? remnantZoom(s, targetZoom) : null, zAlpha = 1 - Math.exp(-(wide ? 5 : s.radii ? WIDE.DRAW_BACK : TUNING.CAM_ZOOM_EASE) * dt);
     s.camera.zoom += ((wide || targetZoom) - s.camera.zoom) * zAlpha;
 
     // Update objects (orbiting vesicles, wobble, tipping, swallowing)
@@ -4648,6 +4706,7 @@
     p.mass += o.mass;
     updatePlayerGrowth(s);
     showGain(s, o, before);
+    if (o.rank) rankReward(s, o);
     addRipple(s, p.x, p.y, p.radius * 0.9, o.highlight);
     addBurst(s, p.x, p.y, o.highlight, o.tier >= 3 ? 10 : 5);
 
@@ -4987,6 +5046,15 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
           make('ray', 1.4, () => [[(() => { const g = ball(28), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), w = Math.abs(z); P.setXYZ(i, x * .72 * (1 - .55 * w) - .22 * w * w, y * .20 * (1 - .8 * w) + .3 + .20 * w * w, z * 1.08); } return g; })(), '#1f86a8', .26, .9, .1, .7],
             [new V.CylinderGeometry(.07, .015, 1.0, 8).toNonIndexed().rotateZ(Math.PI / 2 * -1).translate(-1.1, .3, 0), '#59e0cf', .6, .8, 0, 1], ...[[.12, .22], [-.12, .42], [.1, .62], [-.3, .16]].flatMap(([x, z]) => [-1, 1].map(s => [ball(8), '#9dffee', .95, .9, 0, .6, put3(x - .12 * z, .47 + .06 * z, s * z, .085, .03, .085)])), ...[-1, 1].map(s => [ball(8), '#fff4e2', .5, 1, 0, .5, put3(.46, .46, s * .17, .09)])]);
         }
+        // RANKS: what tells them apart, worn by the creature itself (they look along +x), and the lantern ray
+        make('forktail', 1.5, () => [-1, 1].flatMap(s => [[cord([[-.7, .42, 0], [-1.15, .5, s * .16], [-1.6, .66, s * .5], [-2.05, .95, s * .62]], .13, .03, 7), '#7deaff', .95, .8, .2, 1], [ball(8), '#eaffff', 1, .8, 0, 1, put3(-2.07, .97, s * .62, .13)]]));
+        make('sail', 1.1, () => { const n = 26, f = [], top = i => { const u = i / n; return .5 + 1.75 * Math.sin(Math.PI * Math.min(1, .12 + u * .88)) * (.82 + .18 * Math.abs(Math.cos(u * Math.PI * 5))); }, x = i => .72 - 1.6 * i / n;
+          for (let i = 0; i < n; i++) for (const s of [-1, 1]) { const z = s * .035, a = [x(i), .35, z], b = [x(i + 1), .35, z], c = [x(i), top(i), z * .3], d = [x(i + 1), top(i + 1), z * .3]; for (const q of s > 0 ? [a, c, b, b, c, d] : [a, b, c, b, d, c]) f.push(...q); }
+          const g = new V.BufferGeometry(); g.setAttribute('position', new V.Float32BufferAttribute(f, 3)); g.computeVertexNormals();
+          return [[g, '#f0a6e8', .5, .9, .3, .8], ...[0, 1, 2, 3, 4, 5].map(i => { const k = i * 5 + .5, y = top(Math.min(n, Math.round(k))); return [cord([[x(k), .3, 0], [x(k) - .02, y * .6, 0], [x(k) - .05, y * 1.02, 0]], .045, .02, 5), '#fff2fb', .7, .8, .2, .8]; })]; });
+        make('lantern', 1.2, () => [[(() => { const g = ball(36), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), w = Math.abs(z); P.setXYZ(i, x * .78 * (1 - .52 * w) - .30 * w * w, y * .22 * (1 - .8 * w) + .3 + .26 * w * w, z * 1.25); } return g; })(), '#1c3f73', .30, .9, .25, .7],
+          ...[-1, 0, 1].flatMap(s => [[cord([[-.6, .3, s * .12], [-1.1, .34, s * .32], [-1.65, .26, s * .46], [-2.1, .36, s * .55]], .045, .02, 6), '#6fb7d8', .6, .7, 0, 1], [ball(12), '#d6fff6', 1.2, 1, 0, 1, put3(-2.18, .38, s * .56, .17)]]),
+          ...[[.2, .3], [-.06, .55], [-.32, .85], [.34, .12]].flatMap(([x, z]) => [-1, 1].map(s => [ball(8), '#a8fff0', 1, .9, 0, .6, put3(x - .1 * z, .50 + .05 * z, s * z, .06, .025, .06)])), ...[-1, 1].map(s => [ball(8), '#fff4e2', .6, 1, 0, .4, put3(.56, .44, s * .2, .075)])]);
         for (const [k, a, b] of [['buoy', '#e5301f', '#fff4e2'], ['buoy2', '#f4ae2c', '#3a5f9c']]) make(k, 0, () => { const can = (r1, r2, h, y) => new V.CylinderGeometry(r1, r2, h, 18).toNonIndexed().translate(0, y, 0);
           return [[can(.74, .62, .34, .05), a, .06, .8], [can(.50, .74, .30, .37), a, .06, .8], [can(.40, .50, .24, .64), b, .10, .8], [can(.27, .40, .30, .91), a, .06, .8], [can(.05, .05, .5, 1.28), '#2e3440', 0, .4], [new V.SphereGeometry(.13, 10, 8).toNonIndexed().translate(0, 1.58, 0), '#ffd98a', 1, .6]]; });
         make('barrel', 0, () => { const g = new V.CylinderGeometry(.62, .62, 1.5, 20, 6), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const y = P.getY(i), k = 1 + .2 * (1 - (y / .75) ** 2); P.setXYZ(i, P.getX(i) * k, y, P.getZ(i) * k); }
@@ -5094,7 +5162,7 @@ gl_FragColor=vec4(pow(c,vec3(1./2.2)),1.);}` });
         // deep sea; the third number turns a model that swims to face along its current
         reef: [['reef', 1]], krill: [['krill1', 2, 1.571], ['krill2', 2, 1.571], ['krill3', 2, 1.571]], crumb: [['gate', .95], ['husk', .95], ['pod', 1], ['arch', 1.1]],
         grazer: [['isopod', 1.25, 0], ['ammonite', 1.05], ['pyrite', .85]], coral: [['coral1', 1.1], ['coral2', 1.1], ['barnacle', 1], ['coral3', 1.1]],
-        giant: [['whale', 1.15], ['crinoid', .95], ['smoker', .92], ['probe', 1]], nerve: [['siphon', 1.25]], minion: [['krill1', 2, 1.571], ['isopod', 1.2, 0]] };
+        giant: [['whale', 1.15], ['crinoid', .95], ['smoker', .92], ['probe', 1]], nerve: [['siphon', 1.25]], minion: [['krill1', 2, 1.571], ['isopod', 1.2, 0]], lantern: [['lantern', 1.15, 0]] };
       // OFF THE SCREEN. Most of the board is, above all on a phone, and what is out there is not handed to the graphics card at all.
       // SEEN is the picture's frame in world units; shows() is generous by as much as the bend round the hole can shift a thing.
       const SEEN = { x: 0, y: 0, cs: 1, sn: 0, up: 1, flat: 1, wide: 1, top: 1, low: 1, hx: 0, hy: 0, hr: 1 };
@@ -5730,11 +5798,13 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
               highMarks.mark(x, y, o.radius + 3, '#ffe082', .8 + Math.sin(s.timeElapsed * 3 + o.phase) * .16, 2.6, 0, 0, z + 1);
               put(k, x, y, z, yaw, o.radius * w, 1, tx, ty, tip); continue;
             }
-            if (o.state === 'tipping' && tearFor(s, o, k, yaw, size, o.isBile ? 2 : 1)) continue; // torn: drawn below
+            if (o.state === 'tipping' && !o.rank && tearFor(s, o, k, yaw, size, o.isBile ? 2 : 1)) continue; // torn: drawn below
             const fall = o.state === 'tipping' ? Math.max(.01, Math.min(1, o.tipProgress)) : 0;
-            put(k, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.state === 'piped' || o.inVein ? BEND.UP - size * .55 : s.mouths && o.school && !fall ? 5 + Math.sin(s.timeElapsed * 2.6 + o.slot.x * .03) * 4 : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' || s.far ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
+            const worn = o.rank === 'magic' ? 'forktail' : o.rank === 'rare' ? 'sail' : null; for (const k_ of worn ? [k, worn] : [k]) put(k_, fall ? o.startX : o.x, fall ? o.startY : o.y, s.level === 'tide' ? (fall ? 0 : tideTop(s, o.x, o.y) + (o.afloat ? Math.sin(s.timeElapsed * 1.8 + o.phase) * 1.6 : o.floats ? 3 : o.alive ? 1 : -2)) : o.state === 'piped' || o.inVein ? BEND.UP - size * .55 : s.mouths && o.school && !fall ? 5 + Math.sin(s.timeElapsed * 2.6 + o.slot.x * .03) * 4 : o.lift && !fall ? o.lift + Math.sin(s.timeElapsed * 1.8 + o.phase) * 4 : 0, yaw, size * (o.kind === SPECK[s.level] ? speck : 1), o.isBile ? 2 - (o.melt || 0) : o.guard ? -1 : eatable(p, o) ? 1 : s.level === 'tide' || s.far ? .3 : o.kind === 'pearl' || o.kind === 'mole' && o.tier <= bite(p) ? .45 : 0,
               ...leanOf(o), fall);
           }
+          if (s.ray) for (const q of s.ray.lights) { const a = Math.min(1, q.t * 3) * (1 - soft01((q.t - RANKS.RAY.LIGHT_SEC + 6) / 6)), c = Math.cos(q.a), d = Math.sin(q.a); for (const e of [-1, 0, 1]) mark(q.x - d * e * 30, q.y + c * e * 30, 7 + 1.5 * Math.sin(s.timeElapsed * 2.4 + e + q.x), RANKS.RAY.COLOR, .55 * a, 2, .8 * a); } // the lights it has left on its way
+          if (s.marked) for (let i = 0; i < 3; i++) { const a = s.timeElapsed * .55 + i * 2.094, far = p.radius * 1.62; mark(p.x + Math.cos(a) * far, p.y + Math.sin(a) * far, p.radius * .1 + 2.5, RANKS.RAY.COLOR, .9, 2, .9); } // and the three that stay with the hole
           drawTorn(s, v); floorMarks.done(); highMarks.done();
           if (deep) { const o = s.objects.find(o => o.kind === 'reef'); if (o && o.state === 'idle') for (let i = -1; i < 2; i++) put('palespot', o.x + i * o.radius * .55 * Math.SQRT1_2, o.y - i * o.radius * .55 * Math.SQRT1_2, o.radius * .74, i, o.radius * .17 * speck, 1, ...leanOf(o)); } // the three pale spots by which it can be known again (D-20)
           if (deep && b.state !== 'eaten') { // its threads are drawn with the currents
@@ -6641,7 +6711,8 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
     travel = null; openMenu(false);
     keepPlay(state);
     const brought = travel_ ? { ...state.bank } : state && state.level === level ? state.brought : {}; // a restart gives back what you arrived with
-    state = buildLevel(level, useTimer); state.brought = brought; state.bank = { ...brought };
+    const marked = travel_ ? state.marked : state && state.level === level && state.broughtMark; // the ray's lights stay for this run
+    state = buildLevel(level, useTimer); state.marked = state.broughtMark = Boolean(marked); state.brought = brought; state.bank = { ...brought };
     showPlace(level);
     syncToggleButtons();
     updateHud(state);
