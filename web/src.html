@@ -1950,7 +1950,9 @@
     const square = (d, v) => { const q = onCoast(d, v); return Math.round((q.y + TIDE.HALF) / cell) * n + Math.round((q.x + TIDE.HALF) / cell); };
     for (const q of [square(-420, 0), ...COAST.seas.map(q => square(...q))]) { calm[q] = 1; line.push(q); } // the sea and the three inland seas, as far as they reach when nothing pulls
     for (let k = 0; k < line.length; k++) { const q = line[k], i = q % n; for (const r of [i ? q - 1 : -1, i < n - 1 ? q + 1 : -1, q - n, q + n]) if (r >= 0 && r < n * n && land[r] < 0 && !calm[r]) { calm[r] = 1; line.push(r); } }
-    for (let q = 0; q < n * n; q++) { wet[q] = calm[q]; level[q] = calm[q] ? 0 : land[q] - TIDE.STEP_UP; }
+    // Most squares of the water's board are at rest at any moment. It is kept in strips of eight squares, and only strips that are awake are worked on (stepWater)
+    const strips = Math.ceil(n / 8), awake = new Uint8Array(strips * n), next = new Uint8Array(strips * n), stale = new Uint8Array(strips * n).fill(1), edge = []; line.length = 0;
+    for (let q = 0; q < n * n; q++) { wet[q] = calm[q]; level[q] = calm[q] ? 0 : land[q] - TIDE.STEP_UP; const i = q % n; if (calm[q] && (i && !calm[q - 1] || i < n - 1 && !calm[q + 1] || q >= n && !calm[q - n] || q < n * n - n && !calm[q + n])) edge.push(q); }
 
     const objects = [], ground = (d, v) => { const q = onCoast(d, v); return landAt(q.x, q.y); };
     const place = (kind, d, v, more) => { objects.push({ kind, id: objects.length + 1, ...onCoast(d, v), z: 0, isBile: false, isBossAnchor: false, isBossVesicle: false, orbitAngle: 0, orbitDist: 0, state: 'idle', tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0,
@@ -2011,7 +2013,7 @@
       player: { ...start, vx: 0, vy: 0, mass: 0, tier: 1, radius: r0, targetRadius: r0, rimPulse: 0, inMucus: false }, camera: { ...start, zoom: TIDE.ZOOM[0] },
       boss: { x: 0, y: 0, z: 0, radius: 58, targetRadius: 58, height: 60, anchorsRemaining: 1, vesiclesRemaining: 0, state: 'aloft', round: -1.35, tipProgress: 0, tipAngle: 0, tipDirX: 0, tipDirY: 0, startX: 0, startY: 0, pulsePhase: 0 },
       objects, mucusPatches: [], vessels: [], ripples: [], particles: [], trail: [], eatenCount: 0, totalEdible: objects.filter(o => !o.scenery).length + 1, waypointPulse: 0,
-      tide: { n, cell, land, wet, level, calm, wall, damp: Float32Array.from(calm), seen: new Uint8Array(n * n), line, pull: 0, reach: 1, rush: 0, hold: 0, owed: 0 }
+      tide: { n, cell, land, wet, level, calm, wall, damp: Float32Array.from(calm), seen: new Uint8Array(n * n), line, edge, strips, awake, next, stale, was: new Uint8Array(n * n), pull: 0, reach: 1, rush: 0, hold: 0, owed: 0 }
     };
   }
 
@@ -2025,23 +2027,33 @@
   const moonAt = a => onCoast(COAST.moon[0] + COAST.moon[1] * Math.cos(a), COAST.moon[2] * Math.sin(a));
 
   function stepWater(s, dt) {
-    const t = s.tide, p = s.player, b = s.boss, { n, cell, land, wet, level, damp, seen, line, calm } = t, over_ = s.status === 'won', held = t.hold;
-    // which squares still hang together with the sea, and how near its edge is to the hole
-    seen.fill(0); line.length = 0;
-    for (let q = 0; q < n * n; q++) if (calm[q] && wet[q]) { seen[q] = 1; line.push(q); }
-    let near = 1e9;
-    for (let k = 0; k < line.length; k++) {
-      const q = line[k], i = q % n, dx = i * cell - TIDE.HALF - p.x, dy = (q - i) / n * cell - TIDE.HALF - p.y, e = dx * dx + dy * dy; if (e < near) near = e;
-      if (i && wet[q - 1] && !seen[q - 1]) { seen[q - 1] = 1; line.push(q - 1); } if (i < n - 1 && wet[q + 1] && !seen[q + 1]) { seen[q + 1] = 1; line.push(q + 1); }
-      if (q >= n && wet[q - n] && !seen[q - n]) { seen[q - n] = 1; line.push(q - n); } if (q < n * n - n && wet[q + n] && !seen[q + n]) { seen[q + n] = 1; line.push(q + n); }
-    }
+    const t = s.tide, p = s.player, b = s.boss, { n, cell, land, wet, level, damp, seen, line, edge, strips, awake, next, stale } = t, over_ = s.status === 'won', held = t.hold;
+    // Which strips have work: those where something changed in the last step, and what lies next to such a change. The rest would come out as it is
+    awake.set(next); next.fill(0); const strip = q => Math.floor(q / n) * strips + (q % n >> 3);
+    const around = (list, q) => { const i = q % n, k = strip(q); list[k] = 1; if (i) list[strip(q - 1)] = 1; if (i < n - 1) list[strip(q + 1)] = 1; if (q >= n) list[k - strips] = 1; if (q < n * n - n) list[k + strips] = 1; };
+    // which squares still hang together with the sea. What is sea when nothing pulls always does, so only its edge is looked at, and what the water has reached beyond it
+    if (!t.begun) { t.begun = true; seen.set(t.calm); for (const q of edge) around(awake, q); }
+    const old = line.slice(); for (const q of old) seen[q] = 0; line.length = 0;
+    const join = q => { if (wet[q] && !seen[q]) { seen[q] = 1; line.push(q); } }, spread = q => { const i = q % n; if (i) join(q - 1); if (i < n - 1) join(q + 1); if (q >= n) join(q - n); if (q < n * n - n) join(q + n); };
+    for (const q of edge) spread(q); for (let k = 0; k < line.length; k++) spread(line[k]);
+    for (const q of old) if (!seen[q]) { around(awake, q); seen[q] = 2; } for (const q of line) if (!t.was[q]) around(awake, q);
+    for (const q of old) { t.was[q] = 0; if (seen[q] === 2) seen[q] = 0; } for (const q of line) t.was[q] = 1;
+    // how near its edge is to the hole, as far as that matters
+    let near = 1e9; const pi = (p.x + TIDE.HALF) / cell, pj = (p.y + TIDE.HALF) / cell, wide = TIDE.WATER_FAR / cell + 1;
+    for (let j = Math.max(0, Math.floor(pj - wide)); j <= Math.min(n - 1, pj + wide); j++) for (let i = Math.max(0, Math.floor(pi - wide)); i <= Math.min(n - 1, pi + wide); i++) if (seen[j * n + i]) { const dx = i * cell - TIDE.HALF - p.x, dy = j * cell - TIDE.HALF - p.y, e = dx * dx + dy * dy; if (e < near) near = e; }
     let want = over_ ? 0 : TIDE.PULL[p.tier - 1] * (1 - soft01((Math.sqrt(near) - TIDE.WATER_NEAR) / (TIDE.WATER_FAR - TIDE.WATER_NEAR)));
     if (s.power && s.power.key === 'surge') { want *= 1.25; } t.pull += (want - t.pull) * (1 - Math.exp(-6 * dt)); t.reach = TIDE.REACH[p.tier - 1];
     const moon = b.state === 'eaten' || over_ ? 0 : TIDE.MOON_PULL * (b.state === 'tipping' ? 1 - b.tipProgress : 1), up = 1 - Math.exp(-TIDE.RISE * dt), down = 1 - Math.exp(-TIDE.FALL * (over_ ? 2 : 1 - held) * dt), over = 1 - Math.exp(-TIDE.SPREAD * dt), dry = Math.exp(-dt / 9), R = t.reach * t.reach, M = TIDE.MOON_REACH * TIDE.MOON_REACH; let fresh = 0;
-    for (let j = 0, q = 0; j < n; j++) for (let i = 0; i < n; i++, q++) {
-      const x = i * cell - TIDE.HALF, y = j * cell - TIDE.HALF, a = ((x - p.x) ** 2 + (y - p.y) ** 2) / R, m = ((x - b.x) ** 2 + (y - b.y) ** 2) / M, goal = Math.max(a < 6 ? t.pull * Math.exp(-a) : 0, m < 6 ? moon * Math.exp(-m) : 0);
+    // The hole and the moon lift the water round them. (Awake in the next step too: they move on, and what they leave sinks back)
+    for (const [at, R_] of [[p, R], [b, M]]) for (let j = Math.max(0, Math.floor((at.y - Math.sqrt(6 * R_) + TIDE.HALF) / cell)); j < n; j++) {
+      const y = j * cell - TIDE.HALF - at.y, w2 = 6 * R_ - y * y; if (w2 < 0) { if (y > 0) break; continue; } const w = Math.sqrt(w2), from = Math.floor((at.x - w + TIDE.HALF) / cell), to = Math.ceil((at.x + w + TIDE.HALF) / cell);
+      if (to >= 0 && from < n) for (let k = Math.max(0, from) >> 3; k <= Math.min(n - 1, to) >> 3; k++) awake[j * strips + k] = next[j * strips + k] = 1;
+    }
+    for (let j = 0; j < n; j++) for (let k = 0; k < strips; k++) { if (!awake[j * strips + k]) continue; if (held) next[j * strips + k] = 1; // (what Time dilation holds is not at rest)
+     for (let i = k * 8, q = j * n + i; i < n && i < k * 8 + 8; i++, q++) {
+      const x = i * cell - TIDE.HALF, y = j * cell - TIDE.HALF, a = ((x - p.x) ** 2 + (y - p.y) ** 2) / R, m = ((x - b.x) ** 2 + (y - b.y) ** 2) / M, goal = Math.max(a < 6 ? t.pull * Math.exp(-a) : 0, m < 6 ? moon * Math.exp(-m) : 0), level0 = level[q], wet0 = wet[q], damp0 = damp[q];
       if (wet[q]) {
-        if (seen[q]) level[q] += (goal - level[q]) * (goal > level[q] ? up : down); else if (level[q] > TIDE.POOL) level[q] -= TIDE.SEEP * (1 - held) * dt; // a pool that is cut off sinks away, but for its last bit
+        if (seen[q]) { level[q] += (goal - level[q]) * (goal > level[q] ? up : down); if (!goal && Math.abs(level[q]) < 1e-9) level[q] = 0; } else if (level[q] > TIDE.POOL) level[q] -= TIDE.SEEP * (1 - held) * dt; // a pool that is cut off sinks away, but for its last bit
         if (level[q] <= land[q]) wet[q] = 0;
       } else {
         let most = -1e9;
@@ -2049,7 +2061,10 @@
         if (most < -1e8) level[q] += (land[q] - TIDE.STEP_UP - level[q]) * over;
         else { level[q] += (Math.min(most, goal) - level[q]) * over; if (level[q] > land[q]) { wet[q] = 1; if (land[q] > 0) fresh++; } }
       }
-      damp[q] = wet[q] ? 1 : damp[q] * dry;
+      damp[q] = wet[q] ? 1 : damp[q] < 1e-3 ? 0 : damp[q] * dry;
+      if (level[q] !== level0 || wet[q] !== wet0) { around(next, q); around(stale, q); if (i < n - 1) awake[strip(q + 1)] = 1; if (j < n - 1) awake[(j + 1) * strips + k] = 1; } // the squares after it in this step see its new height already
+      else if (damp[q] !== damp0) next[j * strips + k] = stale[j * strips + k] = 1;
+     }
     }
     t.rush += (Math.min(1, fresh / 14) - t.rush) * (1 - Math.exp(-3 * dt)); sound.tide(t.rush);
   }
@@ -4191,10 +4206,10 @@ c=mix(c,c*.20+vec3(.37,.285,.45),smoothstep(-90.,120.,off)*(1.-trip.x));gl_FragC
       shoreMesh.visible = false;
       const drawShore = s => { // hands the two maps to the graphics card
         const on = shoreMesh.visible = s.level === 'tide'; ground.visible = !on && !s.far; if (!on) return;
-        const t = s.tide, n = t.n; if (shoreOf !== t) { shoreOf = t; shoreMesh.material.uniforms.board.value = SHORE.board.value.set(n, TIDE.HALF, COAST.rise); if (SHORE.sheet.value) SHORE.sheet.value.dispose(); const x = SHORE.sheet.value = shoreMesh.material.uniforms.sheet.value = new V.DataTexture(new Float32Array(n * n * 4), n, n, V.RGBAFormat, V.FloatType); x.minFilter = x.magFilter = V.NearestFilter; x.generateMipmaps = false; }
-        const d = SHORE.sheet.value.image.data; for (let q = 0, k = 0; q < n * n; q++, k += 4) { d[k] = t.land[q]; 
+        const t = s.tide, n = t.n; if (shoreOf !== t) { shoreOf = t; t.stale.fill(1); shoreMesh.material.uniforms.board.value = SHORE.board.value.set(n, TIDE.HALF, COAST.rise); if (SHORE.sheet.value) SHORE.sheet.value.dispose(); const x = SHORE.sheet.value = shoreMesh.material.uniforms.sheet.value = new V.DataTexture(new Float32Array(n * n * 4), n, n, V.RGBAFormat, V.FloatType); x.minFilter = x.magFilter = V.NearestFilter; x.generateMipmaps = false; }
+        const d = SHORE.sheet.value.image.data; for (let z = 0; z < t.stale.length; z++) if (t.stale[z]) { t.stale[z] = 0; const row = Math.floor(z / t.strips) * n, from = row + z % t.strips * 8; for (let q = from, k = q * 4; q < from + 8 && q < row + n; q++, k += 4) { d[k] = t.land[q]; // only what has changed since
           let y = t.level[q]; if (!t.wet[q]) { let most = -1e9; if (q % n && t.wet[q - 1]) most = t.level[q - 1]; if (q % n < n - 1 && t.wet[q + 1]) most = Math.max(most, t.level[q + 1]); if (q >= n && t.wet[q - n]) most = Math.max(most, t.level[q - n]); if (q < n * n - n && t.wet[q + n]) most = Math.max(most, t.level[q + n]); if (most > -1e8 && most < t.land[q]) y = most; } // the water's surface runs on level into a slope, so that its edge is smooth
-          d[k + 1] = y; d[k + 2] = t.damp[q]; } SHORE.sheet.value.needsUpdate = true;
+          d[k + 1] = y; d[k + 2] = t.damp[q]; } } SHORE.sheet.value.needsUpdate = true;
       };
       // The moon hangs over the sea. On the water lies its reflection: once it fits, that stretches toward the hole
       const moonNear = s => { const b = s.boss, p = s.player; return b.state === 'vulnerable' ? Math.exp(-((Math.hypot(p.x - b.x, p.y - b.y) / 330) ** 2)) : 0; };
