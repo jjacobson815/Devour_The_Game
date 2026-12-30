@@ -613,6 +613,8 @@
     WIDE_TIDE: true,               // ...and for The Last Tide, see THE WIDE COAST
     WIDE_HOST: true,               // ...and for The Host, see THE WIDE HOST
 
+    STUCK_AFTER: 20,               // Seconds of steering with a full bar and no anchor taken before the nearest one is pointed out (a guess, to be tuned after real play)
+
     // Movement & calm steering (zero knockback, predictable easing)
     BASE_MOVE_SPEED: 205,          // World units/sec at Size 1
     SPEED_PER_TIER_BONUS: 24,      // Gentle speed boost per tier so larger map stays brisk
@@ -1645,7 +1647,7 @@
   // Which place has the most to eat for its distance; at the end, the anchors that are left and then the boss
   function wideAim(s) {
     if (s.far) { const g = FAR[s.level].aim(s); if (g !== null) return g || null; }
-    if (s.garden && !s.garden.open && s.player.tier >= 4) return { to: { x: s.garden.x, y: s.garden.y }, name: 'Sealed cyst', more: 'Its wall fits now: break in', color: '#ffd166' };
+    if (s.garden && !s.garden.open && s.player.tier >= 4 && !(s.astray && s.astray.to)) return { to: { x: s.garden.x, y: s.garden.y }, name: 'Sealed cyst', more: 'Its wall fits now: break in', color: '#ffd166' };
     const p = s.player, fits = o => o.state === 'idle' && !o.isBile && o.tier <= p.tier && !o.isBossVesicle, far = q => Math.hypot(q.x - p.x, q.y - p.y);
     if (ripe(s) || s.boss.state === 'vulnerable' && p.tier >= topSize(s)) {
       const left = s.objects.filter(o => o.isBossAnchor && fits(o)); if (left.length) return { to: left.reduce((a, o) => far(o) < far(a) ? o : a), name: 'An anchor', more: s.garden ? 'Draw the white cells away from it' : 'Glide along its thread to open it', color: '#ffd166' };
@@ -1661,6 +1663,29 @@
     }
     if (!s.aim) { let to = null; for (const o of s.objects) if (fits(o) && !o.shut && !o.stream && (!to || far(o) < far(to))) to = o; return to && { to, name: 'More food', more: 'What is left is this way', color: '#7ff0dd' }; }
     return { to: s.aim.next, name: s.aim.name, more: s.aim.shore ? 'The moon\'s high water lifts the boats' : 'Food your size', color: '#7ff0dd' };
+  }
+
+  // Fully grown, but the boss is still held: whoever steers about without taking an anchor is shown the nearest one, until the next is gone
+  const nearestAnchor = s => { const p = s.player; let to = null, d = Infinity; for (const o of s.objects) if (o.isBossAnchor && o.state === 'idle') { const f = Math.hypot(o.x - p.x, o.y - p.y); if (f < d) { d = f; to = o; } } return to; };
+  function stepStuck(s, dt, steering) {
+    const left = s.boss.anchorsRemaining; if (!left || s.level !== 'reef' && s.level !== 'deep') { s.astray = null; return; }
+    if (!s.astray || s.astray.left !== left) s.astray = { left, t: 0 };
+    if (steering && ripe(s)) s.astray.t += dt;
+    s.astray.to = ripe(s) && s.astray.t >= TUNING.STUCK_AFTER ? nearestAnchor(s) : null;
+  }
+  // A wake runs from the hole's rim towards it, and rings close in on it where it can be seen (where it can't, drawWideSign names it at the edge)
+  function drawStuck(s, c) {
+    const o = s.astray && s.astray.to; if (!o || s.news || s.status !== 'playing' || s.boss.state === 'tipping') return false;
+    const p = s.player, a = project(p.x, p.y, 0), q = project(o.x, o.y, 0), d = Math.hypot(q.x - a.x, q.y - a.y), z = viewZoom(), ux = (q.x - a.x) / (d || 1), uy = (q.y - a.y) / (d || 1), from = p.radius * z + 16, to = Math.min(d - o.radius * z - 14, from + 170), low = hudBottom(), small = canvasW < 600;
+    c.save(); c.strokeStyle = '#ffd166'; c.lineCap = c.lineJoin = 'round'; c.lineWidth = small ? 4 : 5;
+    if (to > from + 20) for (let i = 0; i < 4; i++) { const u = (s.timeElapsed * .45 + i / 4) % 1, r = from + (to - from) * u, x = a.x + ux * r, y = a.y + uy * r, w = 10; c.globalAlpha = .9 * Math.sin(u * Math.PI); c.beginPath(); c.moveTo(x - ux * w - uy * w, y - uy * w + ux * w); c.lineTo(x, y); c.lineTo(x - ux * w + uy * w, y - uy * w - ux * w); c.stroke(); }
+    if (q.x > 20 && q.x < canvasW - 20 && q.y > low && q.y < canvasH - 40) {
+      for (let i = 0; i < 2; i++) { const u = (s.timeElapsed * .5 + i / 2) % 1; c.globalAlpha = u * .9; c.beginPath(); c.arc(q.x, q.y, o.radius * z + 8 + 46 * (1 - u), 0, 7); c.stroke(); }
+      const W = small ? 200 : 240, H = small ? 46 : 54, up = q.y - o.radius * z - 34 - H / 2, x = Math.max(16 + W / 2, Math.min(canvasW - 16 - W / 2, q.x)), y = up < low + 8 + H / 2 ? q.y + o.radius * z + 34 + H / 2 : up;
+      c.globalAlpha = 1; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = 'rgba(6, 22, 32, 0.88)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.lineWidth = 2.5; c.strokeRect(x - W / 2, y - H / 2, W, H);
+      c.fillStyle = '#ffd166'; c.font = `700 ${small ? 16 : 18}px sans-serif`; c.fillText('An anchor', x, y - H * .18); c.fillStyle = '#eef6ff'; c.font = `${small ? 13 : 14.5}px sans-serif`; c.fillText(s.garden ? 'Draw the white cells away from it' : 'Glide along its thread to open it', x, y + H * .23);
+    }
+    c.restore(); return true;
   }
 
   function drawWideSign(s, c) {
@@ -3671,6 +3696,7 @@
 
     if (stick.to) s.coast = { at: s.timeElapsed, x: stick.to.x, y: stick.to.y, until: TOUCH && SLOTS.some(k => s.bank[k]) ? s.timeElapsed + GLIDES.LIFT : 0 };
     else if (s.coast && !input.keyDir && !input.targetWorld && s.timeElapsed < s.coast.until) { desiredVx = s.coast.x * baseSpeed; desiredVy = s.coast.y * baseSpeed; }
+    stepStuck(s, dt, Math.hypot(desiredVx, desiredVy) > 20);
     const first = firstGlide(s); if (first) { const dx = first.x - p.x, dy = first.y - p.y, d = Math.hypot(dx, dy) || 1; desiredVx = dx / d * baseSpeed * FIRST.GLIDE; desiredVy = dy / d * baseSpeed * FIRST.GLIDE; }
 
     if (s.far && FAR[s.level].steer) [desiredVx, desiredVy] = FAR[s.level].steer(s, desiredVx, desiredVy, baseSpeed, dt);
@@ -5012,7 +5038,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
       top.restore();
     }
 
-    if (!wordless(s)) for (const draw of [drawSurge, drawTideSign, drawWideSign, drawRemnantSign, drawNews, drawGains]) if (draw(s, top)) topUsed = true;
+    if (!wordless(s)) for (const draw of [drawSurge, drawTideSign, drawStuck, drawWideSign, drawRemnantSign, drawNews, drawGains]) if (draw(s, top)) topUsed = true;
     ctx.restore();
   }
 
