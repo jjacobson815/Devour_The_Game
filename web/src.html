@@ -497,7 +497,7 @@
   body.title #title { display: flex; }
   #title { position: fixed; inset: 0; z-index: 25; flex-direction: column; align-items: center; justify-content: space-between; gap: 16px; text-align: center; overflow-y: auto; touch-action: pan-y;
     padding: max(9vh, env(safe-area-inset-top)) 24px max(7vh, env(safe-area-inset-bottom)); background: linear-gradient(rgba(8, 4, 10, 0.86), rgba(8, 4, 10, 0.12) 38%, rgba(8, 4, 10, 0.12) 56%, rgba(8, 4, 10, 0.9)); }
-  #title h1 { margin: 0; font-size: clamp(38px, 9vmin, 84px); font-weight: 300; letter-spacing: 0.3em; text-indent: 0.3em; text-transform: uppercase; color: #fff3e0; text-shadow: 0 0 34px rgba(255, 190, 110, 0.55); }
+  #title h1 { margin: 0; font-size: clamp(38px, 9vmin, 84px); font-weight: 300; line-height: 1.15; letter-spacing: 0.2em; text-indent: 0.2em; text-wrap: balance; text-transform: uppercase; color: #fff3e0; text-shadow: 0 0 34px rgba(255, 190, 110, 0.55); }
   #title .working { margin: 10px 0 0; font-size: 13px; color: rgba(255, 243, 224, 0.75); }
   #title .title-main { display: flex; flex-direction: column; gap: 10px; width: min(340px, 100%); }
   #title .btn { min-height: 50px; font-size: 16px; background: rgba(24, 12, 20, 0.78); }
@@ -592,7 +592,7 @@
 
 <div id="title" role="dialog" aria-modal="true" aria-labelledby="titleName">
   <div>
-    <h1 id="titleName">Accretion</h1>
+    <h1 id="titleName">A Mouthful of Stars</h1><!-- the game's name, written only here: the Android app reads its own from this line -->
     <p class="working">Working title · test version</p>
   </div>
   <div class="title-main">

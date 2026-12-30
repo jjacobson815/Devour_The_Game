@@ -12,6 +12,7 @@ android {
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "test.accretion.game"
+        manifestPlaceholders = [gameName: (file('../../../src.html').getText('UTF-8') =~ /id="titleName">([^<]+)</)[0][1]] // the name on the title screen
         minSdkVersion rootProject.ext.minSdkVersion
         // build.py gives the number: every build must have a higher one than the last, or a phone won't put it over the old app
         versionCode Integer.parseInt(System.getenv('ACCRETION_BUILD') ?: '1')
