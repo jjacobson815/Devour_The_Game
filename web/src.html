@@ -4413,6 +4413,10 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
       };
       const gfxSize = () => { ratio = ratio ? Math.min(ratio, dpr) : dpr; ren.setPixelRatio(ratio); ren.setSize(canvasW, canvasH, false); };
       const armOut = Array(TUNING.BOSS_ANCHOR_COUNT).fill(1); let lastT = 0;
+      // Everything that any level will ever draw is made ready now: a program made at first sight of something would stop the game for a moment.
+      // Currents and roads get their meshes from the levels, so one of each that is never shown stands in for them.
+      farTex.none = new V.Texture(); for (const pave of ['', 'none']) bandFor({ key: 'ready ' + pave, pts: [0, 2, 4].map(a => ({ x: Math.cos(a), y: Math.sin(a), a })), length: 6, speed: 0, pave }).visible = false;
+      ren.compile(scene, cam); ren.compile(veilScene, cam);
       return {
         size: gfxSize, get ratio() { return ratio; },
         draw(s) { ren.autoClear = true; bh.visible = true; this.pass(s, { x: s.player.x, y: s.player.y, r: s.player.radius, cx: s.camera.x, cy: s.camera.y, zoom: viewZoom(), far: 2600 }); },
