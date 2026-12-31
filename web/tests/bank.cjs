@@ -31,6 +31,12 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
     await use('time'); await run(() => steps(1)); check(on + 'and works there', await kept() === '[{"time":1,"horizon":1},"time"]', await kept());
     await run(() => { N.restartGame(true); steps(1); }); check(on + 'a restart there gives both back', await kept() === '[{"time":2,"horizon":1},null]', await kept());
   }
+  // At Size 4 nothing is a size above you. Event horizon is refused and kept, and only a place that leads on speaks of a next one
+  for (const phone of [false, true]) { const page = await (await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : {})).newPage(); page.on('pageerror', e => bad.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html); const said = {};
+    for (const level of ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy']) { await page.evaluate(level => { N.restartGame(false, level); const s = N.s, p = s.player; document.getElementById('toast').textContent = ''; s.opening = null; p.tier = 4; p.mass = s.steps[3] + 1; s.objects = []; s.bank = { horizon: 2 }; for (let i = 0; i < 3; i++) N.update(1 / 60); }, level);
+      if (phone) await page.locator('#powerTray .slot').first().tap(); else await page.keyboard.press('1'); said[level] = await page.evaluate(() => { const e = document.getElementById('toast'); return [e.classList.contains('show') ? e.textContent : '', N.s.bank.horizon, N.s.power]; }); }
+    const kept = Object.values(said).every(q => q[1] === 2 && !q[2]), on = phone ? 'phone: ' : 'PC: ';
+    check(on + 'at Size 4 in the last place the refusal does not speak of a next one', kept && said.galaxy[0] === 'Nothing is a size above you now', JSON.stringify(said.galaxy)); check(on + 'in the other five it says to keep it for the next place', kept && ['reef', 'deep', 'tide', 'orbit', 'star'].every(l => said[l][0] === 'Nothing is a size above you now. Keep it for the next place'), JSON.stringify(said.star)); await page.close(); }
   // While the last of the boss is falling in the win is certain, so nothing kept is used up. While one half of The Host's boss is still loose, it is used as always
   { const page = await browser.newPage(); page.on('pageerror', e => bad.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html);
     const press = async (level, falling) => { const out = [];
