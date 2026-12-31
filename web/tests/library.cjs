@@ -11,7 +11,7 @@ const three = fs.readFileSync(path.join(path.dirname(require.resolve('three/pack
   // A page whose library is given ('come'), refused ('refuse') or held back ('hold') until let() is called
   const open = async (phone, how) => {
     const page = await browser.newPage(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 720 } }), held = []; page.how = how; page.asked = 0;
-    const give = r => r.fulfill({ body: three, contentType: 'text/javascript' }).catch(() => {}); page.let = () => { page.how = 'come'; held.splice(0).forEach(give); };
+    const give = r => r.fulfill({ body: three, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }).catch(() => {}); page.let = () => { page.how = 'come'; held.splice(0).forEach(give); }; page.one = end => { const r = held.shift(); return !r ? 0 : end === 'come' ? give(r) : r.abort(); };
     page.on('pageerror', e => bad.push(e.message)); await page.route('http://x.test/', r => r.fulfill({ body: html, contentType: 'text/html' }));
     await page.route('**/three.min.js', r => { page.asked++; if (page.how === 'come') give(r); else if (page.how === 'refuse') r.abort(); else held.push(r); });
     page.began = Date.now(); page.goto('http://x.test/').catch(() => {}); await page.waitForSelector('#gameCanvas', { state: 'attached' }); return page;
@@ -52,6 +52,38 @@ const three = fs.readFileSync(path.join(path.dirname(require.resolve('three/pack
       check(`${on}, ${level}: "Try again" says so when it fails, and brings the 3D picture in the same play once the library can be had`, told && still && trying === 'Trying…' && await until(page, drawn, 20000) && await page.evaluate(l => N.s === OLD && N.s.level === l, level) && await painted(page), [still, trying]);
       check(`${on}, ${level}: and the game goes on`, await until(page, t => N.s.timeElapsed > t, 5000, was)); await page.close();
     }
+
+    // Two tries at once: the first is given up after 10 seconds and ends only while the second is under way
+    const label = page => page.evaluate(() => document.getElementById('btnPictureAgain')?.textContent), said = () => /still/.test(document.getElementById('pictureText').textContent);
+    const two = async () => { const page = await open(phone, 'refuse'); await until(page, card, 10000); page.how = 'hold'; await press(page, '#btnPictureAgain'); const gone = await until(page, said, 13000) && await card(page), n = page.asked; await press(page, '#btnPictureAgain'); await rest(300); return { page, ok: gone && page.asked === n + 1 && await label(page) === 'Trying…', n: n + 1 }; };
+    { const { page, ok, n } = await two(); page.one('fail'); await rest(500); const pending = await label(page); await press(page, '#btnPictureAgain'); await rest(300); const alone = page.asked === n;
+      check(on + ': an old try that fails late leaves the one under way alone, and no third one starts', ok && pending === 'Trying…' && alone, [ok, pending, page.asked, n]);
+      if (alone) page.one('come'); check(on + ': and the one under way brings the 3D picture', alone && await until(page, drawn, 20000) && await painted(page)); await page.close(); }
+    { const { page, ok } = await two(); await rest(5500); page.one('fail'); await rest(5700); check(on + ': the one under way has its own 10 seconds, then the card says that it failed', ok && await card(page)); await page.close(); }
+    { const { page, ok } = await two(); page.one('come'); const came = await until(page, drawn, 20000) && await painted(page); await page.evaluate(() => { window.FIRST = N.gfx; window.LIB = window.THREE; }); page.one('come'); await rest(800);
+      check(on + ': an old try that succeeds late brings the picture once, and the second copy changes nothing', ok && came && await page.evaluate(() => N.gfx === FIRST && window.THREE === LIB && document.getElementById('btnPictureAgain').textContent === 'Try again') && !(await up(page)) && await painted(page)); await page.close(); }
+
+    // Behind the card nothing can be pressed: with the real keyboard, all three power-ups kept and one of their buttons chosen before the next place begins
+    const next = async (page, full = { horizon: 1, time: 1, surge: 1 }) => { await page.evaluate(bank => { N.restartGame(false, 'reef'); N.s.opening = null; N.s.bank = { ...bank }; }, full); await until(page, () => document.querySelectorAll('.slot:not(.empty)').length === 3, 3000); };
+    const kept = page => page.evaluate(() => Object.values(N.s.bank).join() === '1,1,1' && !N.s.power && !(N.s.used || []).length && N.s.level === 'deep'), inCard = () => document.getElementById('pictureOverlay').contains(document.activeElement);
+    const flat = async () => { const page = await open(phone, 'refuse'); await until(page, card, 10000); await press(page, '#btnPictureWithout'); await until(page, () => !document.querySelector('#pictureOverlay.visible'), 3000); await next(page); return page; };
+    const enter = page => page.evaluate(() => { N.restartGame(false, 'deep'); N.s.opening = null; N.s.bank = { horizon: 1, time: 1, surge: 1 }; });
+    { const page = await flat(); await page.evaluate(() => document.querySelector('.slot[data-key=time]').focus()); await page.keyboard.down('Enter').catch(() => {}); await page.keyboard.up('Enter');
+      const works = await page.evaluate(() => N.s.bank.time === 0); await page.evaluate(() => document.querySelector('.slot[data-key=surge]').focus()); await enter(page); const told = await until(page, card, 5000), out = []; await rest(200);
+      for (const key of ['Enter', 'Space', '1', '2', '3']) await page.keyboard.press(key); if (!(await kept(page))) out.push('the button that was chosen before');
+      for (const back of [false, true]) for (let i = 0; i < 30; i++) { await page.keyboard.press(back ? 'Shift+Tab' : 'Tab'); const at = await page.evaluate(() => { const a = document.activeElement; return a === document.body || document.getElementById('pictureOverlay').contains(a) ? '' : a.id || a.dataset.key || a.tagName; }); if (at) { out.push(at); await page.keyboard.press('Enter'); await page.keyboard.press('Space'); } }
+      for (const key of ['horizon', 'time', 'surge']) { await page.evaluate(k => document.querySelector(`.slot[data-key=${k}]`).focus(), key); if (await page.evaluate(() => document.activeElement.matches('.slot'))) out.push(key + ' takes the focus'); await page.evaluate(k => document.querySelector(`.slot[data-key=${k}]`).click(), key); }
+      check(on + ': behind the card no button takes the focus or uses a kept power-up, by Tab, Enter and Space', works && told && !out.length && await kept(page), [works, told, [...new Set(out)], await page.evaluate(() => N.s.bank)]);
+      page.how = 'refuse'; const n = page.asked, to = async id => { for (let i = 0; i < 6; i++) { if (await page.evaluate(q => document.activeElement.id === q, id)) return true; await page.keyboard.press('Tab'); } return false; };
+      const again = await to('btnPictureAgain'); await page.keyboard.press('Enter'); await rest(500); const asked = page.asked === n + 1, without = await to('btnPictureWithout'); await page.keyboard.press('Space');
+      const gone = await until(page, () => !document.querySelector('#pictureOverlay.visible'), 3000), t = await page.evaluate(() => N.s.timeElapsed), on2 = await until(page, t => N.s.timeElapsed > t, 5000, t);
+      check(on + ': the two buttons of the card work with Tab, Enter and Space', again && asked && without && gone && on2 && await kept(page), [again, asked, without, gone, on2]);
+      await page.evaluate(() => document.querySelector('.slot[data-key=time]').focus()); await page.keyboard.press('Enter'); const free = await page.evaluate(() => N.s.bank.time === 0), left = await page.evaluate(() => { document.getElementById('btnPictureAgain').focus(); return document.getElementById('pictureOverlay').contains(document.activeElement); });
+      check(on + ': with the card gone the buttons behind it work again, and those of the card cannot be chosen', free && !left, [free, left]); await page.close(); }
+    { const page = await flat(), b = await page.locator('.slot[data-key=time]').boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2; await page.mouse.move(x, y); await page.mouse.down(); await enter(page); const told = await until(page, card, 5000); await page.mouse.up(); await rest(200); const held = await kept(page);
+      // and a press that began in this place, in the moment before the card came
+      const same = await page.evaluate(([x, y]) => { const e = document.querySelector('.slot[data-key=time]'), f = type => e.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, clientX: x, clientY: y })); f('pointerdown'); f('pointerup'); return N.s.bank.time === 1 && !N.s.power; }, [x, y]);
+      await press(page, '#btnPictureWithout'); await rest(300); check(on + ': a press that was held as the card came uses nothing', told && held && same && await kept(page), [told, held, same]); await page.close(); }
   }
   await browser.close(); if (bad.length) console.error('Failed', bad); finish(bad);
 })();
