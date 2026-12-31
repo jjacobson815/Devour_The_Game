@@ -570,7 +570,7 @@
   </div>
 </div>
 
-<div class="overlay" id="pictureOverlay" role="alertdialog" aria-modal="true" aria-labelledby="pictureTitle" aria-describedby="pictureText">
+<div class="overlay" id="pictureOverlay" tabindex="-1" inert role="alertdialog" aria-modal="true" aria-labelledby="pictureTitle" aria-describedby="pictureText">
   <div class="modal">
     <h1 id="pictureTitle">The 3D picture has not arrived</h1>
     <p id="pictureText">It is drawn with a file from the internet, and that file is slow or blocked. Check your connection, then try again.</p>
@@ -582,7 +582,14 @@
 </div>
 <script>
   // Nothing below the next line runs before the 3D library has come or failed. If that takes long, say so; the game itself takes this over as soon as it runs.
-  window.pictureLate = setTimeout(() => document.getElementById('pictureOverlay').classList.add('visible'), 6000);
+  // While the card is up nothing behind it can be reached, by keyboard either (inert). The card itself takes the focus, not a button of it: a key that is still down must not press one.
+  window.showPicture = (on) => {
+    const card = document.getElementById('pictureOverlay');
+    card.classList.toggle('visible', on);
+    for (const e of document.body.children) if (e.tagName !== 'SCRIPT') e.inert = e === card ? !on : on;
+    if (on) card.focus({ preventScroll: true });
+  };
+  window.pictureLate = setTimeout(showPicture, 6000, true);
   document.getElementById('btnPictureAgain').onclick = () => location.reload(); // (nothing has begun yet, so nothing is lost)
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -3486,7 +3493,7 @@
   const lastSwallow = s => [s.boss, s.twin].every(b => !b || b.state === 'tipping' || b.state === 'eaten');
 
   function usePower(s, key) { // true if it was set off
-    if (!s || s.status !== 'playing' || travel || !(s.bank[key] > 0)) return false;
+    if (!s || s.status !== 'playing' || travel || !(s.bank[key] > 0) || document.querySelector('#pictureOverlay.visible')) return false;
     if (lastSwallow(s)) return false; // it would be used up for nothing: it is kept for the next place
     if (s.power) { showToast(`${POWERS[s.power.key].name} is still going`); return false; }
     if (key === 'horizon' && s.player.tier >= 4) { showToast('Nothing is a size above you now. Keep it for the next place'); return false; }
@@ -6734,30 +6741,40 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
   // THE 3D LIBRARY DID NOT COME: the game waits behind a card, once in each place, until it is there or the player goes on with the flat drawing
   clearTimeout(window.pictureLate);
   const pictureEl = document.getElementById('pictureOverlay'), againEl = document.getElementById('btnPictureAgain'), withoutEl = document.getElementById('btnPictureWithout');
-  let flatIn = null, asking = 0; // flatIn: the place the player chose to play flat; asking: the clock of a request under way
-  pictureEl.classList.remove('visible');
+  let flatIn = null, asking = null, plainOut = 0, library = window.THREE; // plainOut: how many plain requests are still out; flatIn: the place the player chose to play flat; asking: the try under way, each with its own clock
+  showPicture(false);
   withoutEl.style.display = '';
   function pictureMissing() {
     const missing = !window.THREE && flatIn !== state.level;
     if (missing !== pictureEl.classList.contains('visible')) {
-      pictureEl.classList.toggle('visible', missing);
+      showPicture(missing);
       if (missing) { handsOff(); input.pointerDown = false; input.targetWorld = null; input.keys.clear(); orbit.keys.clear(); aimKeys(); }
     }
     return missing;
   }
   againEl.onclick = () => {
     if (asking) return;
-    const file = document.createElement('script'), over = () => { clearTimeout(asking); asking = 0; againEl.textContent = 'Try again'; };
-    const failed = () => { over(); document.getElementById('pictureText').textContent = 'It still did not come. Check your connection, then try again.'; };
+    const file = document.createElement('script'), mine = asking = {}, over = () => { clearTimeout(asking && asking.clock); asking = null; againEl.textContent = 'Try again'; };
+    // An earlier try, given up after its 10 seconds, may still end one way or the other: its failure says nothing about the try under way, its success is as good as any
+    const failed = () => { if (asking !== mine) return; over(); document.getElementById('pictureText').textContent = 'It still did not come. Check your connection, then try again.'; };
+    // A browser hands a second plain request for the same file to the first one, and would hang with it. Asked for the other way ("anonymous") it really asks again
+    const usual = !plainOut, done = () => { if (usual) plainOut--; };
+    if (usual) plainOut++; else file.crossOrigin = 'anonymous';
     againEl.textContent = 'Trying…';
-    asking = setTimeout(failed, 10000);
+    mine.clock = setTimeout(failed, 10000);
     file.src = document.querySelector('script[src$="/three.min.js"]').src;
-    file.onerror = () => { file.remove(); failed(); };
-    file.onload = () => { over(); if (gfx) return; gfx = makeGfx(); resize(); showPlace(state.level); }; // (also when it comes after all, later)
+    file.onerror = () => { done(); file.remove(); failed(); };
+    file.onload = () => {
+      done();
+      if (library) { window.THREE = library; return; } // a second copy: the picture stays with the first
+      if (!window.THREE) { file.remove(); failed(); return; } // something came, but not the library
+      library = window.THREE; over(); gfx = makeGfx(); resize(); showPlace(state.level);
+    };
     document.body.append(file);
   };
   withoutEl.onclick = () => { flatIn = state.level; };
-  // Keys that play the game do nothing behind the card
+  // Keys that play the game do nothing behind the card, and no button there can be pressed (also where a browser doesn't know inert)
+  window.addEventListener('click', (e) => { if (pictureEl.classList.contains('visible') && !pictureEl.contains(e.target)) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
   for (const type of ['keydown', 'keyup']) window.addEventListener(type, (e) => { if (pictureEl.classList.contains('visible')) e.stopImmediatePropagation(); }, true);
 
   let lastTime = 0;
