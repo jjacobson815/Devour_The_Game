@@ -847,7 +847,7 @@
 
   // Fingers on the board: at most two count, and a third does nothing.
   // pair: what two of them are doing; before: when the first one landed
-  const hands = { at: new Map(), pair: null, before: null, lifted: null, tapped: -1e9 };
+  const hands = { at: new Map(), pair: null, before: null, lifted: null, tapped: -1e9, clock: 0 }; // (its own clock: a place's time begins at 0 again while a finger may still be down)
   // The joystick: the finger or mouse on it, its middle on the screen, and where it sends the hole: a direction in the world, as long as its share of full speed
   const stick = { id: null, x: 0, y: 0, to: null };
   let mouseStick = TUNING.MOUSE_STICK;
@@ -4381,6 +4381,7 @@
   let hushed = false;
   function update(dt) {
     const s = state;
+    hands.clock += dt;
     stepView(dt);
     if (s) sound.tick(s.player.tier, Boolean(s.power) && s.power.key === 'time');
     showTray(s); if (hushed !== (wordless(s) && !travel)) { document.body.classList.toggle('opening', hushed = !hushed); if (!hushed) seeHint(); } // (its time begins when it can be seen)
@@ -6462,8 +6463,8 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
     input.pointerDown = true;
     input.pointerId = e.pointerId;
     input.last = { x: e.clientX, y: e.clientY };
-    // Not playing: it is remembered all the same, for it may still be down after the trip
-    if (mouseStick) { stick.to = null; holdStick(e.pointerId, { x: e.clientX, y: e.clientY }); } else if (state.status === 'playing') input.targetWorld = screenToWorld(e.clientX, e.clientY);
+    // Not playing, or on the trip: it is remembered all the same, for it may still be down at the end (handsOn)
+    if (mouseStick) { stick.to = null; holdStick(e.pointerId, { x: e.clientX, y: e.clientY }); } else if (state.status === 'playing' && !travel) input.targetWorld = screenToWorld(e.clientX, e.clientY);
   }
 
   function startLooking(e) {
@@ -6515,12 +6516,12 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
     h.at.set(e.pointerId, { x: e.clientX, y: e.clientY, fromX: e.clientX, fromY: e.clientY });
     if (h.at.size === 1) {
       h.lifted = stick.to = null;
-      h.before = { at: state.timeElapsed, stamp: e.timeStamp };
+      h.before = { at: h.clock, stamp: e.timeStamp };
       holdStick(e.pointerId, h.at.get(e.pointerId));
       return;
     }
     const b = h.before;
-    if (b && state.timeElapsed - b.at < TUNING.TOUCH_LANDING_SEC) stick.to = null; // it was never meant to steer
+    if (b && h.clock - b.at < TUNING.TOUCH_LANDING_SEC) stick.to = null; // it was never meant to steer
     for (const f of h.at.values()) { f.fromX = f.x; f.fromY = f.y; }
     h.pair = { does: null, last: null, since: b ? b.stamp : -1e9 };
     h.before = null;
@@ -6568,6 +6569,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
   });
 
   canvas.addEventListener('pointermove', (e) => {
+    if (input.pointerDown && e.pointerId === input.pointerId) input.last = { x: e.clientX, y: e.clientY }; // also while it looks around
     // A mouse reports a second button going down or up as a move, not as pointerdown or pointerup
     if (e.pointerType === 'mouse' && e.button >= 0) {
       if (e.button === 0) { if (e.buttons & 1) startSteering(e); else releaseSteering(e); }
@@ -6583,7 +6585,6 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
       return;
     }
     if (!input.pointerDown || e.pointerId !== input.pointerId) return;
-    input.last = { x: e.clientX, y: e.clientY };
     if (mouseStick) aimStick({ x: e.clientX, y: e.clientY }); else if (state.status === 'playing' && !travel) input.targetWorld = screenToWorld(e.clientX, e.clientY);
   });
 
