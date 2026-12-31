@@ -442,6 +442,7 @@
     .swallow-count, .next-label, .boss-title, .boss-status, .stat-lbl { font-size: 12.5px; }
     .hint-pill { flex: 0 1 460px; padding: 7px 11px; border-radius: 12px; font-size: 12.5px; line-height: 1.35; transition: opacity 0.6s; }
     .hint-pill.faded { opacity: 0; }
+    .hint-pill.aside { opacity: 0; visibility: hidden; transition: none; } /* gone at once, back softly: hintAside() */
     .overlay { background: rgba(16, 6, 12, 0.84); padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l); overflow-y: auto; touch-action: pan-y; }
     body.deep .overlay { background: rgba(4, 16, 24, 0.84); }
     .modal { margin: auto; }
@@ -481,6 +482,7 @@
   }
   /* Held sideways there is no room above the kept power-ups: the card stays in its corner, beside them, and leaves the hole free */
   @media (pointer: coarse) and (max-height: 560px) and (min-width: 561px) {
+    body.kept.menu .hint-pill { visibility: hidden; } /* the open menu needs the same room; the card is back when it closes */
     body.kept .hint-pill { bottom: var(--safe-b); --room: calc(100vw - 268px - env(safe-area-inset-right) - var(--safe-l) - 10px); max-width: min(400px, var(--room)); }
   }
   /* On the smallest ones it would reach up to the hole where a notch narrows it, so it ends before the hole (45px: half of it, and a little air) */
@@ -1443,6 +1445,20 @@
   let hintTimeout = null;
   function showHint(text) {
     hintPillEl.textContent = text; seeHint();
+  }
+  // With power-ups kept the card shares the lower part of a phone held sideways with the hole, which is not always in the middle: the picture
+  // follows it a little late. So, before each picture: where the hole would touch the card, the card is out of the way until it has passed
+  let fadedFor = 0;
+  function hintAside() {
+    if (!TOUCH) return;
+    fadedFor = hintPillEl.classList.contains('faded') ? fadedFor + 1 : 0;
+    if (fadedFor > 90) return; // long gone by itself
+    let aside = false;
+    if (state && !travel && document.body.classList.contains('kept')) {
+      const B = hintPillEl.getBoundingClientRect(), q = project(state.player.x, state.player.y), R = state.player.radius * viewZoom() * 1.25; // (1.25: with its rim)
+      aside = Math.max(B.left - q.x, q.x - B.right, B.top - q.y, q.y - B.bottom) - R < (hintPillEl.classList.contains('aside') ? 5 : 2);
+    }
+    hintPillEl.classList.toggle('aside', aside);
   }
   function seeHint() { // on a phone it goes after a while
     if (!TOUCH) return;
@@ -5855,6 +5871,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
   function render() {
     const s = state;
     if (!s) return;
+    hintAside();
 
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
