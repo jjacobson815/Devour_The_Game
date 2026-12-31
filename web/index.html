@@ -1086,7 +1086,7 @@
 
   // =========================================================================
   // THE SCORE: a sound of its own for each place, and lofi music under it that fills out as the hole grows.
-  // Nothing is loaded. The instruments and noises are worked out once into short recordings (see BENCH) and then played like samples.
+  // Nothing is loaded. The instruments and noises are worked out once into short recordings (see BENCH), a small piece at a time, and then played like samples.
   // Everything with a pitch keeps to the chord the music is on, so a good run plays along with it.
   // It answers to the same calls as SoundEngine: setPlace, unlock, tick, tide, playSwallow, playTierUp, playAnchorSnap, playBileSquelch, playWin, cue.
   // =========================================================================
@@ -1138,22 +1138,33 @@
   const REEL = { VOL: .8, OPEN: [5200, 8500, 14000, 19000], SLOW: .72, JOIN: 1.6 }; // OPEN: how much treble gets through at each size. SLOW: its speed while time is held. JOIN: seconds a layer takes to come in
 
   // ---- THE BENCH: every instrument and noise, worked out as plain numbers -------------------------------------------------------------
+  // Each of them is made in pieces, so that the game never stands still for one: make() gives a generator that stops after every PIECE samples, says
+  // how many seconds of recording that was, and gives the recording at the end. One may be left lying for another that is needed sooner: each has its own
+  // place in the row of chance (START: how many throws come before it), so it comes out the same whenever and in whatever order it is made.
   const BENCH = (() => {
-    const R = 44100, TAU = Math.PI * 2, hz = m => 440 * 2 ** ((m - 69) / 12), rnd = createRng(4041), noise = () => rnd() * 2 - 1;
-    const wave = (sec, fn, chans = 1, R = 44100) => { // fn gets the time in seconds, the sample and the channel
+    const R = 44100, TAU = Math.PI * 2, hz = m => 440 * 2 ** ((m - 69) / 12), noise = () => rnd() * 2 - 1, PIECE = 2048; let rnd = createRng(4041);
+    // The row of chance after n throws, without making them
+    const after = n => { let s = 4041, a = 1664525, c = 1013904223; for (; n; n >>>= 1) { if (n & 1) s = Math.imul(s, a) + c >>> 0; c = Math.imul(c, a + 1); a = Math.imul(a, a); } return createRng(s); };
+    const START = { membrane: [0, 26460, 52920, 79380, 123480, 167580, 211680, 295470, 379260], kick: [463050], heart: [481572], bass: [508032, 574182], kalimba: [640332, 706482, 772632], snare: [838782], rim: [868770], hat: [877590, 884646, 891702], shaker: [898758, 907578, 916398], dust: [925218], water: [2636554], rise: [3694954], snap: [3791974], crack: [3836074], sick: [3889038], whistle: [3919907], latch: [3968417], twang: [3994877], cork: [4030157],
+      bubble: [4052207, 4067647, 4083087, 4098527, 4125001, 4151475, 4177949, 4230903, 4283857], driftwood: [4336811, 4350931, 4365051, 4379171, 4403442, 4427713, 4451984, 4549036, 4646088], nylon: [4743140, 4743343, 4743479, 4743571], tin: [4743633, 4759067, 4774501, 4789935, 4816395, 4842855, 4869315, 4922235, 4975155] }, ROOMS = 5028075;
+    const each = function* (n, worth, fn) { for (let i = 0; i < n;) { const to = Math.min(n, i + PIECE), from = i; for (; i < to; i++) fn(i); yield (to - from) * worth; } };
+    const wave = function* (sec, fn, chans = 1, R = 44100) { // fn gets the time in seconds, the sample and the channel
       const n = Math.floor(sec * R), b = new AudioBuffer({ length: n, numberOfChannels: chans, sampleRate: R });
-      for (let c = 0; c < chans; c++) { const d = b.getChannelData(c), f = fn(c); for (let i = 0; i < n; i++) d[i] = f(i / R, i); const tail = Math.min(n, 400); for (let i = 0; i < tail; i++) d[n - 1 - i] *= i / tail; }
+      for (let c = 0; c < chans; c++) { const d = b.getChannelData(c), f = fn(c); yield* each(n, 1 / R, i => { d[i] = f(i / R, i); }); const tail = Math.min(n, 400); for (let i = 0; i < tail; i++) d[n - 1 - i] *= i / tail; }
       return b;
     };
-    const level = (b, to) => { let m = 0; for (let c = 0; c < b.numberOfChannels; c++) for (const v of b.getChannelData(c)) m = Math.max(m, Math.abs(v)); for (let c = 0; c < b.numberOfChannels; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= to / (m || 1); } return b; };
+    const level = function* (making, to) { const b = yield* making, chans = Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c)); let m = 0; for (const d of chans) yield* each(d.length, 0, i => { m = Math.max(m, Math.abs(d[i])); }); for (const d of chans) yield* each(d.length, 0, i => { d[i] *= to / (m || 1); }); return b; };
     // A filter to run numbers through: low, band and high at once
-    const sieve = () => { let l = 0, b = 0; return (x, f, q = .7) => { const g = Math.min(1.2, 2 * Math.sin(Math.PI * Math.min(f, 9000) / R)), h = x - l - b / q; b += g * h; l += g * b; return { l, b, h }; }; };
+    const sieve = () => { let l = 0, b = 0, at = -1, g = 0; return (x, f, q = .7) => { if (f !== at) { at = f; g = Math.min(1.2, 2 * Math.sin(Math.PI * Math.min(f, 9000) / R)); } const h = x - l - b / q; b += g * h; l += g * b; return { l, b, h }; }; };
     const fade = (t, up, down) => (t < up ? t / up : 1) * Math.exp(-Math.max(0, t - up) / down);
 
     // One bubble: it rings at the pitch its size gives it, and rises a little as it breaks
     const bubbles = list => { const st = list.map(q => ({ ...q, a: 0 })); return t => { let v = 0; for (const q of st) if (t >= q.at) { const u = t - q.at; q.a += TAU * q.f * (1 + q.rise * u / q.long) / R; v += Math.sin(q.a) * q.vol * Math.min(1, u / .0015) * Math.exp(-u / q.long); } return v; }; };
 
     return {
+      // Begins a recording, or the room of a place at the rate of the sound card, and gives the way to its next piece
+      begin(name, i) { const I = BENCH[name], chance = after(START[name] ? START[name][i] : 0); let run; return () => { rnd = chance; run = run || I.make(I.at ? I.at[i] : i); return run.next(); }; },
+      room(key, rate) { const all = Object.keys(SCORE).filter(k => SCORE[k].room), [sec, dark] = SCORE[key].room, chance = after(all.slice(0, all.indexOf(key)).reduce((n, k) => n + 2 * Math.floor(SCORE[k].room[0] * rate), ROOMS)); let run; return () => { rnd = chance; run = run || BENCH.hollow(sec, dark, rate); return run.next(); }; },
       // -- instruments: [note they are worked out at], all played back a little higher or lower for the notes between
       rhodes: { at: [40, 47, 54, 61, 68, 75], make: m => { const f = hz(m), long = 2.6 * (50 / m); return level(wave(3.4, () => t => { const e = fade(t, .002, long), tine = Math.exp(-t / .11) * .55, y = Math.sin(TAU * f * t + (.6 + 1.7 * Math.exp(-t / .4)) * Math.sin(TAU * f * t) + tine * Math.sin(TAU * f * 14 * t)); return (Math.tanh(1.5 * y + .35) - .336) * e + .16 * Math.sin(TAU * f * 4 * t) * Math.exp(-t / .22); }), .8); } },
       glass: { at: [43, 52, 61, 70], make: m => { const f = hz(m); return level(wave(5, () => t => fade(t, .05, 1.7) * (Math.sin(TAU * f * t + .5 * Math.sin(TAU * f * 2.001 * t) * Math.exp(-t / .8)) + .22 * Math.sin(TAU * f * 3.003 * t) * Math.exp(-t / .7) + .5 * Math.sin(TAU * f * .9985 * t) + .07 * Math.sin(TAU * f * 5.02 * t) * Math.exp(-t / .3))), .8); } },
@@ -1197,9 +1208,9 @@
       sick: { make: () => { const k = sieve(); let a = 0; return level(wave(.7, () => t => { a += TAU * (118 - 70 * t + 16 * Math.sin(TAU * 23 * t)) / R; return k(Math.sin(a + 2.6 * Math.sin(a * 1.41)) + noise() * .25, 420 + 700 * Math.exp(-t / .1), 1.6).l * fade(t, .012, .17); }), .8); } },
       buoy: { make: () => level(wave(3.6, () => t => { let v = 0; for (const [k, g, d] of [[1, 1, 1.2], [2.02, .6, .8], [2.74, .55, .6], [4.1, .3, .3], [5.43, .2, .2]]) v += Math.sin(TAU * 294 * k * t) * g * Math.exp(-t / d); return v * Math.min(1, t / .002); }), .8) },
       whale: { make: () => { let a = 0; return level(wave(4.4, () => t => { const u = t / 4.4; a += TAU * (196 + 70 * Math.sin(Math.PI * u) - 50 * u + 3 * Math.sin(TAU * 4.6 * t)) / R; return (Math.sin(a) + .3 * Math.sin(2 * a) + .12 * Math.sin(3 * a)) * Math.sin(Math.PI * u) ** 1.6; }), .7); } },
-      water: { make: () => { const n = 11, s = [sieve(), sieve()], b = wave(n + 1, c => t => s[c](noise(), 700, .7).l, 2); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c), e = R; for (let i = 0; i < e; i++) d[i] = d[i] * Math.sqrt(i / e) + d[n * R + i] * Math.sqrt(1 - i / e); } b.loopTo = n; return level(b, .8); } },
+      water: { make: () => level((function* () { const n = 11, s = [sieve(), sieve()], b = yield* wave(n + 1, c => t => s[c](noise(), 700, .7).l, 2); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c), e = R; yield* each(e, 0, i => { d[i] = d[i] * Math.sqrt(i / e) + d[n * R + i] * Math.sqrt(1 - i / e); }); } b.loopTo = n; return b; })(), .8) },
       // (a room must be made at the rate the sound card runs at: another rate is refused)
-      hollow: (sec, dark, rate) => { const s = [sieve(), sieve()], b = wave(sec, c => t => s[c](noise(), R / rate * dark * (.25 + .75 * Math.exp(-t / (sec * .3))), .7).l * Math.exp(-t / (sec * .23)) * Math.min(1, t / .012), 2, rate); let e = 0; for (const v of b.getChannelData(0)) e += v * v; for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= Math.sqrt(dark / 16000 / e); } return b; }
+      hollow: function* (sec, dark, rate) { const s = [sieve(), sieve()], b = yield* wave(sec, c => t => s[c](noise(), R / rate * dark * (.25 + .75 * Math.exp(-t / (sec * .3))), .7).l * Math.exp(-t / (sec * .23)) * Math.min(1, t / .012), 2, rate); let e = 0; const first = b.getChannelData(0); yield* each(first.length, 0, i => { e += first[i] * first[i]; }); for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); yield* each(d.length, 0, i => { d[i] *= Math.sqrt(dark / 16000 / e); }); } return b; }
     };
   })();
 
@@ -1208,11 +1219,34 @@
       this.ctx = null; this.muted = false; this.quiet = false; this.key = 'reef'; this.tier = 1; this.made = new Map(); this.step = 0; this.next = 0; this.chain = 0; this.busy = []; this.dice = createRng(90210);
       // The recordings are made a few at a time while the page is idle, the first place's first
       this.todo = []; for (const k of ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy']) { const P = SCORE[k]; for (const n of [P.bite, 'kick', 'heart', P.keys, 'bass', P.lead, 'snare', 'rim', 'hat', 'shaker', 'dust', 'water', 'sub', 'rise', 'snap', 'crack', 'sick', 'pad', 'buoy', 'whale', 'whistle', 'latch', 'twang', 'cork']) for (let i = 0; i < this.count(n); i++) this.todo.push([n, i]); }
-      const work = () => { const t = performance.now(); while (this.todo.length && performance.now() - t < 8) this.get(...this.todo.shift()); if (this.todo.length) setTimeout(work, 24); };
-      setTimeout(work, 400);
+      this.asked = []; this.wake(400);
     }
     count(n) { const I = BENCH[n]; return I.at ? I.at.length : I.of || 1; }
-    get(n, i = 0) { const k = n + i; if (!this.made.has(k)) { const I = BENCH[n]; this.made.set(k, I.make(I.at ? I.at[i] : i)); } return this.made.get(k); }
+    // Asks for a recording. then(recording, late) is called at once if it is there, otherwise as soon as it is made; what is to be heard at a time t goes before
+    // what has none. late: how many seconds the first of those who waited for it was kept waiting. All of them move back by that, so they keep their distance
+    need(k, begin, then, t = Infinity) {
+      if (this.made.has(k)) return then(this.made.get(k), 0);
+      let q = this.asked.find(q => q.k === k); if (!q) this.asked.push(q = { k, next: begin(), t, who: [] });
+      q.t = Math.min(q.t, t); q.who.push(then); this.wake(0);
+    }
+    needs(n, i, then, t) { this.need(n + i, () => BENCH.begin(n, i), then, t); }
+    wake(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.work(), ms); }
+    pick() { // what is to be heard now, then what else somebody waits for, then the rest
+      const q = this.asked.find(q => q.t < Infinity) || this.asked.find(q => q.who.length) || this.asked[0]; if (q) return q;
+      while (this.todo.length) { const [n, i] = this.todo.shift(); if (!this.made.has(n + i)) { const q = { k: n + i, next: BENCH.begin(n, i), t: Infinity, who: [] }; this.asked.push(q); return q; } }
+      return null;
+    }
+    // One turn at the bench, and then the game has its turn: never more than a second of recording, and 8 thousandths of a second at most, or 20 while somebody waits or nobody plays yet
+    work() {
+      const t = performance.now(), hurry = () => !this.ctx || this.asked.some(q => q.who.length); let sec = 0, q;
+      try {
+        while (sec < .75 && performance.now() - t < (hurry() ? 20 : 8) && (q = this.pick())) {
+          const r = q.next(); if (!r.done) { sec += r.value; continue; }
+          this.asked.splice(this.asked.indexOf(q), 1); this.made.set(q.k, r.value); const late = q.t < Infinity ? Math.max(0, this.ctx.currentTime - q.t) : 0; for (const then of q.who) this.give(then, r.value, late);
+        }
+      } catch (e) { this.asked = this.asked.filter(o => o !== q); throw e; } finally { if (this.asked.length || this.todo.length) this.wake(hurry() ? 4 : 24); }
+    }
+    give(then, b, late) { then(b, late); }
 
     unlock() {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -1244,11 +1278,12 @@
 
     // Another place: its own room, air and band. The old tune is faded out first
     enter(first) {
-      const c = this.ctx, t = c.currentTime, P = this.P = SCORE[this.key], [sec, dark, wet] = P.room;
-      const n = 'hall' + this.key; if (!this.made.has(n)) this.made.set(n, BENCH.hollow(sec, dark, c.sampleRate)); this.hall.buffer = this.made.get(n); this.wet.gain.setTargetAtTime(wet, t, .2);
+      const c = this.ctx, t = c.currentTime, P = this.P = SCORE[this.key], wet = P.room[2];
+      const key = this.key; this.need('hall' + key, () => BENCH.room(key, c.sampleRate), b => { if (key === this.key) this.hall.buffer = b; }); this.wet.gain.setTargetAtTime(wet, t, .2);
       this.tone.frequency.setTargetAtTime(P.muffle, t, .3); this.step = 0; this.next = t + (first ? .15 : .9); this.chord = P.bars[0]; this.slow = 0;
-      for (const o of this.loops || []) { o.g.gain.setTargetAtTime(0, t, .25); o.n.stop(t + 1.5); }
-      const loop = (name, vol, to, rate = 1) => { const n = c.createBufferSource(), g = c.createGain(), b = this.get(name); n.buffer = b; n.loop = true; if (b.loopTo) n.loopEnd = b.loopTo; n.playbackRate.value = rate; g.gain.value = 0; g.gain.setTargetAtTime(vol, t, .8); n.connect(g); g.connect(to); n.start(t); return { n, g }; };
+      for (const o of this.loops || []) { o.gone = true; if (o.on) { o.g.gain.setTargetAtTime(0, t, .25); o.n.stop(t + 1.5); } }
+      const loop = (name, vol, to, rate = 1) => { const n = c.createBufferSource(), g = c.createGain(), o = { n, g }; n.loop = true; n.playbackRate.value = rate; g.gain.value = 0; n.connect(g); g.connect(to);
+        this.needs(name, 0, b => { if (o.gone) return; const t = c.currentTime; n.buffer = b; if (b.loopTo) n.loopEnd = b.loopTo; g.gain.setTargetAtTime(vol, t, .8); n.start(t); o.on = true; }); return o; };
       this.loops = [loop('dust', .24, this.music), loop('water', { reef: .5, deep: .75, tide: .55, orbit: .4, star: .4, galaxy: .6 }[this.key], this.swellGain, { reef: .7, deep: .5, tide: 1.5, orbit: .4, star: 1.2, galaxy: .35 }[this.key])];
       this.around.gain.setTargetAtTime(SCORE.AROUND, t, .6); this.air.frequency.setTargetAtTime({ reef: 260, deep: 210, tide: 1700, orbit: 240, star: 900, galaxy: 200 }[this.key], t, .4);
       this.swellGain.gain.cancelScheduledValues(t); this.swellGain.gain.setTargetAtTime(this.key === 'tide' ? .35 : 1, t, .3);
@@ -1266,15 +1301,18 @@
       } catch (e) { console.warn('The recording could not be read:', e.message); if (key === this.key) { delete TRACKS[key]; this.band.gain.setTargetAtTime(1, c.currentTime, .3); } }
     }
 
-    // Plays one recording. note: which pitch, for instruments. far: how much of the room is heard
+    // Plays one recording, or as soon as it is made if it isn't yet. note: which pitch, for instruments. far: how much of the room is heard
     play(name, t, vol, { note, i = 0, rate = 1, pan = 0, far = 0, to = this.fx, cut = 0, stop = 0 } = {}) {
       const c = this.ctx, I = BENCH[name]; if (I.at && note !== undefined) { i = 0; I.at.forEach((m, k) => { if (Math.abs(m - note) < Math.abs(I.at[i] - note)) i = k; }); rate *= 2 ** ((note - I.at[i]) / 12); }
-      const b = this.get(name, i), n = c.createBufferSource(), g = c.createGain(); let last = g; n.buffer = b; n.playbackRate.value = rate; g.gain.value = vol; n.connect(g);
+      const n = c.createBufferSource(), g = c.createGain(), v = { n, g, end: Infinity }; let last = g; n.playbackRate.value = rate; g.gain.value = vol; n.connect(g);
       if (cut) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; g.connect(f); last = f; }
       if (pan && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pan; last.connect(p); last = p; }
       last.connect(to); if (far) { const s = c.createGain(); s.gain.value = far; last.connect(s); s.connect(this.send); }
-      n.start(t); const end = t + b.duration / rate; if (stop && t + stop < end) { g.gain.setValueAtTime(vol, t + stop); g.gain.setTargetAtTime(0, t + stop, .07); n.stop(t + stop + .5); }
-      return { n, g, end: stop ? Math.min(end, t + stop + .3) : end };
+      this.needs(name, i, (b, late) => {
+        if (v.gone) return; const at = t + late, end = at + b.duration / rate; n.buffer = b; n.start(at); if (stop && at + stop < end) { g.gain.setValueAtTime(vol, at + stop); g.gain.setTargetAtTime(0, at + stop, .07); n.stop(at + stop + .5); }
+        v.end = stop ? Math.min(end, at + stop + .3) : end;
+      }, t);
+      return v;
     }
 
     // Called every step of the game: keeps the music written a little ahead
@@ -1284,7 +1322,13 @@
       this.all.gain.setTargetAtTime(this.muted ? 0 : 1, t, .03); this.music.gain.setTargetAtTime(this.quiet ? 0 : SCORE.MUSIC, t, .08);
       if (this.reel) { for (const q of this.reel) { q.g.gain.setTargetAtTime(tier >= q.from ? q.vol * REEL.VOL : 0, t, REEL.JOIN / 3); q.n.playbackRate.setTargetAtTime(slow ? REEL.SLOW : 1, t, .3); } this.reelTone.frequency.setTargetAtTime(slow ? 900 : REEL.OPEN[tier - 1], t, .4); }
       if (this.next < t - .05) this.next = t + .05;
-      while (this.next < t + SCORE.AHEAD) this.write();
+      if (this.tuned()) while (this.next < t + SCORE.AHEAD) this.write();
+    }
+
+    // The written tune waits until its instruments are made, so that no note of it comes late
+    tuned() {
+      const key = this.key, P = this.P; if (TRACKS[key] || this.ready === key) return true; if (this.tuning === key) return false; this.tuning = key; let left = 1; const one = () => { if (!--left && this.tuning === key) { this.ready = key; this.tuning = null; } };
+      for (const n of [P.keys, 'bass', P.lead, 'heart', 'kick', 'rim', 'snare', 'hat', 'shaker', ...P === SCORE.deep ? ['pad'] : []]) for (let i = 0; i < this.count(n); i++) { left++; this.needs(n, i, one); } one(); return this.ready === key;
     }
 
     // One sixteenth of the music
@@ -1320,7 +1364,7 @@
     room(end, weight = 0) {
       const t = this.ctx.currentTime; this.busy = this.busy.filter(v => v.end > t);
       if (this.busy.length < SCORE.TOGETHER) return true;
-      const old = this.busy.find(v => v.weight <= weight); if (!old) return false;
+      const old = this.busy.find(v => v.weight <= weight); if (!old) return false; if (old.end === Infinity) old.gone = true; // (it was still waiting for its recording)
       old.g.gain.cancelScheduledValues(t); old.g.gain.setTargetAtTime(0, t, .012); this.busy.splice(this.busy.indexOf(old), 1); return true;
     }
     say(name, t, vol, more = {}, weight = 0) { if (!this.room(0, weight)) return; const v = this.play(name, t, vol, more); this.busy.push(Object.assign(v, { weight })); return v; }
