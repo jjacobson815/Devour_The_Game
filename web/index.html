@@ -1599,7 +1599,7 @@
   if (window.ResizeObserver) { const watch = new ResizeObserver(layTop); for (const e of [document.querySelector('.hud-top'), ...hudParts, hintPillEl, timerDisplayEl, toastEl]) watch.observe(e); }
 
   // The signs at the edge of the picture begin under all of that. They give way to a note at once, so that no sign slides through it, and glide
-  // back up when there is room again
+  // back up when there is room again, but not after the picture has changed its size: what stood there before says nothing about the new one (resize)
   let signLow = 0, signAt = 0;
   function signTop() {
     const now = performance.now(), note = now < toastUntil; if (note || timerLow || state.timerEnabled) layTop(); // a panel may have changed for this very picture
@@ -2082,20 +2082,20 @@
     if (s.tide && (s.boss.state === 'vulnerable' || s.objects.some(o => o.state === 'idle' && o.kind === [0, 0, 'boat', 'port', 'city'][s.player.tier]))) return false; // the coast's own sign shows the way (drawTideSign)
     const low = signTop(), small = canvasW < 600, seen = q => q.x > 20 && q.x < canvasW - 20 && q.y > low && q.y < canvasH - 40;
     if (!s.lookedAt || s.timeElapsed - s.lookedAt > .25 || s.timeElapsed < s.lookedAt) { s.lookedAt = s.timeElapsed; s.sign = wideAim(s); }
-    const to = s.sign; let any = false; c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
+    const to = s.sign; let any = false, first = null; c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
     const arrow = (x, y, a, W, H, color, size) => { const k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a)))); c.save(); c.translate(x + Math.cos(a) * k, y + Math.sin(a) * k); c.rotate(a); c.fillStyle = color; c.beginPath(); c.moveTo(12 * size, 0); c.lineTo(-4 * size, -10 * size); c.lineTo(-4 * size, 10 * size); c.fill(); c.restore(); };
     // A sign sits where the line from the middle of the picture to its goal meets the edge
-    const place = (q, W, H) => { const mx = canvasW / 2, my = (low + canvasH - 44) / 2, a = Math.atan2(q.y - my, q.x - mx), k = Math.min((mx - 24 - W / 2) / Math.max(.01, Math.abs(Math.cos(a))), ((canvasH - 44 - low) / 2 - 18 - H / 2) / Math.max(.01, Math.abs(Math.sin(a)))); return { x: mx + Math.cos(a) * k, y: my + Math.sin(a) * k, a }; };
+    const place = (q, W, H) => { const mx = canvasW / 2, my = (low + canvasH - 44) / 2, a = Math.atan2(q.y - my, q.x - mx), k = Math.min((mx - 24 - W / 2) / Math.max(.01, Math.abs(Math.cos(a))), ((canvasH - 44 - low) / 2 - 18 - H / 2) / Math.max(.01, Math.abs(Math.sin(a)))); return { x: mx + Math.cos(a) * k, y: my + Math.sin(a) * k }; };
     if (to) {
       const q = project(to.to.x, to.to.y, 0), W = small ? 190 : 232, H = small ? 46 : 54;
-      if (!seen(q)) { const { x, y, a } = place(q, W, H); any = true;
+      if (!seen(q)) { const o = place(q, W, H), { x, y } = clearSign('food', o.x, o.y, W, H, true), a = Math.atan2(q.y - y, q.x - x); any = true; first = { x, y };
         arrow(x, y, a, W, H, to.color, 1); c.fillStyle = 'rgba(6, 22, 32, 0.88)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = to.color; c.lineWidth = 2.5; c.strokeRect(x - W / 2, y - H / 2, W, H);
         c.fillStyle = to.color; c.font = `700 ${small ? 16 : 18}px sans-serif`; c.fillText(to.name, x, y - H * .18); c.fillStyle = '#eef6ff'; c.font = `${small ? 13 : 14.5}px sans-serif`; c.fillText(to.more, x, y + H * .23); }
     }
     if (!to || to.to !== s.boss) { // and always, small: where the boss is
       const q = project(s.boss.x, s.boss.y, 0), W = 58, H = 26;
-      if (!seen(q)) { let { x, y, a } = place(q, W, H); if (any) { const t = place(project(to.to.x, to.to.y, 0), small ? 190 : 232, small ? 46 : 54), gap = (small ? 95 : 116) + 50; if (Math.abs(t.x - x) < gap && Math.abs(t.y - y) < 62) x = t.x + (t.x > canvasW / 2 ? -gap : gap); }
-        any = true; arrow(x, y, a, W, H, '#d3a6ff', .8); c.fillStyle = 'rgba(24, 12, 40, 0.86)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = '#d3a6ff'; c.lineWidth = 1.5; c.strokeRect(x - W / 2, y - H / 2, W, H); c.fillStyle = '#ecdcff'; c.font = '700 14px sans-serif'; c.fillText(s.tide ? 'Moon' : s.far ? FAR[s.level].MARK : 'Boss', x, y + 1); }
+      if (!seen(q)) { let { x, y } = place(q, W, H); if (first) { const t = first, gap = (small ? 95 : 116) + 50; if (Math.abs(t.x - x) < gap && Math.abs(t.y - y) < 62) x = t.x + (t.x > canvasW / 2 ? -gap : gap); }
+        ({ x, y } = clearSign('boss', x, y, W, H, true)); const a = Math.atan2(q.y - y, q.x - x); any = true; arrow(x, y, a, W, H, '#d3a6ff', .8); c.fillStyle = 'rgba(24, 12, 40, 0.86)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = '#d3a6ff'; c.lineWidth = 1.5; c.strokeRect(x - W / 2, y - H / 2, W, H); c.fillStyle = '#ecdcff'; c.font = '700 14px sans-serif'; c.fillText(s.tide ? 'Moon' : s.far ? FAR[s.level].MARK : 'Boss', x, y + 1); }
     }
     c.restore(); return any;
   }
@@ -2580,7 +2580,7 @@
     const p = s.player, low = signTop(), kind = [0, 0, 'boat', 'port', 'city'][p.tier], is = s.boss.state === 'vulnerable' ? 5 : p.tier, seen = q => q.x > 0 && q.x < canvasW && q.y > low && q.y < canvasH, all = is === 1 || is === 5 ? [s.boss] : s.objects.filter(o => o.kind === kind && o.state === 'idle');
     if (!all.length || all.some(o => seen(project(o.x, o.y, 0)))) return false;
     const to = all.reduce((a, o) => Math.hypot(o.x - p.x, o.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? o : a), q = project(to.x, to.y, 0), small = canvasW < 600, W = small ? 196 : 236, H = small ? 46 : 54, color = is === 5 ? '#ffd166' : '#8fd0ff';
-    const x = Math.max(24 + W / 2, Math.min(canvasW - 24 - W / 2, q.x)), y = Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, q.y)), a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a))));
+    const { x, y } = clearSign('coast', Math.max(24 + W / 2, Math.min(canvasW - 24 - W / 2, q.x)), Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, q.y)), W, H, true), a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a))));
     c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.save(); c.translate(x + Math.cos(a) * k, y + Math.sin(a) * k); c.rotate(a); c.fillStyle = color; c.beginPath(); c.moveTo(12, 0); c.lineTo(-4, -10); c.lineTo(-4, 10); c.fill(); c.restore();
     c.fillStyle = 'rgba(8, 20, 34, 0.86)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = color; c.lineWidth = 2.5; c.strokeRect(x - W / 2, y - H / 2, W, H);
     c.fillStyle = color; c.font = `700 ${small ? 16 : 18}px sans-serif`; c.fillText(TIDE_SIGNS[is][0], x, y - H * .18); c.fillStyle = '#eef6ff'; c.font = `${small ? 13 : 14.5}px sans-serif`; c.fillText(TIDE_SIGNS[is][1], x, y + H * .23);
@@ -3827,10 +3827,35 @@
 
   // Where the kept power-ups are: in the middle at the bottom, or at the side on a phone held sideways (the style has the same rule)
   const TRAY_SIDE = matchMedia('(pointer: coarse) and (max-height: 560px)');
-  function trayAt() { // (measured anew each time: a notch moves it without a change of the picture's size)
-    if (trayEl.classList.contains('none')) return null;
+  function trayAt(fading) { // (measured anew each time: a notch moves it without a change of the picture's size). fading: also while they fade out
+    if (trayEl.classList.contains('none') && !(fading && getComputedStyle(trayEl).visibility !== 'hidden')) return null;
     const r = trayEl.getBoundingClientRect();
     return { left: r.left - 10, right: r.right + 10, top: r.top - 12, bottom: r.bottom + 10, side: TRAY_SIDE.matches, edge: document.querySelector('.hud-top').getBoundingClientRect().left };
+  }
+
+  // A sign that would lie under the kept power-ups goes to the nearest place beside or above them, and stays on that side unless another is clearly nearer.
+  // It keeps off the open menu, the guidance card, the big announcement and the signs that stand there already as well, as long as there is room.
+  // x, y: the middle of where it wants to be. arrow: whether it needs room for one
+  const signSides = {}, boxNear = (r, by) => ({ left: r.left - by, right: r.right + by, top: r.top - by, bottom: r.bottom + by });
+  let newsBox = null, signsUp = []; // where the big announcement stood in the last picture, and the signs of this one
+  function clearSign(name, x, y, W, H, arrow) {
+    const at = signSpot(name, x, y, W, H, arrow), by = arrow ? 14 : 0; signsUp.push(boxNear({ left: at.x - W / 2, right: at.x + W / 2, top: at.y - H / 2, bottom: at.y + H / 2 }, by)); return at;
+  }
+  function signSpot(name, x, y, W, H, arrow) {
+    const by = arrow ? 14 : 2, tray = trayAt(true), now = performance.now(), own = { left: x - W / 2, right: x + W / 2, top: y - H / 2, bottom: y + H / 2 }, meets = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const hint = hintPillEl.offsetWidth && !/faded|aside/.test(hintPillEl.className) && hintPillEl.getBoundingClientRect(), menu = document.body.classList.contains('menu') && document.querySelector('.controls-card').getBoundingClientRect();
+    const must = tray ? [boxNear(tray, by)] : [], soft = [menu, hint, state.news && newsBox && newsBox.n === state.news && newsBox, ...signsUp].filter(Boolean).map(q => boxNear(q, 6));
+    const low = signLow + 18 + H / 2, xs = [[x, '']], ys = [[y, '']]; if (![...must, ...signsUp].some(q => meets(own, q))) { delete signSides[name]; return { x, y }; }
+    for (const [i, q] of [...must, ...soft].entries()) { xs.push([q.left - W / 2 - .5, 'l' + i], [q.right + W / 2 + .5, 'r' + i]); ys.push([q.top - H / 2 - .5, 't' + i], [q.bottom + H / 2 + .5, 'b' + i]); }
+    const was = signSides[name] && now - signSides[name].at < 400 ? signSides[name].side : null;
+    for (const all of [[...must, ...soft], must]) {
+      let best = null, least = Infinity; for (const [u, i] of xs) for (const [v, j] of ys) {
+        if (i + j === '' || u < 16 + W / 2 || u > canvasW - 16 - W / 2 || v < low || v > canvasH - 44 - H / 2) continue;
+        const far = Math.hypot(u - x, v - y) + (was && was !== i + j ? 40 : 0), box = { left: u - W / 2, right: u + W / 2, top: v - H / 2, bottom: v + H / 2 }; if (far < least && !all.some(q => meets(box, q))) { least = far; best = { x: u, y: v, side: i + j }; }
+      }
+      if (best) { signSides[name] = { side: best.side, at: now }; return best; }
+    }
+    return { x, y };
   }
 
   // Breaks words into as few lines as fit, about equally long
@@ -3880,7 +3905,7 @@
       c.font = '700 15px sans-serif'; c.fillText(`${P.name} · ${Math.ceil(s.power.left)} s`, x, y - 3);
     }
     if (s.news) {
-      const n = s.news, t = n.of - n.left, rim = p.radius * 1.4 * viewZoom(), at = layNews(c, n, { left: hole.x - rim, right: hole.x + rim, top: hole.y - rim, bottom: hole.y + rim + (timed ? 48 : 6), low: hole.y + rim }); any = true;
+      const n = s.news, t = n.of - n.left, rim = p.radius * 1.4 * viewZoom(), at = layNews(c, n, { left: hole.x - rim, right: hole.x + rim, top: hole.y - rim, bottom: hole.y + rim + (timed ? 48 : 6), low: hole.y + rim }); any = true; newsBox = { n, left: at.x - at.wide * .625, right: at.x + at.wide * .625, top: at.y - at.over, bottom: at.y + at.under };
       const pop = 1 + Math.min(.25, Math.max(0, at.room / at.wide - 1)) * (1 - soft01(t / .22)); // (it never springs past its room)
       c.globalAlpha = Math.min(1, t / .12, n.left / .4); c.translate(at.x, at.y); c.scale(pop, pop); c.strokeStyle = 'rgba(16, 5, 12, 0.92)';
       for (const l of at.lines) { c.font = l.font; c.lineWidth = l.edge; c.strokeText(l.text, 0, l.y); c.fillStyle = l.color; c.fillText(l.text, 0, l.y); }
@@ -3905,7 +3930,7 @@
     const r = s.remnants && s.remnants.find(r => r.state === 'waiting'); if (!r) return false;
     const low = signTop(), small = canvasW < 600, W = small ? 192 : 232, H = small ? 50 : 58, q = project(r.x, r.y, 26), off = q.x < 0 || q.x > canvasW || q.y < low || q.y > canvasH, P = POWERS[r.key];
     const over = q.y - 78 * viewZoom() - H / 2, want = !off && over < low + 10 + H / 2 ? q.y + 54 * viewZoom() + H / 2 : over; // under it where the panels leave no room above
-    const x = Math.max(16 + W / 2, Math.min(canvasW - 16 - W / 2, q.x)), y = Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, want));
+    const { x, y } = clearSign('power', Math.max(16 + W / 2, Math.min(canvasW - 16 - W / 2, q.x)), Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, want)), W, H, off);
     c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.globalAlpha = Math.min(1, r.t / .25) * (r.left < REMNANT.HURRY ? .72 + .28 * Math.cos(r.left * Math.PI * 6) : 1);
     if (off) { // an arrow on the side of the sign that faces it
       const a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a))));
@@ -6126,6 +6151,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
       top.restore();
     }
 
+    signsUp = [];
     if (!wordless(s)) for (const draw of [drawSurge, drawTideSign, drawWideSign, drawRemnantSign, drawNews, drawGains]) if (draw(s, top)) topUsed = true;
     ctx.restore();
   }
@@ -6862,7 +6888,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
     topCanvas.height = canvas.height;
     backdrop = ''; // a canvas is wiped when its size is set
     if (gfx) gfx.size();
-    layTop();
+    layTop(); signAt = -1e9;
   }
   window.addEventListener('resize', resize);
   // a phone may throw a canvas away while the page is in the background
