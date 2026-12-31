@@ -22,7 +22,7 @@ swap('<div class="overlay" id="endOverlay"', named(read('host-only/page.html')) 
 # the rules
 swap('  // =========================================================================\n  // FROM ONE PLACE OUT TO THE NEXT', named(read('host-only/ending.js')) + '\n  // =========================================================================\n  // FROM ONE PLACE OUT TO THE NEXT')
 swap('const TRAVEL_SECONDS = 4.6,', 'const TRAVEL_SECONDS = SOLO.PULL_BACK,')
-swap("if (!gfx) return;\n    travel = { t: 0, from, to: state };", "stageEnd(state); if (!gfx) { beginOutro(); return; }\n    travel = { t: 0, from, to: state };")
+swap("if (!gfx) { handsOn(); return; }\n    travel = { t: 0, from, to: state };", "stageEnd(state); if (!gfx) { beginOutro(); return; }\n    travel = { t: 0, from, to: state };")
 swap("    showToast(LEVELS[state.level].name);\n  }", "    beginOutro();\n  }")
 swap("out = mix(half * 1.5 + r * 1.4, d / K, e)", "near = half * 1.5 + r * 1.4, out = near * Math.pow(d / K / near, e)") # the place never leaves the picture on the way out
 swap("const lean = Math.max(0, Math.min(.5, room / wide, 1 - .38 * canvasW / wide)) * (1 - smooth(.8, 1, t));", "const lean = Math.min(.5, room / Math.max(1, Math.abs(gap.x) * zoom), (canvasH * .5 - 150) / Math.max(1, Math.abs(gap.y) * zoom)) * smooth(0, .3, t);")
