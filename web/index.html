@@ -3744,11 +3744,11 @@
     return true;
   }
 
-  // Where the kept power-ups are, measured once for each size of the picture. They sit in the middle at the bottom, or at the side on a phone held sideways
-  let trayBox = null, trayFor = '';
-  function trayAt() {
-    if (trayFor !== canvasW + 'x' + canvasH) { trayFor = canvasW + 'x' + canvasH; const r = trayEl.getBoundingClientRect(); trayBox = { left: r.left - 10, top: r.top - 12, side: r.left > canvasW * .4, edge: document.querySelector('.hud-top').getBoundingClientRect().left }; }
-    return trayEl.classList.contains('none') ? null : trayBox;
+  // Where the kept power-ups are. They sit in the middle at the bottom, or at the side on a phone held sideways
+  function trayAt() { // (measured anew each time: a notch moves it without a change of the picture's size)
+    if (trayEl.classList.contains('none')) return null;
+    const r = trayEl.getBoundingClientRect();
+    return { left: r.left - 10, top: r.top - 12, side: r.left > canvasW * .4, edge: document.querySelector('.hud-top').getBoundingClientRect().left };
   }
 
   // Breaks words into as few lines as fit, about equally long
