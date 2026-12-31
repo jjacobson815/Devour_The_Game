@@ -2790,6 +2790,34 @@
     return true;
   }
 
+  // Where the kept power-ups are, measured once for each size of the picture. They sit in the middle at the bottom, or at the side on a phone held sideways
+  let trayBox = null, trayFor = '';
+  function trayAt() {
+    if (trayFor !== canvasW + 'x' + canvasH) { trayFor = canvasW + 'x' + canvasH; const r = trayEl.getBoundingClientRect(); trayBox = { left: r.left - 10, top: r.top - 12, side: r.left > canvasW * .4, edge: document.querySelector('.hud-top').getBoundingClientRect().left }; }
+    return trayEl.classList.contains('none') ? null : trayBox;
+  }
+
+  // Breaks words into as few lines as fit, about equally long
+  function breakWords(c, text, room) {
+    const wide = q => c.measureText(q).width, words = text.split(' '); if (wide(text) <= room) return [text];
+    const fill = most => words.reduce((out, w) => { const last = out.at(-1), more = last ? last + ' ' + w : w; if (last === undefined || last && wide(more) > most) out.push(w); else out[out.length - 1] = more; return out; }, []);
+    const few = fill(room).length; let k = 1 / few; while (k < 1 && (fill(room * k).length > few || fill(room * k).some(q => wide(q) > room))) k += .05;
+    return fill(room * Math.min(1, k));
+  }
+
+  // The big announcement: its lines and its place. It keeps clear of the kept power-ups: above them, or beside them where they sit at the side
+  function layNews(c, n, holeTop, holeLow, clock) { // clock: how much the clock under the hole takes
+    const tray = trayAt(), beside = tray && tray.side, left = beside ? tray.edge : 6, right = beside ? tray.left : canvasW - 6, room = right - left - 8, lines = []; // (8: the dark edge of the letters)
+    let big = Math.min(40, canvasW * .078, canvasH * .07), wide = 0, y = 0; const small = Math.max(15, big * .5), titled = size => { c.font = `800 ${size}px sans-serif`; return c.measureText(n.title).width; };
+    big = Math.max(18, Math.min(big, big * room / titled(big))); titled(big);
+    const put = (text, size, edge, color) => { const font = c.font; for (const q of breakWords(c, text, room)) { if (lines.length) y += edge === 8 ? size * 1.1 : lines.at(-1).edge === 8 ? big * .85 : size * 1.2; lines.push({ text: q, y, edge, color, font }); wide = Math.max(wide, c.measureText(q).width); } };
+    put(n.title, big, 8, n.color); c.font = `600 ${small}px sans-serif`; put(n.more, small, 6, '#fff');
+    const over = big * .5, under = (y + small * .6) * 1.25 /* as it springs up */, low = canvasH < 480; let top = low ? canvasH - 44 : Math.min(canvasH - 90, Math.max(canvasH * .72, holeLow + 76)); // where the middle of the first line goes
+    top = Math.min(top, canvasH - under - 6);
+    if (tray && !beside && top + under > tray.top) { top = tray.top - under; if (top - over < holeLow + clock) top = Math.max(hudBottom() + over + 8, holeTop - under - 14); } // no room between the hole, its clock and the buttons: above the hole
+    return { lines, x: (left + right) / 2, y: top, room, wide };
+  }
+
   // What has just happened, in large words, and a clock that goes along under the hole while an effect is on
   function drawNews(s, c) {
     let any = false; c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
@@ -2801,10 +2829,10 @@
       c.font = '700 15px sans-serif'; c.fillText(`${P.name} · ${Math.ceil(s.power.left)} s`, x, y - 3);
     }
     if (s.news) {
-      const n = s.news, t = n.of - n.left, low = canvasH < 480, big = Math.min(40, canvasW * .078, canvasH * .07), pop = 1 + .25 * (1 - soft01(t / .22)), y = low ? canvasH - 44 : Math.min(canvasH - 90, Math.max(canvasH * .72, hole.y + p.radius * 1.4 * viewZoom() + 76)); any = true;
-      c.globalAlpha = Math.min(1, t / .12, n.left / .4); c.translate(canvasW / 2, y); c.scale(pop, pop); c.strokeStyle = 'rgba(16, 5, 12, 0.92)';
-      c.font = `800 ${big}px sans-serif`; c.lineWidth = 8; c.strokeText(n.title, 0, 0); c.fillStyle = n.color; c.fillText(n.title, 0, 0);
-      c.font = `600 ${Math.max(15, big * .5)}px sans-serif`; c.lineWidth = 6; c.strokeText(n.more, 0, big * .85); c.fillStyle = '#fff'; c.fillText(n.more, 0, big * .85);
+      const n = s.news, t = n.of - n.left, rim = p.radius * 1.4 * viewZoom(), at = layNews(c, n, hole.y - rim, hole.y + rim, timed ? 48 : 6); any = true;
+      const pop = 1 + Math.min(.25, Math.max(0, at.room / at.wide - 1)) * (1 - soft01(t / .22)); // (it never springs past its room)
+      c.globalAlpha = Math.min(1, t / .12, n.left / .4); c.translate(at.x, at.y); c.scale(pop, pop); c.strokeStyle = 'rgba(16, 5, 12, 0.92)';
+      for (const l of at.lines) { c.font = l.font; c.lineWidth = l.edge; c.strokeText(l.text, 0, l.y); c.fillStyle = l.color; c.fillText(l.text, 0, l.y); }
     }
     c.restore();
     if (s.power) powerGlowEl.style.color = POWERS[s.power.key].color; // the edge of the whole picture has its colour
