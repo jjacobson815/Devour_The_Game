@@ -31,5 +31,16 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
     await use('time'); await run(() => steps(1)); check(on + 'and works there', await kept() === '[{"time":1,"horizon":1},"time"]', await kept());
     await run(() => { N.restartGame(true); steps(1); }); check(on + 'a restart there gives both back', await kept() === '[{"time":2,"horizon":1},null]', await kept());
   }
+  // While the last of the boss is falling in the win is certain, so nothing kept is used up. While one half of The Host's boss is still loose, it is used as always
+  { const page = await browser.newPage(); page.on('pageerror', e => bad.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html);
+    const press = async (level, falling) => { const out = [];
+      for (const [i, key] of ['horizon', 'time', 'surge'].entries()) {
+        await page.evaluate(([level, falling]) => { N.restartGame(false, level); const s = N.s, p = s.player, b = s.boss, fall = b => Object.assign(b, { state: 'tipping', tipProgress: 0, startX: p.x, startY: p.y, x: p.x, y: p.y }); s.opening = null; p.tier = 4; p.mass = s.steps[3] + 1; s.objects = []; s.schools = []; s.bank = { horizon: 2, time: 2, surge: 2 }; b.anchorsRemaining = 0; fall(b); if (level === 'galaxy') s.far.phase = 'swallow';
+          if (falling) { s.split = { t: 9, a: 0 }; s.twin = { ...b }; if (falling === 1) Object.assign(s.twin, { state: 'vulnerable', x: 600, y: 600 }); } for (let i = 0; i < 6; i++) N.update(1 / 60); }, [level, falling]);
+        await page.keyboard.press(String(i + 1)); out.push(await page.evaluate(() => [N.s.status, N.s.boss.state, N.s.bank.horizon + N.s.bank.time + N.s.bank.surge, N.s.power ? N.s.power.key : '-'].join(' ')));
+        if (!falling) out.push(await page.evaluate(() => { for (let i = 0; i < 600 && N.s.status === 'playing'; i++) N.update(1 / 60); return N.s.status; })); }
+      return out; };
+    for (const level of ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy']) { const r = await press(level, 0); check(level + ': while the boss is falling in, no kept power-up is used up, and the win follows', r.every((x, i) => x === (i % 2 ? 'won' : 'playing tipping 6 -')), r.join(' | ')); }
+    const one = await press('reef', 1), both = await press('reef', 2); check('reef: with one half falling in and the other still loose they work', one[1] === 'playing tipping 5 time' && one[2] === 'playing tipping 5 surge', one.join(' | ')); check('reef: with both halves falling in they are kept', both.every(x => x === 'playing tipping 6 -'), both.join(' | ')); }
   await browser.close(); if (bad.length) console.error('Failed', bad); finish(bad);
 })();

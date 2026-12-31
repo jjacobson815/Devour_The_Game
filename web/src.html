@@ -2569,8 +2569,12 @@
     e.animate([{ transform: at(p.x, p.y, .5), opacity: 0 }, { transform: at(p.x, p.y - 58, 1.7), opacity: 1, offset: .3, easing: 'cubic-bezier(.5,0,.8,.5)' }, { transform: at(x, y, .9), opacity: 1 }], { duration: 640 }).onfinish = () => { e.remove(); slot.classList.remove('got'); void slot.offsetWidth; slot.classList.add('got'); };
   }
 
+  // All that is left of the boss is falling in: nothing can stop the win any more. Not while one half of a split boss is still loose
+  const lastSwallow = s => [s.boss, s.twin].every(b => !b || b.state === 'tipping' || b.state === 'eaten');
+
   function usePower(s, key) { // true if it was set off
     if (!s || s.status !== 'playing' || travel || !(s.bank[key] > 0) || document.querySelector('#pictureOverlay.visible')) return false;
+    if (lastSwallow(s)) return false; // it would be used up for nothing: it is kept for the next place
     if (s.power) { showToast(`${POWERS[s.power.key].name} is still going`); return false; }
     if (key === 'horizon' && s.player.tier >= 4) { showToast('Nothing is a size above you now. Keep it for the next place'); return false; }
     if (!learnt) { learnt = true; try { localStorage.setItem('accretion-power-used', 'yes'); } catch (e) { /* not allowed here */ } }
@@ -3418,7 +3422,7 @@
     s.waypointPulse += dt * 3.2;
     s.boss.pulsePhase += dt * 2.1;
 
-    if (s.timerEnabled && ![s.boss, s.twin].every(b => !b || b.state === 'tipping' || b.state === 'eaten')) { // (not during the last swallow)
+    if (s.timerEnabled && !lastSwallow(s)) { // (not during the last swallow)
       s.timeRemaining -= dt;
       if (s.timeRemaining <= 0) {
         s.timeRemaining = 0;
