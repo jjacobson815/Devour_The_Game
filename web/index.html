@@ -838,7 +838,7 @@
 
   // Fingers on the board: at most two count, and a third does nothing.
   // pair: what two of them are doing; before: when the first one landed
-  const hands = { at: new Map(), pair: null, before: null, lifted: null, tapped: -1e9 };
+  const hands = { at: new Map(), pair: null, before: null, lifted: null, tapped: -1e9, clock: 0 }; // (its own clock: a place's time begins at 0 again while a finger may still be down)
   // The joystick: the finger or mouse on it, its middle on the screen, and where it sends the hole: a direction in the world, as long as its share of full speed
   const stick = { id: null, x: 0, y: 0, to: null };
   let mouseStick = TUNING.MOUSE_STICK;
@@ -1467,6 +1467,7 @@
   // Input state
   const input = {
     pointerDown: false,
+    last: null, // where the mouse was last seen while its button was down
     pointerId: null,
     targetWorld: null,
     keys: new Set(),
@@ -4104,7 +4105,7 @@
     snapHome();
     orbit.keys.clear();
     restartGame(true, NEXT[from.level], true);
-    if (!gfx) return;
+    if (!gfx) { handsOn(); return; }
     travel = { t: 0, from, to: state };
     showHint(`You burst out of ${LEVELS[from.level].name} in ${formatClock(from.played)} · Click or tap to skip`);
   }
@@ -4118,6 +4119,7 @@
   function endTravel() {
     travel = null;
     snapHome();
+    handsOn();
     showPlace(state.level);
     showToast(LEVELS[state.level].name);
   }
@@ -4314,6 +4316,7 @@
   let hushed = false;
   function update(dt) {
     const s = state;
+    hands.clock += dt;
     stepView(dt);
     if (s) sound.tick(s.player.tier, Boolean(s.power) && s.power.key === 'time');
     showTray(s); if (hushed !== (wordless(s) && !travel)) { document.body.classList.toggle('opening', hushed = !hushed); if (!hushed) seeHint(); } // (its time begins when it can be seen)
@@ -6390,12 +6393,13 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
   const capture = (e) => { try { canvas.setPointerCapture(e.pointerId); } catch (_) {} };
 
   function startSteering(e) {
-    if (state.status !== 'playing') return;
     if (input.pointerDown && e.pointerId !== input.pointerId) return; // a pen and a mouse: the first one steers
     capture(e);
     input.pointerDown = true;
     input.pointerId = e.pointerId;
-    if (mouseStick) { stick.to = null; holdStick(e.pointerId, { x: e.clientX, y: e.clientY }); } else input.targetWorld = screenToWorld(e.clientX, e.clientY);
+    input.last = { x: e.clientX, y: e.clientY };
+    // Not playing, or on the trip: it is remembered all the same, for it may still be down at the end (handsOn)
+    if (mouseStick) { stick.to = null; holdStick(e.pointerId, { x: e.clientX, y: e.clientY }); } else if (state.status === 'playing' && !travel) input.targetWorld = screenToWorld(e.clientX, e.clientY);
   }
 
   function startLooking(e) {
@@ -6429,6 +6433,14 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
     stick.y -= dy * k;
   }
 
+  // The end of the trip: a thumb or a mouse button that was never let go steers on from where it is now, as a held key does
+  function handsOn() {
+    if (hands.pair) return; // two fingers belong to the camera
+    const f = hands.at.get(stick.id) || input.pointerDown && input.last;
+    if (!f) return;
+    if (stick.id !== null) aimStick(f); else input.targetWorld = screenToWorld(f.x, f.y);
+  }
+
   // TWO FINGERS. When a second one lands, the hole keeps the course it had and both belong to the camera until one lifts.
   // The one left over is the joystick again.
   function fingerDown(e) {
@@ -6439,12 +6451,12 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
     h.at.set(e.pointerId, { x: e.clientX, y: e.clientY, fromX: e.clientX, fromY: e.clientY });
     if (h.at.size === 1) {
       h.lifted = stick.to = null;
-      h.before = { at: state.timeElapsed, stamp: e.timeStamp };
+      h.before = { at: h.clock, stamp: e.timeStamp };
       holdStick(e.pointerId, h.at.get(e.pointerId));
       return;
     }
     const b = h.before;
-    if (b && state.timeElapsed - b.at < TUNING.TOUCH_LANDING_SEC) stick.to = null; // it was never meant to steer
+    if (b && h.clock - b.at < TUNING.TOUCH_LANDING_SEC) stick.to = null; // it was never meant to steer
     for (const f of h.at.values()) { f.fromX = f.x; f.fromY = f.y; }
     h.pair = { does: null, last: null, since: b ? b.stamp : -1e9 };
     h.before = null;
@@ -6492,6 +6504,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
   });
 
   canvas.addEventListener('pointermove', (e) => {
+    if (input.pointerDown && e.pointerId === input.pointerId) input.last = { x: e.clientX, y: e.clientY }; // also while it looks around
     // A mouse reports a second button going down or up as a move, not as pointerdown or pointerup
     if (e.pointerType === 'mouse' && e.button >= 0) {
       if (e.button === 0) { if (e.buttons & 1) startSteering(e); else releaseSteering(e); }
@@ -6507,8 +6520,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
       return;
     }
     if (!input.pointerDown || e.pointerId !== input.pointerId) return;
-    if (state.status !== 'playing') return;
-    if (mouseStick) aimStick({ x: e.clientX, y: e.clientY }); else input.targetWorld = screenToWorld(e.clientX, e.clientY);
+    if (mouseStick) aimStick({ x: e.clientX, y: e.clientY }); else if (state.status === 'playing' && !travel) input.targetWorld = screenToWorld(e.clientX, e.clientY);
   });
 
   function releaseSteering(e) {
@@ -6602,9 +6614,9 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
 
   function restartGame(keepTimerMode = true, level = state ? state.level : 'reef', travel_ = false) { // travel_: come from the place before
     const useTimer = keepTimerMode && state ? state.timerEnabled : TUNING.DEFAULT_TIMER_ENABLED;
-    input.pointerDown = false;
     input.targetWorld = null;
-    handsOff();
+    // Coming from the place before, a hand that is still down goes on steering at the end of the trip (handsOn); after a restart it has to land anew
+    if (travel_) stick.to = null; else { input.pointerDown = false; handsOff(); }
     endOverlay.classList.remove('visible');
     travel = null; openMenu(false);
     keepPlay(state);

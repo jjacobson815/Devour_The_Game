@@ -139,6 +139,50 @@ const SCRIPT = [
     check('zoom stops at 0.75 and 1.6', near(got.far, .75) && near(got.near, 1.6), list([got.far, got.near]));
     check('Home goes back to the normal view', got.home[0] === 45 && near(got.home[1], 30, 1e-9) && got.home[2] === 1, list(got.home));
     check('the trip waits for the normal view, keeps it, and has it when skipped', got.tripStart && got.tripStays && got.skipped, `started after ${got.tripWait.toFixed(2)} s`);
+    // A hand kept down through the trip steers in the next place without landing anew, as a held key does; one that lifts on the way steers nothing
+    const kept = await drawn.evaluate(() => {
+      const run = n => { for (let i = 0; i < n; i++) N.update(1 / 60); }, out = {};
+      for (const how of ['thumb', 'joystick mouse', 'clicking mouse']) for (const what of ['held', 'moved', 'lifted on the way', 'lifted before it', 'pressed after the win']) {
+        N.mouse = how === 'joystick mouse'; const id = how === 'thumb' ? 7 : 1; empty('reef', 4); home(); if (what !== 'pressed after the win') { act.down(id, 600, 300); act.move(id, 660, 300); run(10); }
+        N.s.status = 'won'; if (what === 'lifted before it') act.up(id, 660, 300); run(5); if (what === 'pressed after the win') { act.down(id, 600, 300); act.move(id, 660, 300); }
+        let n = 0; while (!N.travel && n++ < 600) run(1); run(60); act.move(id, 640, 320); if (what === 'lifted on the way') act.up(id, 640, 320); n = 0; while (N.travel && n++ < 600) run(1);
+        const s = N.s, p = s.player; s.objects.length = s.mucusPatches.length = 0; s.schools = s.garden = null; s.streams = []; const x = p.x, y = p.y;
+        if (what === 'moved') act.move(id, 560, 300); else if (what.startsWith('lifted')) act.move(id, 560, 300); run(30); const a = N.project(x, y), b = N.project(p.x, p.y);
+        out[how + ', ' + what] = [s.level, Math.round(Math.hypot(p.x - x, p.y - y)), Math.round(b.x - a.x)]; act.up(id, 560, 300);
+      }
+      N.mouse = false; return out;
+    });
+    for (const how of ['thumb', 'joystick mouse', 'clicking mouse']) {
+      const of = what => kept[how + ', ' + what];
+      check(`${how}: kept down through the trip, it steers on within half a second, also when it is moved the other way or was pressed just after the win`, ['held', 'moved', 'pressed after the win'].every(w => of(w)[0] === 'deep' && of(w)[1] > 15) && of('moved')[2] < -5, ['held', 'moved', 'pressed after the win'].map(of).join(' | '));
+      check(`${how}: lifted before the trip or on the way, it steers nothing`, ['lifted on the way', 'lifted before it'].every(w => of(w)[0] === 'deep' && of(w)[1] < 1));
+    }
+    // Two hands on the way: two mouse buttons let go again steer nothing; a second finger that skips the trip leaves the first one's course alone
+    const both = await drawn.evaluate(() => {
+      const run = n => { for (let i = 0; i < n; i++) N.update(1 / 60); }, out = {}, trip = () => { N.s.status = 'won'; let n = 0; while (!N.travel && n++ < 600) run(1); return Boolean(N.travel); }, way = () => N.stick.to && [N.stick.to.x, N.stick.to.y].map(v => +v.toFixed(3)).join();
+      const button = (b, buttons, x, y) => point('pointermove', 1, x, y, { button: b, buttons }), end = () => { let n = 0; while (N.travel && n++ < 600) run(1); };
+      const moved = () => { const s = N.s, p = s.player; s.objects.length = s.mucusPatches.length = 0; s.schools = s.garden = null; s.streams = []; const x = p.x, y = p.y; run(30); return Math.round(Math.hypot(p.x - x, p.y - y)); };
+      for (const stick of [true, false]) for (const first of ['right', 'left']) {
+        N.mouse = stick; empty('reef', 4); home(); const went = trip(); run(20); point('pointerdown', 1, 600, 300, { button: 2, buttons: 2 }); button(0, 3, 600, 300); run(5); point('pointermove', 1, 700, 340, { buttons: 3 });
+        if (first === 'left') { button(0, 2, 700, 340); run(5); point('pointerup', 1, 700, 340, { button: 2, buttons: 0 }); } else { button(2, 1, 700, 340); run(5); point('pointerup', 1, 700, 340, { button: 0, buttons: 0 }); }
+        const on = Boolean(N.travel); end(); out[(stick ? 'joystick' : 'clicking') + ', ' + first + ' first'] = [went && on, N.input.targetWorld === null && N.stick.to === null, moved()];
+      }
+      N.mouse = false;
+      // held for a while, then the second finger lands on the way
+      empty('reef', 4); home(); act.touch(7, 600, 300); act.move(7, 660, 300); run(60); const before = way(), went = trip(); run(30); act.move(7, 540, 300); act.touch(8, 900, 500); const skipped = went && !N.travel, after = way(), far = moved(); act.up(8, 900, 500); act.move(7, 540.001, 300); const left = way(); act.up(7, 540, 300);
+      out.held = [skipped, before, after, left, far];
+      // both land as good as together
+      empty('reef', 4); home(); trip(); run(30); act.touch(7, 600, 300); act.move(7, 620, 300); run(3); const one = way(); act.touch(8, 900, 500); out.landing = [Boolean(one), way(), moved()]; act.up(8, 900, 500); act.up(7, 620, 300);
+      // the left button held, the mouse moved to the other side while the right one looks around, then the trip: it goes where the pointer is by then
+      empty('reef', 4); home(); act.down(1, 1150, 340); run(5); button(2, 3, 1150, 340); point('pointermove', 1, 150, 340, { buttons: 3 }); run(5); const gone = trip(); end(); const p = N.s.player, x = p.x, y = p.y, far2 = moved(), a = N.project(x, y), b = N.project(p.x, p.y); out.look = [gone, far2, Math.round(b.x - a.x)]; act.up(1, 150, 340);
+      return out;
+    });
+    const chords = Object.keys(both).filter(k => k.includes('first'));
+    check('two mouse buttons pressed and let go on the way steer nothing, whichever goes first, as a joystick or clicking', chords.length === 4 && chords.every(k => both[k][0] && both[k][1] && both[k][2] < 1), JSON.stringify(chords.map(k => both[k])));
+    check('a second finger that skips the trip leaves the course of the one held for long alone, also when it lifts again', both.held[0] && both.held[1] && both.held[2] && both.held[2] !== both.held[1] && both.held[3] === both.held[2] && both.held[4] > 15, JSON.stringify(both.held));
+    check('two fingers that land as good as together on the way steer nothing', both.landing[0] && both.landing[1] === null && both.landing[2] < 10, // (it rolls out)
+       JSON.stringify(both.landing));
+    check('a mouse that looked around with the left button held heads for the spot under it after the trip', both.look[0] && both.look[1] > 15 && both.look[2] < -5, JSON.stringify(both.look));
     // 3) Two fingers belong to the camera: the hole keeps the course it had, down to the last digit, whatever they do
     const pair = { // steps after the first finger has been steering for a while; both report in the same frame, one after the other
       'pinch': i => [[7, 1000 + 3 * i, 250], [8, 700 - 3 * i, 400]], 'twist': i => { const a = .02 * i; return [[7, 850 + 150 * Math.cos(a), 325 + 150 * Math.sin(a)], [8, 850 - 150 * Math.cos(a), 325 - 150 * Math.sin(a)]]; },
