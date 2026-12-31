@@ -1231,7 +1231,7 @@
   if (window.ResizeObserver) { const watch = new ResizeObserver(layTop); for (const e of [document.querySelector('.hud-top'), ...hudParts, hintPillEl, timerDisplayEl, toastEl]) watch.observe(e); }
 
   // The signs at the edge of the picture begin under all of that. They give way to a note at once, so that no sign slides through it, and glide
-  // back up when there is room again
+  // back up when there is room again, but not after the picture has changed its size: what stood there before says nothing about the new one (resize)
   let signLow = 0, signAt = 0;
   function signTop() {
     const now = performance.now(), note = now < toastUntil; if (note || timerLow || state.timerEnabled) layTop(); // a panel may have changed for this very picture
@@ -5676,7 +5676,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     topCanvas.height = canvas.height;
     backdrop = ''; // a canvas is wiped when its size is set
     if (gfx) gfx.size();
-    layTop();
+    layTop(); signAt = -1e9;
   }
   window.addEventListener('resize', resize);
   // a phone may throw a canvas away while the page is in the background
