@@ -332,7 +332,7 @@
       if (name === 'arrive') run([C[2] + 12, C[4] + 12, C[2] + 24], .13, .2);
       else if (name === 'lost') run([C[3] + 12, C[1] + 12], .2, .1);
       else if (name === 'surge') { this.dip(.35, 1.2, .8); this.say('sub', t, .9, { rate: .7 }, 9); this.say('rise', t, .4, { rate: .8, far: .6 }, 8); }
-      else if (name === 'time') { this.dip(.6, .4, .5); run([C[4] + 24, C[3] + 24, C[2] + 24, C[1] + 24, C[4] + 12, C[3] + 12], .14, .17, .9); }
+      else if (name === 'time') { this.dip(.6, .4, .5); [C[4] + 24, C[3] + 24, C[2] + 24, C[1] + 24, C[4] + 12, C[3] + 12].forEach((m, i) => this.play('bell', t + i * .14, .17, { note: m, far: .9, pan: (i % 2 ? 1 : -1) * .35 })); } // over the fanfare, which has all the seats: these six take none, so nothing makes way for them and they are never left out
       else if (name === 'horizon') { this.dip(.5, .5, .6); this.say('sub', t, .5, {}, 9); for (const m of C.slice(1)) this.say(P.keys, t + .03, .3, { note: m, far: .8 }, 8); run([C[1] + 12, C[3] + 12, C[1] + 24], .1, .16); }
       else if (name === 'over') run([C[3] + 12, C[2] + 12, C[1] + 12], .13, .1);
       else { this.dip(.6, .5, .5); run([C[1] + 12, C[2] + 12, C[3] + 12, C[4] + 12, C[1] + 24], .09, .22); } // found: a cyst, a half of the boss
