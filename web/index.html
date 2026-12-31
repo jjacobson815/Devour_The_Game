@@ -6668,7 +6668,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
     }
     syncToggleButtons();
     updateHud(state);
-    showToast(state.timerEnabled ? 'Timer Mode: 3:30 Countdown' : 'Relaxed Mode: No Timer');
+    showToast(state.timerEnabled ? `Timer Mode: ${formatClock(state.timeRemaining)} Countdown` : 'Relaxed Mode: No Timer');
   });
 
   btnMouse.addEventListener('click', () => {

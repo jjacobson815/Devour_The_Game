@@ -5506,7 +5506,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     }
     syncToggleButtons();
     updateHud(state);
-    showToast(state.timerEnabled ? 'Timer Mode: 3:30 Countdown' : 'Relaxed Mode: No Timer');
+    showToast(state.timerEnabled ? `Timer Mode: ${formatClock(state.timeRemaining)} Countdown` : 'Relaxed Mode: No Timer');
   });
 
   btnMouse.addEventListener('click', () => {
