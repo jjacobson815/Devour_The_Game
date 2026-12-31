@@ -224,7 +224,7 @@
   .controls-card .btn { flex: 1 1 auto; justify-content: center; }
   body:not(.menu) .controls-card { display: contents; }
   body:not(.menu) :is(.controls-card .btn, .controls-card .places, .timer-pill.idle) { display: none !important; }
-  .timer-pill { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); }
+  .timer-pill { position: fixed; top: max(14px, var(--timer-top, 0px)); left: 50%; transform: translateX(-50%); }
   body:not(.menu) .timer-pill { background: var(--panel); }
   body.menu .timer-pill { position: static; transform: none; flex: 1 1 auto; }
   body.tide .legend-pill, body.far .legend-pill { display: none; } /* nothing on the coast needs it */
@@ -326,7 +326,7 @@
   /* Toast Banner */
   #toast {
     position: fixed;
-    top: 96px;
+    top: max(96px, var(--note-top, 0px)); /* layTop: clear of the panels and the timer */
     left: 50%;
     transform: translateX(-50%) translateY(-8px);
     background: rgba(34, 14, 26, 0.92);
@@ -429,7 +429,7 @@
     .controls-card { gap: 4px; padding: 6px; }
     .controls-card .btn { font-size: 12px; padding: 6px 8px; }
     .timer-pill.idle { display: none; }
-    #toast { top: 222px; font-size: 13px; }
+    #toast { font-size: 13px; }
   }
 
   /* Phones and tablets. A computer never gets here. Everything sits at the top, clear of notches and of the thumbs; only the
@@ -443,7 +443,7 @@
     .controls-card { gap: 4px; padding: 6px; pointer-events: auto; }
     .controls-card .btn { font-size: 13px; padding: 6px 8px; min-height: 44px; min-width: 44px; }
     .timer-pill.idle, .hud-bottom { display: none; }
-    .timer-pill { top: calc(var(--safe-t) + 140px); } /* a tablet: under the panels and the messages */
+    .timer-pill { top: max(var(--safe-t), var(--timer-top, 0px)); } /* a tablet: under the panels and the messages */
     .swallow-count, .next-label, .boss-title, .boss-status, .stat-lbl { font-size: 12.5px; }
     .hint-pill { flex: 0 1 460px; padding: 7px 11px; border-radius: 12px; font-size: 12.5px; line-height: 1.35; transition: opacity 0.6s; }
     .hint-pill.faded { opacity: 0; }
@@ -469,17 +469,17 @@
     .controls-card #btnMouse { display: none; } /* (there is no mouse) */
     .swallow-count { display: none; }
     body:not(.menu) :is(.next-label, #bossHint) { display: none !important; }
-    .timer-pill { position: fixed; top: calc(var(--safe-t) + 50px); left: 50%; transform: translateX(-50%); padding: 3px 9px; min-width: 56px; }
+    .timer-pill { position: fixed; top: max(calc(var(--safe-t) + 50px), var(--timer-top, 0px)); left: 50%; transform: translateX(-50%); padding: 3px 9px; min-width: 56px; }
     body.menu .timer-pill { position: static; transform: none; }
     .hint-pill { position: fixed; bottom: var(--safe-b); left: var(--safe-l); width: max-content; max-width: min(400px, calc(100vw - 104px)); }
     body.kept .hint-pill { bottom: calc(var(--safe-b) + 108px); } /* clear of the power-ups */
-    #toast { top: calc(var(--safe-t) + 78px); }
+    #toast { top: max(calc(var(--safe-t) + 78px), var(--note-top, 0px)); }
   }
   @media (pointer: coarse) and (max-height: 560px) {
     .hud-top { justify-content: flex-start; }
     body.menu .controls-card { flex: 0 1 100%; }
     .controls-card .places { flex: none; }
-    #toast { top: auto; bottom: calc(var(--safe-b) + 72px); }
+    #toast { top: max(calc(var(--safe-t) + 52px), var(--note-top, 0px)); }
     .modal { padding: 16px 22px; }
     .modal h1 { font-size: 22px; }
     .modal p { margin-bottom: 12px; }
@@ -1209,8 +1209,34 @@
     if (wordless(state)) return;
     toastEl.textContent = msg;
     toastEl.classList.add('show');
+    toastUntil = performance.now() + 2650; // (with the time it takes to fade)
+    layTop();
     if (toastTimeout) clearTimeout(toastTimeout);
     toastTimeout = setTimeout(() => toastEl.classList.remove('show'), 2400);
+  }
+
+  // THE TOP OF THE PICTURE. The timer and the short notes stand in the middle: under whichever panels reach in there, the note under the timer.
+  // Asked for again whenever one of them changes its size, and before each picture with a clock or a note on it (signTop).
+  let timerLow = 0, toastLow = 0, toastUntil = 0;
+  const hudParts = [...document.querySelectorAll('.growth-card, .boss-card, .controls-card')];
+  function layTop() {
+    const mid = window.innerWidth / 2, boxes = [...hudParts, ...getComputedStyle(hintPillEl).position === 'fixed' || !hintPillEl.closest('.hud-top') ? [] : [hintPillEl]].map(e => e.getBoundingClientRect()).filter(r => r.width);
+    const under = half => Math.max(0, ...boxes.filter(r => r.left < mid + half && r.right > mid - half).map(r => r.bottom)), put = (name, y) => { y = Math.round(y) + 'px'; if (document.body.style.getPropertyValue(name) !== y) document.body.style.setProperty(name, y); };
+    const w = timerDisplayEl.offsetWidth, alone = w && getComputedStyle(timerDisplayEl).position === 'fixed'; // (in the menu it is a part of the panel)
+    put('--timer-top', alone ? under(w / 2 + 4) + 6 : 0);
+    timerLow = alone ? timerDisplayEl.offsetTop + timerDisplayEl.offsetHeight : 0;
+    put('--note-top', Math.min(window.innerHeight - 70, Math.max(under(toastEl.offsetWidth / 2 + 4), timerLow) + 8));
+    toastLow = toastEl.offsetTop + toastEl.offsetHeight;
+  }
+  if (window.ResizeObserver) { const watch = new ResizeObserver(layTop); for (const e of [document.querySelector('.hud-top'), ...hudParts, hintPillEl, timerDisplayEl, toastEl]) watch.observe(e); }
+
+  // The signs at the edge of the picture begin under all of that. They give way to a note at once, so that no sign slides through it, and glide
+  // back up when there is room again
+  let signLow = 0, signAt = 0;
+  function signTop() {
+    const now = performance.now(), note = now < toastUntil; if (note || timerLow || state.timerEnabled) layTop(); // a panel may have changed for this very picture
+    const want = Math.max(Math.min(canvasH * .5, hudBottom()), Math.min(canvasH - 150 /* room for a sign */, Math.max(timerLow, note ? toastLow : 0))), gap = now - signAt; signAt = now;
+    return signLow = gap > 500 || want > signLow ? want : want + (signLow - want) * Math.exp(-gap / 60);
   }
 
   function formatClock(sec) {
@@ -1686,7 +1712,7 @@
   function drawWideSign(s, c) {
     if (!s.places || s.news || s.status !== 'playing' || s.boss.state === 'tipping' || s.far && s.far.still) return false;
     if (s.tide && (s.boss.state === 'vulnerable' || s.objects.some(o => o.state === 'idle' && o.kind === [0, 0, 'boat', 'port', 'city'][s.player.tier]))) return false; // the coast's own sign shows the way (drawTideSign)
-    const low = hudBottom(), small = canvasW < 600, seen = q => q.x > 20 && q.x < canvasW - 20 && q.y > low && q.y < canvasH - 40;
+    const low = signTop(), small = canvasW < 600, seen = q => q.x > 20 && q.x < canvasW - 20 && q.y > low && q.y < canvasH - 40;
     if (!s.lookedAt || s.timeElapsed - s.lookedAt > .25 || s.timeElapsed < s.lookedAt) { s.lookedAt = s.timeElapsed; s.sign = wideAim(s); }
     const to = s.sign; let any = false; c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
     const arrow = (x, y, a, W, H, color, size) => { const k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a)))); c.save(); c.translate(x + Math.cos(a) * k, y + Math.sin(a) * k); c.rotate(a); c.fillStyle = color; c.beginPath(); c.moveTo(12 * size, 0); c.lineTo(-4 * size, -10 * size); c.lineTo(-4 * size, 10 * size); c.fill(); c.restore(); };
@@ -2183,7 +2209,7 @@
   const TIDE_SIGNS = { 1: ['The moon', 'High water travels with it'], 2: ['Stranded boats', 'Bring them water over the bar'], 3: ['Floating port', 'Lead the sea up to it'], 4: ['Floating city', 'Its sea lies in the mountains'], 5: ['The moon', 'Swallow its reflection'] };
   function drawTideSign(s, c) {
     if (!s.tide || s.places && s.player.tier === 1 || s.news || s.status !== 'playing' || (s.remnants || []).some(r => r.state === 'waiting') || s.boss.state === 'tipping') return false;
-    const p = s.player, low = hudBottom(), kind = [0, 0, 'boat', 'port', 'city'][p.tier], is = s.boss.state === 'vulnerable' ? 5 : p.tier, seen = q => q.x > 0 && q.x < canvasW && q.y > low && q.y < canvasH, all = is === 1 || is === 5 ? [s.boss] : s.objects.filter(o => o.kind === kind && o.state === 'idle');
+    const p = s.player, low = signTop(), kind = [0, 0, 'boat', 'port', 'city'][p.tier], is = s.boss.state === 'vulnerable' ? 5 : p.tier, seen = q => q.x > 0 && q.x < canvasW && q.y > low && q.y < canvasH, all = is === 1 || is === 5 ? [s.boss] : s.objects.filter(o => o.kind === kind && o.state === 'idle');
     if (!all.length || all.some(o => seen(project(o.x, o.y, 0)))) return false;
     const to = all.reduce((a, o) => Math.hypot(o.x - p.x, o.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? o : a), q = project(to.x, to.y, 0), small = canvasW < 600, W = small ? 196 : 236, H = small ? 46 : 54, color = is === 5 ? '#ffd166' : '#8fd0ff';
     const x = Math.max(24 + W / 2, Math.min(canvasW - 24 - W / 2, q.x)), y = Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, q.y)), a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a))));
@@ -2548,7 +2574,7 @@
   function announce(s, title, more, color, seconds) {
     if (wordless(s)) return;
     s.news = { title, more, color, left: seconds, of: seconds };
-    toastEl.classList.remove('show'); // one message at a time
+    toastEl.classList.remove('show'); toastUntil = Math.min(toastUntil, performance.now() + 250); // one message at a time
     if (TOUCH) hintPillEl.classList.add('faded');
   }
 
@@ -2852,7 +2878,7 @@
   // The big announcement: its lines and its place. It lies under no button and no panel: not the kept power-ups, not the open menu. Its own place
   // is below the hole. Where that is taken it goes to the nearest free one that leaves the hole free too, if there is one, beside the menu if need
   // be, and stays there while that place is free, a second at least, so that it does not jump about
-  const newsParts = [...document.querySelectorAll('.growth-card, .boss-card, .controls-card, #btnMenu')];
+  const newsParts = [...document.querySelectorAll('.growth-card, .boss-card, .controls-card, #btnMenu, #timerDisplay')];
   let newsSpot = null;
   function layNews(c, n, hole) { // hole: the box round it on the screen, with its clock
     const around = e => { const r = e.getBoundingClientRect(); return { left: r.left - 6, right: r.right + 6, top: r.top - 6, bottom: r.bottom + 6 }; };
@@ -2911,7 +2937,7 @@
   // A sign over a remnant says what it does. Off the picture it waits at the edge and points the way
   function drawRemnantSign(s, c) {
     const r = s.remnants && s.remnants.find(r => r.state === 'waiting'); if (!r) return false;
-    const low = hudBottom(), small = canvasW < 600, W = small ? 192 : 232, H = small ? 50 : 58, q = project(r.x, r.y, 26), off = q.x < 0 || q.x > canvasW || q.y < low || q.y > canvasH, P = POWERS[r.key];
+    const low = signTop(), small = canvasW < 600, W = small ? 192 : 232, H = small ? 50 : 58, q = project(r.x, r.y, 26), off = q.x < 0 || q.x > canvasW || q.y < low || q.y > canvasH, P = POWERS[r.key];
     const over = q.y - 78 * viewZoom() - H / 2, want = !off && over < low + 10 + H / 2 ? q.y + 54 * viewZoom() + H / 2 : over; // under it where the panels leave no room above
     const x = Math.max(16 + W / 2, Math.min(canvasW - 16 - W / 2, q.x)), y = Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, want));
     c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.globalAlpha = Math.min(1, r.t / .25) * (r.left < REMNANT.HURRY ? .72 + .28 * Math.cos(r.left * Math.PI * 6) : 1);
@@ -3116,7 +3142,7 @@
   // At Size 4 a sign shows the way to the garden until its wall is broken, like the one over a power-up
   function drawGuide(s, c) {
     const G = s.garden, p = s.player; if (!G || s.places || G.open || p.tier < 4 || Math.hypot(p.x - G.x, p.y - G.y) < G.r + 130 || s.news || s.status !== 'playing' || (s.remnants || []).some(r => r.state === 'waiting')) return false;
-    const low = hudBottom(), small = canvasW < 600, W = small ? 184 : 220, H = small ? 46 : 54, q = project(G.x, G.y, 60), off = q.x < 0 || q.x > canvasW || q.y < low || q.y > canvasH;
+    const low = signTop(), small = canvasW < 600, W = small ? 184 : 220, H = small ? 46 : 54, q = project(G.x, G.y, 60), off = q.x < 0 || q.x > canvasW || q.y < low || q.y > canvasH;
     const x = Math.max(16 + W / 2, Math.min(canvasW - 16 - W / 2, q.x)), y = Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, off ? q.y : q.y - 110 * viewZoom() - H / 2));
     c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
     if (off) { const a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a)))); c.save(); c.translate(x + Math.cos(a) * k, y + Math.sin(a) * k); c.rotate(a); c.fillStyle = '#ffd166'; c.beginPath(); c.moveTo(12, 0); c.lineTo(-4, -10); c.lineTo(-4, 10); c.fill(); c.restore(); }
@@ -5509,7 +5535,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   // UI BUTTON HANDLERS
   // =========================================================================
   // The buttons wait behind one. Escape, a press on the picture or a new start puts them away again
-  const btnMenu = document.getElementById('btnMenu'), openMenu = on => { if (document.body.classList.toggle('menu', on) !== (btnMenu.getAttribute('aria-expanded') === 'true')) { btnMenu.setAttribute('aria-expanded', on); hudFor = ''; } };
+  const btnMenu = document.getElementById('btnMenu'), openMenu = on => { if (document.body.classList.toggle('menu', on) !== (btnMenu.getAttribute('aria-expanded') === 'true')) { btnMenu.setAttribute('aria-expanded', on); hudFor = ''; layTop(); } };
   btnMenu.addEventListener('click', () => { sound.unlock(); openMenu(!document.body.classList.contains('menu')); });
   window.addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat) openMenu(!document.body.classList.contains('menu')); });
 
@@ -5624,6 +5650,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     topCanvas.height = canvas.height;
     backdrop = ''; // a canvas is wiped when its size is set
     if (gfx) gfx.size();
+    layTop();
   }
   window.addEventListener('resize', resize);
   // a phone may throw a canvas away while the page is in the background
