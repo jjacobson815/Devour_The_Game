@@ -566,6 +566,28 @@
   </div>
 </div>
 
+<div class="overlay" id="pictureOverlay" tabindex="-1" inert role="alertdialog" aria-modal="true" aria-labelledby="pictureTitle" aria-describedby="pictureText">
+  <div class="modal">
+    <h1 id="pictureTitle">The 3D picture has not arrived</h1>
+    <p id="pictureText">It is drawn with a file from the internet, and that file is slow or blocked. Check your connection, then try again.</p>
+    <div class="modal-actions">
+      <button class="btn primary" id="btnPictureAgain" type="button">Try again</button>
+      <button class="btn" id="btnPictureWithout" type="button" style="display:none">Play without it</button>
+    </div>
+  </div>
+</div>
+<script>
+  // Nothing below the next line runs before the 3D library has come or failed. If that takes long, say so; the game itself takes this over as soon as it runs.
+  // While the card is up nothing behind it can be reached, by keyboard either (inert). The card itself takes the focus, not a button of it: a key that is still down must not press one.
+  window.showPicture = (on) => {
+    const card = document.getElementById('pictureOverlay');
+    card.classList.toggle('visible', on);
+    for (const e of document.body.children) if (e.tagName !== 'SCRIPT') e.inert = e === card ? !on : on;
+    if (on) card.focus({ preventScroll: true });
+  };
+  window.pictureLate = setTimeout(showPicture, 6000, true);
+  document.getElementById('btnPictureAgain').onclick = () => location.reload(); // (nothing has begun yet, so nothing is lost)
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 (() => {
@@ -2547,7 +2569,7 @@
   }
 
   function usePower(s, key) { // true if it was set off
-    if (!s || s.status !== 'playing' || travel || !(s.bank[key] > 0)) return false;
+    if (!s || s.status !== 'playing' || travel || !(s.bank[key] > 0) || document.querySelector('#pictureOverlay.visible')) return false;
     if (s.power) { showToast(`${POWERS[s.power.key].name} is still going`); return false; }
     if (key === 'horizon' && s.player.tier >= 4) { showToast('Nothing is a size above you now. Keep it for the next place'); return false; }
     if (!learnt) { learnt = true; try { localStorage.setItem('accretion-power-used', 'yes'); } catch (e) { /* not allowed here */ } }
@@ -3806,7 +3828,7 @@
   // =========================================================================
   /*ART*/
   const topCanvas = document.getElementById('topCanvas'), tctx = topCanvas.getContext('2d');
-  const gfx = (() => {
+  const makeGfx = () => {
     if (!window.THREE) return null;
     try {
       // Smoothing the edges takes over a third of the graphics card's time, and on a phone's fine screen it can hardly be seen
@@ -4538,7 +4560,8 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
         }
       };
     } catch (e) { console.warn('3D art is off:', e.message); return null; }
-  })();
+  };
+  let gfx = makeGfx(); // null: no 3D, and the flat drawing stands in
 
   // Size badges and the boss's label stay above the models, at one readable size however far out the view is.
   function drawTopLabels(s) {
@@ -5506,13 +5529,53 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   canvas.addEventListener('contextrestored', () => { backdrop = ''; });
   document.addEventListener('visibilitychange', () => { backdrop = ''; });
 
+  // THE 3D LIBRARY DID NOT COME: the game waits behind a card, once in each place, until it is there or the player goes on with the flat drawing
+  clearTimeout(window.pictureLate);
+  const pictureEl = document.getElementById('pictureOverlay'), againEl = document.getElementById('btnPictureAgain'), withoutEl = document.getElementById('btnPictureWithout');
+  let flatIn = null, asking = null, library = window.THREE; const triesOut = new Set(); // triesOut: requests that have not ended yet; flatIn: the place the player chose to play flat; asking: the try under way, each with its own clock
+  showPicture(false);
+  withoutEl.style.display = '';
+  function pictureMissing() {
+    const missing = !window.THREE && flatIn !== state.level;
+    if (missing !== pictureEl.classList.contains('visible')) {
+      showPicture(missing);
+      if (missing) { handsOff(); input.pointerDown = false; input.targetWorld = null; input.keys.clear(); orbit.keys.clear(); aimKeys(); }
+    }
+    return missing;
+  }
+  againEl.onclick = () => {
+    if (asking) return;
+    const file = document.createElement('script'), mine = asking = {}, over = () => { clearTimeout(asking && asking.clock); asking = null; againEl.textContent = 'Try again'; };
+    // An earlier try, given up after its 10 seconds, may still end one way or the other: its failure says nothing about the try under way, its success is as good as any
+    const failed = () => { if (asking !== mine) return; over(); document.getElementById('pictureText').textContent = 'It still did not come. Check your connection, then try again.'; };
+    // A browser makes a second request for the same file wait behind the first one, so a try that hangs would hold up all that follow.
+    // This ends it, as the browser's own stop button does. Nothing else is being loaded: the page has everything but the library in itself
+    if (triesOut.size) window.stop();
+    triesOut.add(file);
+    againEl.textContent = 'Trying…';
+    mine.clock = setTimeout(failed, 10000);
+    file.src = document.querySelector('script[src$="/three.min.js"]').src;
+    file.onerror = () => { triesOut.delete(file); file.remove(); failed(); };
+    file.onload = () => {
+      triesOut.delete(file);
+      if (library) { window.THREE = library; return; } // a second copy: the picture stays with the first
+      if (!window.THREE) { file.remove(); failed(); return; } // something came, but not the library
+      library = window.THREE; over(); gfx = makeGfx(); resize(); showPlace(state.level);
+    };
+    document.body.append(file);
+  };
+  withoutEl.onclick = () => { flatIn = state.level; };
+  // Keys that play the game do nothing behind the card, and no button there can be pressed (also where a browser doesn't know inert)
+  window.addEventListener('click', (e) => { if (pictureEl.classList.contains('visible') && !pictureEl.contains(e.target)) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  for (const type of ['keydown', 'keyup']) window.addEventListener(type, (e) => { if (pictureEl.classList.contains('visible')) e.stopImmediatePropagation(); }, true);
+
   let lastTime = 0;
   function loop(ts) {
     if (!lastTime) lastTime = ts;
     const dt = Math.min(0.05, (ts - lastTime) / 1000);
     lastTime = ts;
     requestAnimationFrame(loop); // asked for first: a fault in one frame must not be the last frame
-    update(dt);
+    if (!pictureMissing()) update(dt);
     render();
   }
 

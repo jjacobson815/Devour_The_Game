@@ -11,7 +11,7 @@ const { chromium } = require('playwright'), fs = require('fs');
   await Promise.all([44100, 48000, 96000, 'broken'].map(async rate => {
     const page = await browser.newPage(), faults = [], told = []; page.on('pageerror', e => faults.push(e.message)); page.on('console', m => /^Sound:|recording/.test(m.text()) && told.push(m.text()));
     await page.addInitScript(rate => { const A = window.AudioContext; window.AudioContext = class extends A { constructor() { super(rate === 'broken' ? {} : { sampleRate: rate }); } createBufferSource() { if (rate === 'broken') throw new Error('no sound'); return super.createBufferSource(); } }; }, rate);
-    await page.route('**/three.min.js', r => r.abort()); await page.route('http://x.test/', r => r.fulfill({ body: html, contentType: 'text/html' })); await page.goto('http://x.test/');
+    await page.route('**/three.min.js', r => r.fulfill({ body: 'window.THREE = {};', contentType: 'text/javascript' })); /* flat, and no card about it: library.cjs */ await page.route('http://x.test/', r => r.fulfill({ body: html, contentType: 'text/html' })); await page.goto('http://x.test/');
     await page.mouse.click(640, 500); await page.waitForTimeout(400);
     if (rate !== 'broken') check(`${rate}: the first place's recording plays`, await page.waitForFunction(() => N.sound.reel && N.sound.reel.length, null, { timeout: 15000 }).then(() => true, () => false));
     for (const to of ['deep', 'tide', 'orbit', 'star', 'galaxy']) {

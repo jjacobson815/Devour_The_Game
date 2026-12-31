@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path'), { chromium } = require('playwr
 const three = path.join(path.dirname(require.resolve('three')), 'three.min.js'), only = process.argv[2];
 let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8').replace(/\r\n/g, '\n'); const errors = [];
 const hook = (a, b) => { if (html.split(a).length !== 2) throw Error('Hook not found, update firstsight.cjs: ' + a); html = html.replace(a, () => b); };
-hook('  const gfx = (() =>', '  const gfxFrom = performance.now(), gfx = (() =>'); // how long the picture takes to be set up
+hook('  const makeGfx = () =>', '  const gfxFrom = performance.now(), makeGfx = () =>'); // how long the picture takes to be set up
 hook('          ren.render(scene, cam);', '          ren.render(scene, cam); window.ren = ren;');
 hook('  // Boot\n  resize();', `  window.gfxTook = performance.now() - gfxFrom;
   window.N = { get s() { return state; }, get travel() { return travel; }, input, update, render, restartGame, threadSpot, at, onCoast, onMap, moonAt, COAST, T: TUNING, usePower, SLOTS };
