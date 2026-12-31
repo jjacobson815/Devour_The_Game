@@ -482,7 +482,6 @@
   }
   /* Held sideways there is no room above the kept power-ups: the card stays in its corner, beside them, and leaves the hole free */
   @media (pointer: coarse) and (max-height: 560px) and (min-width: 561px) {
-    body.kept.menu .hint-pill { visibility: hidden; } /* the open menu needs the same room; the card is back when it closes */
     body.kept .hint-pill { bottom: var(--safe-b); --room: calc(100vw - 268px - env(safe-area-inset-right) - var(--safe-l) - 10px); max-width: min(400px, var(--room)); }
   }
   /* On the smallest ones it would reach up to the hole where a notch narrows it, so it ends before the hole (45px: half of it, and a little air) */
@@ -1447,24 +1446,36 @@
     hintPillEl.textContent = text; seeHint();
   }
   // With power-ups kept the card shares the lower part of a phone held sideways with the hole, which is not always in the middle: the picture
-  // follows it a little late. So, before each picture: where the hole would touch the card, the card is out of the way until it has passed
+  // follows it a little late. So, before each picture: where the hole would touch the card, or while the menu is open there, the card is out of
+  // the way. It comes back once the hole has kept off for a while, so that it does not flicker, and its time stands still until then
+  const SIDEWAYS = matchMedia('(pointer: coarse) and (max-height: 560px) and (min-width: 561px)'), HINT = { MS: 16000, TOUCH: 2, CLEAR: 5, CALM: .6 };
+  const hintTime = { left: 0, since: null, busy: -1e9 }; // ms still to be seen; seen since (null: it stands still); when the room was last needed
   let fadedFor = 0;
   function hintAside() {
     if (!TOUCH) return;
     fadedFor = hintPillEl.classList.contains('faded') ? fadedFor + 1 : 0;
     if (fadedFor > 90) return; // long gone by itself
-    let aside = false;
-    if (state && !travel && document.body.classList.contains('kept')) {
+    const list = document.body.classList, was = hintPillEl.classList.contains('aside'); let aside = false;
+    if (state && !travel && list.contains('kept')) {
       const B = hintPillEl.getBoundingClientRect(), q = project(state.player.x, state.player.y), R = state.player.radius * viewZoom() * 1.25; // (1.25: with its rim)
-      aside = Math.max(B.left - q.x, q.x - B.right, B.top - q.y, q.y - B.bottom) - R < (hintPillEl.classList.contains('aside') ? 5 : 2);
+      const gap = Math.max(B.left - q.x, q.x - B.right, B.top - q.y, q.y - B.bottom) - R;
+      if (gap < (was ? HINT.CLEAR : HINT.TOUCH) || SIDEWAYS.matches && list.contains('menu')) { aside = true; hintTime.busy = hands.clock; }
+      else aside = was && hands.clock - hintTime.busy < HINT.CALM;
     }
+    if (aside === was) return;
     hintPillEl.classList.toggle('aside', aside);
+    runHint(!aside);
+  }
+  function runHint(on) {
+    clearTimeout(hintTimeout);
+    if (hintTime.since !== null) hintTime.left -= performance.now() - hintTime.since;
+    hintTime.since = on ? performance.now() : null;
+    if (on) hintTimeout = setTimeout(() => hintPillEl.classList.add('faded'), Math.max(0, hintTime.left));
   }
   function seeHint() { // on a phone it goes after a while
     if (!TOUCH) return;
-    hintPillEl.classList.remove('faded');
-    clearTimeout(hintTimeout);
-    hintTimeout = setTimeout(() => hintPillEl.classList.add('faded'), 16000);
+    hintPillEl.classList.remove('faded', 'aside');
+    hintTime.since = null; hintTime.left = HINT.MS; runHint(true);
   }
 
   // =========================================================================
