@@ -30,6 +30,12 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
     await run(() => { N.s.status = 'won'; for (let i = 0; i < 1200 && N.s.level === 'reef' || N.travel; i++) N.update(1 / 60); steps(1); }); check(on + 'the rest goes along to the deep sea', await run(() => N.s.level) === 'deep' && await kept() === '[{"time":2,"horizon":1},null]', await kept());
     await use('time'); await run(() => steps(1)); check(on + 'and works there', await kept() === '[{"time":1,"horizon":1},"time"]', await kept());
     await run(() => { N.restartGame(true); steps(1); }); check(on + 'a restart there gives both back', await kept() === '[{"time":2,"horizon":1},null]', await kept());
+    // The number pad does what the row above the letters does, in every place. Each key gets a fresh start with two of everything; held down, it repeats while nothing is going any more, and must not use the second
+    if (!phone) for (const place of ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy']) {
+      const fresh = () => run(place => { N.restartGame(false, place); N.s.opening = null; N.s.bank = { horizon: 2, time: 2, surge: 2 }; steps(1); }, place), left = () => run(() => ['horizon', 'time', 'surge'].map(k => N.s.bank[k]).join() + ' ' + (N.s.power && N.s.power.key));
+      for (const [n, want] of [[1, '1,2,2 horizon'], [2, '2,1,2 time'], [3, '2,2,1 surge']]) { const got = []; for (const row of ['Digit', 'Numpad']) { await fresh(); await page.keyboard.press(row + n); got.push(await left()); } check(on + `number pad ${n} works like the ${n} above the letters, ${place}`, got.every(g => g === want), got.join(' | ')); }
+      const held = []; for (const n of [1, 2, 3]) { await fresh(); await page.keyboard.down('Numpad' + n); await run(() => end()); await page.keyboard.down('Numpad' + n); await page.keyboard.down('Numpad' + n); held.push(await left()); await page.keyboard.up('Numpad' + n); } check(on + 'number pad: a key held down uses only one, ' + place, held.join(' | ') === '1,2,2 null | 2,1,2 null | 2,2,1 null', held.join(' | '));
+    }
   }
   await browser.close(); if (bad.length) console.error('Failed', bad); finish(bad);
 })();
