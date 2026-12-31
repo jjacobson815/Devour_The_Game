@@ -481,7 +481,11 @@
   }
   /* Held sideways there is no room above the kept power-ups: the card stays in its corner, beside them, and leaves the hole free */
   @media (pointer: coarse) and (max-height: 560px) and (min-width: 561px) {
-    body.kept .hint-pill { bottom: var(--safe-b); max-width: min(400px, calc(100vw - 268px - env(safe-area-inset-right) - var(--safe-l) - 10px)); }
+    body.kept .hint-pill { bottom: var(--safe-b); --room: calc(100vw - 268px - env(safe-area-inset-right) - var(--safe-l) - 10px); max-width: min(400px, var(--room)); }
+  }
+  /* On the smallest ones it would reach up to the hole where a notch narrows it, so it ends before the hole (45px: half of it, and a little air) */
+  @media (pointer: coarse) and (max-height: 560px) and (min-width: 561px) and (max-width: 660px), (pointer: coarse) and (max-height: 350px) and (min-width: 561px) {
+    body.kept .hint-pill { max-width: min(400px, var(--room), calc(50vw - 45px - var(--safe-l))); }
   }
 </style>
 </head>
