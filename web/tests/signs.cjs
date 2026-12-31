@@ -15,6 +15,7 @@ const SIZES = [[390, 844, true], [360, 640, true], [844, 390, true], [768, 1024,
       window.chance = seed => { let q = seed * 7919; Math.random = () => (q = (q * 1664525 + 1013904223) % 4294967296) / 4294967296; };
       // what the signs draw: their words with the box these fill on the screen, their panels, and their arrows with where they stand and point
       const C = CanvasRenderingContext2D.prototype, SIGNS = ['drawTideSign', 'drawWideSign', 'drawRemnantSign'], mine = () => SIGNS.includes(window.DRAWING), text = C.fillText, turn = C.rotate; window.got = []; window.arrows = [];
+      for (const k of ['fill', 'stroke', 'fillRect', 'strokeRect', 'drawImage', 'strokeText']) { const paint = C[k]; C[k] = function (...a) { if (mine()) return paint.apply(this, a); }; } // (the board under them is not painted: that only takes time here)
       const on = (c, x, y) => { const m = c.getTransform(), d = Math.min(2, devicePixelRatio); return [(m.e + x * m.a) / d, (m.f + y * m.d) / d]; };
       C.fillText = function (t, x, y) { if (mine()) { const q = this.measureText(t), [X, Y] = on(this, x, y); got.push({ by: DRAWING, t: String(t), left: X - q.actualBoundingBoxLeft, right: X + q.actualBoundingBoxRight, top: Y - q.actualBoundingBoxAscent, bottom: Y + q.actualBoundingBoxDescent }); } return text.apply(this, arguments); };
       C.rotate = function (a) { if (mine()) { const [x, y] = on(this, 0, 0); arrows.push({ by: DRAWING, a, x, y }); } return turn.call(this, a); };

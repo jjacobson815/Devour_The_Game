@@ -59,10 +59,25 @@ const [n, off] = await same(page); check(`${name}: and in the end all ${n} are m
     check(`${l}: all that was wanted before it was made is played after all`, got.asked > 100 && !got.silent && !got.early && !got.apart && got.room && got.around === 2, got); check(`${l}: nothing breaks`, !page.faults.length, page.faults.slice(0, 2)); await page.close();
   }));
 
-  // 4. The same press, but the player is gone again at once, twice, and with the usual limit on sounds: the last place's water runs, and only that
+  // 4. The same press, but the player is gone again at once, twice, and with the usual limit on sounds: of the water and the rooms, only the last place's
   {
     const page = await open(false, true); const seen = await page.evaluate(() => { const S = N.sound; S.unlock(); for (const l of ['tide', 'galaxy']) { for (let i = 0; i < 20; i++) { S.last = -9; S.playSwallow(1 + i % 4, 1 + i); } S.playTierUp(); N.restartGame(false, l); window.OLD = [...window.OLD || [], ...S.loops]; } OLD.splice(-2); return S.busy.length <= B.SCORE.TOGETHER; }); await idle(page);
-    const got = await page.evaluate(() => ({ old: OLD.filter(o => o.n.buffer).length, now: N.sound.loops.filter(o => o.n.buffer).length, room: N.sound.hall.buffer === N.sound.made.get('hallgalaxy') })); check('away again before anything is made: only the last place is heard', seen && !got.old && got.now === 2 && got.room && !page.faults.length, [seen, got, page.faults.slice(0, 2)]); await page.close();
+    const got = await page.evaluate(() => ({ old: OLD.filter(o => o.n.buffer).length, now: N.sound.loops.filter(o => o.n.buffer).length, room: N.sound.hall.buffer === N.sound.made.get('hallgalaxy') })); check('away again before anything is made: only the water of the last place runs, in its room', seen && !got.old && got.now === 2 && got.room && !page.faults.length, [seen, got, page.faults.slice(0, 2)]); await page.close();
+  }
+
+  // 5. What was wanted in one place and never made there is not heard in the next, nor after Restart, there and back, or sound off and on. What is wanted after that comes, and no later than it must
+  const leaves = { 'another place': ['deep'], 'there and back': ['deep', 'reef'], 'two places on': ['tide', 'orbit'], Restart: ['reef'], 'sound off and on': [] };
+  await Promise.all([...PLACES.map(from => [from, from === 'reef' ? ['deep'] : ['reef'], `from ${from}`]), ...Object.entries(leaves).map(([name, to]) => ['reef', to, name])].map(async ([from, to, name]) => {
+    const page = await open(false, true), all = await page.evaluate(async ([from, to]) => {
+      const S = N.sound, ask = f => { const n = PLAYED.length; f(); return PLAYED.slice(n); }, some = () => { S.last = -9; S.playSwallow(4, 40); S.playBileSquelch(); S.playAnchorSnap(); S.playTierUp(); S.cue('surge'); S.far('latch', 1); }; if (from !== 'reef') N.restartGame(false, from); S.unlock(); S.wake(1e6); // (not a piece is made before the hole has left)
+      const old = ask(some), heavy = S.busy.length; await new Promise(q => setTimeout(q, 120)); const go = () => { if (!to.length) { document.getElementById('btnMute').click(); document.getElementById('btnMute').click(); } for (const l of to) N.restartGame(false, l); }; go();
+      const left = S.busy.length, t = S.ctx.currentTime; await new Promise(q => setTimeout(q, 300)); const now = S.ctx.currentTime, fresh = ask(() => S.playBileSquelch()); window.OLD5 = old; window.NEW5 = fresh; return { old: old.length, heavy, left, off: S.muted, waited: +(now - t).toFixed(2), now };
+    }, [from, to]); await idle(page);
+    const got = await page.evaluate(now => ({ heard: OLD5.filter(q => q.at !== null).length, fresh: NEW5.length === 1 && NEW5[0].at !== null && NEW5[0].at >= now - 1e-6, late: NEW5.length && +(NEW5[0].at - now).toFixed(2) }), all.now); check(`left before its sounds were made, ${name}: none of them is heard any more, a new one is`, all.old > 20 && all.heavy > 3 && !all.left && !all.off && !got.heard && got.fresh && !page.faults.length, { ...all, ...got, faults: page.faults.slice(0, 2) }); await page.close();
+  }));
+  // And one that has begun plays on to its end over the trip, as ever
+  {
+    const page = await open(false, false); await idle(page); const got = await page.evaluate(async () => { const S = N.sound; S.unlock(); PLAYED.length = 0; S.playBileSquelch(); const q = PLAYED[0]; let ended = null; q.n.addEventListener('ended', () => { ended = S.ctx.currentTime; }); N.restartGame(false, 'deep'); await new Promise(r => setTimeout(r, 1500)); return { at: q.at, ended: ended !== null && +(ended - q.at).toFixed(1) }; }); check('a sound that has begun plays on to its end', got.at !== null && got.ended >= .7 && !page.faults.length, got); await page.close();
   }
   await browser.close(); console.log(bad.length ? bad.length + ' bad' : 'All good'); finish(bad);
 })();
