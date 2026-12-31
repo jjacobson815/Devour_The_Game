@@ -5370,7 +5370,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
         aimKeys();
       }
     } else if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-      const slot = /^Digit([123])$/.exec(e.code); if (slot && !e.repeat) { sound.unlock(); usePower(state, SLOTS[slot[1] - 1]); }
+      const slot = /^(Digit|Numpad)([123])$/.exec(e.code); if (slot && !e.repeat) { sound.unlock(); usePower(state, SLOTS[slot[2] - 1]); }
       if (e.code === 'KeyQ' || e.code === 'KeyE') orbit.keys.add(e.code);
       if ((e.code === 'KeyR' || e.code === 'Home') && canLook()) lookHome();
     }
