@@ -1534,12 +1534,12 @@
   }
 
   // THE TOP OF THE PICTURE. The timer and the short notes stand in the middle: under whichever panels reach in there, the note under the timer.
-  // Asked for again whenever one of them changes its size, so nothing is measured from one frame to the next.
+  // Asked for again whenever one of them changes its size, and before each picture with a clock or a note on it (signTop).
   let timerLow = 0, toastLow = 0, toastUntil = 0;
   const hudParts = [...document.querySelectorAll('.growth-card, .boss-card, .controls-card')];
   function layTop() {
     const mid = window.innerWidth / 2, boxes = [...hudParts, ...getComputedStyle(hintPillEl).position === 'fixed' || !hintPillEl.closest('.hud-top') ? [] : [hintPillEl]].map(e => e.getBoundingClientRect()).filter(r => r.width);
-    const under = half => Math.max(0, ...boxes.filter(r => r.left < mid + half && r.right > mid - half).map(r => r.bottom)), put = (name, y) => document.body.style.setProperty(name, Math.round(y) + 'px');
+    const under = half => Math.max(0, ...boxes.filter(r => r.left < mid + half && r.right > mid - half).map(r => r.bottom)), put = (name, y) => { y = Math.round(y) + 'px'; if (document.body.style.getPropertyValue(name) !== y) document.body.style.setProperty(name, y); };
     const w = timerDisplayEl.offsetWidth, alone = w && getComputedStyle(timerDisplayEl).position === 'fixed'; // (in the menu it is a part of the panel)
     put('--timer-top', alone ? under(w / 2 + 4) + 6 : 0);
     timerLow = alone ? timerDisplayEl.offsetTop + timerDisplayEl.offsetHeight : 0;
@@ -1548,11 +1548,13 @@
   }
   if (window.ResizeObserver) { const watch = new ResizeObserver(layTop); for (const e of [document.querySelector('.hud-top'), ...hudParts, hintPillEl, timerDisplayEl, toastEl]) watch.observe(e); }
 
-  // The signs at the edge of the picture begin under all of that, and glide out of the way of a note
+  // The signs at the edge of the picture begin under all of that. They give way to a note at once, so that no sign slides through it, and glide
+  // back up when there is room again
   let signLow = 0, signAt = 0;
   function signTop() {
-    const now = performance.now(), want = Math.min(canvasH * .5, Math.max(hudBottom(), timerLow, now < toastUntil ? toastLow : 0)), gap = now - signAt; signAt = now;
-    return signLow = gap > 500 ? want : want + (signLow - want) * Math.exp(-gap / 60);
+    const now = performance.now(), note = now < toastUntil; if (note || timerLow || state.timerEnabled) layTop(); // a panel may have changed for this very picture
+    const want = Math.max(Math.min(canvasH * .5, hudBottom()), Math.min(canvasH - 150 /* room for a sign */, Math.max(timerLow, note ? toastLow : 0))), gap = now - signAt; signAt = now;
+    return signLow = gap > 500 || want > signLow ? want : want + (signLow - want) * Math.exp(-gap / 60);
   }
 
   function formatClock(sec) {
@@ -6695,7 +6697,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
   // UI BUTTON HANDLERS
   // =========================================================================
   // The buttons wait behind one. Escape, a press on the picture or a new start puts them away again
-  const btnMenu = document.getElementById('btnMenu'), openMenu = on => { if (document.body.classList.toggle('menu', on) !== (btnMenu.getAttribute('aria-expanded') === 'true')) { btnMenu.setAttribute('aria-expanded', on); hudFor = ''; } };
+  const btnMenu = document.getElementById('btnMenu'), openMenu = on => { if (document.body.classList.toggle('menu', on) !== (btnMenu.getAttribute('aria-expanded') === 'true')) { btnMenu.setAttribute('aria-expanded', on); hudFor = ''; layTop(); } };
   btnMenu.addEventListener('click', () => { sound.unlock(); openMenu(!document.body.classList.contains('menu')); });
   window.addEventListener('keydown', e => { if (e.code === 'Escape' && !e.repeat) openMenu(!document.body.classList.contains('menu')); });
 
