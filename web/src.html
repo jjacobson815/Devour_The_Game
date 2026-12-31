@@ -479,6 +479,10 @@
     .modal p { margin-bottom: 12px; }
     .stats-grid { margin-bottom: 14px; }
   }
+  /* Held sideways there is no room above the kept power-ups: the card stays in its corner, beside them, and leaves the hole free */
+  @media (pointer: coarse) and (max-height: 560px) and (min-width: 561px) {
+    body.kept .hint-pill { bottom: var(--safe-b); max-width: min(400px, calc(100vw - 268px - env(safe-area-inset-right) - var(--safe-l) - 10px)); }
+  }
 </style>
 </head>
 <body>
