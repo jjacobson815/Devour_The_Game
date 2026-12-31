@@ -1,6 +1,6 @@
 // The 3D library comes late or not at all: the player is told within 10 seconds, and "Try again" brings the picture. Usage: node web/tests/library.cjs [page.html]
 // The page is served as a site and its own loop runs, so that a reload and the wait are the real ones.
-const { chromium } = require('playwright'), fs = require('fs'), path = require('path'), { did, finish } = require('./finish.cjs');
+const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path'), { did, finish } = require('./finish.cjs');
 const three = fs.readFileSync(path.join(path.dirname(require.resolve('three/package.json')), 'build', 'three.min.js'), 'utf8'), LEVELS = ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy'];
 (async () => {
   let html = fs.readFileSync(process.argv[2] || path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -11,7 +11,7 @@ const three = fs.readFileSync(path.join(path.dirname(require.resolve('three/pack
   // A page whose library is given ('come'), refused ('refuse') or held back ('hold') until let() is called
   const open = async (phone, how) => {
     const page = await browser.newPage(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 720 } }), held = []; page.how = how; page.asked = 0;
-    const give = r => r.fulfill({ body: three, contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' } }).catch(() => {}); page.let = () => { page.how = 'come'; held.splice(0).forEach(give); }; page.one = end => { const r = held.shift(); return !r ? 0 : end === 'come' ? give(r) : r.abort(); };
+    const give = r => r.fulfill({ body: three, contentType: 'text/javascript' }).catch(() => {}); page.let = () => { page.how = 'come'; held.splice(0).forEach(give); };
     page.on('pageerror', e => bad.push(e.message)); await page.route('http://x.test/', r => r.fulfill({ body: html, contentType: 'text/html' }));
     await page.route('**/three.min.js', r => { page.asked++; if (page.how === 'come') give(r); else if (page.how === 'refuse') r.abort(); else held.push(r); });
     page.began = Date.now(); page.goto('http://x.test/').catch(() => {}); await page.waitForSelector('#gameCanvas', { state: 'attached' }); return page;
@@ -53,15 +53,28 @@ const three = fs.readFileSync(path.join(path.dirname(require.resolve('three/pack
       check(`${on}, ${level}: and the game goes on`, await until(page, t => N.s.timeElapsed > t, 5000, was)); await page.close();
     }
 
-    // Two tries at once: the first is given up after 10 seconds and ends only while the second is under way
+    // OVER A REAL CONNECTION, with the browser's own cache and queue: nothing stands in for the network here. The server lets the first tries hang, answers or cuts them when told, and serves the rest
     const label = page => page.evaluate(() => document.getElementById('btnPictureAgain')?.textContent), said = () => /still/.test(document.getElementById('pictureText').textContent);
-    const two = async () => { const page = await open(phone, 'refuse'); await until(page, card, 10000); page.how = 'hold'; await press(page, '#btnPictureAgain'); const gone = await until(page, said, 13000) && await card(page), n = page.asked; await press(page, '#btnPictureAgain'); await rest(300); return { page, ok: gone && page.asked === n + 1 && await label(page) === 'Trying…', n: n + 1 }; };
-    { const { page, ok, n } = await two(); page.one('fail'); await rest(500); const pending = await label(page); await press(page, '#btnPictureAgain'); await rest(300); const alone = page.asked === n;
-      check(on + ': an old try that fails late leaves the one under way alone, and no third one starts', ok && pending === 'Trying…' && alone, [ok, pending, page.asked, n]);
-      if (alone) page.one('come'); check(on + ': and the one under way brings the 3D picture', alone && await until(page, drawn, 20000) && await painted(page)); await page.close(); }
-    { const { page, ok } = await two(); await rest(5500); page.one('fail'); await rest(5700); check(on + ': the one under way has its own 10 seconds, then the card says that it failed', ok && await card(page)); await page.close(); }
-    { const { page, ok } = await two(); page.one('come'); const came = await until(page, drawn, 20000) && await painted(page); await page.evaluate(() => { window.FIRST = N.gfx; window.LIB = window.THREE; }); page.one('come'); await rest(800);
-      check(on + ': an old try that succeeds late brings the picture once, and the second copy changes nothing', ok && came && await page.evaluate(() => N.gfx === FIRST && window.THREE === LIB && document.getElementById('btnPictureAgain').textContent === 'Try again') && !(await up(page)) && await painted(page)); await page.close(); }
+    const real = async (plan, more) => { // plan: what happens to the 1st, 2nd... request: 'cut', 'hang', 'half' (the beginning comes, then nothing), 'come'; after its end: 'come'
+      const got = [], headers = { 'content-type': 'text/javascript', 'cache-control': 'public, max-age=30672000' }, come = r => { if (!r.headersSent) r.writeHead(200, headers); r.end(three); };
+      const files = http.createServer((q, r) => { const how = plan[got.length] || 'come', one = { r, come: () => come(r), cut: () => r.destroy(), gone: false }; got.push(one); r.on('close', () => { one.gone = !r.writableFinished; }); if (how === 'come') come(r); else if (how === 'cut') r.destroy(); else if (how === 'half') { r.writeHead(200, { ...headers, 'content-length': three.length }); r.write(three.slice(0, 9000)); } });
+      const site = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end(q.url === '/' ? html.replace(/https:[^"]*three\.min\.js/, `http://127.0.0.1:${files.address().port}/three.min.js`) : ''); });
+      for (const s of [files, site]) await new Promise(q => s.listen(0, '127.0.0.1', q));
+      const context = await browser.newContext(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1280, height: 720 } }), page = await context.newPage(); page.on('pageerror', e => bad.push(e.message)); if (more) await page.addInitScript(more);
+      page.goto(`http://127.0.0.1:${site.address().port}/`).catch(() => {}); await page.waitForSelector('#gameCanvas', { state: 'attached' });
+      return { page, got, again: () => press(page, '#btnPictureAgain'), late: async () => await until(page, said, 13000) && await until(page, card, 13000), brought: async () => await until(page, drawn, 20000) && await painted(page), end: async () => { await context.close(); for (const s of [files, site]) { s.closeAllConnections(); s.close(); } } };
+    };
+    const soon = async (f, ms = 2000) => { for (const end = Date.now() + ms; Date.now() < end; await rest(50)) if (f()) return true; return false; };
+    await Promise.all([
+      (async () => { const { page, got, again, late, brought, end } = await real(['cut', 'hang', 'half']); await until(page, card, 10000); await again(); const one = await late(); await again(); const two = await soon(() => got.length === 3 && got[1].gone), other = await late(); await again(); const three_ = await soon(() => got.length === 4 && got[2].gone);
+        check(on + ', real connection: a try that hangs, before or in the middle of the file, holds up none that follows: each asks the server at once, and the picture comes', one && two && other && three_ && await brought() && got.length === 4, [one, two, other, three_, got.length]); await end(); })(),
+      (async () => { const { page, got, again, late, end } = await real(['cut', 'hang', 'hang']); await until(page, card, 10000); await again(); const one = await late(); await again(); await soon(() => got.length === 3); got[1].cut(); await rest(500); const pending = await label(page); await again(); await rest(500); const alone = got.length === 3, still = await label(page); await rest(7000); const waits = await label(page) === 'Trying…', then = await until(page, card, 4000);
+        check(on + ', real connection: the end of an old try leaves the one under way alone, no third one starts beside it, and it has its own 10 seconds', one && pending === 'Trying…' && alone && still === 'Trying…' && waits && then, [one, pending, got.length, still, waits, then]); await end(); })(),
+      (async () => { const { page, got, again, late, brought, end } = await real(['cut', 'hang']); await until(page, card, 10000); await again(); const one = await late(); got[1]?.come(); check(on + ', real connection: a try that comes after its 10 seconds still brings the picture', one && await brought() && got.length === 2, [one, got.length]); await end(); })(),
+      (async () => { const { page, got, again, brought, end } = await real(['hang']); const told = await until(page, card, 10000); await again(); const asks = await soon(() => got.length === 2, 4000); check(on + ', real connection: the library hangs at the very start: "Try again" asks anew and the game starts with its picture', told && asks && await brought(), [told, got.length]); await end(); })(),
+      (async () => { const { page, got, again, late, brought, end } = await real(['cut', 'hang'], () => { window.stop = () => {}; }); await until(page, card, 10000); await again(); const one = await late(); await again(); await rest(300); const pending = await label(page); got[1]?.come(); const came = await brought(); await page.evaluate(() => { window.FIRST = N.gfx; window.LIB = window.THREE; }); await rest(1500);
+        check(on + ', real connection: in a browser that cannot stop the old try, its late success brings the picture once, and a second copy changes nothing', one && pending === 'Trying…' && came && await page.evaluate(() => N.gfx === FIRST && window.THREE === LIB && document.getElementById('btnPictureAgain').textContent === 'Try again') && !(await up(page)), [one, pending, came, got.length]); await end(); })()
+    ]);
 
     // Behind the card nothing can be pressed: with the real keyboard, all three power-ups kept and one of their buttons chosen before the next place begins
     const next = async (page, full = { horizon: 1, time: 1, surge: 1 }) => { await page.evaluate(bank => { N.restartGame(false, 'reef'); N.s.opening = null; N.s.bank = { ...bank }; }, full); await until(page, () => document.querySelectorAll('.slot:not(.empty)').length === 3, 3000); };
