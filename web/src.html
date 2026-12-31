@@ -5532,7 +5532,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   // THE 3D LIBRARY DID NOT COME: the game waits behind a card, once in each place, until it is there or the player goes on with the flat drawing
   clearTimeout(window.pictureLate);
   const pictureEl = document.getElementById('pictureOverlay'), againEl = document.getElementById('btnPictureAgain'), withoutEl = document.getElementById('btnPictureWithout');
-  let flatIn = null, asking = null, plain = 0, library = window.THREE; // plain: how many plain requests are still out; flatIn: the place the player chose to play flat; asking: the try under way, each with its own clock
+  let flatIn = null, asking = null, plainOut = 0, library = window.THREE; // plainOut: how many plain requests are still out; flatIn: the place the player chose to play flat; asking: the try under way, each with its own clock
   showPicture(false);
   withoutEl.style.display = '';
   function pictureMissing() {
@@ -5549,8 +5549,8 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
     // An earlier try, given up after its 10 seconds, may still end one way or the other: its failure says nothing about the try under way, its success is as good as any
     const failed = () => { if (asking !== mine) return; over(); document.getElementById('pictureText').textContent = 'It still did not come. Check your connection, then try again.'; };
     // A browser hands a second plain request for the same file to the first one, and would hang with it. Asked for the other way ("anonymous") it really asks again
-    const usual = !plain, done = () => { if (usual) plain--; };
-    if (usual) plain++; else file.crossOrigin = 'anonymous';
+    const usual = !plainOut, done = () => { if (usual) plainOut--; };
+    if (usual) plainOut++; else file.crossOrigin = 'anonymous';
     againEl.textContent = 'Trying…';
     mine.clock = setTimeout(failed, 10000);
     file.src = document.querySelector('script[src$="/three.min.js"]').src;
