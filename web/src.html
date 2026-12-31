@@ -5490,7 +5490,11 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
   // =========================================================================
   // RESIZE & MAIN ANIMATION LOOP
   // =========================================================================
+  let sized = ''; // the size and sharpness the picture was last set to
   function resize() {
+    const now = window.innerWidth + ' ' + (window.devicePixelRatio || 1);
+    if (now === sized) return; // some browsers report a new size when nothing has changed, and setting it wipes the picture
+    sized = now;
     canvasW = window.innerWidth;
     canvasH = window.innerHeight;
     dpr = Math.min(window.devicePixelRatio || 1, 2);

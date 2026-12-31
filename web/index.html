@@ -6652,7 +6652,11 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
   // =========================================================================
   // RESIZE & MAIN ANIMATION LOOP
   // =========================================================================
+  let sized = ''; // the size and sharpness the picture was last set to
   function resize() {
+    const now = window.innerWidth + ' ' + (window.devicePixelRatio || 1);
+    if (now === sized) return; // some browsers report a new size when nothing has changed, and setting it wipes the picture
+    sized = now;
     canvasW = window.innerWidth;
     canvasH = window.innerHeight;
     dpr = Math.min(window.devicePixelRatio || 1, 2);
