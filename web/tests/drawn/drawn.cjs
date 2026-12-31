@@ -33,8 +33,8 @@ function hook(page, needle, replacement) {
 // Insert hooks only in the in-memory copy. Leave the game's rendering, maps and tuning intact.
 function instrument(fault) {
   const inject = (...names) => names.includes(fault) ? faults[fault] + ';\n' : '';
-  let page = hook(html, '  const gfx = (() =>', inject('missing model', 'missing picture') +
-    'window.assets = { ART, KIT, pictures: { FLOOR, FLOOR_DEEP, ...FAR_PIC } };\n  const gfx = (() =>');
+  let page = hook(html, '  const makeGfx = () =>', inject('missing model', 'missing picture') +
+    'window.assets = { ART, KIT, pictures: { FLOOR, FLOOR_DEEP, ...FAR_PIC } };\n  const makeGfx = () =>');
   page = hook(page, '  function render() {', '  function render() {\n' + inject('frozen'));
   page = hook(page, '          ren.render(scene, cam);',
     '          ren.render(scene, cam);\n' +
