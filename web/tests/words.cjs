@@ -7,6 +7,7 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
   // Those that the game puts together while it runs
   for (const [name, now] of all(`name: ${Q}, [^\\n]*?now: ${Q}`, m => [m[1], m[2]])) news.push([name + '!', now], [name + ' comes next', 'When this one ends'], [name + ' is over', 'You reached Size 4'], [name + ' is over', '']);
   news.push(['Fully grown!', 'Sever the last anchors, then swallow the Leviathan'], ['Fully grown!', 'Now swallow the Leviathan'], ['It splits in two!', 'Grow to full, then swallow both halves'], ['It splits in two!', 'Swallow both halves']);
+  for (let i = news.length; i--;) if (!news[i][0] || news[i][0] === 'Gravity surge is over') news.splice(i, 1); // (the surge ends without a word)
   if (news.length < 25) throw new Error('Only ' + news.length + ' announcements found, update tests/words.cjs');
   swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, update, render, restartGame, announce, project, T: TUNING };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
   const bad = [], check = (what, ok, more) => { did(); console.log(ok ? 'ok  ' : 'BAD ', what, more === undefined ? '' : JSON.stringify(more).slice(0, 700)); if (!ok) bad.push(what); };
