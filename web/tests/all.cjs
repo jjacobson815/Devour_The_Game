@@ -6,7 +6,7 @@ const { spawn } = require('child_process'), fs = require('fs'), os = require('os
 const HERE = __dirname, WEB = path.join(HERE, '..'), PY = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'accretion-tests-'));
 const PAGE = path.join(WEB, 'index.html'), HOST = path.join(tmp, 'host.html'), SOUND = path.join(tmp, 'sound.html'), LIMIT = 15 * 60e3;
 // How many checks each test makes at least (it says so at its end, see finish.cjs), and the arguments it gets. A test that is not on this list fails the run, so that a new one can't be forgotten.
-const TESTS = { bank: [43], bench: [32], library: [76], challenge: [20], chase: [26], details: [81], drawn: [21, '--prove'], embers: [40], ending: [4, HOST], far: [75], firstsight: [6], host: [5], movement: [51], opening: [8], play: [16], restless: [39, '--prove'], signs: [18], sound: [46, SOUND], tide: [5], water: [6], words: [41] };
+const TESTS = { bank: [43], bench: [32], library: [76], challenge: [20], chase: [26], details: [81], drawn: [21, '--prove'], embers: [40], ending: [4, HOST], far: [75], firstsight: [6], host: [5], movement: [51], opening: [8], play: [16], restless: [39, '--prove'], signs: [26], sound: [46, SOUND], tide: [5], water: [6], words: [41] };
 const PROBES = 29; // as many as all.probe.cjs makes
 const HELPERS = ['all', 'all.probe', 'finish', 'players', 'three-from-disk'], ALONE = ['signs', 'sound', 'bench', 'library', 'drawn', 'firstsight', 'restless']; // sound and bench wait on the real clock, and the two that draw need the whole machine for their pictures, and signs and restless play several games at a time, so they run by themselves
 const file = n => [path.join(HERE, n + '.cjs'), path.join(HERE, n, n + '.cjs')].find(f => fs.existsSync(f)); // a test may have a folder of its own
@@ -52,7 +52,8 @@ process.exitCode = 1; // until the last line says otherwise: a run that stops ha
     }
   }
   const one = n => prove(n, file(n), TESTS[n], ['-r', path.join(HERE, 'three-from-disk.cjs')]);
-  const slow = ['challenge', 'host', 'play', 'far', 'embers', 'ending', 'tide'], queue = want.filter(n => !ALONE.includes(n)).sort((a, b) => (slow.indexOf(a) + 1 || 99) - (slow.indexOf(b) + 1 || 99));
+  // The longest go first, so that none is left over at the end while the other places stand empty (GitHub stops everything after 40 minutes)
+  const slow = ['challenge', 'details', 'words', 'far', 'play', 'host', 'tide', 'chase', 'water', 'ending'], queue = want.filter(n => !ALONE.includes(n)).sort((a, b) => (slow.indexOf(a) + 1 || 99) - (slow.indexOf(b) + 1 || 99));
   await Promise.all(Array.from({ length: Math.max(1, Math.min(4, os.cpus().length - 1)) }, async () => { while (queue.length) await one(queue.shift()); }));
   for (const n of want.filter(n => ALONE.includes(n))) await one(n);
   fs.rmSync(tmp, { recursive: true, force: true });
