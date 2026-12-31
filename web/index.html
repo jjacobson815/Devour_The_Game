@@ -1577,7 +1577,7 @@
     if (wordless(state)) return;
     toastEl.textContent = msg;
     toastEl.classList.add('show');
-    toastUntil = performance.now() + 2650; // (with the time it takes to fade)
+    toastSeen = true;
     layTop();
     if (toastTimeout) clearTimeout(toastTimeout);
     toastTimeout = setTimeout(() => toastEl.classList.remove('show'), 2400);
@@ -1585,7 +1585,9 @@
 
   // THE TOP OF THE PICTURE. The timer and the short notes stand in the middle: under whichever panels reach in there, the note under the timer.
   // Asked for again whenever one of them changes its size, and before each picture with a clock or a note on it (signTop).
-  let timerLow = 0, toastLow = 0, toastUntil = 0;
+  let timerLow = 0, toastLow = 0, toastSeen = false;
+  // Is a note there, or something of it still? Asked of the note itself: on a slow device it begins to fade later than any clock would say
+  function noteThere() { return toastSeen = toastSeen && (toastEl.classList.contains('show') || +getComputedStyle(toastEl).opacity > .01); }
   const hudParts = [...document.querySelectorAll('.growth-card, .boss-card, .controls-card')];
   function layTop() {
     const mid = window.innerWidth / 2, boxes = [...hudParts, ...getComputedStyle(hintPillEl).position === 'fixed' || !hintPillEl.closest('.hud-top') ? [] : [hintPillEl]].map(e => e.getBoundingClientRect()).filter(r => r.width);
@@ -1602,7 +1604,7 @@
   // back up when there is room again, but not after the picture has changed its size: what stood there before says nothing about the new one (resize)
   let signLow = 0, signAt = 0;
   function signTop() {
-    const now = performance.now(), note = now < toastUntil; if (note || timerLow || state.timerEnabled) layTop(); // a panel may have changed for this very picture
+    const now = performance.now(), note = noteThere(); if (note || timerLow || state.timerEnabled) layTop(); // a panel may have changed for this very picture
     const want = Math.max(Math.min(canvasH * .5, hudBottom()), Math.min(canvasH - 150 /* room for a sign */, Math.max(timerLow, note ? toastLow : 0))), gap = now - signAt; signAt = now;
     return signLow = gap > 500 || want > signLow ? want : want + (signLow - want) * Math.exp(-gap / 60);
   }
@@ -3540,7 +3542,7 @@
   function announce(s, title, more, color, seconds) {
     if (wordless(s)) return;
     s.news = { title, more, color, left: seconds, of: seconds };
-    toastEl.classList.remove('show'); toastUntil = Math.min(toastUntil, performance.now() + 250); // one message at a time
+    toastEl.classList.remove('show'); // one message at a time
     if (TOUCH) hintPillEl.classList.add('faded');
   }
 
