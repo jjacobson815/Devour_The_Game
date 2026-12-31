@@ -52,7 +52,8 @@ process.exitCode = 1; // until the last line says otherwise: a run that stops ha
     }
   }
   const one = n => prove(n, file(n), TESTS[n], ['-r', path.join(HERE, 'three-from-disk.cjs')]);
-  const slow = ['challenge', 'host', 'play', 'far', 'embers', 'ending', 'tide'], queue = want.filter(n => !ALONE.includes(n)).sort((a, b) => (slow.indexOf(a) + 1 || 99) - (slow.indexOf(b) + 1 || 99));
+  // The longest go first, so that none is left over at the end while the other places stand empty (GitHub stops everything after 40 minutes)
+  const slow = ['challenge', 'details', 'words', 'far', 'play', 'host', 'tide', 'chase', 'water', 'ending'], queue = want.filter(n => !ALONE.includes(n)).sort((a, b) => (slow.indexOf(a) + 1 || 99) - (slow.indexOf(b) + 1 || 99));
   await Promise.all(Array.from({ length: Math.max(1, Math.min(4, os.cpus().length - 1)) }, async () => { while (queue.length) await one(queue.shift()); }));
   for (const n of want.filter(n => ALONE.includes(n))) await one(n);
   fs.rmSync(tmp, { recursive: true, force: true });

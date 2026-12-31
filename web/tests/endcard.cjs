@@ -4,10 +4,10 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
 const page0 = fs.readFileSync(process.argv.slice(2).find(a => !a.startsWith('--')) || path.join(__dirname, '..', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 const swap = (html, a, b) => { if (html.split(a).length !== 2) throw new Error('Hook not found, update tests/endcard.cjs: ' + a); return html.replace(a, () => b); };
 const FAULTS = {
-  'Play Again does nothing': ["btnPlayAgain.addEventListener('click', () => {\n    sound.unlock();\n    restartGame(true);", "btnPlayAgain.addEventListener('click', () => {\n    sound.unlock();", /Play Again/, ['timer', 'last']],
+  'Play Again does nothing': ["btnPlayAgain.addEventListener('click', () => {\n    sound.unlock();\n    restartGame(true);", "btnPlayAgain.addEventListener('click', () => {\n    sound.unlock();", /Play Again/, ['timer', 'again']],
   'Continue Without Timer leaves the timer on': ["    state.timerEnabled = false;\n    state.status = 'playing';", "    state.status = 'playing';", /Continue/, ['timer']],
-  'the card always says 100% eaten': ['statEaten.textContent = `${pct}%`;', "statEaten.textContent = '100%';", /figures/, ['timer', 'last']],
-  'the way back to the first place leads to the last': ["[btnBackToReef, 'reef']", "[btnBackToReef, 'galaxy']", /Back to The Host/, ['last']],
+  'the card always says 100% eaten': ['statEaten.textContent = `${pct}%`;', "statEaten.textContent = '100%';", /figures/, ['timer', 'again']],
+  'the way back to the first place leads to the last': ["[btnBackToReef, 'reef']", "[btnBackToReef, 'galaxy']", /Back to The Host/, ['back']],
   'the music plays on when the page is hidden': ['if (document.hidden) c.suspend().catch(() => {});', 'if (document.hidden) {}', /hidden/, ['leaving']]
 };
 (async () => {
@@ -57,10 +57,10 @@ const FAULTS = {
       for (let i = 0; i < 2; i++) { await hide(true); await page.waitForTimeout(300); const away = await hear(700); await hide(false); await page.waitForTimeout(300); seen.push({ away, back: await hear(900) }); }
       say(`${who}: the music plays, is still while the page is hidden, and goes on afterwards, twice`, before.ran > .5 && before.loud > .001 && seen.every(({ away, back }) => away.state === 'suspended' && away.ran < .05 && !away.moved && back.state === 'running' && back.ran > .5 && back.loud > .001), { before, seen }); say(`${who}: nothing breaks when the page is hidden`, !page.faults.length, page.faults.slice(0, 2)); await page.close();
     };
-    const parts = { timer: [ofTimer], last: [p => ofLast(p, 'Play Again'), p => ofLast(p, 'Back to The Host')], leaving: [ofLeaving] }; for (const phone of only ? [true] : [true, false]) await Promise.all((only || Object.keys(parts)).flatMap(k => parts[k].map(f => f(phone))));
+    const parts = { timer: [ofTimer], again: [p => ofLast(p, 'Play Again')], back: [p => ofLast(p, 'Back to The Host')], leaving: [ofLeaving] }; for (const phone of only ? [true] : [true, false]) await Promise.all((only || Object.keys(parts)).flatMap(k => parts[k].map(f => f(phone))));
   };
   const bad = [], check = (what, ok, more) => { did(); console.log(ok ? 'ok  ' : 'BAD ', what, ok || more === undefined ? '' : JSON.stringify(more).slice(0, 600)); if (!ok) bad.push(what); };
   await run(page0, check);
-  if (process.argv.includes('--prove')) for (const [name, [a, b, where, only]] of Object.entries(FAULTS)) { const found = []; await run(swap(page0, a, b), (what, ok) => { if (!ok) found.push(what); }, only); check(`planted: ${name}. It is found, and nothing else is`, found.length > 0 && found.every(f => where.test(f)), found); }
+  if (process.argv.includes('--prove')) for (const some of [[0, 3, 4], [1, 2]]) await Promise.all(some.map(async i => { const [name, [a, b, where, only]] = Object.entries(FAULTS)[i], found = []; await run(swap(page0, a, b), (what, ok) => { if (!ok) found.push(what); }, only); check(`planted: ${name}. It is found, and nothing else is`, found.length > 0 && found.every(f => where.test(f)), found); }));
   await browser.close(); console.log(bad.length ? bad.length + ' bad' : 'All good'); finish(bad);
 })();
