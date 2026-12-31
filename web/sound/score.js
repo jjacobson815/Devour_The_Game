@@ -148,6 +148,12 @@
       q.t = Math.min(q.t, t); q.who.push(then); this.wake(0);
     }
     needs(n, i, then, t) { this.need(n + i, () => BENCH.begin(n, i), then, t); }
+    // Notes that belong together, from the time t on: none begins before the recordings of all of them are there, and then all move back by the same time, so they keep their order and
+    // their distance however few are ready. ask takes the place of needs() for each of them; ready() says that all have asked
+    together(t) {
+      const there = []; let left = 1, late = 0; const one = () => { if (!--left) for (const [then, b] of there) then(b, late); };
+      return { ask: (n, i, then, at) => { left++; this.needs(n, i, b => { there.push([then, b]); if (left === 1) late = Math.max(0, this.ctx.currentTime - t); one(); }, at); }, ready: one };
+    }
     wake(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.work(), ms); }
     pick() { // what is to be heard now, then what else somebody waits for, then the rest
       const q = this.asked.find(q => q.t < Infinity) || this.asked.find(q => q.who.length) || this.asked[0]; if (q) return q;
@@ -221,16 +227,16 @@
     }
 
     // Plays one recording, or as soon as it is made if it isn't yet. note: which pitch, for instruments. far: how much of the room is heard
-    play(name, t, vol, { note, i = 0, rate = 1, pan = 0, far = 0, to = this.fx, cut = 0, stop = 0 } = {}) {
+    play(name, t, vol, { note, i = 0, rate = 1, pan = 0, far = 0, to = this.fx, cut = 0, stop = 0, set = null } = {}) {
       const c = this.ctx, I = BENCH[name]; if (I.at && note !== undefined) { i = 0; I.at.forEach((m, k) => { if (Math.abs(m - note) < Math.abs(I.at[i] - note)) i = k; }); rate *= 2 ** ((note - I.at[i]) / 12); }
       const n = c.createBufferSource(), g = c.createGain(), v = { n, g, end: Infinity }; let last = g; n.playbackRate.value = rate; g.gain.value = vol; n.connect(g);
       if (cut) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cut; g.connect(f); last = f; }
       if (pan && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pan; last.connect(p); last = p; }
       last.connect(to); if (far) { const s = c.createGain(); s.gain.value = far; last.connect(s); s.connect(this.send); }
-      this.needs(name, i, (b, late) => {
+      const heard = (b, late) => {
         this.waits.delete(v); if (v.gone) return; const at = t + late, end = at + b.duration / rate; n.buffer = b; n.start(at); if (stop && at + stop < end) { g.gain.setValueAtTime(vol, at + stop); g.gain.setTargetAtTime(0, at + stop, .07); n.stop(at + stop + .5); }
         v.end = stop ? Math.min(end, at + stop + .3) : end;
-      }, t);
+      }; if (set) set.ask(name, i, heard, t); else this.needs(name, i, heard, t);
       if (v.end === Infinity) this.waits.add(v);
       return v;
     }
@@ -332,7 +338,7 @@
       if (name === 'arrive') run([C[2] + 12, C[4] + 12, C[2] + 24], .13, .2);
       else if (name === 'lost') run([C[3] + 12, C[1] + 12], .2, .1);
       else if (name === 'surge') { this.dip(.35, 1.2, .8); this.say('sub', t, .9, { rate: .7 }, 9); this.say('rise', t, .4, { rate: .8, far: .6 }, 8); }
-      else if (name === 'time') { this.dip(.6, .4, .5); [C[4] + 24, C[3] + 24, C[2] + 24, C[1] + 24, C[4] + 12, C[3] + 12].forEach((m, i) => this.play('bell', t + i * .14, .17, { note: m, far: .9, pan: (i % 2 ? 1 : -1) * .35 })); } // over the fanfare, which has all the seats: these six take none, so nothing makes way for them and they are never left out
+      else if (name === 'time') { const set = this.together(t); this.dip(.6, .4, .5); [C[4] + 24, C[3] + 24, C[2] + 24, C[1] + 24, C[4] + 12, C[3] + 12].forEach((m, i) => this.play('bell', t + i * .14, .17, { note: m, far: .9, pan: (i % 2 ? 1 : -1) * .35, set })); set.ready(); } // over the fanfare, which has all the seats: these six take none, so nothing makes way for them and they are never left out
       else if (name === 'horizon') { this.dip(.5, .5, .6); this.say('sub', t, .5, {}, 9); for (const m of C.slice(1)) this.say(P.keys, t + .03, .3, { note: m, far: .8 }, 8); run([C[1] + 12, C[3] + 12, C[1] + 24], .1, .16); }
       else if (name === 'over') run([C[3] + 12, C[2] + 12, C[1] + 12], .13, .1);
       else { this.dip(.6, .5, .5); run([C[1] + 12, C[2] + 12, C[3] + 12, C[4] + 12, C[1] + 24], .09, .22); } // found: a cyst, a half of the boss
