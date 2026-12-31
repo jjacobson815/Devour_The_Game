@@ -2833,11 +2833,12 @@
     return true;
   }
 
-  // Where the kept power-ups are. They sit in the middle at the bottom, or at the side on a phone held sideways
+  // Where the kept power-ups are: in the middle at the bottom, or at the side on a phone held sideways (the style has the same rule)
+  const TRAY_SIDE = matchMedia('(pointer: coarse) and (max-height: 560px)');
   function trayAt() { // (measured anew each time: a notch moves it without a change of the picture's size)
     if (trayEl.classList.contains('none')) return null;
     const r = trayEl.getBoundingClientRect();
-    return { left: r.left - 10, top: r.top - 12, side: r.left > canvasW * .4, edge: document.querySelector('.hud-top').getBoundingClientRect().left };
+    return { left: r.left - 10, right: r.right + 10, top: r.top - 12, bottom: r.bottom + 10, side: TRAY_SIDE.matches, edge: document.querySelector('.hud-top').getBoundingClientRect().left };
   }
 
   // Breaks words into as few lines as fit, about equally long
@@ -2848,17 +2849,32 @@
     return fill(room * Math.min(1, k));
   }
 
-  // The big announcement: its lines and its place. It keeps clear of the kept power-ups: above them, or beside them where they sit at the side
-  function layNews(c, n, holeTop, holeLow, clock) { // clock: how much the clock under the hole takes
-    const tray = trayAt(), beside = tray && tray.side, left = beside ? tray.edge : 6, right = beside ? tray.left : canvasW - 6, room = right - left - 8, lines = []; // (8: the dark edge of the letters)
-    let big = Math.min(40, canvasW * .078, canvasH * .07), wide = 0, y = 0; const small = Math.max(15, big * .5), titled = size => { c.font = `800 ${size}px sans-serif`; return c.measureText(n.title).width; };
-    big = Math.max(18, Math.min(big, big * room / titled(big))); titled(big);
-    const put = (text, size, edge, color) => { const font = c.font; for (const q of breakWords(c, text, room)) { if (lines.length) y += edge === 8 ? size * 1.1 : lines.at(-1).edge === 8 ? big * .85 : size * 1.2; lines.push({ text: q, y, edge, color, font }); wide = Math.max(wide, c.measureText(q).width); } };
-    put(n.title, big, 8, n.color); c.font = `600 ${small}px sans-serif`; put(n.more, small, 6, '#fff');
-    const over = big * .5, under = (y + small * .6) * 1.25 /* as it springs up */, low = canvasH < 480; let top = low ? canvasH - 44 : Math.min(canvasH - 90, Math.max(canvasH * .72, holeLow + 76)); // where the middle of the first line goes
-    top = Math.min(top, canvasH - under - 6);
-    if (tray && !beside && top + under > tray.top) { top = tray.top - under; if (top - over < holeLow + clock) top = Math.max(hudBottom() + over + 8, holeTop - under - 14); } // no room between the hole, its clock and the buttons: above the hole
-    return { lines, x: (left + right) / 2, y: top, room, wide };
+  // The big announcement: its lines and its place. It lies under no button and no panel: not the kept power-ups, not the open menu. Its own place
+  // is below the hole. Where that is taken it goes to the nearest free one that leaves the hole free too, if there is one, beside the menu if need
+  // be, and stays there while that place is free, a second at least, so that it does not jump about
+  const newsParts = [...document.querySelectorAll('.growth-card, .boss-card, .controls-card, #btnMenu')];
+  let newsSpot = null;
+  function layNews(c, n, hole) { // hole: the box round it on the screen, with its clock
+    const around = e => { const r = e.getBoundingClientRect(); return { left: r.left - 6, right: r.right + 6, top: r.top - 6, bottom: r.bottom + 6 }; };
+    const tray = trayAt(), parts = newsParts.filter(e => e.offsetWidth).map(around), menu = document.body.classList.contains('menu') && around(document.querySelector('.controls-card'));
+    const taken = tray ? [...parts, tray] : parts, meets = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const spans = [tray && tray.side ? [tray.edge, tray.left] : [6, canvasW - 6]]; if (menu && menu.left > 200) spans.push([spans[0][0], Math.min(spans[0][1], menu.left)]);
+    const key = [canvasW, canvasH, document.body.classList.contains('menu'), spans.join()].join('|'), low = canvasH < 480;
+    const put = ([left, right]) => { // the lines between these two edges
+      const room = right - left - 8, lines = []; // (8: the dark edge of the letters)
+      let big = Math.min(40, canvasW * .078, canvasH * .07), wide = 0, y = 0; const small = Math.max(15, big * .5), titled = size => { c.font = `800 ${size}px sans-serif`; return c.measureText(n.title).width; };
+      big = Math.max(18, Math.min(big, big * room / titled(big))); titled(big);
+      const add = (text, size, edge, color) => { const font = c.font; for (const q of breakWords(c, text, room)) { if (lines.length) y += edge === 8 ? size * 1.1 : lines.at(-1).edge === 8 ? big * .85 : size * 1.2; lines.push({ text: q, y, edge, color, font }); wide = Math.max(wide, c.measureText(q).width); } };
+      add(n.title, big, 8, n.color); c.font = `600 ${small}px sans-serif`; if (n.more) add(n.more, small, 6, '#fff');
+      const over = big * .7 + 4, under = (y + (n.more ? small : big) * .6) * 1.25 /* as it springs up */ + 5, half = Math.min(room, wide * 1.25) / 2 + 4, x = (left + right) / 2, box = top => ({ left: x - half, right: x + half, top: top - over, bottom: top + under });
+      return { lines, x, room, wide, over, under, free: top => top - over >= 0 && top + under <= canvasH && !taken.some(r => meets(box(top), r)), clear: top => !meets(box(top), hole) };
+    };
+    const own = put(spans[0]), home = Math.min(low ? canvasH - 44 : Math.min(canvasH - 90, Math.max(canvasH * .72, hole.low + 76)), canvasH - own.under - 2);
+    if (newsSpot && newsSpot.n === n && newsSpot.key === key) { const at = newsSpot.span ? put(spans[newsSpot.span]) : own; if (at.free(newsSpot.y) && (newsSpot.since - n.left < 1 || !newsSpot.clear || at.clear(newsSpot.y))) return Object.assign(at, { y: newsSpot.y }); }
+    newsSpot = null; own.y = home; if (own.free(home)) return own;
+    const all = spans.map((span, i) => i ? put(span) : own), steps = []; for (let d = 0; d < canvasH; d += 4) steps.push(home - d, home + d);
+    for (const clear of [true, false]) for (const [span, at] of all.entries()) for (const y of steps) if (at.free(y) && (!clear || at.clear(y))) { newsSpot = { n, key, span, y, clear, since: n.left }; at.y = y; return at; }
+    return own;
   }
 
   // What has just happened, in large words, and a clock that goes along under the hole while an effect is on
@@ -2872,7 +2888,7 @@
       c.font = '700 15px sans-serif'; c.fillText(`${P.name} · ${Math.ceil(s.power.left)} s`, x, y - 3);
     }
     if (s.news) {
-      const n = s.news, t = n.of - n.left, rim = p.radius * 1.4 * viewZoom(), at = layNews(c, n, hole.y - rim, hole.y + rim, timed ? 48 : 6); any = true;
+      const n = s.news, t = n.of - n.left, rim = p.radius * 1.4 * viewZoom(), at = layNews(c, n, { left: hole.x - rim, right: hole.x + rim, top: hole.y - rim, bottom: hole.y + rim + (timed ? 48 : 6), low: hole.y + rim }); any = true;
       const pop = 1 + Math.min(.25, Math.max(0, at.room / at.wide - 1)) * (1 - soft01(t / .22)); // (it never springs past its room)
       c.globalAlpha = Math.min(1, t / .12, n.left / .4); c.translate(at.x, at.y); c.scale(pop, pop); c.strokeStyle = 'rgba(16, 5, 12, 0.92)';
       for (const l of at.lines) { c.font = l.font; c.lineWidth = l.edge; c.strokeText(l.text, 0, l.y); c.fillStyle = l.color; c.fillText(l.text, 0, l.y); }
