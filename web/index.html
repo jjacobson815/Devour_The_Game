@@ -1216,11 +1216,15 @@
 
   class Score {
     constructor() {
-      this.ctx = null; this.muted = false; this.quiet = false; this.key = 'reef'; this.tier = 1; this.made = new Map(); this.step = 0; this.next = 0; this.chain = 0; this.busy = []; this.dice = createRng(90210);
+      this.ctx = null; this.asked = []; this.busy = []; this.waits = new Set(); this.muted = false; this.quiet = false; this.key = 'reef'; this.tier = 1; this.made = new Map(); this.step = 0; this.next = 0; this.chain = 0; this.dice = createRng(90210);
       // The recordings are made a few at a time while the page is idle, the first place's first
       this.todo = []; for (const k of ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy']) { const P = SCORE[k]; for (const n of [P.bite, 'kick', 'heart', P.keys, 'bass', P.lead, 'snare', 'rim', 'hat', 'shaker', 'dust', 'water', 'sub', 'rise', 'snap', 'crack', 'sick', 'pad', 'buoy', 'whale', 'whistle', 'latch', 'twang', 'cork']) for (let i = 0; i < this.count(n); i++) this.todo.push([n, i]); }
-      this.asked = []; this.wake(400);
+      this.wake(400);
     }
+    // What was to be heard but still waits for its recording is not heard any more, once the hole is somewhere else, starts again, or the sound is turned off
+    leave() { for (const v of this.waits) v.gone = true; this.waits.clear(); this.busy = this.busy.filter(v => !v.gone); for (const q of this.asked) q.t = Infinity; }
+    get muted() { return this.off; }
+    set muted(off) { this.off = off; if (off) this.leave(); }
     count(n) { const I = BENCH[n]; return I.at ? I.at.length : I.of || 1; }
     // Asks for a recording. then(recording, late) is called at once if it is there, otherwise as soon as it is made; what is to be heard at a time t goes before
     // what has none. late: how many seconds the first of those who waited for it was kept waiting. All of them move back by that, so they keep their distance
@@ -1274,10 +1278,11 @@
       if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
     }
 
-    setPlace(L) { const key = Object.keys(LEVELS).find(k => LEVELS[k] === L); if (key === this.key && this.ctx) return; this.key = key; this.tier = 1; if (this.ctx) this.enter(false); }
+    setPlace(L) { this.leave(); const key = Object.keys(LEVELS).find(k => LEVELS[k] === L); if (key === this.key && this.ctx) return; this.key = key; this.tier = 1; if (this.ctx) this.enter(false); }
 
     // Another place: its own room, air and band. The old tune is faded out first
     enter(first) {
+      this.leave();
       const c = this.ctx, t = c.currentTime, P = this.P = SCORE[this.key], wet = P.room[2];
       const key = this.key; this.need('hall' + key, () => BENCH.room(key, c.sampleRate), b => { if (key === this.key) this.hall.buffer = b; }); this.wet.gain.setTargetAtTime(wet, t, .2);
       this.tone.frequency.setTargetAtTime(P.muffle, t, .3); this.step = 0; this.next = t + (first ? .15 : .9); this.chord = P.bars[0]; this.slow = 0;
@@ -1309,9 +1314,10 @@
       if (pan && c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pan; last.connect(p); last = p; }
       last.connect(to); if (far) { const s = c.createGain(); s.gain.value = far; last.connect(s); s.connect(this.send); }
       this.needs(name, i, (b, late) => {
-        if (v.gone) return; const at = t + late, end = at + b.duration / rate; n.buffer = b; n.start(at); if (stop && at + stop < end) { g.gain.setValueAtTime(vol, at + stop); g.gain.setTargetAtTime(0, at + stop, .07); n.stop(at + stop + .5); }
+        this.waits.delete(v); if (v.gone) return; const at = t + late, end = at + b.duration / rate; n.buffer = b; n.start(at); if (stop && at + stop < end) { g.gain.setValueAtTime(vol, at + stop); g.gain.setTargetAtTime(0, at + stop, .07); n.stop(at + stop + .5); }
         v.end = stop ? Math.min(end, at + stop + .3) : end;
       }, t);
+      if (v.end === Infinity) this.waits.add(v);
       return v;
     }
 
@@ -1364,7 +1370,7 @@
     room(end, weight = 0) {
       const t = this.ctx.currentTime; this.busy = this.busy.filter(v => v.end > t);
       if (this.busy.length < SCORE.TOGETHER) return true;
-      const old = this.busy.find(v => v.weight <= weight); if (!old) return false; if (old.end === Infinity) old.gone = true; // (it was still waiting for its recording)
+      const old = this.busy.find(v => v.weight <= weight); if (!old) return false; if (this.waits.delete(old)) old.gone = true; // (it was still waiting for its recording)
       old.g.gain.cancelScheduledValues(t); old.g.gain.setTargetAtTime(0, t, .012); this.busy.splice(this.busy.indexOf(old), 1); return true;
     }
     say(name, t, vol, more = {}, weight = 0) { if (!this.room(0, weight)) return; const v = this.play(name, t, vol, more); this.busy.push(Object.assign(v, { weight })); return v; }
