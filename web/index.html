@@ -2090,20 +2090,19 @@
     if (s.tide && (s.boss.state === 'vulnerable' || s.objects.some(o => o.state === 'idle' && o.kind === [0, 0, 'boat', 'port', 'city'][s.player.tier]))) return false; // the coast's own sign shows the way (drawTideSign)
     const low = signTop(), small = canvasW < 600, seen = q => q.x > 20 && q.x < canvasW - 20 && q.y > low && q.y < canvasH - 40;
     if (!s.lookedAt || s.timeElapsed - s.lookedAt > .25 || s.timeElapsed < s.lookedAt) { s.lookedAt = s.timeElapsed; s.sign = wideAim(s); }
-    const to = s.sign; let any = false, first = null; c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
+    const to = s.sign; let any = false; c.save(); c.textAlign = 'center'; c.textBaseline = 'middle';
     const arrow = (x, y, a, W, H, color, size) => { const k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a)))); c.save(); c.translate(x + Math.cos(a) * k, y + Math.sin(a) * k); c.rotate(a); c.fillStyle = color; c.beginPath(); c.moveTo(12 * size, 0); c.lineTo(-4 * size, -10 * size); c.lineTo(-4 * size, 10 * size); c.fill(); c.restore(); };
     // A sign sits where the line from the middle of the picture to its goal meets the edge
     const place = (q, W, H) => { const mx = canvasW / 2, my = (low + canvasH - 44) / 2, a = Math.atan2(q.y - my, q.x - mx), k = Math.min((mx - 24 - W / 2) / Math.max(.01, Math.abs(Math.cos(a))), ((canvasH - 44 - low) / 2 - 18 - H / 2) / Math.max(.01, Math.abs(Math.sin(a)))); return { x: mx + Math.cos(a) * k, y: my + Math.sin(a) * k }; };
     if (to) {
       const q = project(to.to.x, to.to.y, 0), W = small ? 190 : 232, H = small ? 46 : 54;
-      if (!seen(q)) { const o = place(q, W, H), { x, y } = clearSign('food', o.x, o.y, W, H, true), a = Math.atan2(q.y - y, q.x - x); any = true; first = { x, y };
+      if (!seen(q)) { const o = place(q, W, H), { x, y } = clearSign('food', o.x, o.y, W, H, q), a = Math.atan2(q.y - y, q.x - x); any = true;
         arrow(x, y, a, W, H, to.color, 1); c.fillStyle = 'rgba(6, 22, 32, 0.88)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = to.color; c.lineWidth = 2.5; c.strokeRect(x - W / 2, y - H / 2, W, H);
         c.fillStyle = to.color; c.font = `700 ${small ? 16 : 18}px sans-serif`; c.fillText(to.name, x, y - H * .18); c.fillStyle = '#eef6ff'; c.font = `${small ? 13 : 14.5}px sans-serif`; c.fillText(to.more, x, y + H * .23); }
     }
     if (!to || to.to !== s.boss) { // and always, small: where the boss is
       const q = project(s.boss.x, s.boss.y, 0), W = 58, H = 26;
-      if (!seen(q)) { let { x, y } = place(q, W, H); if (first) { const t = first, gap = (small ? 95 : 116) + 50; if (Math.abs(t.x - x) < gap && Math.abs(t.y - y) < 62) x = t.x + (t.x > canvasW / 2 ? -gap : gap); }
-        ({ x, y } = clearSign('boss', x, y, W, H, true)); const a = Math.atan2(q.y - y, q.x - x); any = true; arrow(x, y, a, W, H, '#d3a6ff', .8); c.fillStyle = 'rgba(24, 12, 40, 0.86)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = '#d3a6ff'; c.lineWidth = 1.5; c.strokeRect(x - W / 2, y - H / 2, W, H); c.fillStyle = '#ecdcff'; c.font = '700 14px sans-serif'; c.fillText(s.tide ? 'Moon' : s.far ? FAR[s.level].MARK : 'Boss', x, y + 1); }
+      if (!seen(q)) { const o = place(q, W, H), { x, y } = clearSign('boss', o.x, o.y, W, H, q), a = Math.atan2(q.y - y, q.x - x); any = true; arrow(x, y, a, W, H, '#d3a6ff', .8); c.fillStyle = 'rgba(24, 12, 40, 0.86)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = '#d3a6ff'; c.lineWidth = 1.5; c.strokeRect(x - W / 2, y - H / 2, W, H); c.fillStyle = '#ecdcff'; c.font = '700 14px sans-serif'; c.fillText(s.tide ? 'Moon' : s.far ? FAR[s.level].MARK : 'Boss', x, y + 1); }
     }
     c.restore(); return any;
   }
@@ -2588,7 +2587,7 @@
     const p = s.player, low = signTop(), kind = [0, 0, 'boat', 'port', 'city'][p.tier], is = s.boss.state === 'vulnerable' ? 5 : p.tier, seen = q => q.x > 0 && q.x < canvasW && q.y > low && q.y < canvasH, all = is === 1 || is === 5 ? [s.boss] : s.objects.filter(o => o.kind === kind && o.state === 'idle');
     if (!all.length || all.some(o => seen(project(o.x, o.y, 0)))) return false;
     const to = all.reduce((a, o) => Math.hypot(o.x - p.x, o.y - p.y) < Math.hypot(a.x - p.x, a.y - p.y) ? o : a), q = project(to.x, to.y, 0), small = canvasW < 600, W = small ? 196 : 236, H = small ? 46 : 54, color = is === 5 ? '#ffd166' : '#8fd0ff';
-    const { x, y } = clearSign('coast', Math.max(24 + W / 2, Math.min(canvasW - 24 - W / 2, q.x)), Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, q.y)), W, H, true), a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a))));
+    const { x, y } = clearSign('coast', Math.max(24 + W / 2, Math.min(canvasW - 24 - W / 2, q.x)), Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, q.y)), W, H, q), a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a))));
     c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.save(); c.translate(x + Math.cos(a) * k, y + Math.sin(a) * k); c.rotate(a); c.fillStyle = color; c.beginPath(); c.moveTo(12, 0); c.lineTo(-4, -10); c.lineTo(-4, 10); c.fill(); c.restore();
     c.fillStyle = 'rgba(8, 20, 34, 0.86)'; c.fillRect(x - W / 2, y - H / 2, W, H); c.strokeStyle = color; c.lineWidth = 2.5; c.strokeRect(x - W / 2, y - H / 2, W, H);
     c.fillStyle = color; c.font = `700 ${small ? 16 : 18}px sans-serif`; c.fillText(TIDE_SIGNS[is][0], x, y - H * .18); c.fillStyle = '#eef6ff'; c.font = `${small ? 13 : 14.5}px sans-serif`; c.fillText(TIDE_SIGNS[is][1], x, y + H * .23);
@@ -3841,31 +3840,84 @@
     return { left: r.left - 10, right: r.right + 10, top: r.top - 12, bottom: r.bottom + 10, side: TRAY_SIDE.matches, edge: document.querySelector('.hud-top').getBoundingClientRect().left };
   }
 
-  // A sign that would lie under the kept power-ups goes to the nearest place beside or above them, and stays on that side unless another is clearly nearer.
-  // It keeps off the open menu, the guidance card, the big announcement and the signs that stand there already as well, as long as there is room.
-  // x, y: the middle of where it wants to be. arrow: whether it needs room for one
-  const signSides = {}, boxNear = (r, by) => ({ left: r.left - by, right: r.right + by, top: r.top - by, bottom: r.bottom + by });
-  let newsBox = null, signsUp = []; // where the big announcement stood in the last picture, and the signs of this one
-  function clearSign(name, x, y, W, H, arrow) {
-    const at = signSpot(name, x, y, W, H, arrow), by = arrow ? 14 : 0; signsUp.push(boxNear({ left: at.x - W / 2, right: at.x + W / 2, top: at.y - H / 2, bottom: at.y + H / 2 }, by)); return at;
+  // The signs at the edge (the place to go to, the boss, the coast, a waiting power-up) look for their places together, once for each picture, before any of them is drawn.
+  // Each stands as near to where it wants to be as it can, whole in the picture with its arrow, off the hole, the kept power-ups, the open menu and the other signs; if it can be had, also off the
+  // guidance card and the big announcement. A far leap costs something, so that they stay where they are while that is about as good.
+  const signSides = {}, boxNear = (r, by) => ({ left: r.left - by, right: r.right + by, top: r.top - by, bottom: r.bottom + by }), meets = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const common = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)), unseen = new Proxy({}, { get: () => () => {}, set: () => true }); // (something to draw on that keeps nothing)
+  const far = (x, y) => Math.sqrt(x * x + y * y), ends = r => r.ends || [[r.left, r.top], [r.right, r.top], [r.right, r.bottom], [r.left, r.bottom]], beyond = (P, Q) => P.some((a, i) => { const b = P[(i + 1) % P.length], x = b[1] - a[1], y = a[0] - b[0], on = q => (q[0] - a[0]) * x + (q[1] - a[1]) * y, side = Math.sign(on(P[(i + 2) % P.length])); return Q.every(q => on(q) * side <= 0); });
+  const crosses = (t, r) => { if (!meets(t, r)) return false; const P = ends(t), Q = ends(r); return !beyond(P, Q) && !beyond(Q, P); }; // an arrow, and a box or another arrow: the true shapes
+  const ARROWS = { food: [12, 4, 10], coast: [12, 4, 10], boss: [9.6, 3.2, 8], power: [10, 4, 9] }; // how far each arrow goes from its middle: to its point, back, and to the sides
+  let newsBox = null, signWishes = null, signPlan = null, signHunt = null, signFound = null; // where the big announcement stood in the last picture; the signs of this one: what they ask for, and what they get
+  // x, y: the middle of where it wants to be. goal: what its arrow points at, if it has one
+  function clearSign(name, x, y, W, H, goal) {
+    if (signWishes) { signWishes.push({ name, x, y, W, H, goal }); return { x, y }; }
+    if (!signPlan) planSigns(state); return signPlan[name] || { x, y };
   }
-  function signSpot(name, x, y, W, H, arrow) {
-    const by = arrow ? 14 : 2, tray = trayAt(true), now = performance.now(), own = { left: x - W / 2, right: x + W / 2, top: y - H / 2, bottom: y + H / 2 }, meets = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-    const hint = hintPillEl.offsetWidth && !/faded|aside/.test(hintPillEl.className) && hintPillEl.getBoundingClientRect(), menu = document.body.classList.contains('menu') && document.querySelector('.controls-card').getBoundingClientRect();
-    const must = tray ? [boxNear(tray, by)] : [], soft = [menu, hint, state.news && newsBox && newsBox.n === state.news && newsBox, ...signsUp].filter(Boolean).map(q => boxNear(q, 6));
-    const low = signLow + 18 + H / 2, xs = [[x, '']], ys = [[y, '']]; if (![...must, ...signsUp].some(q => meets(own, q))) { delete signSides[name]; return { x, y }; }
-    for (const [i, q] of [...must, ...soft].entries()) { xs.push([q.left - W / 2 - .5, 'l' + i], [q.right + W / 2 + .5, 'r' + i]); ys.push([q.top - H / 2 - .5, 't' + i], [q.bottom + H / 2 + .5, 'b' + i]); }
-    const was = signSides[name] && now - signSides[name].at < 400 ? signSides[name].side : null;
-    for (const all of [[...must, ...soft], must]) {
-      let best = null, least = Infinity; for (const [u, i] of xs) for (const [v, j] of ys) {
-        if (i + j === '' || u < 16 + W / 2 || u > canvasW - 16 - W / 2 || v < low || v > canvasH - 44 - H / 2) continue;
-        const far = Math.hypot(u - x, v - y) + (was && was !== i + j ? 40 : 0), box = { left: u - W / 2, right: u + W / 2, top: v - H / 2, bottom: v + H / 2 }; if (far < least && !all.some(q => meets(box, q))) { least = far; best = { x: u, y: v, side: i + j }; }
-      }
-      if (best) { signSides[name] = { side: best.side, at: now }; return best; }
+  function planSigns(s) {
+    signWishes = []; try { for (const draw of [drawTideSign, drawWideSign, drawRemnantSign]) draw(s, unseen); } finally { signPlan = {}; } const all = signWishes; signWishes = null; if (!all.length) return;
+    const now = performance.now(), seen = e => e.offsetWidth && e.getBoundingClientRect(), tray = trayAt(true), menu = document.body.classList.contains('menu') && seen(document.querySelector('.controls-card')), hint = !/faded|aside/.test(hintPillEl.className) && seen(hintPillEl), news = s.news && newsBox && newsBox.n === s.news && newsBox;
+    const p = s.player, h = project(p.x, p.y, 0), R = p.radius * viewZoom(), hole = { left: h.x - R, right: h.x + R, top: h.y - R, bottom: h.y + R }, GAP = 2, ROOM = 17 /* an arrow with its point */, things = [tray, menu, hole].filter(Boolean);
+    for (const w of all) {
+      const { W, H, x, y, goal } = w, old = signSides[w.name], L = 16 + W / 2, low = signLow + 18 + H / 2, deep = canvasH - 44 - H / 2; w.L = L; w.low = low; w.inside = (u, v) => u >= L && u <= canvasW - L && v >= low && v <= deep;
+      w.box = (u, v) => ({ left: u - W / 2, right: u + W / 2, top: v - H / 2, bottom: v + H / 2 });
+      w.tip = (u, v) => { const [e, f, g] = ARROWS[w.name], a = Math.atan2(goal.y - v, goal.x - u), c = Math.cos(a), n = Math.sin(a), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(c)), (H / 2 + 4) / Math.max(.01, Math.abs(n))), X = u + c * k, Y = v + n * k, q = [[X + c * e, Y + n * e], [X - c * f + n * g, Y - n * f - c * g], [X - c * f - n * g, Y - n * f + c * g]];
+        return { ends: q, left: Math.min(q[0][0], q[1][0], q[2][0]), right: Math.max(q[0][0], q[1][0], q[2][0]), top: Math.min(q[0][1], q[1][1], q[2][1]), bottom: Math.max(q[0][1], q[1][1], q[2][1]), past: Math.hypot(goal.x - u, goal.y - v) < k + 5 }; }; // its arrow; past: it would point past its goal
+      w.last = old && now - old.at < 400 && w.inside(old.x, old.y) ? old : null; w.still = w.last && Math.hypot(x - w.last.from.x, y - w.last.from.y) < 60; w.shy = goal || w.name === 'power';
+      w.firm = [...tray ? [tray] : [], ...w.shy ? [hole] : []]; w.hard = menu ? [...w.firm, boxNear(menu, GAP)] : w.firm;
+      const own = w.box(x, y), home = w.inside(x, y) && !w.hard.some(q => meets(own, q)) && !(goal && things.some(q => crosses(w.tip(x, y), q))), away = w.last && Math.hypot(x - w.last.x, y - w.last.y) > 60; w.since = home && w.still && away ? w.last.since || now : 0; // its own place is still about the same: it comes back there only once that has been free for two seconds
+      w.soft = [hint, news].filter(q => q && !(home && meets(own, q))).map(q => boxNear(q, 6)); const dear = w.still ? now - w.last.hop < 1500 ? 900 : 300 : w.last && w.last.moved ? 2 * R + H : 40; // (it may stay on what it lies on anyway; and where it has just leapt to, it stays for a while)
+      const wary = boxNear(hole, 30); // (a leap to where the hole will soon be again is no good)
+      w.spot = (u, v) => { const b = w.box(u, v), t = goal && w.tip(u, v), whole = !t || !things.some(q => crosses(t, q)); let c = far(u - x, v - y); if (w.last && far(u - w.last.x, v - w.last.y) > 60 && !(u === x && v === y && w.since && now - w.since >= 2000)) c += dear + (w.shy && meets(b, wary) ? 150 : 0); for (const q of w.soft) if (meets(b, q)) c += 400; if (t && t.past) c += 600; if (menu && meets(b, boxNear(menu, 6))) c += 5; if (goal && tray && meets(b, boxNear(tray, 14))) c += 20; if (!whole) c += 1000; return { w, u, v, c, b, t, whole }; };
+      w.free = (u, v, list) => { if (!w.inside(u, v)) return false; const b = boxNear(w.box(u, v), -.01); return !list.some(q => meets(b, q)); };
+      const from = [0, ...goal ? [ROOM] : []]; w.xs = [x, L, canvasW - L]; w.ys = [y, low, deep]; if (w.last) { w.xs.push(w.last.x); w.ys.push(w.last.y); } for (const q of [...w.hard, ...w.soft]) for (const d of from) { w.xs.push(q.left - W / 2 - d, q.right + W / 2 + d); w.ys.push(q.top - H / 2 - d, q.bottom + H / 2 + d); }
+      w.xs = [...new Set(w.xs)].filter(u => u >= L && u <= canvasW - L); w.ys = [...new Set(w.ys)].filter(v => v >= low && v <= deep); const lucky = signFound && signFound[w.name]; w.stands = [[x, y], ...w.last ? [[w.last.x, w.last.y]] : [], ...lucky ? [lucky] : []].filter(q => w.free(...q, w.hard)).map(q => w.spot(...q));
     }
-    return { x, y };
+    const clash = (a, b) => meets(a.b, boxNear(b.b, GAP - .01)), covers = (a, b) => a.t && crosses(a.t, b.b) || b.t && crosses(b.t, a.b) || a.t && b.t && crosses(a.t, b.t), orders = all.length < 2 ? [all] : all.length < 3 ? [all, [all[1], all[0]]] : all.flatMap(a => all.filter(b => b !== a).map(b => [a, b, ...all.filter(c => c !== a && c !== b)]));
+    const beside = (w, put) => { const xs = [], ys = []; for (const q of put) for (const d of q.t || w.goal ? [GAP, ROOM] : [GAP]) { xs.push(q.b.left - d - w.W / 2, q.b.right + d + w.W / 2); ys.push(q.b.top - d - w.H / 2, q.b.bottom + d + w.H / 2); } return [xs, ys]; };
+    let best = null, least = Infinity, tries = 0;
+    // whole: with the arrows too. Every sign in turn on its free spots and on those beside the ones that stand already, as long as it can still be better than the best so far
+    const look = (order, put, cost, whole) => {
+      if (put.length === order.length) { if (cost < least) { least = cost; best = put; } return; } const w = order[put.length]; let rest = 0; for (let i = put.length + 1; i < order.length; i++) rest += order[i].least;
+      const go = at => { if (cost + at.d + rest >= least || tries++ > 900) return false; const q = at.q || (at.q = w.spot(at.u, at.v)); let c = q.c; if (whole && !q.whole || cost + c + rest >= least) return true; for (const o of put) { if (clash(q, o)) return true; if (covers(q, o)) { if (whole) return true; c += 1000; } } look(order, [...put, q], cost + c, whole); return true; };
+      for (const at of w.spots) if (!go(at)) break; if (!put.length) return;
+      const [xs, ys] = beside(w, put), near = [], add = (u, v) => { const d = far(u - w.x, v - w.y); if (cost + d + rest < least && w.free(u, v, w.hard)) near.push({ u, v, d }); };
+      for (const u of xs) { for (const v of w.ys) add(u, v); for (const v of ys) add(u, v); } for (const u of w.xs) for (const v of ys) add(u, v); near.sort((a, b) => a.d - b.d); for (const at of near) if (!go(at)) break;
+    };
+    // Is there any way at all for the panels? Each pushed to the left and up until it touches something: if there is an arrangement, there is one of these
+    const fit = (order, put) => { if (put.length === order.length) { best = put; return true; } const w = order[put.length], list = [...w.hard, ...put.map(q => boxNear(q.b, GAP))], xs = [w.L, ...list.map(q => q.right + w.W / 2)], ys = [w.low, ...list.map(q => q.bottom + w.H / 2)];
+      for (const u of xs) for (const v of ys) if (w.free(u, v, list)) { if (fit(order, [...put, w.spot(u, v)])) return true; } return false; };
+    const search = whole => {
+      best = null; least = Infinity; const all1 = all.map(w => w.stands.filter(q => q.whole || !whole)), stand = (i, put, c) => { if (c >= least) return; if (i === all.length) { least = c; best = put; return; } for (const q of all1[i]) { let d = c + q.c; if (put.some(o => clash(q, o))) continue; for (const o of put) if (covers(q, o)) d += whole ? 1e9 : 1000; if (d < 1e8) stand(i + 1, [...put, q], d); } }; stand(0, [], 0); // where they want to be, or where they stood
+      if (best && !least) return true;
+      const run = () => { for (const o of orders) { tries = 0; look(o, [], 0, whole); } }; for (const w of all) { w.spots = w.stands.map(q => ({ u: q.u, v: q.v, d: Math.hypot(q.u - w.x, q.v - w.y), q })); for (const u of w.xs) for (const v of w.ys) { const d = far(u - w.x, v - w.y); if (d < least && w.free(u, v, w.hard)) w.spots.push({ u, v, d }); } w.spots.sort((a, b) => a.d - b.d); w.least = w.spots.length ? w.spots[0].d : 0; }
+      run(); if (best) return true; if (whole || !orders.some(o => fit(o, []))) return false;
+      least = best.reduce((a, q, i) => a + q.c + best.slice(0, i).filter(o => covers(q, o)).length * 1000, 0); for (const q of best) { const d = Math.hypot(q.u - q.w.x, q.v - q.w.y); q.w.spots.push({ u: q.u, v: q.v, d, q }); q.w.spots.sort((a, b) => a.d - b.d); q.w.least = Math.min(q.w.least, d); } run(); return true;
+    };
+    // There is no room for all: the hole and the kept power-ups stay free, the menu if it can be, and the signs lie on each other as little as possible
+    signFound = null; if (search(true)) signHunt = null; else if (search(false)) huntSigns(all, clash, covers, [canvasW, canvasH, !!menu, menu && Math.round(menu.bottom / 8), !!tray, ...all.map(w => w.name + !!w.goal)].join(), now); else {
+      signHunt = null; best = null; least = Infinity; const part = (b, q, of) => { const c = common(b, q); return c ? 1 + 2 * c / of : 0; }, alone = (w, u, v) => { const q = w.spot(u, v), of = w.W * w.H; q.alone = q.c + (menu ? 2e4 * part(q.b, menu, of) : 0) + (w.shy ? 1e7 * part(q.b, hole, of) + (q.t && crosses(q.t, hole) ? 1e6 : 0) : 0) + (tray ? 2e5 * part(q.b, tray, of) + (w.free(u, v, w.firm) ? 0 : 500) : 0); return q; };
+      for (const w of all) { const list = []; for (const u of w.xs) for (const v of w.ys) list.push(alone(w, u, v)); if (!list.length) list.push(alone(w, w.x, w.y)); w.spots = list.sort((a, b) => a.alone - b.alone); }
+      for (const order of orders) { const rows = new Set(), starts = order[0].spots.filter(q => !rows.has(q.v) && rows.add(q.v)).slice(0, 6); for (const start of starts) { const put = [start]; let cost = start.alone; // the first sign on its best spot of every height
+        for (const w of order.slice(1)) { if (cost >= least) break; let one = null, low = Infinity; const go = q => { let c = q.alone; for (const o of put) c += 2000 * part(q.b, o.b, Math.min(w.W * w.H, o.w.W * o.w.H)) + (covers(q, o) ? 150 : 0); if (c < low) { low = c; one = q; } };
+          for (const q of w.spots) { if (q.alone >= low) break; go(q); } const [xs, ys] = beside(w, put), add = (u, v) => { if (w.inside(u, v) && far(u - w.x, v - w.y) < low) go(alone(w, u, v)); }; for (const u of xs) { for (const v of w.ys) add(u, v); for (const v of ys) add(u, v); } for (const u of w.xs) for (const v of ys) add(u, v);
+          put.push(one); cost += low; }
+        if (put.length === order.length && cost < least) { best = put; least = cost; } } } }
+    for (const { w, u, v } of best) { signPlan[w.name] = { x: u, y: v }; signSides[w.name] = { x: u, y: v, moved: u !== w.x || v !== w.y, at: now, since: w.since, hop: !w.last ? 0 : far(u - w.last.x, v - w.last.y) > 60 ? now : w.last.hop, from: w.still ? w.last.from : { x: w.x, y: w.y } }; }
   }
 
+  // The panels have room, but an arrow would lie on something: the whole picture is gone through, a little in each frame, for a place for everything. What it finds is tried in the next frame
+  function huntSigns(all, clash, covers, key, now) {
+    if (!signHunt || signHunt.key !== key || signHunt.over && now > signHunt.over + 1500) signHunt = { key, over: 0, steps: (function* () {
+      for (const step of [24, 12, 6, 3]) { const lists = [], lines = (own, from, to, by) => { const all = step > 6 ? [to] : [...own]; for (let a = from; a <= to; a += by) all.push(a); return all; }; let n = 0;
+        for (const w of all) { const list = [], by = w.W < 100 ? step * 2 : step; for (const v of lines(w.ys, w.low, canvasH - 44 - w.H / 2, by)) for (const u of lines(w.xs, w.L, canvasW - w.L, by)) { if (w.free(u, v, w.hard)) { const q = w.spot(u, v); if (q.whole) list.push(q); } if (++n % 800 === 0) yield null; } for (let i = list.length - 1; i > 0; i--) { const j = i * 7919 % (i + 1) * 31 % (i + 1), q = list[i]; list[i] = list[j]; list[j] = q; } lists.push(list); } // (in no order: neighbours fail together)
+        n = 0; const place = function* (put, lists) { // the sign with the fewest places first; what it leaves for the others
+          if (!lists.length) { yield Object.fromEntries(put.map(q => [q.w.name, [q.u, q.v]])); return true; } lists = lists.slice().sort((a, b) => a.length - b.length); const [first, ...rest] = lists;
+          for (const q of first) { const left = []; for (const list of rest) { const fits = []; for (const o of list) { if (++n % 8000 === 0) yield null; if (!clash(q, o) && !covers(q, o)) fits.push(o); } if (!fits.length) break; left.push(fits); } if (left.length === rest.length && (yield* place([...put, q], left))) return true; if (n > (step > 3 ? 2e5 : 12e5)) return false; } return false; };
+        if (yield* place([], lists)) return; }
+    })() };
+    if (signHunt.over) return; const { value, done } = signHunt.steps.next(); if (value) signFound = value; if (value || done) signHunt.over = now;
+  }
   // Breaks words into as few lines as fit, about equally long
   function breakWords(c, text, room) {
     const wide = q => c.measureText(q).width, words = text.split(' '); if (wide(text) <= room) return [text];
@@ -3938,7 +3990,7 @@
     const r = s.remnants && s.remnants.find(r => r.state === 'waiting'); if (!r) return false;
     const low = signTop(), small = canvasW < 600, W = small ? 192 : 232, H = small ? 50 : 58, q = project(r.x, r.y, 26), off = q.x < 0 || q.x > canvasW || q.y < low || q.y > canvasH, P = POWERS[r.key];
     const over = q.y - 78 * viewZoom() - H / 2, want = !off && over < low + 10 + H / 2 ? q.y + 54 * viewZoom() + H / 2 : over; // under it where the panels leave no room above
-    const { x, y } = clearSign('power', Math.max(16 + W / 2, Math.min(canvasW - 16 - W / 2, q.x)), Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, want)), W, H, off);
+    const { x, y } = clearSign('power', Math.max(16 + W / 2, Math.min(canvasW - 16 - W / 2, q.x)), Math.max(low + 18 + H / 2, Math.min(canvasH - 62 - H / 2, want)), W, H, off && q);
     c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.globalAlpha = Math.min(1, r.t / .25) * (r.left < REMNANT.HURRY ? .72 + .28 * Math.cos(r.left * Math.PI * 6) : 1);
     if (off) { // an arrow on the side of the sign that faces it
       const a = Math.atan2(q.y - y, q.x - x), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(Math.cos(a))), (H / 2 + 4) / Math.max(.01, Math.abs(Math.sin(a))));
@@ -6159,7 +6211,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
       top.restore();
     }
 
-    signsUp = [];
+    signPlan = null; if (!wordless(s)) planSigns(s);
     if (!wordless(s)) for (const draw of [drawSurge, drawTideSign, drawWideSign, drawRemnantSign, drawNews, drawGains]) if (draw(s, top)) topUsed = true;
     ctx.restore();
   }
@@ -6896,7 +6948,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
     topCanvas.height = canvas.height;
     backdrop = ''; // a canvas is wiped when its size is set
     if (gfx) gfx.size();
-    layTop(); signAt = -1e9;
+    layTop(); signAt = -1e9; for (const k in signSides) delete signSides[k];
   }
   window.addEventListener('resize', resize);
   // a phone may throw a canvas away while the page is in the background
