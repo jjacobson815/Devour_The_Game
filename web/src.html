@@ -2882,21 +2882,22 @@
     if (signWishes) { signWishes.push({ name, x, y, W, H, goal }); return { x, y }; }
     if (!signPlan) planSigns(state); return signPlan[name] || { x, y };
   }
-  function planSigns(s) {
-    signWishes = []; try { for (const draw of [drawTideSign, drawWideSign, drawRemnantSign]) draw(s, unseen); } finally { signPlan = {}; } const all = signWishes; signWishes = null; if (!all.length) return;
-    const now = performance.now(), seen = e => e.offsetWidth && e.getBoundingClientRect(), tray = trayAt(true), menu = document.body.classList.contains('menu') && seen(document.querySelector('.controls-card')), hint = !/faded|aside/.test(hintPillEl.className) && seen(hintPillEl), news = s.news && newsBox && newsBox.n === s.news && newsBox;
-    const p = s.player, h = project(p.x, p.y, 0), R = p.radius * viewZoom(), hole = { left: h.x - R, right: h.x + R, top: h.y - R, bottom: h.y + R }, GAP = 2, ROOM = 17 /* an arrow with its point */, things = [tray, menu, hole].filter(Boolean);
+  // keep: 2, the signs and their arrows keep off the running power-up's clock; 1, only the signs; 0, there is no room for that, and it comes after all that they keep off otherwise
+  function planSigns(s, keep = 2) {
+    let crowded = false; signWishes = []; try { for (const draw of [drawTideSign, drawWideSign, drawRemnantSign]) draw(s, unseen); } finally { signPlan = {}; } const all = signWishes; signWishes = null; if (!all.length) return;
+    const now = performance.now(), seen = e => e.offsetWidth && e.getBoundingClientRect(), tray = trayAt(true), menu = document.body.classList.contains('menu') && seen(document.querySelector('.controls-card')), hint = !/faded|aside/.test(hintPillEl.className) && seen(hintPillEl), news = s.news && newsBox && newsBox.n === s.news && newsBox, clock = clockBox(s); if (!clock) keep = 0;
+    const p = s.player, h = project(p.x, p.y, 0), R = p.radius * viewZoom(), hole = { left: h.x - R, right: h.x + R, top: h.y - R, bottom: h.y + R }, GAP = 2, ROOM = 17 /* an arrow with its point */, things = [tray, menu, hole, keep > 1 && clock].filter(Boolean);
     for (const w of all) {
       const { W, H, x, y, goal } = w, old = signSides[w.name], L = 16 + W / 2, low = signLow + 18 + H / 2, deep = canvasH - 44 - H / 2; w.L = L; w.low = low; w.inside = (u, v) => u >= L && u <= canvasW - L && v >= low && v <= deep;
       w.box = (u, v) => ({ left: u - W / 2, right: u + W / 2, top: v - H / 2, bottom: v + H / 2 });
       w.tip = (u, v) => { const [e, f, g] = ARROWS[w.name], a = Math.atan2(goal.y - v, goal.x - u), c = Math.cos(a), n = Math.sin(a), k = Math.min((W / 2 + 4) / Math.max(.01, Math.abs(c)), (H / 2 + 4) / Math.max(.01, Math.abs(n))), X = u + c * k, Y = v + n * k, q = [[X + c * e, Y + n * e], [X - c * f + n * g, Y - n * f - c * g], [X - c * f - n * g, Y - n * f + c * g]];
         return { ends: q, left: Math.min(q[0][0], q[1][0], q[2][0]), right: Math.max(q[0][0], q[1][0], q[2][0]), top: Math.min(q[0][1], q[1][1], q[2][1]), bottom: Math.max(q[0][1], q[1][1], q[2][1]), past: Math.hypot(goal.x - u, goal.y - v) < k + 5 }; }; // its arrow; past: it would point past its goal
       w.last = old && now - old.at < 400 && w.inside(old.x, old.y) ? old : null; w.still = w.last && Math.hypot(x - w.last.from.x, y - w.last.from.y) < 60; w.shy = goal || w.name === 'power';
-      w.firm = [...tray ? [tray] : [], ...w.shy ? [hole] : []]; w.hard = menu ? [...w.firm, boxNear(menu, GAP)] : w.firm;
+      w.firm = [...tray ? [tray] : [], ...w.shy ? [hole] : []]; w.hard = [...w.firm, ...[menu, keep && clock].filter(Boolean).map(q => boxNear(q, GAP))];
       const own = w.box(x, y), home = w.inside(x, y) && !w.hard.some(q => meets(own, q)) && !(goal && things.some(q => crosses(w.tip(x, y), q))), away = w.last && Math.hypot(x - w.last.x, y - w.last.y) > 60; w.since = home && w.still && away ? w.last.since || now : 0; // its own place is still about the same: it comes back there only once that has been free for two seconds
-      w.soft = [hint, news].filter(q => q && !(home && meets(own, q))).map(q => boxNear(q, 6)); const dear = w.still ? now - w.last.hop < 1500 ? 900 : 300 : w.last && w.last.moved ? 2 * R + H : 40; // (it may stay on what it lies on anyway; and where it has just leapt to, it stays for a while)
-      const wary = boxNear(hole, 30); // (a leap to where the hole will soon be again is no good)
-      w.spot = (u, v) => { const b = w.box(u, v), t = goal && w.tip(u, v), whole = !t || !things.some(q => crosses(t, q)); let c = far(u - x, v - y); if (w.last && far(u - w.last.x, v - w.last.y) > 60 && !(u === x && v === y && w.since && now - w.since >= 2000)) c += dear + (w.shy && meets(b, wary) ? 150 : 0); for (const q of w.soft) if (meets(b, q)) c += 400; if (t && t.past) c += 600; if (menu && meets(b, boxNear(menu, 6))) c += 5; if (goal && tray && meets(b, boxNear(tray, 14))) c += 20; if (!whole) c += 1000; return { w, u, v, c, b, t, whole }; };
+      w.soft = [hint, news, !keep && clock].filter(Boolean).map(q => ({ ...boxNear(q, 6), short: q === news })); const dear = w.still ? now - w.last.hop < 1500 ? 900 : 300 : w.last && w.last.moved ? 2 * R + H : 40; // (where it has just leapt to, it stays for a while)
+      const wary = [hole, clock].filter(Boolean).map(q => boxNear(q, 30)); // (a leap to where the hole or its clock will soon be again is no good)
+      w.spot = (u, v) => { const b = w.box(u, v), t = goal && w.tip(u, v), whole = !t || !things.some(q => crosses(t, q)); let c = far(u - x, v - y); if (w.last && far(u - w.last.x, v - w.last.y) > 60 && !(u === x && v === y && w.since && now - w.since >= 2000)) c += dear + (w.shy && wary.some(q => meets(b, q)) ? 150 : 0); for (const q of w.soft) if (meets(b, q)) c += !crowded && q.short ? 3000 : 400; /* (the announcement is soon over) */ if (t && t.past) c += 600; if (menu && meets(b, boxNear(menu, 6))) c += 5; if (goal && tray && meets(b, boxNear(tray, 14))) c += 20; if (!whole) c += 1000; return { w, u, v, c, b, t, whole }; };
       w.free = (u, v, list) => { if (!w.inside(u, v)) return false; const b = boxNear(w.box(u, v), -.01); return !list.some(q => meets(b, q)); };
       const from = [0, ...goal ? [ROOM] : []]; w.xs = [x, L, canvasW - L]; w.ys = [y, low, deep]; if (w.last) { w.xs.push(w.last.x); w.ys.push(w.last.y); } for (const q of [...w.hard, ...w.soft]) for (const d of from) { w.xs.push(q.left - W / 2 - d, q.right + W / 2 + d); w.ys.push(q.top - H / 2 - d, q.bottom + H / 2 + d); }
       w.xs = [...new Set(w.xs)].filter(u => u >= L && u <= canvasW - L); w.ys = [...new Set(w.ys)].filter(v => v >= low && v <= deep); const lucky = signFound && signFound[w.name]; w.stands = [[x, y], ...w.last ? [[w.last.x, w.last.y]] : [], ...lucky ? [lucky] : []].filter(q => w.free(...q, w.hard)).map(q => w.spot(...q));
@@ -2923,8 +2924,8 @@
       least = best.reduce((a, q, i) => a + q.c + best.slice(0, i).filter(o => covers(q, o)).length * 1000, 0); for (const q of best) { const d = Math.hypot(q.u - q.w.x, q.v - q.w.y); q.w.spots.push({ u: q.u, v: q.v, d, q }); q.w.spots.sort((a, b) => a.d - b.d); q.w.least = Math.min(q.w.least, d); } run(); return true;
     };
     // There is no room for all: the hole and the kept power-ups stay free, the menu if it can be, and the signs lie on each other as little as possible
-    signFound = null; if (search(true)) signHunt = null; else if (search(false)) huntSigns(all, clash, covers, [canvasW, canvasH, !!menu, menu && Math.round(menu.bottom / 8), !!tray, ...all.map(w => w.name + !!w.goal)].join(), now); else {
-      signHunt = null; best = null; least = Infinity; const part = (b, q, of) => { const c = common(b, q); return c ? 1 + 2 * c / of : 0; }, alone = (w, u, v) => { const q = w.spot(u, v), of = w.W * w.H; q.alone = q.c + (menu ? 2e4 * part(q.b, menu, of) : 0) + (w.shy ? 1e7 * part(q.b, hole, of) + (q.t && crosses(q.t, hole) ? 1e6 : 0) : 0) + (tray ? 2e5 * part(q.b, tray, of) + (w.free(u, v, w.firm) ? 0 : 500) : 0); return q; };
+    signFound = null; if (search(true)) signHunt = null; else if (keep) return planSigns(s, keep - 1); else if (search(false)) huntSigns(all, clash, covers, [canvasW, canvasH, !!menu, menu && Math.round(menu.bottom / 8), !!tray, !!clock, ...all.map(w => w.name + !!w.goal)].join(), now); else {
+      crowded = true; signHunt = null; best = null; least = Infinity; const part = (b, q, of) => { const c = common(b, q); return c ? 1 + 2 * c / of : 0; }, alone = (w, u, v) => { const q = w.spot(u, v), of = w.W * w.H; q.alone = q.c + (menu ? 2e4 * part(q.b, menu, of) : 0) + (w.shy ? 1e7 * part(q.b, hole, of) + (q.t && crosses(q.t, hole) ? 1e6 : 0) : 0) + (tray ? 2e5 * part(q.b, tray, of) + (w.free(u, v, w.firm) ? 0 : 500) : 0); return q; };
       for (const w of all) { const list = []; for (const u of w.xs) for (const v of w.ys) list.push(alone(w, u, v)); if (!list.length) list.push(alone(w, w.x, w.y)); w.spots = list.sort((a, b) => a.alone - b.alone); }
       for (const order of orders) { const rows = new Set(), starts = order[0].spots.filter(q => !rows.has(q.v) && rows.add(q.v)).slice(0, 6); for (const start of starts) { const put = [start]; let cost = start.alone; // the first sign on its best spot of every height
         for (const w of order.slice(1)) { if (cost >= least) break; let one = null, low = Infinity; const go = q => { let c = q.alone; for (const o of put) c += 2000 * part(q.b, o.b, Math.min(w.W * w.H, o.w.W * o.w.H)) + (covers(q, o) ? 150 : 0); if (c < low) { low = c; one = q; } };
@@ -2983,11 +2984,16 @@
   }
 
   // What has just happened, in large words, and a clock that goes along under the hole while an effect is on
+  // Where the running power-up's clock stands, under the hole: the signs keep off it (planSigns)
+  function clockBox(s) {
+    if (!s.power || s.power.key === 'surge') return null; const p = s.player, hole = project(p.x, p.y), W = 178, y = Math.min(canvasH - 40, hole.y + p.radius * 1.4 * viewZoom() + 26), x = Math.max(W / 2 + 8, Math.min(canvasW - W / 2 - 8, hole.x));
+    return { x, y, W, left: x - W / 2, right: x + W / 2, top: y - 17, bottom: y + 17 };
+  }
   function drawNews(s, c) {
     let any = false; c.save(); c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
-    const p = s.player, hole = project(p.x, p.y), timed = s.power && s.power.key !== 'surge';
+    const p = s.player, hole = project(p.x, p.y), timed = clockBox(s);
     if (timed) {
-      const P = POWERS[s.power.key], last = s.power.left < 3, W = 178, y = Math.min(canvasH - 40, hole.y + p.radius * 1.4 * viewZoom() + 26), x = Math.max(W / 2 + 8, Math.min(canvasW - W / 2 - 8, hole.x)); any = true;
+      const P = POWERS[s.power.key], last = s.power.left < 3, { x, y, W } = timed; any = true;
       if (last) c.globalAlpha = .7 + .3 * Math.cos(s.power.left * Math.PI * 4);
       c.fillStyle = 'rgba(20, 8, 16, 0.9)'; c.fillRect(x - W / 2, y - 17, W, 34); c.fillStyle = P.color; c.fillRect(x - W / 2, y + 12, W * s.power.left / REMNANT.SECONDS, 5);
       c.font = '700 15px sans-serif'; c.fillText(`${P.name} · ${Math.ceil(s.power.left)} s`, x, y - 3);
