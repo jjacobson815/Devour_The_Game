@@ -3,7 +3,7 @@ const { did, finish } = require('./finish.cjs');
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 (async () => {
   let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'); const bad = [], swap = (a, b) => { if (!html.includes(a)) throw new Error('no ' + a); html = html.replace(a, () => b); };
-  swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, restartGame, bendAt, bendLong, wordless };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
+  swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, render, usePower, restartGame, bendAt, bendLong, wordless };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
   const browser = await chromium.launch(), page = await browser.newPage(); page.on('pageerror', e => bad.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html);
   let failed = 0; const check = (name, ok, more = '') => { did(); console.log(ok ? 'ok  ' : 'FAIL', name, more); if (!ok) failed++; };
   const alone = await page.evaluate(() => { N.restartGame(false, 'reef'); const s = N.s, x = s.player.x, y = s.player.y, one = s.opening.one, r = { bite: 0, wide: 0, runs: 0, inside: 0, out: 0, words: 0 }; const r0 = s.player.targetRadius;
@@ -19,5 +19,10 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
   const cut = await play('cut'), round = await play('round');
   check('the first one gets away once and can be had after that', cut.one > 3 && cut.one < 20, JSON.stringify(cut, n)); check('the second comes after it, runs into the same mouth, and is had at the exit by cutting across', cut.came > cut.one && cut.inside > cut.came && cut.two - cut.inside < 3.2 && cut.two < 40);
   check('going round the outside takes longer', !round.two || round.two - round.inside > cut.two - cut.inside + .4, JSON.stringify(round, n)); check('then the others come home, and the minute ends', cut.home > cut.two && cut.after);
+  // A power-up that ran when The Host was begun (from the menu or by a restart) is over, so its light at the edge of the picture is gone as well. The light itself is asked, in every picture of the wordless opening
+  const light = await page.evaluate(() => { document.head.insertAdjacentHTML('beforeend', '<style>#powerGlow { transition: none !important }</style>'); const e = document.getElementById('powerGlow'), lit = () => +getComputedStyle(e).opacity, step = () => { N.update(1 / 60); N.render(); }, r = { burned: 0, tries: 0, quiet: 0, left: [] };
+    for (const from of ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy']) for (const key of ['time', 'horizon', 'surge']) { N.restartGame(false, from); const s = N.s; s.opening = null; s.bank = { [key]: 1 }; step(); N.usePower(s, key); step(); r.tries++; if (s.power && s.power.key === key && lit() > .5) r.burned++;
+      N.restartGame(false, 'reef'); let on = 0; for (let i = 0; i < 90; i++) { step(); if (N.wordless(N.s)) { r.quiet++; if (lit() > .01) on++; } } if (on) r.left.push(from + ' ' + key + ' ' + on); } return r; });
+  check('the light of a power-up burns while it runs, in every place', light.tries === 18 && light.burned === 18, JSON.stringify([light.burned, light.tries])); check('  and The Host begins without it, whatever ran before', light.quiet === 18 * 90 && !light.left.length, JSON.stringify(light));
   check('no errors', !bad.length, bad.join()); await browser.close(); console.log(failed ? failed + ' FAILED' : 'All good'); finish(failed);
 })();

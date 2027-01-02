@@ -3005,12 +3005,15 @@
       for (const l of at.lines) { c.font = l.font; c.lineWidth = l.edge; c.strokeText(l.text, 0, l.y); c.fillStyle = l.color; c.fillText(l.text, 0, l.y); }
     }
     c.restore();
-    if (s.power) powerGlowEl.style.color = POWERS[s.power.key].color; // the edge of the whole picture has its colour
-    powerGlowEl.classList.toggle('on', Boolean(s.power) && s.status === 'playing');
-    powerGlowEl.classList.toggle('cold', Boolean(s.power) && s.power.key === 'time');
     return any;
   }
   const powerGlowEl = document.getElementById('powerGlow');
+  // The light at the edge of the whole picture while a power-up runs. Asked in every picture, also in the wordless opening, where nothing else of a power-up is drawn: one that ran in the place before must not leave its light behind
+  function lightEdge(s) {
+    if (s.power) powerGlowEl.style.color = POWERS[s.power.key].color; // the edge of the whole picture has its colour
+    powerGlowEl.classList.toggle('on', Boolean(s.power) && s.status === 'playing');
+    powerGlowEl.classList.toggle('cold', Boolean(s.power) && s.power.key === 'time');
+  }
 
   // Where the panels at the top end
   let hudLow = 0, hudFor = '';
@@ -4999,6 +5002,7 @@ float al=clamp(.17+.70*rim+.10*grain+spot*.9,0.,.94)*show;gl_FragColor=vec4((c+s
       top.restore();
     }
 
+    lightEdge(s);
     signPlan = null; if (!wordless(s)) planSigns(s);
     if (!wordless(s)) for (const draw of [drawSurge, drawTideSign, drawWideSign, drawRemnantSign, drawNews, drawGains]) if (draw(s, top)) topUsed = true;
     ctx.restore();
