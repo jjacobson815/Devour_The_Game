@@ -281,7 +281,7 @@
 
   /* The first minute of The Host has nothing to read (D-28). The buttons stay, out of the way */
   .growth-card, .boss-card, .hud-bottom, .hint-pill, .timer-pill { transition: opacity 0.8s; }
-  body.opening :is(.growth-card, .boss-card, .hud-bottom, .hint-pill, .timer-pill.idle) { opacity: 0 !important; pointer-events: none; transition: none; }
+  body.opening :is(.growth-card, .boss-card, .hud-bottom, .hint-pill, .timer-pill.idle, #toast) { opacity: 0 !important; pointer-events: none; transition: none; }
   @media (pointer: fine) { body.opening:not(.menu) #btnMenu:not(:hover, :focus-visible) { opacity: 0.4; } }
   #powerGlow { position: fixed; inset: 0; pointer-events: none; z-index: 2; opacity: 0; transition: opacity 0.3s; box-shadow: inset 0 0 0 5px currentColor, inset 0 0 70px currentColor; }
   /* The kept power-ups (D-29): three places, always there in the same order, each with one sign and three dots for how many are kept */
@@ -447,6 +447,7 @@
     .swallow-count, .next-label, .boss-title, .boss-status, .stat-lbl { font-size: 12.5px; }
     .hint-pill { flex: 0 1 460px; padding: 7px 11px; border-radius: 12px; font-size: 12.5px; line-height: 1.35; transition: opacity 0.6s; }
     .hint-pill.faded { opacity: 0; }
+    .hint-pill.faded.now { transition: none; } /* an announcement takes its room: gone at once */
     .hint-pill.aside { opacity: 0; visibility: hidden; transition: none; } /* gone at once, back softly: hintAside() */
     .overlay { background: rgba(16, 6, 12, 0.84); padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l); overflow-y: auto; touch-action: pan-y; }
     body.deep .overlay { background: rgba(4, 16, 24, 0.84); }
@@ -1527,6 +1528,12 @@
     hintPillEl.classList.toggle('aside', aside);
     runHint(!aside);
   }
+  // Is the card there, or something of it still? It takes a while to fade, and until then its room is not free: asked of the card itself, as noteThere() does
+  let hintSeen = true;
+  function hintThere() {
+    const c = hintPillEl.classList; if (c.contains('aside')) return false;
+    return !c.contains('faded') || (hintSeen = hintSeen && +getComputedStyle(hintPillEl).opacity > .01);
+  }
   function runHint(on) {
     clearTimeout(hintTimeout);
     if (hintTime.since !== null) hintTime.left -= performance.now() - hintTime.since;
@@ -1535,7 +1542,7 @@
   }
   function seeHint() { // on a phone it goes after a while
     if (!TOUCH) return;
-    hintPillEl.classList.remove('faded', 'aside');
+    hintPillEl.classList.remove('faded', 'now', 'aside'); hintSeen = true;
     hintTime.since = null; hintTime.left = HINT.MS; runHint(true);
   }
 
@@ -3548,7 +3555,7 @@
     if (wordless(s)) return;
     s.news = { title, more, color, left: seconds, of: seconds };
     toastEl.classList.remove('show'); // one message at a time
-    if (TOUCH) hintPillEl.classList.add('faded');
+    if (TOUCH) hintPillEl.classList.add('faded', 'now');
   }
 
   // Too late: it fades softly, and this level has no other of its kind. No alarm, and nothing else is lost (D-08)
@@ -3857,7 +3864,7 @@
   // keep: 2, the signs and their arrows keep off the running power-up's clock; 1, only the signs; 0, there is no room for that, and it comes after all that they keep off otherwise
   function planSigns(s, keep = 2) {
     let crowded = false; signWishes = []; try { for (const draw of [drawTideSign, drawWideSign, drawRemnantSign]) draw(s, unseen); } finally { signPlan = {}; } const all = signWishes; signWishes = null; if (!all.length) return;
-    const now = performance.now(), seen = e => e.offsetWidth && e.getBoundingClientRect(), tray = trayAt(true), menu = document.body.classList.contains('menu') && seen(document.querySelector('.controls-card')), hint = !/faded|aside/.test(hintPillEl.className) && seen(hintPillEl), news = s.news && newsBox && newsBox.n === s.news && newsBox, clock = clockBox(s); if (!clock) keep = 0;
+    const now = performance.now(), seen = e => e.offsetWidth && e.getBoundingClientRect(), tray = trayAt(true), menu = document.body.classList.contains('menu') && seen(document.querySelector('.controls-card')), hint = hintThere() && seen(hintPillEl), news = s.news && newsBox && newsBox.n === s.news && newsBox, clock = clockBox(s); if (!clock) keep = 0;
     const p = s.player, h = project(p.x, p.y, 0), R = p.radius * viewZoom(), hole = { left: h.x - R, right: h.x + R, top: h.y - R, bottom: h.y + R }, GAP = 2, ROOM = 17 /* an arrow with its point */, things = [tray, menu, hole, keep > 1 && clock].filter(Boolean);
     for (const w of all) {
       const { W, H, x, y, goal } = w, old = signSides[w.name], L = 16 + W / 2, low = signLow + 18 + H / 2, deep = canvasH - 44 - H / 2; w.L = L; w.low = low; w.inside = (u, v) => u >= L && u <= canvasW - L && v >= low && v <= deep;
@@ -6879,7 +6886,7 @@ vec3 c=body*on+vec3(.60,1.,.93)*edge*on*mix(.75,.07,skin)+vec3(.8,1.,.97)*point*
     // Coming from the place before, a hand that is still down goes on steering at the end of the trip (handsOn); after a restart it has to land anew
     if (travel_) stick.to = null; else { input.pointerDown = false; handsOff(); }
     endOverlay.classList.remove('visible');
-    travel = null; openMenu(false);
+    travel = null; openMenu(false); toastEl.classList.remove('show'); // what was said about the place before is over
     keepPlay(state);
     const brought = travel_ ? { ...state.bank } : state && state.level === level ? state.brought : {}; // a restart gives back what you arrived with
     state = buildLevel(level, useTimer); state.brought = brought; state.bank = { ...brought };

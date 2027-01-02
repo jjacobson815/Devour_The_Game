@@ -3,7 +3,7 @@ const { did, finish } = require('./finish.cjs');
 const { chromium } = require('playwright'), fs = require('fs'), path = require('path');
 (async () => {
   let html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'); const bad = [], swap = (a, b) => { if (!html.includes(a)) throw new Error('no ' + a); html = html.replace(a, () => b); };
-  swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, render, usePower, restartGame, bendAt, bendLong, wordless };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
+  swap('  // Boot\n  resize();', '  window.N = { get s() { return state }, input, update, render, usePower, restartGame, showToast, bendAt, bendLong, wordless };\n  // Boot\n  resize();'); swap('requestAnimationFrame(loop);\n})();', '})();');
   const browser = await chromium.launch(), page = await browser.newPage(); page.on('pageerror', e => bad.push(e.message)); await page.route('**/three.min.js', r => r.abort()); await page.setContent(html);
   let failed = 0; const check = (name, ok, more = '') => { did(); console.log(ok ? 'ok  ' : 'FAIL', name, more); if (!ok) failed++; };
   const alone = await page.evaluate(() => { N.restartGame(false, 'reef'); const s = N.s, x = s.player.x, y = s.player.y, one = s.opening.one, r = { bite: 0, wide: 0, runs: 0, inside: 0, out: 0, words: 0 }; const r0 = s.player.targetRadius;
@@ -24,5 +24,9 @@ const { chromium } = require('playwright'), fs = require('fs'), path = require('
     for (const from of ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy']) for (const key of ['time', 'horizon', 'surge']) { N.restartGame(false, from); const s = N.s; s.opening = null; s.bank = { [key]: 1 }; step(); N.usePower(s, key); step(); r.tries++; if (s.power && s.power.key === key && lit() > .5) r.burned++;
       N.restartGame(false, 'reef'); let on = 0; for (let i = 0; i < 90; i++) { step(); if (N.wordless(N.s)) { r.quiet++; if (lit() > .01) on++; } } if (on) r.left.push(from + ' ' + key + ' ' + on); } return r; });
   check('the light of a power-up burns while it runs, in every place', light.tries === 18 && light.burned === 18, JSON.stringify([light.burned, light.tries])); check('  and The Host begins without it, whatever ran before', light.quiet === 18 * 90 && !light.left.length, JSON.stringify(light));
+  // The same for a short note: what was said in the place before is over when The Host begins, and doesn't come back in the next place
+  const note = await page.evaluate(() => { document.head.insertAdjacentHTML('beforeend', '<style>#toast { transition: none !important }</style>'); const e = document.getElementById('toast'), there = () => +getComputedStyle(e).opacity > .01, step = () => { N.update(1 / 60); N.render(); }, r = { said: 0, quiet: 0, left: [], back: [] };
+    for (const from of ['reef', 'deep', 'tide', 'orbit', 'star', 'galaxy']) { N.restartGame(false, from); N.s.opening = null; step(); N.showToast('A note'); step(); r.said += there(); N.restartGame(false, 'reef'); let on = 0; for (let i = 0; i < 60; i++) { step(); if (N.wordless(N.s)) { r.quiet++; on += there(); } } if (on) r.left.push(from + ' ' + on); N.restartGame(false, 'deep'); step(); if (there()) r.back.push(from); } return r; });
+  check('a note of the place before is not there when The Host begins, nor after it', note.said === 6 && note.quiet === 6 * 60 && !note.left.length && !note.back.length, JSON.stringify(note));
   check('no errors', !bad.length, bad.join()); await browser.close(); console.log(failed ? failed + ' FAILED' : 'All good'); finish(failed);
 })();
